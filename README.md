@@ -100,6 +100,82 @@ A `One` selection over `IdRecords` takes a stable ID and uses binary search. App
 
 `Between(2..=4)` selects addresses 2 through 4 that exist, keeping their original addresses. `prepare_insert` determines the assigned ID. `InsertAllocated` applies that explicit change during both normal writes and WAL replay. The original change enums delegate to these rules, and their serialized forms remain compatible with existing logs.
 
+## Persistent B+ tree
+
+`PersistentBPlusTree<K, V>` represents a finite partial function from a totally
+ordered key set `K` to an unrestricted value set `V`. Persistence here is the
+data-structure property: an update returns a new version while the old version
+remains readable. It does not mean that the versions have been written to disk.
+
+```rust
+use persist_collections::PersistentBPlusTree;
+
+let empty = PersistentBPlusTree::new();
+let first = empty.with_inserted("a", 1);
+let second = first.with_inserted("b", 2);
+
+assert_eq!(first.get(&"a"), Some(&1));
+assert_eq!(first.get(&"b"), None);
+assert_eq!(second.get(&"b"), Some(&2));
+```
+
+Updates copy only the path from the changed leaf to the root. All other pages
+are shared by `Arc`, so cloning a version is constant time and values do not
+need to implement `Clone`. Dropping an old version releases pages that no
+remaining version uses.
+
+`iter` traverses one version in ascending key order. `visit_range` starts at a
+key interval instead of scanning earlier entries. Deletion may leave partly
+filled pages; `compacted` constructs a densely packed version while continuing
+to share the stored values. `stats` reports entries, page counts, and height so
+a caller can decide when rebuilding is worthwhile.
+
+The tree is a logical in-memory data structure. Snapshot formats, WAL,
+copy-on-write files, locking, and durable root publication remain independent
+storage concerns.
+
+## Ordered-map representations
+
+Detailed invariants, implementation boundaries, and primary references are in
+[Ordered-map data structures](docs/ordered-map-structures.md). The
+[Japanese version](docs/ordered-map-structures.ja.md) is maintained alongside
+it.
+
+`FiniteOrderedMap<K, V>` is the common mathematical contract: a finite partial
+function from a totally ordered key set to a value set. All implementations
+return a new version for an update, preserve the input version, and enumerate
+the domain in ascending order.
+
+| Type | Representation | Intended experiment |
+| --- | --- | --- |
+| `PersistentRedBlackTree` | left-leaning red-black tree | deterministic one-entry-per-node baseline |
+| `PersistentPaCTree` | weight-balanced binary tree with blocked leaves | cheap path copying with fewer allocations |
+| `PersistentZipZipTree` | key-ranked zip-zip tree | compact randomized balancing and history-independent shape |
+| `PersistentBPlusTree` | multiway branches and sorted leaf pages | range traversal and page-oriented storage |
+| `PersistentBufferedTree` | ordered update buffer over a B+ tree | measure the effect of batching updates before adopting a full B-epsilon tree |
+| `PersistentPackedMemoryMap` | sorted gapped array with local segment redistribution | scan locality and the cost of making a PMA immutable |
+
+The packed map also provides `with_inserted_batch` and `without_batch`; each
+batch performs one final redistribution so the comparison includes the
+workload for which packed arrays are designed.
+
+The PaC-tree type implements the core blocked-leaf representation. It does not
+yet include compressed encodings or a parallel scheduler. The buffered tree is
+a two-level experiment and does not claim the multi-level I/O complexity of a
+full B-epsilon tree. The packed map is a persistent PMA baseline; it is not the
+batch-parallel CPMA algorithm. These boundaries are part of the public
+documentation so benchmark results cannot be mistaken for the corresponding
+papers' complete systems.
+
+Run the same deterministic workload against every representation with:
+
+```sh
+cargo run --release --example compare_ordered_maps
+```
+
+The example is a local comparison, not a stable performance test. Use a proper
+benchmark harness and representative key/value sizes before choosing a default.
+
 ## In memory
 
 ```rust
@@ -371,4 +447,4 @@ Run `cargo test --locked` from the repository root. GitHub Actions runs the suit
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/YoshiakiNishimura/persist-collections/blob/main/LICENSE)

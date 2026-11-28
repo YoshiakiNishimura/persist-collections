@@ -1,0 +1,43 @@
+use persist_collections::{
+    FiniteOrderedMap, PersistentBPlusTree, PersistentBufferedTree, PersistentPaCTree,
+    PersistentPackedMemoryMap, PersistentRedBlackTree, PersistentZipZipTree,
+};
+use std::collections::BTreeMap;
+
+fn check_laws<M>()
+where
+    M: FiniteOrderedMap<i32, i32>,
+{
+    let empty = M::empty();
+    let mut map = empty.clone();
+    let mut expected = BTreeMap::new();
+    for index in 0..2_000_i32 {
+        let key = (index * 173) % 1291;
+        map = map.with_inserted(key, index);
+        expected.insert(key, index);
+    }
+    let before_deletion = map.clone();
+    for key in (0..1291).step_by(7) {
+        map = map.without(&key);
+        expected.remove(&key);
+    }
+    assert!(empty.is_empty());
+    assert_eq!(map.len(), expected.len());
+    assert_eq!(
+        map.iter()
+            .map(|(key, value)| (*key, *value))
+            .collect::<Vec<_>>(),
+        expected.into_iter().collect::<Vec<_>>()
+    );
+    assert_eq!(before_deletion.get(&0), Some(&1291));
+}
+
+#[test]
+fn all_representations_obey_the_same_finite_map_laws() {
+    check_laws::<PersistentBPlusTree<i32, i32>>();
+    check_laws::<PersistentBufferedTree<i32, i32>>();
+    check_laws::<PersistentPaCTree<i32, i32>>();
+    check_laws::<PersistentPackedMemoryMap<i32, i32>>();
+    check_laws::<PersistentRedBlackTree<i32, i32>>();
+    check_laws::<PersistentZipZipTree<i32, i32>>();
+}

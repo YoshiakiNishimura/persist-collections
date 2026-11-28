@@ -9,6 +9,13 @@ use std::{
 };
 
 mod operations;
+mod ordered_map;
+mod persistent_bplus_tree;
+mod persistent_buffered_tree;
+mod persistent_pac_tree;
+mod persistent_packed_map;
+mod persistent_red_black_tree;
+mod persistent_zip_zip_tree;
 mod predicate;
 mod records;
 mod shape;
@@ -19,6 +26,15 @@ pub use operations::{
     RemoveAt, RemoveByKey, RemoveKey, RemovePosition, ReplaceAt, ReplacePosition, Selection,
     VecChange, apply, restrict,
 };
+pub use ordered_map::FiniteOrderedMap;
+pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};
+pub use persistent_buffered_tree::{BufferedTreeIter, BufferedTreeStats, PersistentBufferedTree};
+pub use persistent_pac_tree::{PaCTreeIter, PaCTreeStats, PersistentPaCTree};
+pub use persistent_packed_map::{
+    PackedMemoryMapIter, PackedMemoryMapStats, PersistentPackedMemoryMap,
+};
+pub use persistent_red_black_tree::{PersistentRedBlackTree, RedBlackTreeIter};
+pub use persistent_zip_zip_tree::{PersistentZipZipTree, ZipZipTreeIter, ZipZipTreeStats};
 pub use predicate::RecordPredicate;
 pub use records::{IdChange, IdRecord, IdRecords};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};

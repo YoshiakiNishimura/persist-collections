@@ -100,6 +100,77 @@ fn main() -> std::io::Result<()> {
 
 `Between(2..=4)` は、範囲にある既存の要素を元のアドレス付きで返します。`prepare_insert` がIDを決め、通常の追加とWAL再生は同じ `InsertAllocated` に確定したIDを渡します。既存の変更型はこれらの規則を呼び出し、従来のログ形式と互換です。
 
+## 永続B+木
+
+`PersistentBPlusTree<K, V>` は、全順序キー集合 `K` から任意の値集合
+`V` への有限部分関数を表します。ここでいう永続はデータ構造の性質で、
+更新前の版を残したまま新しい版を返すという意味です。ディスクへ保存済み
+という意味ではありません。
+
+```rust
+use persist_collections::PersistentBPlusTree;
+
+let empty = PersistentBPlusTree::new();
+let first = empty.with_inserted("a", 1);
+let second = first.with_inserted("b", 2);
+
+assert_eq!(first.get(&"a"), Some(&1));
+assert_eq!(first.get(&"b"), None);
+assert_eq!(second.get(&"b"), Some(&2));
+```
+
+更新時は、変更した葉からrootまでの経路だけを新しく作ります。そのほかの
+ページは `Arc` で版の間に共有するため、版の複製は定数時間で、値に
+`Clone` は必要ありません。古い版を破棄すると、どの版からも参照されない
+ページが解放されます。
+
+`iter` は一つの版をキーの昇順で列挙し、`visit_range` は指定範囲より前を
+走査せずに範囲をたどります。削除後に疎なページが残った場合、`compacted`
+は値を共有したまま密に詰めた版を作ります。`stats` で要素数、ページ数、
+高さを確認し、詰め直す時期を呼び出し側が決められます。
+
+この木は論理的なメモリ上のデータ構造です。スナップショット形式、WAL、
+ファイルのコピーオンライト、ロック、rootの永続的な公開は独立した保存上の
+関心事です。
+
+## 順序写像の実装候補
+
+各構造の不変条件、現在の実装範囲、論文との差、一次文献は
+[順序写像のデータ構造](docs/ordered-map-structures.ja.md) にまとめています。
+[英語版](docs/ordered-map-structures.md) も同時に管理します。
+
+`FiniteOrderedMap<K, V>` は、全順序キー集合から値集合への有限部分関数という
+共通の数学的契約です。どの実装も更新時に新しい版を返し、入力した版を残し、
+定義域をキーの昇順で列挙します。
+
+| 型 | 表現 | 比較する目的 |
+| --- | --- | --- |
+| `PersistentRedBlackTree` | 左傾赤黒木 | 決定的な1要素1ノード方式の基準 |
+| `PersistentPaCTree` | 葉をブロック化した重み平衡二分木 | 経路複製を保ちながら割り当てを減らす |
+| `PersistentZipZipTree` | キーから順位を決めるZip-zip木 | 小さな平衡情報と挿入順に依存しない形 |
+| `PersistentBPlusTree` | 多分木の内部節と整列した葉ページ | 範囲走査とページ保存 |
+| `PersistentBufferedTree` | B+木の前に置く順序付き更新バッファ | 完全なBε木へ進む前に一括反映の効果を測る |
+| `PersistentPackedMemoryMap` | 局所再配置する隙間付き整列配列 | 走査の局所性とPMAを不変化する費用を測る |
+
+Packed Memory Arrayには `with_inserted_batch` と `without_batch` もあり、
+一括処理の最後に一度だけ再配置します。これにより、隙間付き配列が本来対象とする
+一括処理も比較できます。
+
+PaC-tree型はブロック化した葉という中核を実装しており、圧縮符号化と並列実行器は
+まだ含みません。バッファ付き木は2層の比較実装で、完全なBε木の多段構造と
+I/O計算量を名乗りません。Packed Memory Arrayも永続版の比較対象であり、論文の
+並列CPMAそのものではありません。この境界を明記し、実測値を論文の完成形の性能と
+取り違えないようにしています。
+
+全実装へ同じ決定的な処理を行うには次を実行します。
+
+```sh
+cargo run --release --example compare_ordered_maps
+```
+
+これは手元で傾向を見るための比較です。既定実装を決める前には、実際のキー・値の
+大きさと処理比率を使った専用ベンチマークが必要です。
+
 ## CLIで追加・表示・削除する
 
 新しいファイルで、次のコマンドを順に実行します。
