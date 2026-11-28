@@ -18,14 +18,15 @@ mod persistent_red_black_tree;
 mod persistent_zip_zip_tree;
 mod predicate;
 mod records;
+mod root;
 mod shape;
 
 pub use operations::{
-    All, AppendPosition, ApplyRule, ArrayChange, Associate, AssociateBatch, AssociateKey,
-    AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey, InsertAt,
-    InsertPosition, MapChange, Matching, One, OrderedAddresses, PushBack, RemoveAt, RemoveBatch,
-    RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition, Selection,
-    VecChange, apply, restrict,
+    All, AppendPosition, ApplyChanges, ApplyRule, ArrayChange, Associate, AssociateBatch,
+    AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,
+    InsertAt, InsertPosition, MapChange, Matching, One, OrderedAddresses, PushBack, RemoveAt,
+    RemoveBatch, RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition,
+    Selection, VecChange, apply, restrict,
 };
 pub use ordered_map::FiniteOrderedMap;
 pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};
@@ -38,6 +39,9 @@ pub use persistent_red_black_tree::{PersistentRedBlackTree, RedBlackTreeIter};
 pub use persistent_zip_zip_tree::{PersistentZipZipTree, ZipZipTreeIter, ZipZipTreeStats};
 pub use predicate::RecordPredicate;
 pub use records::{IdChange, IdRecord, IdRecords};
+pub use root::{
+    RootAddress, RootCollection, RootEntry, begin, change, commit, current, new_root, rollback,
+};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};
 
 /// A standard collection paired with a storage backend.

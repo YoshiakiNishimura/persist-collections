@@ -97,6 +97,24 @@ pub fn apply<C: Collection>(collection: &mut C, rule: impl ApplyRule<C>) -> io::
     rule.apply_to(collection)
 }
 
+/// Apply several native changes to a cloned candidate and publish it only
+/// after every change succeeds.
+pub struct ApplyChanges<R>(pub Vec<R>);
+
+impl<C> ApplyRule<C> for ApplyChanges<C::Change>
+where
+    C: Clone + Collection,
+{
+    fn apply_to(self, collection: &mut C) -> io::Result<()> {
+        let mut candidate = collection.clone();
+        for change in self.0 {
+            apply(&mut candidate, change)?;
+        }
+        *collection = candidate;
+        Ok(())
+    }
+}
+
 /// Values can be replaced at an existing position, preserving all positions and length.
 pub trait ReplacePosition: Collection<Address = usize> {
     fn replace_position(&mut self, at: usize, value: Self::Item) -> io::Result<()>;

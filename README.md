@@ -138,6 +138,23 @@ The tree is a logical in-memory data structure. Snapshot formats, WAL,
 copy-on-write files, locking, and durable root publication remain independent
 storage concerns.
 
+## Root and candidate versions
+
+`RootCollection` is the logical collection reached from the physical root
+anchor. Transaction lifecycle functions are compositions of the same two
+collection operations rather than a separate mutation system:
+
+- `begin` uses `restrict` to clone current and `apply` to associate a candidate.
+- `change` uses `restrict`, applies the supplied rule to the candidate, and
+  associates the result back through `apply`.
+- `rollback` removes the candidate through `apply`.
+- `commit` uses one `apply` to replace current and remove the candidate.
+
+Each candidate records the root generation from which it started. A candidate
+cannot replace current after another candidate has committed. The physical
+two-slot root anchor only publishes the resulting `RootCollection`; it is not
+another logical collection operation.
+
 ## Ordered-map representations
 
 Detailed invariants, implementation boundaries, and primary references are in
