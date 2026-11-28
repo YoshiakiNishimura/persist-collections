@@ -87,9 +87,11 @@ mutable, batch-parallel CPMA algorithm.
 These in-memory types do not by themselves provide crash durability, atomic
 multi-map transactions, interprocess locking, page reclamation, checkpoints,
 or a WAL. `DurableBPlusTree` supplies append-only pages, writer locking, and
-two-slot root publication; `DurableRoot` connects candidate collections to that
-publication protocol. A data structure still represents only the logical value
-of one version, while the durable types decide how its root becomes durable.
+two-slot root publication. Its compaction operation bulk-builds the reachable
+tree in an alternate arena and reclaims the old arena only after both anchor
+slots publish the replacement. `DurableRoot` connects candidate collections to
+that protocol. A data structure still represents only the logical value of one
+version, while the durable types decide how its root becomes durable.
 
 ## Comparison and validation
 

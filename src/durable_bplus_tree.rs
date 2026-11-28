@@ -8,7 +8,7 @@ use std::{
 };
 
 const ANCHOR_MAGIC: &[u8; 8] = b"PCRANCH1";
-const ANCHOR_VERSION: u32 = 1;
+const ANCHOR_VERSION: u32 = 2;
 const ANCHOR_SLOT_BYTES: usize = 64;
 const ANCHOR_BYTES: usize = ANCHOR_SLOT_BYTES * 2;
 const FANOUT: usize = 16;
@@ -16,7 +16,7 @@ const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
 
 const ANCHOR: &str = "anchor";
 const LOCK: &str = "anchor.lock";
-const PAGES: &str = "pages";
+const PAGES_PREFIX: &str = "pages";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Link<K> {
@@ -38,6 +38,7 @@ struct Manifest<K> {
 
 #[derive(Clone, Copy)]
 struct Anchor {
+    arena: u32,
     schema: u64,
     generation: u64,
     end: u64,
@@ -46,10 +47,21 @@ struct Anchor {
 }
 
 struct State<K> {
+    arena: u32,
     generation: u64,
     end: u64,
     root: Option<Link<K>>,
     len: u64,
+}
+
+/// Result of copying the live tree into a dense page arena.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompactionStats {
+    pub generation: u64,
+    pub entries: u64,
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+    pub reclaimed_bytes: u64,
 }
 
 /// An append-only, copy-on-write B+ tree published through two fixed root slots.
@@ -103,7 +115,7 @@ where
 
     /// Read one value from the version named by the observed anchor.
     pub fn get(&self, key: &K) -> io::Result<Option<V>> {
-        let mut pages = PageReader::<F>::open(&self.directory, self.state.end)?;
+        let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
         tree_get(&mut pages, self.state.root.clone(), key)
     }
 
@@ -112,7 +124,7 @@ where
         if first > last || self.state.root.is_none() {
             return Ok(Vec::new());
         }
-        let mut pages = PageReader::<F>::open(&self.directory, self.state.end)?;
+        let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
         let mut rows = Vec::new();
         tree_visit(
             &mut pages,
@@ -151,13 +163,14 @@ where
         }
         ensure_anchor(&self.directory)?;
 
-        let pages_existed = self.directory.join(PAGES).try_exists()?;
+        let pages_path = page_path(&self.directory, durable.arena);
+        let pages_existed = pages_path.try_exists()?;
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.directory.join(PAGES))?;
+            .open(pages_path)?;
         file.set_len(durable.end)?;
         let mut pages = PageWriter::<F> {
             file,
@@ -201,6 +214,7 @@ where
             .checked_add(1)
             .ok_or_else(|| invalid("root generation overflow"))?;
         let anchor = Anchor {
+            arena: durable.arena,
             schema: self.schema,
             generation,
             end: pages.tail,
@@ -209,12 +223,124 @@ where
         };
         publish_anchor(&self.directory, anchor)?;
         self.state = State {
+            arena: durable.arena,
             generation,
             end: pages.tail,
             root,
             len,
         };
         Ok(generation)
+    }
+
+    /// Copy only reachable entries into the inactive page arena and atomically
+    /// make both anchor slots refer to the compacted tree.
+    ///
+    /// Two successive anchor generations are published after the new arena is
+    /// synced. The old arena is removed only after either anchor slot can
+    /// recover the compacted version.
+    pub fn compact(&mut self, expected_generation: u64) -> io::Result<CompactionStats> {
+        let lock = open_lock(&self.directory)?;
+        lock.lock()?;
+        let durable = read_state::<K, V, F>(&self.directory, self.schema)?;
+        if durable.generation != expected_generation {
+            self.state = durable;
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "root generation changed before compaction",
+            ));
+        }
+        if durable.generation > u64::MAX - 2 {
+            return Err(invalid("root generation cannot advance through compaction"));
+        }
+        ensure_anchor(&self.directory)?;
+
+        let bytes_before = arena_bytes(&self.directory, 0)?
+            .checked_add(arena_bytes(&self.directory, 1)?)
+            .ok_or_else(|| invalid("page arena size overflow"))?;
+
+        let mut entries: Vec<(K, V)> = Vec::with_capacity(
+            usize::try_from(durable.len)
+                .map_err(|_| invalid("collection is too large for this process"))?,
+        );
+        if let Some(root) = durable.root.clone() {
+            let mut reader = PageReader::<F>::open(&self.directory, durable.arena, durable.end)?;
+            tree_collect(&mut reader, root, &mut entries)?;
+        }
+        if entries.len() as u64 != durable.len {
+            return Err(invalid(
+                "root manifest length does not match reachable entries",
+            ));
+        }
+
+        let target_arena = 1 - durable.arena;
+        let target_path = page_path(&self.directory, target_arena);
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&target_path)?;
+        let mut pages = PageWriter::<F> {
+            file,
+            committed_end: 0,
+            tail: 0,
+            format: PhantomData,
+        };
+        let root = build_dense_tree(&mut pages, entries)?;
+        let (manifest, manifest_len) = pages.write_record(&Manifest {
+            root: root.clone(),
+            len: durable.len,
+        })?;
+        pages.file.sync_all()?;
+        sync_directory(&self.directory)?;
+
+        let first_generation = durable.generation + 1;
+        let first_anchor = Anchor {
+            arena: target_arena,
+            schema: self.schema,
+            generation: first_generation,
+            end: pages.tail,
+            manifest,
+            manifest_len,
+        };
+        publish_anchor(&self.directory, first_anchor)?;
+        let generation = first_generation + 1;
+        publish_anchor(
+            &self.directory,
+            Anchor {
+                generation,
+                ..first_anchor
+            },
+        )?;
+
+        let bytes_after = pages.tail;
+        self.state = State {
+            arena: target_arena,
+            generation,
+            end: pages.tail,
+            root,
+            len: durable.len,
+        };
+        let old_path = page_path(&self.directory, durable.arena);
+        match fs::remove_file(&old_path) {
+            Ok(()) => sync_directory(&self.directory)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!(
+                        "compaction was published, but the old page arena could not be removed: {error}"
+                    ),
+                ));
+            }
+        }
+        Ok(CompactionStats {
+            generation,
+            entries: durable.len,
+            bytes_before,
+            bytes_after,
+            reclaimed_bytes: bytes_before.saturating_sub(bytes_after),
+        })
     }
 }
 
@@ -264,6 +390,11 @@ where
 
     pub fn refresh(&mut self) -> io::Result<()> {
         self.tree.refresh()
+    }
+
+    /// Rebuild the durable ROOT and its candidates into dense pages.
+    pub fn compact(&mut self) -> io::Result<CompactionStats> {
+        self.tree.compact(self.tree.generation())
     }
 
     pub fn current(&self) -> io::Result<C> {
@@ -399,11 +530,11 @@ struct PageReader<F> {
 }
 
 impl<F: SnapshotFormat> PageReader<F> {
-    fn open(directory: &Path, end: u64) -> io::Result<Self> {
+    fn open(directory: &Path, arena: u32, end: u64) -> io::Result<Self> {
         if end == 0 {
             return Err(invalid("empty store has no page file"));
         }
-        let file = File::open(directory.join(PAGES))?;
+        let file = File::open(page_path(directory, arena))?;
         if file.metadata()?.len() < end {
             return Err(invalid("page file is shorter than the published root"));
         }
@@ -571,6 +702,63 @@ where
         }
     }
     Ok(())
+}
+
+fn tree_collect<K, V, F>(
+    pages: &mut PageReader<F>,
+    link: Link<K>,
+    entries: &mut Vec<(K, V)>,
+) -> io::Result<()>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
+    match pages.read_page(&link)? {
+        Page::Leaf(rows) => entries.extend(rows),
+        Page::Branch(children) => {
+            for child in children {
+                tree_collect(pages, child, entries)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn build_dense_tree<K, V, F>(
+    pages: &mut PageWriter<F>,
+    entries: Vec<(K, V)>,
+) -> io::Result<Option<Link<K>>>
+where
+    K: Clone + Serialize,
+    V: Serialize,
+    F: SnapshotFormat,
+{
+    let mut entries = entries.into_iter();
+    let mut level = Vec::new();
+    loop {
+        let rows = entries.by_ref().take(FANOUT).collect::<Vec<_>>();
+        if rows.is_empty() {
+            break;
+        }
+        level.push(write_leaf(pages, rows)?);
+    }
+    if level.is_empty() {
+        return Ok(None);
+    }
+    while level.len() > 1 {
+        let mut children = level.into_iter();
+        let mut parents = Vec::new();
+        loop {
+            let group = children.by_ref().take(FANOUT).collect::<Vec<_>>();
+            if group.is_empty() {
+                break;
+            }
+            parents.push(write_branch::<K, V, F>(pages, group)?);
+        }
+        level = parents;
+    }
+    Ok(level.pop())
 }
 
 fn tree_insert<K, V, F>(
@@ -754,7 +942,7 @@ where
             }
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            if directory.join(PAGES).try_exists()? {
+            if page_path(directory, 0).try_exists()? || page_path(directory, 1).try_exists()? {
                 return Err(invalid("page file exists without a root anchor"));
             }
             return Ok(empty_state());
@@ -773,14 +961,29 @@ where
             anchors.push(anchor);
         }
     }
-    let Some(anchor) = anchors.into_iter().max_by_key(|anchor| anchor.generation) else {
+    if anchors.is_empty() {
         if nonzero {
             return Err(invalid("both root anchor slots are invalid"));
         }
         return Ok(empty_state());
-    };
+    }
+    anchors.sort_unstable_by_key(|anchor| std::cmp::Reverse(anchor.generation));
+    for anchor in anchors {
+        if let Ok(state) = load_anchor_state::<K, V, F>(directory, anchor) {
+            return Ok(state);
+        }
+    }
+    Err(invalid("no root anchor points to a readable page arena"))
+}
 
+fn load_anchor_state<K, V, F>(directory: &Path, anchor: Anchor) -> io::Result<State<K>>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
     if anchor.generation == 0
+        || anchor.arena > 1
         || u64::from(anchor.manifest_len) > MAX_RECORD_BYTES as u64
         || anchor
             .manifest
@@ -789,7 +992,7 @@ where
     {
         return Err(invalid("invalid root anchor fields"));
     }
-    let mut pages = PageReader::<F>::open(directory, anchor.end)?;
+    let mut pages = PageReader::<F>::open(directory, anchor.arena, anchor.end)?;
     let (length, payload) = read_record_bytes(&mut pages.file, anchor.manifest, anchor.end)?;
     if length != anchor.manifest_len {
         return Err(invalid("root manifest length does not match the anchor"));
@@ -808,6 +1011,7 @@ where
         return Err(invalid("empty root has a nonzero length"));
     }
     Ok(State {
+        arena: anchor.arena,
         generation: anchor.generation,
         end: anchor.end,
         root: manifest.root,
@@ -817,6 +1021,7 @@ where
 
 fn empty_state<K>() -> State<K> {
     State {
+        arena: 0,
         generation: 0,
         end: 0,
         root: None,
@@ -884,6 +1089,7 @@ fn encode_anchor(anchor: Anchor) -> [u8; ANCHOR_SLOT_BYTES] {
     let mut bytes = [0; ANCHOR_SLOT_BYTES];
     bytes[0..8].copy_from_slice(ANCHOR_MAGIC);
     bytes[8..12].copy_from_slice(&ANCHOR_VERSION.to_le_bytes());
+    bytes[12..16].copy_from_slice(&anchor.arena.to_le_bytes());
     bytes[16..24].copy_from_slice(&anchor.schema.to_le_bytes());
     bytes[24..32].copy_from_slice(&anchor.generation.to_le_bytes());
     bytes[32..40].copy_from_slice(&anchor.end.to_le_bytes());
@@ -905,6 +1111,7 @@ fn decode_anchor(bytes: &[u8]) -> io::Result<Option<Anchor>> {
         return Ok(None);
     }
     Ok(Some(Anchor {
+        arena: read_u32(&bytes[12..16]),
         schema: read_u64(&bytes[16..24]),
         generation: read_u64(&bytes[24..32]),
         end: read_u64(&bytes[32..40]),
@@ -939,6 +1146,18 @@ fn open_lock(directory: &Path) -> io::Result<File> {
         .create(true)
         .truncate(false)
         .open(directory.join(LOCK))
+}
+
+fn page_path(directory: &Path, arena: u32) -> PathBuf {
+    directory.join(format!("{PAGES_PREFIX}.{arena}"))
+}
+
+fn arena_bytes(directory: &Path, arena: u32) -> io::Result<u64> {
+    match fs::metadata(page_path(directory, arena)) {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(unix)]
@@ -1046,7 +1265,7 @@ mod tests {
         let committed_end = tree.state.end;
         let mut pages = OpenOptions::new()
             .append(true)
-            .open(directory.path().join(PAGES))?;
+            .open(page_path(directory.path(), tree.state.arena))?;
         pages.write_all(b"unpublished tail")?;
         pages.sync_all()?;
         drop(pages);
@@ -1113,6 +1332,67 @@ mod tests {
         for key in 0..307 {
             assert_eq!(tree.get(&key)?, expected.get(&key).cloned());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn compaction_rebuilds_only_live_pages_and_keeps_two_recovery_roots() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut tree = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 14)?;
+        for key in 0..160_u64 {
+            let generation = tree.generation();
+            tree.publish(
+                generation,
+                [MapChange::Associate {
+                    key,
+                    value: format!("initial-{key}"),
+                }],
+            )?;
+        }
+        for step in 0..240_u64 {
+            let key = step % 80;
+            let generation = tree.generation();
+            tree.publish(
+                generation,
+                [MapChange::Associate {
+                    key,
+                    value: format!("replacement-{step}"),
+                }],
+            )?;
+        }
+        for key in (80..160_u64).step_by(2) {
+            let generation = tree.generation();
+            tree.publish(generation, [MapChange::Remove { key }])?;
+        }
+        let old_arena = tree.state.arena;
+        let expected = tree.range(&0, &u64::MAX)?;
+        let bytes_before = fs::metadata(page_path(directory.path(), old_arena))?.len();
+
+        let generation = tree.generation();
+        let stats = tree.compact(generation)?;
+        assert_eq!(stats.generation, generation + 2);
+        assert_eq!(stats.entries, expected.len() as u64);
+        assert_eq!(stats.bytes_before, bytes_before);
+        assert!(stats.bytes_after < stats.bytes_before);
+        assert_eq!(
+            stats.reclaimed_bytes,
+            stats.bytes_before - stats.bytes_after
+        );
+        assert!(!page_path(directory.path(), old_arena).try_exists()?);
+        assert_eq!(tree.range(&0, &u64::MAX)?, expected);
+
+        let newest_slot = (tree.generation() % 2) * ANCHOR_SLOT_BYTES as u64;
+        let mut anchor = OpenOptions::new()
+            .write(true)
+            .open(directory.path().join(ANCHOR))?;
+        anchor.seek(SeekFrom::Start(newest_slot))?;
+        anchor.write_all(b"broken!!")?;
+        anchor.sync_all()?;
+        drop(anchor);
+
+        let recovered = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 14)?;
+        assert_eq!(recovered.generation(), stats.generation - 1);
+        assert_eq!(recovered.range(&0, &u64::MAX)?, expected);
         Ok(())
     }
 

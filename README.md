@@ -157,10 +157,11 @@ another logical collection operation.
 
 ### Durable publication
 
-`DurableBPlusTree<K, V, F>` connects that model to an append-only page file.
+`DurableBPlusTree<K, V, F>` connects that model to two alternating append-only
+page arenas.
 The fixed 128-byte anchor contains two independently checksummed 64-byte slots.
 Each slot records a caller-defined schema identifier, physical generation,
-committed page-file end, and root-manifest location. A publication:
+active arena, committed page-file end, and root-manifest location. A publication:
 
 1. locks the store and compares the expected physical generation,
 2. truncates any unpublished tail left by an interrupted writer,
@@ -175,6 +176,14 @@ and candidate collections as rows of that tree and supplies durable
 the candidate with one physical publication. The schema identifier is part of
 the application's on-disk format and must change when its encoded key or value
 contract changes.
+
+`compact(expected_generation)` traverses only pages reachable from the current
+root, bulk-builds densely packed leaves and branches in the inactive arena, and
+syncs that arena. It then publishes the compacted root to both anchor slots in
+sequence. Only after both slots can recover the new arena does it remove the old
+one. The returned `CompactionStats` reports entry count, physical generation,
+and bytes before, after, and reclaimed. `DurableRoot::compact` applies the same
+procedure to the current collection and every retained candidate.
 
 ## Ordered-map representations
 

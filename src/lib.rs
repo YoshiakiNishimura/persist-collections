@@ -22,7 +22,7 @@ mod records;
 mod root;
 mod shape;
 
-pub use durable_bplus_tree::{DurableBPlusTree, DurableRoot};
+pub use durable_bplus_tree::{CompactionStats, DurableBPlusTree, DurableRoot};
 pub use operations::{
     All, AppendPosition, ApplyChanges, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,
