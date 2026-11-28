@@ -1,0 +1,1144 @@
+use crate::{ApplyRule, Collection, MapChange, RootAddress, RootEntry, SnapshotFormat, apply};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
+    marker::PhantomData,
+    path::{Path, PathBuf},
+};
+
+const ANCHOR_MAGIC: &[u8; 8] = b"PCRANCH1";
+const ANCHOR_VERSION: u32 = 1;
+const ANCHOR_SLOT_BYTES: usize = 64;
+const ANCHOR_BYTES: usize = ANCHOR_SLOT_BYTES * 2;
+const FANOUT: usize = 16;
+const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
+
+const ANCHOR: &str = "anchor";
+const LOCK: &str = "anchor.lock";
+const PAGES: &str = "pages";
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Link<K> {
+    first: K,
+    address: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+enum Page<K, V> {
+    Leaf(Vec<(K, V)>),
+    Branch(Vec<Link<K>>),
+}
+
+#[derive(Deserialize, Serialize)]
+struct Manifest<K> {
+    root: Option<Link<K>>,
+    len: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Anchor {
+    schema: u64,
+    generation: u64,
+    end: u64,
+    manifest: u64,
+    manifest_len: u32,
+}
+
+struct State<K> {
+    generation: u64,
+    end: u64,
+    root: Option<Link<K>>,
+    len: u64,
+}
+
+/// An append-only, copy-on-write B+ tree published through two fixed root slots.
+///
+/// `schema` identifies the key/value encoding chosen by the caller. Opening a
+/// directory with another schema is rejected before any page is decoded.
+pub struct DurableBPlusTree<K, V, F> {
+    directory: PathBuf,
+    schema: u64,
+    state: State<K>,
+    format: PhantomData<fn() -> (V, F)>,
+}
+
+impl<K, V, F> DurableBPlusTree<K, V, F>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    /// Open an existing store or an empty directory.
+    pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
+        let directory = directory.as_ref().to_path_buf();
+        fs::create_dir_all(&directory)?;
+        let state = read_state::<K, V, F>(&directory, schema)?;
+        Ok(Self {
+            directory,
+            schema,
+            state,
+            format: PhantomData,
+        })
+    }
+
+    /// Generation currently observed by this handle.
+    pub const fn generation(&self) -> u64 {
+        self.state.generation
+    }
+
+    pub const fn len(&self) -> u64 {
+        self.state.len
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.state.len == 0
+    }
+
+    /// Re-read the newest valid anchor slot and its manifest.
+    pub fn refresh(&mut self) -> io::Result<()> {
+        self.state = read_state::<K, V, F>(&self.directory, self.schema)?;
+        Ok(())
+    }
+
+    /// Read one value from the version named by the observed anchor.
+    pub fn get(&self, key: &K) -> io::Result<Option<V>> {
+        let mut pages = PageReader::<F>::open(&self.directory, self.state.end)?;
+        tree_get(&mut pages, self.state.root.clone(), key)
+    }
+
+    /// Read an inclusive key interval in ascending order.
+    pub fn range(&self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        if first > last || self.state.root.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut pages = PageReader::<F>::open(&self.directory, self.state.end)?;
+        let mut rows = Vec::new();
+        tree_visit(
+            &mut pages,
+            self.state.root.clone().expect("checked above"),
+            first,
+            last,
+            &mut rows,
+        )?;
+        Ok(rows)
+    }
+
+    /// Apply a group of map changes and publish them with one anchor update.
+    ///
+    /// Publication succeeds only when the durable generation still equals
+    /// `expected_generation`. New pages are synced before the inactive anchor
+    /// slot is replaced and synced.
+    pub fn publish(
+        &mut self,
+        expected_generation: u64,
+        changes: impl IntoIterator<Item = MapChange<K, V>>,
+    ) -> io::Result<u64> {
+        let changes = changes.into_iter().collect::<Vec<_>>();
+        if changes.is_empty() {
+            return Ok(self.state.generation);
+        }
+
+        let lock = open_lock(&self.directory)?;
+        lock.lock()?;
+        let durable = read_state::<K, V, F>(&self.directory, self.schema)?;
+        if durable.generation != expected_generation {
+            self.state = durable;
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "root generation changed before publication",
+            ));
+        }
+        ensure_anchor(&self.directory)?;
+
+        let pages_existed = self.directory.join(PAGES).try_exists()?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.directory.join(PAGES))?;
+        file.set_len(durable.end)?;
+        let mut pages = PageWriter::<F> {
+            file,
+            committed_end: durable.end,
+            tail: durable.end,
+            format: PhantomData,
+        };
+        let mut root = durable.root;
+        let mut len = durable.len;
+        for change in changes {
+            match change {
+                MapChange::Associate { key, value } => {
+                    let insertion = tree_insert(&mut pages, root, key, value)?;
+                    root = Some(insertion.root);
+                    len = len
+                        .checked_add(u64::from(insertion.added))
+                        .ok_or_else(|| invalid("collection length overflow"))?;
+                }
+                MapChange::Remove { key } => {
+                    let deletion = tree_delete::<K, V, F>(&mut pages, root, &key)?;
+                    root = deletion.root;
+                    len = len
+                        .checked_sub(u64::from(deletion.removed))
+                        .ok_or_else(|| invalid("collection length underflow"))?;
+                }
+            }
+        }
+
+        let manifest = Manifest {
+            root: root.clone(),
+            len,
+        };
+        let (manifest_address, manifest_len) = pages.write_record(&manifest)?;
+        pages.file.sync_all()?;
+        if !pages_existed {
+            sync_directory(&self.directory)?;
+        }
+
+        let generation = durable
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| invalid("root generation overflow"))?;
+        let anchor = Anchor {
+            schema: self.schema,
+            generation,
+            end: pages.tail,
+            manifest: manifest_address,
+            manifest_len,
+        };
+        publish_anchor(&self.directory, anchor)?;
+        self.state = State {
+            generation,
+            end: pages.tail,
+            root,
+            len,
+        };
+        Ok(generation)
+    }
+}
+
+/// A durable logical ROOT whose current value and candidates are B+ tree rows.
+pub struct DurableRoot<T, C, F> {
+    tree: DurableBPlusTree<RootAddress<T>, RootEntry<C>, F>,
+}
+
+impl<T, C, F> DurableRoot<T, C, F>
+where
+    T: Clone + Ord + DeserializeOwned + Serialize,
+    C: Clone + DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    /// Create the initial current collection in an empty durable store.
+    pub fn create(directory: impl AsRef<Path>, schema: u64, collection: C) -> io::Result<Self> {
+        let mut root = Self::open(directory, schema)?;
+        if !root.tree.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "durable root already exists",
+            ));
+        }
+        root.tree.publish(
+            root.tree.generation(),
+            [MapChange::Associate {
+                key: RootAddress::Current,
+                value: RootEntry::Current {
+                    generation: 0,
+                    collection,
+                },
+            }],
+        )?;
+        Ok(root)
+    }
+
+    /// Open a durable root. Use [`Self::create`] for a new store.
+    pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
+        Ok(Self {
+            tree: DurableBPlusTree::open(directory, schema)?,
+        })
+    }
+
+    pub const fn physical_generation(&self) -> u64 {
+        self.tree.generation()
+    }
+
+    pub fn refresh(&mut self) -> io::Result<()> {
+        self.tree.refresh()
+    }
+
+    pub fn current(&self) -> io::Result<C> {
+        match self.tree.get(&RootAddress::Current)? {
+            Some(RootEntry::Current { collection, .. }) => Ok(collection),
+            Some(RootEntry::Transaction { .. }) => {
+                Err(invalid("current address has a transaction value"))
+            }
+            None => Err(invalid("current address is missing")),
+        }
+    }
+
+    pub fn begin(&mut self, transaction: T) -> io::Result<()> {
+        let address = RootAddress::Transaction(transaction);
+        if self.tree.get(&address)?.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "transaction already exists",
+            ));
+        }
+        let (base_generation, candidate) = match self.tree.get(&RootAddress::Current)? {
+            Some(RootEntry::Current {
+                generation,
+                collection,
+            }) => (generation, collection),
+            Some(RootEntry::Transaction { .. }) => {
+                return Err(invalid("current address has a transaction value"));
+            }
+            None => return Err(invalid("current address is missing")),
+        };
+        self.tree.publish(
+            self.tree.generation(),
+            [MapChange::Associate {
+                key: address,
+                value: RootEntry::Transaction {
+                    base_generation,
+                    candidate,
+                },
+            }],
+        )?;
+        Ok(())
+    }
+
+    pub fn change<R>(&mut self, transaction: T, rule: R) -> io::Result<()>
+    where
+        C: Collection,
+        R: ApplyRule<C>,
+    {
+        let address = RootAddress::Transaction(transaction);
+        let (base_generation, mut candidate) = match self.tree.get(&address)? {
+            Some(RootEntry::Transaction {
+                base_generation,
+                candidate,
+            }) => (base_generation, candidate),
+            Some(RootEntry::Current { .. }) => {
+                return Err(invalid("transaction address has a current value"));
+            }
+            None => return Err(transaction_missing()),
+        };
+        apply(&mut candidate, rule)?;
+        self.tree.publish(
+            self.tree.generation(),
+            [MapChange::Associate {
+                key: address,
+                value: RootEntry::Transaction {
+                    base_generation,
+                    candidate,
+                },
+            }],
+        )?;
+        Ok(())
+    }
+
+    pub fn rollback(&mut self, transaction: T) -> io::Result<()> {
+        let address = RootAddress::Transaction(transaction);
+        if self.tree.get(&address)?.is_none() {
+            return Err(transaction_missing());
+        }
+        self.tree
+            .publish(self.tree.generation(), [MapChange::Remove { key: address }])?;
+        Ok(())
+    }
+
+    pub fn commit(&mut self, transaction: T) -> io::Result<()> {
+        let address = RootAddress::Transaction(transaction);
+        let (base_generation, candidate) = match self.tree.get(&address)? {
+            Some(RootEntry::Transaction {
+                base_generation,
+                candidate,
+            }) => (base_generation, candidate),
+            Some(RootEntry::Current { .. }) => {
+                return Err(invalid("transaction address has a current value"));
+            }
+            None => return Err(transaction_missing()),
+        };
+        let current_generation = match self.tree.get(&RootAddress::Current)? {
+            Some(RootEntry::Current { generation, .. }) => generation,
+            Some(RootEntry::Transaction { .. }) => {
+                return Err(invalid("current address has a transaction value"));
+            }
+            None => return Err(invalid("current address is missing")),
+        };
+        if base_generation != current_generation {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "transaction is based on an older root generation",
+            ));
+        }
+        let generation = current_generation
+            .checked_add(1)
+            .ok_or_else(|| invalid("logical root generation overflow"))?;
+        self.tree.publish(
+            self.tree.generation(),
+            [
+                MapChange::Associate {
+                    key: RootAddress::Current,
+                    value: RootEntry::Current {
+                        generation,
+                        collection: candidate,
+                    },
+                },
+                MapChange::Remove { key: address },
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+struct PageReader<F> {
+    file: File,
+    end: u64,
+    format: PhantomData<fn() -> F>,
+}
+
+impl<F: SnapshotFormat> PageReader<F> {
+    fn open(directory: &Path, end: u64) -> io::Result<Self> {
+        if end == 0 {
+            return Err(invalid("empty store has no page file"));
+        }
+        let file = File::open(directory.join(PAGES))?;
+        if file.metadata()?.len() < end {
+            return Err(invalid("page file is shorter than the published root"));
+        }
+        Ok(Self {
+            file,
+            end,
+            format: PhantomData,
+        })
+    }
+
+    fn read_page<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        &mut self,
+        link: &Link<K>,
+    ) -> io::Result<Page<K, V>> {
+        let page = self.read_record(link.address)?;
+        let valid = match &page {
+            Page::Leaf(rows) => {
+                !rows.is_empty()
+                    && rows.len() <= FANOUT
+                    && rows.first().is_some_and(|row| row.0 == link.first)
+                    && rows.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            }
+            Page::Branch(children) => {
+                !children.is_empty()
+                    && children.len() <= FANOUT
+                    && children
+                        .first()
+                        .is_some_and(|child| child.first == link.first)
+                    && children
+                        .windows(2)
+                        .all(|pair| pair[0].first < pair[1].first)
+                    && children.iter().all(|child| child.address < link.address)
+            }
+        };
+        if !valid {
+            return Err(invalid("invalid B+ tree page"));
+        }
+        Ok(page)
+    }
+
+    fn read_record<T: DeserializeOwned>(&mut self, address: u64) -> io::Result<T> {
+        let (length, payload) = read_record_bytes(&mut self.file, address, self.end)?;
+        if length != payload.len() as u32 {
+            return Err(invalid("invalid record length"));
+        }
+        F::decode(payload.as_slice())
+    }
+}
+
+struct PageWriter<F> {
+    file: File,
+    committed_end: u64,
+    tail: u64,
+    format: PhantomData<fn() -> F>,
+}
+
+impl<F: SnapshotFormat> PageWriter<F> {
+    fn reader(&self) -> io::Result<PageReader<F>> {
+        Ok(PageReader {
+            file: self.file.try_clone()?,
+            end: self.committed_end.max(self.tail),
+            format: PhantomData,
+        })
+    }
+
+    fn read_page<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        &self,
+        link: &Link<K>,
+    ) -> io::Result<Page<K, V>> {
+        self.reader()?.read_page(link)
+    }
+
+    fn write_page<K: Serialize, V: Serialize>(&mut self, page: &Page<K, V>) -> io::Result<u64> {
+        self.write_record(page).map(|record| record.0)
+    }
+
+    fn write_record<T: Serialize + ?Sized>(&mut self, value: &T) -> io::Result<(u64, u32)> {
+        let mut payload = Vec::new();
+        F::encode(&mut payload, value)?;
+        if payload.is_empty() || payload.len() > MAX_RECORD_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "encoded B+ tree record is empty or exceeds 16 MiB",
+            ));
+        }
+        let length = u32::try_from(payload.len())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "record is too large"))?;
+        let address = self.tail;
+        self.file.seek(SeekFrom::Start(address))?;
+        self.file.write_all(&length.to_le_bytes())?;
+        self.file.write_all(&payload)?;
+        self.tail = self
+            .tail
+            .checked_add(4 + u64::from(length))
+            .ok_or_else(|| invalid("page file offset overflow"))?;
+        Ok((address, length))
+    }
+}
+
+struct Insertion<K> {
+    root: Link<K>,
+    added: bool,
+}
+
+struct Deletion<K> {
+    root: Option<Link<K>>,
+    removed: bool,
+}
+
+fn tree_get<K, V, F>(
+    pages: &mut PageReader<F>,
+    mut link: Option<Link<K>>,
+    key: &K,
+) -> io::Result<Option<V>>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
+    let Some(mut current) = link.take() else {
+        return Ok(None);
+    };
+    if key < &current.first {
+        return Ok(None);
+    }
+    loop {
+        match pages.read_page(&current)? {
+            Page::Leaf(mut rows) => {
+                return Ok(rows
+                    .binary_search_by(|row| row.0.cmp(key))
+                    .ok()
+                    .map(|position| rows.swap_remove(position).1));
+            }
+            Page::Branch(children) => current = children[child_index(&children, key)].clone(),
+        }
+    }
+}
+
+fn tree_visit<K, V, F>(
+    pages: &mut PageReader<F>,
+    link: Link<K>,
+    first: &K,
+    last: &K,
+    rows: &mut Vec<(K, V)>,
+) -> io::Result<()>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
+    match pages.read_page(&link)? {
+        Page::Leaf(entries) => rows.extend(
+            entries
+                .into_iter()
+                .filter(|entry| &entry.0 >= first && &entry.0 <= last),
+        ),
+        Page::Branch(children) => {
+            let start = child_index(&children, first);
+            for child in children.into_iter().skip(start) {
+                if &child.first > last {
+                    break;
+                }
+                tree_visit(pages, child, first, last, rows)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn tree_insert<K, V, F>(
+    pages: &mut PageWriter<F>,
+    root: Option<Link<K>>,
+    key: K,
+    value: V,
+) -> io::Result<Insertion<K>>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    let Some(root) = root else {
+        let page = Page::Leaf(vec![(key.clone(), value)]);
+        return Ok(Insertion {
+            root: Link {
+                first: key,
+                address: pages.write_page(&page)?,
+            },
+            added: true,
+        });
+    };
+    let (left, right, added) = insert_at(pages, root, key, value)?;
+    let root = if let Some(right) = right {
+        write_branch::<K, V, F>(pages, vec![left, right])?
+    } else {
+        left
+    };
+    Ok(Insertion { root, added })
+}
+
+fn insert_at<K, V, F>(
+    pages: &mut PageWriter<F>,
+    link: Link<K>,
+    key: K,
+    value: V,
+) -> io::Result<(Link<K>, Option<Link<K>>, bool)>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    match pages.read_page(&link)? {
+        Page::Leaf(mut rows) => {
+            let added = match rows.binary_search_by(|row| row.0.cmp(&key)) {
+                Ok(position) => {
+                    rows[position].1 = value;
+                    false
+                }
+                Err(position) => {
+                    rows.insert(position, (key, value));
+                    true
+                }
+            };
+            let right = (rows.len() > FANOUT).then(|| rows.split_off(rows.len() / 2));
+            let left = write_leaf(pages, rows)?;
+            let right = right.map(|rows| write_leaf(pages, rows)).transpose()?;
+            Ok((left, right, added))
+        }
+        Page::Branch(mut children) => {
+            let slot = child_index(&children, &key);
+            let (left, right, added) = insert_at(pages, children[slot].clone(), key, value)?;
+            children[slot] = left;
+            if let Some(right) = right {
+                children.insert(slot + 1, right);
+            }
+            let right = (children.len() > FANOUT).then(|| children.split_off(children.len() / 2));
+            let left = write_branch::<K, V, F>(pages, children)?;
+            let right = right
+                .map(|children| write_branch::<K, V, F>(pages, children))
+                .transpose()?;
+            Ok((left, right, added))
+        }
+    }
+}
+
+fn tree_delete<K, V, F>(
+    pages: &mut PageWriter<F>,
+    root: Option<Link<K>>,
+    key: &K,
+) -> io::Result<Deletion<K>>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    let Some(root) = root else {
+        return Ok(Deletion {
+            root: None,
+            removed: false,
+        });
+    };
+    let (root, removed) = delete_at::<K, V, F>(pages, root, key, true)?;
+    Ok(Deletion { root, removed })
+}
+
+fn delete_at<K, V, F>(
+    pages: &mut PageWriter<F>,
+    link: Link<K>,
+    key: &K,
+    is_root: bool,
+) -> io::Result<(Option<Link<K>>, bool)>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    match pages.read_page::<K, V>(&link)? {
+        Page::Leaf(mut rows) => {
+            let Ok(position) = rows.binary_search_by(|row| row.0.cmp(key)) else {
+                return Ok((Some(link), false));
+            };
+            rows.remove(position);
+            if rows.is_empty() {
+                Ok((None, true))
+            } else {
+                Ok((Some(write_leaf(pages, rows)?), true))
+            }
+        }
+        Page::Branch(mut children) => {
+            let slot = child_index(&children, key);
+            let (child, removed) = delete_at::<K, V, F>(pages, children[slot].clone(), key, false)?;
+            if !removed {
+                return Ok((Some(link), false));
+            }
+            match child {
+                Some(child) => children[slot] = child,
+                None => {
+                    children.remove(slot);
+                }
+            }
+            if children.is_empty() {
+                Ok((None, true))
+            } else if is_root && children.len() == 1 {
+                Ok((Some(children.remove(0)), true))
+            } else {
+                Ok((Some(write_branch::<K, V, F>(pages, children)?), true))
+            }
+        }
+    }
+}
+
+fn write_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    rows: Vec<(K, V)>,
+) -> io::Result<Link<K>> {
+    let first = rows[0].0.clone();
+    let address = pages.write_page(&Page::Leaf(rows))?;
+    Ok(Link { first, address })
+}
+
+fn write_branch<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    children: Vec<Link<K>>,
+) -> io::Result<Link<K>> {
+    let first = children[0].first.clone();
+    let address = pages.write_page::<K, V>(&Page::Branch(children))?;
+    Ok(Link { first, address })
+}
+
+fn child_index<K: Ord>(children: &[Link<K>], key: &K) -> usize {
+    children
+        .partition_point(|child| &child.first <= key)
+        .saturating_sub(1)
+}
+
+fn read_state<K, V, F>(directory: &Path, schema: u64) -> io::Result<State<K>>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
+    let anchor_path = directory.join(ANCHOR);
+    let mut bytes = Vec::new();
+    match File::open(&anchor_path) {
+        Ok(mut file) => {
+            file.read_to_end(&mut bytes)?;
+            if bytes.len() != ANCHOR_BYTES {
+                return Err(invalid("invalid root anchor length"));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if directory.join(PAGES).try_exists()? {
+                return Err(invalid("page file exists without a root anchor"));
+            }
+            return Ok(empty_state());
+        }
+        Err(error) => return Err(error),
+    }
+
+    let mut anchors = Vec::new();
+    let mut nonzero = false;
+    for slot in bytes.chunks_exact(ANCHOR_SLOT_BYTES) {
+        nonzero |= slot.iter().any(|byte| *byte != 0);
+        if let Some(anchor) = decode_anchor(slot)? {
+            if anchor.schema != schema {
+                return Err(invalid("root anchor uses a different schema"));
+            }
+            anchors.push(anchor);
+        }
+    }
+    let Some(anchor) = anchors.into_iter().max_by_key(|anchor| anchor.generation) else {
+        if nonzero {
+            return Err(invalid("both root anchor slots are invalid"));
+        }
+        return Ok(empty_state());
+    };
+
+    if anchor.generation == 0
+        || u64::from(anchor.manifest_len) > MAX_RECORD_BYTES as u64
+        || anchor
+            .manifest
+            .checked_add(4 + u64::from(anchor.manifest_len))
+            != Some(anchor.end)
+    {
+        return Err(invalid("invalid root anchor fields"));
+    }
+    let mut pages = PageReader::<F>::open(directory, anchor.end)?;
+    let (length, payload) = read_record_bytes(&mut pages.file, anchor.manifest, anchor.end)?;
+    if length != anchor.manifest_len {
+        return Err(invalid("root manifest length does not match the anchor"));
+    }
+    let manifest: Manifest<K> = F::decode(payload.as_slice())?;
+    if manifest
+        .root
+        .as_ref()
+        .is_some_and(|root| root.address >= anchor.manifest)
+    {
+        return Err(invalid("root page is outside the published page region"));
+    }
+    if let Some(root) = manifest.root.as_ref() {
+        let _: Page<K, V> = pages.read_page(root)?;
+    } else if manifest.len != 0 {
+        return Err(invalid("empty root has a nonzero length"));
+    }
+    Ok(State {
+        generation: anchor.generation,
+        end: anchor.end,
+        root: manifest.root,
+        len: manifest.len,
+    })
+}
+
+fn empty_state<K>() -> State<K> {
+    State {
+        generation: 0,
+        end: 0,
+        root: None,
+        len: 0,
+    }
+}
+
+fn read_record_bytes(file: &mut File, address: u64, end: u64) -> io::Result<(u32, Vec<u8>)> {
+    if address
+        .checked_add(4)
+        .is_none_or(|header_end| header_end > end)
+    {
+        return Err(invalid(
+            "record header is outside the published page region",
+        ));
+    }
+    file.seek(SeekFrom::Start(address))?;
+    let mut header = [0; 4];
+    file.read_exact(&mut header)?;
+    let length = u32::from_le_bytes(header);
+    if length == 0
+        || length as usize > MAX_RECORD_BYTES
+        || address
+            .checked_add(4 + u64::from(length))
+            .is_none_or(|record_end| record_end > end)
+    {
+        return Err(invalid("invalid encoded record length"));
+    }
+    let mut payload = vec![0; length as usize];
+    file.read_exact(&mut payload)?;
+    Ok((length, payload))
+}
+
+fn ensure_anchor(directory: &Path) -> io::Result<()> {
+    let path = directory.join(ANCHOR);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match file.metadata()?.len() {
+        0 => {
+            file.set_len(ANCHOR_BYTES as u64)?;
+            file.sync_all()?;
+            sync_directory(directory)
+        }
+        length if length == ANCHOR_BYTES as u64 => Ok(()),
+        _ => Err(invalid("invalid root anchor length")),
+    }
+}
+
+fn publish_anchor(directory: &Path, anchor: Anchor) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(directory.join(ANCHOR))?;
+    let slot = anchor.generation % 2;
+    file.seek(SeekFrom::Start(slot * ANCHOR_SLOT_BYTES as u64))?;
+    file.write_all(&encode_anchor(anchor))?;
+    file.sync_all()
+}
+
+fn encode_anchor(anchor: Anchor) -> [u8; ANCHOR_SLOT_BYTES] {
+    let mut bytes = [0; ANCHOR_SLOT_BYTES];
+    bytes[0..8].copy_from_slice(ANCHOR_MAGIC);
+    bytes[8..12].copy_from_slice(&ANCHOR_VERSION.to_le_bytes());
+    bytes[16..24].copy_from_slice(&anchor.schema.to_le_bytes());
+    bytes[24..32].copy_from_slice(&anchor.generation.to_le_bytes());
+    bytes[32..40].copy_from_slice(&anchor.end.to_le_bytes());
+    bytes[40..48].copy_from_slice(&anchor.manifest.to_le_bytes());
+    bytes[48..52].copy_from_slice(&anchor.manifest_len.to_le_bytes());
+    let checksum = crc32(&bytes[..52]);
+    bytes[52..56].copy_from_slice(&checksum.to_le_bytes());
+    bytes
+}
+
+fn decode_anchor(bytes: &[u8]) -> io::Result<Option<Anchor>> {
+    if bytes.iter().all(|byte| *byte == 0) {
+        return Ok(None);
+    }
+    if &bytes[0..8] != ANCHOR_MAGIC
+        || read_u32(&bytes[8..12]) != ANCHOR_VERSION
+        || read_u32(&bytes[52..56]) != crc32(&bytes[..52])
+    {
+        return Ok(None);
+    }
+    Ok(Some(Anchor {
+        schema: read_u64(&bytes[16..24]),
+        generation: read_u64(&bytes[24..32]),
+        end: read_u64(&bytes[32..40]),
+        manifest: read_u64(&bytes[40..48]),
+        manifest_len: read_u32(&bytes[48..52]),
+    }))
+}
+
+fn read_u32(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes.try_into().expect("fixed-size field"))
+}
+
+fn read_u64(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes.try_into().expect("fixed-size field"))
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
+}
+
+fn open_lock(directory: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(LOCK))
+}
+
+#[cfg(unix)]
+fn sync_directory(directory: &Path) -> io::Result<()> {
+    File::open(directory)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_directory: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+fn transaction_missing() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, "transaction does not exist")
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(all(test, feature = "json", feature = "postcard"))]
+mod tests {
+    use super::*;
+    use crate::{Associate, Json, One, PersistentBPlusTree, Postcard, restrict};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn two_anchor_slots_recover_the_last_complete_generation() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut tree = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 7)?;
+        tree.publish(
+            0,
+            [MapChange::Associate {
+                key: 1,
+                value: "one".into(),
+            }],
+        )?;
+        tree.publish(
+            1,
+            [MapChange::Associate {
+                key: 2,
+                value: "two".into(),
+            }],
+        )?;
+        assert_eq!(tree.generation(), 2);
+
+        let mut anchor = OpenOptions::new()
+            .write(true)
+            .open(directory.path().join(ANCHOR))?;
+        anchor.seek(SeekFrom::Start(0))?;
+        anchor.write_all(b"broken!!")?;
+        anchor.sync_all()?;
+
+        let recovered = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 7)?;
+        assert_eq!(recovered.generation(), 1);
+        assert_eq!(recovered.get(&1)?.as_deref(), Some("one"));
+        assert_eq!(recovered.get(&2)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn stale_physical_generation_cannot_publish() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut first = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 9)?;
+        first.publish(
+            0,
+            [MapChange::Associate {
+                key: 1,
+                value: "one".into(),
+            }],
+        )?;
+        let mut stale = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 9)?;
+        first.publish(
+            1,
+            [MapChange::Associate {
+                key: 2,
+                value: "two".into(),
+            }],
+        )?;
+        let error = stale
+            .publish(
+                1,
+                [MapChange::Associate {
+                    key: 3,
+                    value: "three".into(),
+                }],
+            )
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(stale.generation(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn unpublished_page_tail_is_discarded_before_the_next_publication() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut tree = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 12)?;
+        tree.publish(
+            0,
+            [MapChange::Associate {
+                key: 1,
+                value: "one".into(),
+            }],
+        )?;
+        let committed_end = tree.state.end;
+        let mut pages = OpenOptions::new()
+            .append(true)
+            .open(directory.path().join(PAGES))?;
+        pages.write_all(b"unpublished tail")?;
+        pages.sync_all()?;
+        drop(pages);
+
+        let mut reopened = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 12)?;
+        assert_eq!(reopened.get(&1)?.as_deref(), Some("one"));
+        reopened.publish(
+            1,
+            [MapChange::Associate {
+                key: 2,
+                value: "two".into(),
+            }],
+        )?;
+        assert!(reopened.state.end > committed_end);
+        assert_eq!(reopened.get(&2)?.as_deref(), Some("two"));
+        Ok(())
+    }
+
+    #[test]
+    fn postcard_pages_reopen_without_format_specific_root_logic() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut tree = DurableBPlusTree::<u64, String, Postcard>::open(directory.path(), 13)?;
+        tree.publish(
+            0,
+            [MapChange::Associate {
+                key: 4,
+                value: "four".into(),
+            }],
+        )?;
+        drop(tree);
+        let tree = DurableBPlusTree::<u64, String, Postcard>::open(directory.path(), 13)?;
+        assert_eq!(tree.get(&4)?.as_deref(), Some("four"));
+        Ok(())
+    }
+
+    #[test]
+    fn durable_pages_match_an_ordered_map_across_splits_and_reopen() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut tree = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 10)?;
+        let mut expected = BTreeMap::new();
+        for step in 0..300_u64 {
+            let key = step * 173 % 307;
+            let value = format!("value-{step}");
+            expected.insert(key, value.clone());
+            let generation = tree.generation();
+            tree.publish(generation, [MapChange::Associate { key, value }])?;
+        }
+        for key in (0..307_u64).step_by(4) {
+            expected.remove(&key);
+            let generation = tree.generation();
+            tree.publish(generation, [MapChange::Remove { key }])?;
+        }
+        drop(tree);
+
+        let tree = DurableBPlusTree::<u64, String, Json>::open(directory.path(), 10)?;
+        assert_eq!(tree.len(), expected.len() as u64);
+        assert_eq!(
+            tree.range(&40, &220)?,
+            expected
+                .range(40..=220)
+                .map(|(key, value)| (*key, value.clone()))
+                .collect::<Vec<_>>()
+        );
+        for key in 0..307 {
+            assert_eq!(tree.get(&key)?, expected.get(&key).cloned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn durable_root_reopens_committed_collection() -> io::Result<()> {
+        type State = PersistentBPlusTree<String, i32>;
+        let directory = tempfile::tempdir()?;
+        let mut root = DurableRoot::<u64, State, Json>::create(directory.path(), 11, State::new())?;
+        root.begin(1)?;
+        root.change(
+            1,
+            Associate {
+                key: "alpha".into(),
+                value: 1,
+            },
+        )?;
+        root.commit(1)?;
+        drop(root);
+
+        let root = DurableRoot::<u64, State, Json>::open(directory.path(), 11)?;
+        assert_eq!(
+            restrict(&root.current()?, One("alpha".to_owned()))
+                .next()
+                .map(|(_, value)| *value),
+            Some(1)
+        );
+        Ok(())
+    }
+}

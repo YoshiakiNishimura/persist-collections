@@ -1,3 +1,4 @@
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::{
     ops::{Bound, RangeBounds},
     sync::Arc,
@@ -77,6 +78,32 @@ impl<K, V> Clone for PersistentBPlusTree<K, V> {
 impl<K, V> Default for PersistentBPlusTree<K, V> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl<K: Serialize, V: Serialize> Serialize for PersistentBPlusTree<K, V> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.iter().collect::<Vec<_>>().serialize(serializer)
+    }
+}
+
+impl<'de, K, V> Deserialize<'de> for PersistentBPlusTree<K, V>
+where
+    K: Clone + Ord + Deserialize<'de>,
+    V: Deserialize<'de>,
+{
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let entries = Vec::<(K, V)>::deserialize(deserializer)?;
+        if entries.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(D::Error::custom(
+                "persistent B+ tree entries are not strictly ordered",
+            ));
+        }
+        let mut tree = Self::new();
+        for (key, value) in entries {
+            tree = tree.with_inserted(key, value);
+        }
+        Ok(tree)
     }
 }
 

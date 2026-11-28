@@ -2,17 +2,18 @@ use crate::{
     ApplyChanges, ApplyRule, Associate, MapChange, One, PersistentBPlusTree, RemoveByKey, apply,
     restrict,
 };
+use serde::{Deserialize, Serialize};
 use std::io;
 
 /// Addresses in the collection reached directly from the physical root anchor.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum RootAddress<T> {
     Current,
     Transaction(T),
 }
 
 /// Values stored in the collection reached from the physical root anchor.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum RootEntry<C> {
     Current { generation: u64, collection: C },
     Transaction { base_generation: u64, candidate: C },

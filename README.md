@@ -155,6 +155,27 @@ cannot replace current after another candidate has committed. The physical
 two-slot root anchor only publishes the resulting `RootCollection`; it is not
 another logical collection operation.
 
+### Durable publication
+
+`DurableBPlusTree<K, V, F>` connects that model to an append-only page file.
+The fixed 128-byte anchor contains two independently checksummed 64-byte slots.
+Each slot records a caller-defined schema identifier, physical generation,
+committed page-file end, and root-manifest location. A publication:
+
+1. locks the store and compares the expected physical generation,
+2. truncates any unpublished tail left by an interrupted writer,
+3. writes copy-on-write B+ tree pages and one root manifest,
+4. syncs the page file, and
+5. replaces and syncs the inactive anchor slot.
+
+Opening chooses the newest valid slot. A torn newest slot therefore exposes the
+previous complete root, never a mixture. `DurableRoot<T, C, F>` stores current
+and candidate collections as rows of that tree and supplies durable
+`begin`/`change`/`rollback`/`commit`. Logical commit replaces current and removes
+the candidate with one physical publication. The schema identifier is part of
+the application's on-disk format and must change when its encoded key or value
+contract changes.
+
 ## Ordered-map representations
 
 Detailed invariants, implementation boundaries, and primary references are in
@@ -462,7 +483,7 @@ cargo run -- --format postcard-crc32 checked.postcard list
 
 ## Scope
 
-The CLI manages one collection per store. It supports standalone insert and delete operations. Multi-operation transactions are outside the current scope. Process termination tests run on Linux, Windows, and macOS. Physical power-loss recovery remains unverified.
+The snapshot, WAL, and original `cow-btree` CLI strategies manage one collection per store. The library's `DurableRoot` supports multi-operation candidate collections and atomic root publication. Process termination tests run on Linux, Windows, and macOS. Physical power-loss recovery on real hardware remains unverified.
 
 ## Verify
 
