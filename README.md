@@ -61,7 +61,7 @@ fn main() -> std::io::Result<()> {
 
 `restrict` selects within the collection's addressing domain. `apply` takes a change permitted by that collection's contract. For `IdRecords`, the domain is the set of present IDs, and the allocation counter is part of the state. Deletion preserves the counter and other IDs. A published family and version keep their meaning. Array length is a parameter of `array@1`.
 
-Current shape metadata is built in for these three types. It can be read without a collection instance or a codec. The contract version describes logical behavior and is independent from any file format version. The metadata itself lives in the Rust type.
+Shape metadata is built into every supported collection type. It can be read without a collection instance or a codec. The contract version describes logical behavior and is independent from any file format version. The metadata itself lives in the Rust type.
 
 ## Common collection operations
 
@@ -91,12 +91,13 @@ A `One` selection over `IdRecords` takes a stable ID and uses binary search. App
 
 | Rule | Required capability | Supported collections |
 | --- | --- | --- |
-| `Between(bounds)` | Ascending addresses and direct interval traversal | Vectors, arrays, ID records |
+| `Between(bounds)` | Ascending addresses and direct interval traversal | Vectors, arrays, ID records, persistent ordered maps |
 | `ReplaceAt` | Replace at an existing position, preserving the domain | Vectors, arrays |
 | `PushBack` | Append while preserving existing positions | Vectors |
 | `InsertAt` / `RemoveAt` | Shift positions on insertion or removal | Vectors |
 | `InsertAllocated` | Insert an assigned key and advance its allocation state | ID records |
-| `RemoveByKey` | Remove a unique key while preserving all remaining keys | ID records |
+| `Associate` | Associate a key with a value, replacing an existing association | Persistent ordered maps |
+| `RemoveByKey` | Remove a unique key while preserving all remaining keys | ID records, persistent ordered maps |
 
 `Between(2..=4)` selects addresses 2 through 4 that exist, keeping their original addresses. `prepare_insert` determines the assigned ID. `InsertAllocated` applies that explicit change during both normal writes and WAL replay. The original change enums delegate to these rules, and their serialized forms remain compatible with existing logs.
 
@@ -108,15 +109,18 @@ data-structure property: an update returns a new version while the old version
 remains readable. It does not mean that the versions have been written to disk.
 
 ```rust
-use persist_collections::PersistentBPlusTree;
+use persist_collections::{Associate, One, PersistentBPlusTree, apply, restrict};
 
 let empty = PersistentBPlusTree::new();
-let first = empty.with_inserted("a", 1);
-let second = first.with_inserted("b", 2);
+let mut first = empty.clone();
+apply(&mut first, Associate { key: "a", value: 1 })?;
+let mut second = first.clone();
+apply(&mut second, Associate { key: "b", value: 2 })?;
 
-assert_eq!(first.get(&"a"), Some(&1));
-assert_eq!(first.get(&"b"), None);
-assert_eq!(second.get(&"b"), Some(&2));
+assert_eq!(restrict(&first, One("a")).next(), Some(("a", &1)));
+assert!(restrict(&first, One("b")).next().is_none());
+assert_eq!(restrict(&second, One("b")).next(), Some(("b", &2)));
+# Ok::<(), std::io::Error>(())
 ```
 
 Updates copy only the path from the changed leaf to the root. All other pages
@@ -124,8 +128,8 @@ are shared by `Arc`, so cloning a version is constant time and values do not
 need to implement `Clone`. Dropping an old version releases pages that no
 remaining version uses.
 
-`iter` traverses one version in ascending key order. `visit_range` starts at a
-key interval instead of scanning earlier entries. Deletion may leave partly
+`restrict` with `All` traverses one version in ascending key order. `Between`
+starts at a key interval instead of scanning earlier entries. Deletion may leave partly
 filled pages; `compacted` constructs a densely packed version while continuing
 to share the stored values. `stats` reports entries, page counts, and height so
 a caller can decide when rebuilding is worthwhile.
@@ -141,10 +145,12 @@ Detailed invariants, implementation boundaries, and primary references are in
 [Japanese version](docs/ordered-map-structures.ja.md) is maintained alongside
 it.
 
-`FiniteOrderedMap<K, V>` is the common mathematical contract: a finite partial
-function from a totally ordered key set to a value set. All implementations
-return a new version for an update, preserve the input version, and enumerate
-the domain in ascending order.
+The public collection contract remains `restrict` and `apply` for every
+representation. `restrict` observes the finite partial function and `apply`
+changes the selected version. Clone a persistent map before `apply` to retain
+the previous version; unchanged structure remains shared. `FiniteOrderedMap`
+is the representation-comparison adapter used by the common workload, not a
+second logical operation set.
 
 | Type | Representation | Intended experiment |
 | --- | --- | --- |
@@ -155,8 +161,8 @@ the domain in ascending order.
 | `PersistentBufferedTree` | ordered update buffer over a B+ tree | measure the effect of batching updates before adopting a full B-epsilon tree |
 | `PersistentPackedMemoryMap` | sorted gapped array with local segment redistribution | scan locality and the cost of making a PMA immutable |
 
-The packed map also provides `with_inserted_batch` and `without_batch`; each
-batch performs one final redistribution so the comparison includes the
+The packed map also accepts `AssociateBatch` and `RemoveBatch` through `apply`;
+each batch performs one final redistribution so the comparison includes the
 workload for which packed arrays are designed.
 
 The PaC-tree type implements the core blocked-leaf representation. It does not

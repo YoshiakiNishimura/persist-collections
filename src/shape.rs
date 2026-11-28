@@ -1,4 +1,7 @@
-use crate::IdRecords;
+use crate::{
+    IdRecords, PersistentBPlusTree, PersistentBufferedTree, PersistentPaCTree,
+    PersistentPackedMemoryMap, PersistentRedBlackTree, PersistentZipZipTree,
+};
 
 /// The stable name and version of a collection's logical contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,6 +23,8 @@ pub enum Addressing {
     Position,
     /// An explicit unique ID that is stable when other records are removed.
     UniqueId { allocation: IdAllocation },
+    /// An explicitly supplied unique key in a finite partial function.
+    UniqueKey,
 }
 
 /// How explicit IDs are assigned.
@@ -46,6 +51,7 @@ pub enum Length {
 pub enum IterationOrder {
     Position,
     AscendingId,
+    AscendingKey,
     Unspecified,
 }
 
@@ -55,6 +61,12 @@ mod sealed {
     impl<T> Sealed for Vec<T> {}
     impl<T, const N: usize> Sealed for [T; N] {}
     impl Sealed for super::IdRecords {}
+    impl<K, V> Sealed for super::PersistentBPlusTree<K, V> {}
+    impl<K, V> Sealed for super::PersistentBufferedTree<K, V> {}
+    impl<K, V> Sealed for super::PersistentPaCTree<K, V> {}
+    impl<K, V> Sealed for super::PersistentPackedMemoryMap<K, V> {}
+    impl<K, V> Sealed for super::PersistentRedBlackTree<K, V> {}
+    impl<K, V> Sealed for super::PersistentZipZipTree<K, V> {}
 }
 
 /// Static metadata for supported collection types, independent of their codecs.
@@ -99,6 +111,32 @@ impl CollectionShape for IdRecords {
         allows_duplicate_values: true,
     };
 }
+
+macro_rules! ordered_map_shape {
+    ($($map:ident),+ $(,)?) => {
+        $(
+            impl<K, V> CollectionShape for $map<K, V> {
+                const SHAPE: Shape = Shape {
+                    family: "finite_ordered_map",
+                    version: 1,
+                    addressing: Addressing::UniqueKey,
+                    length: Length::Variable,
+                    order: IterationOrder::AscendingKey,
+                    allows_duplicate_values: true,
+                };
+            }
+        )+
+    };
+}
+
+ordered_map_shape!(
+    PersistentBPlusTree,
+    PersistentBufferedTree,
+    PersistentPaCTree,
+    PersistentPackedMemoryMap,
+    PersistentRedBlackTree,
+    PersistentZipZipTree,
+);
 
 #[cfg(test)]
 mod tests {

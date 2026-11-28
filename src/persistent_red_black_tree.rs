@@ -58,13 +58,13 @@ impl<K, V> PersistentRedBlackTree<K, V> {
         self.root.is_none()
     }
 
-    pub fn iter(&self) -> RedBlackTreeIter<'_, K, V> {
+    pub(crate) fn iter(&self) -> RedBlackTreeIter<'_, K, V> {
         RedBlackTreeIter::new(self.root.as_deref())
     }
 }
 
 impl<K: Ord, V> PersistentRedBlackTree<K, V> {
-    pub fn get(&self, key: &K) -> Option<&V> {
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
         let mut current = self.root.as_deref();
         while let Some(node) = current {
             current = match key.cmp(&node.key) {
@@ -76,28 +76,28 @@ impl<K: Ord, V> PersistentRedBlackTree<K, V> {
         None
     }
 
-    pub fn contains_key(&self, key: &K) -> bool {
+    pub(crate) fn contains_key(&self, key: &K) -> bool {
         self.get(key).is_some()
     }
 
-    pub fn visit_range<R, F>(&self, bounds: R, mut visitor: F)
+    pub(crate) fn visit_range<'a, R, F>(&'a self, bounds: R, mut visitor: F)
     where
         R: RangeBounds<K>,
-        F: FnMut(&K, &V),
+        F: FnMut(&'a K, &'a V),
     {
         visit_range(self.root.as_deref(), &bounds, &mut visitor);
     }
 }
 
 impl<K: Clone + Ord, V> PersistentRedBlackTree<K, V> {
-    pub fn with_inserted(&self, key: K, value: V) -> Self {
+    pub(crate) fn with_inserted(&self, key: K, value: V) -> Self {
         let root = insert(self.root.as_ref(), key, Arc::new(value));
         Self {
             root: Some(paint(&root, Color::Black)),
         }
     }
 
-    pub fn without(&self, key: &K) -> Self {
+    pub(crate) fn without(&self, key: &K) -> Self {
         if !self.contains_key(key) {
             return self.clone();
         }
@@ -356,8 +356,8 @@ fn delete<K: Clone + Ord, V>(mut root: Arc<Node<K, V>>, key: &K) -> Link<K, V> {
     Some(fix_up(root))
 }
 
-fn visit_range<K: Ord, V, R: RangeBounds<K>, F: FnMut(&K, &V)>(
-    node: Option<&Node<K, V>>,
+fn visit_range<'a, K: Ord, V, R: RangeBounds<K>, F: FnMut(&'a K, &'a V)>(
+    node: Option<&'a Node<K, V>>,
     bounds: &R,
     visitor: &mut F,
 ) {

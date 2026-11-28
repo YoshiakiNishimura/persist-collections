@@ -91,12 +91,13 @@ fn main() -> std::io::Result<()> {
 
 | 規則 | 必要な性質 | 対応する構造 |
 | --- | --- | --- |
-| `Between(bounds)` | アドレスが昇順で、範囲を直接走査できる | `Vec`、配列、ID付きレコード |
+| `Between(bounds)` | アドレスが昇順で、範囲を直接走査できる | `Vec`、配列、ID付きレコード、永続順序写像 |
 | `ReplaceAt` | 位置を指定して置換し、定義域を保てる | `Vec`、配列 |
 | `PushBack` | 既存の位置を保ったまま末尾に追加できる | `Vec` |
 | `InsertAt` / `RemoveAt` | 指定位置で追加・削除し、後続の位置を振り直せる | `Vec` |
 | `InsertAllocated` | 採番済みキーを追加し、採番状態を進められる | ID付きレコード |
-| `RemoveByKey` | 一意なキーを削除し、残りのキーを保てる | ID付きレコード |
+| `Associate` | キーと値を対応付け、既存の対応があれば置換できる | 永続順序写像 |
+| `RemoveByKey` | 一意なキーを削除し、残りのキーを保てる | ID付きレコード、永続順序写像 |
 
 `Between(2..=4)` は、範囲にある既存の要素を元のアドレス付きで返します。`prepare_insert` がIDを決め、通常の追加とWAL再生は同じ `InsertAllocated` に確定したIDを渡します。既存の変更型はこれらの規則を呼び出し、従来のログ形式と互換です。
 
@@ -108,15 +109,18 @@ fn main() -> std::io::Result<()> {
 という意味ではありません。
 
 ```rust
-use persist_collections::PersistentBPlusTree;
+use persist_collections::{Associate, One, PersistentBPlusTree, apply, restrict};
 
 let empty = PersistentBPlusTree::new();
-let first = empty.with_inserted("a", 1);
-let second = first.with_inserted("b", 2);
+let mut first = empty.clone();
+apply(&mut first, Associate { key: "a", value: 1 })?;
+let mut second = first.clone();
+apply(&mut second, Associate { key: "b", value: 2 })?;
 
-assert_eq!(first.get(&"a"), Some(&1));
-assert_eq!(first.get(&"b"), None);
-assert_eq!(second.get(&"b"), Some(&2));
+assert_eq!(restrict(&first, One("a")).next(), Some(("a", &1)));
+assert!(restrict(&first, One("b")).next().is_none());
+assert_eq!(restrict(&second, One("b")).next(), Some(("b", &2)));
+# Ok::<(), std::io::Error>(())
 ```
 
 更新時は、変更した葉からrootまでの経路だけを新しく作ります。そのほかの
@@ -124,7 +128,7 @@ assert_eq!(second.get(&"b"), Some(&2));
 `Clone` は必要ありません。古い版を破棄すると、どの版からも参照されない
 ページが解放されます。
 
-`iter` は一つの版をキーの昇順で列挙し、`visit_range` は指定範囲より前を
+`restrict` と `All` は一つの版をキーの昇順で列挙し、`Between` は指定範囲より前を
 走査せずに範囲をたどります。削除後に疎なページが残った場合、`compacted`
 は値を共有したまま密に詰めた版を作ります。`stats` で要素数、ページ数、
 高さを確認し、詰め直す時期を呼び出し側が決められます。
@@ -139,9 +143,10 @@ assert_eq!(second.get(&"b"), Some(&2));
 [順序写像のデータ構造](docs/ordered-map-structures.ja.md) にまとめています。
 [英語版](docs/ordered-map-structures.md) も同時に管理します。
 
-`FiniteOrderedMap<K, V>` は、全順序キー集合から値集合への有限部分関数という
-共通の数学的契約です。どの実装も更新時に新しい版を返し、入力した版を残し、
-定義域をキーの昇順で列挙します。
+全表現の公開コレクション契約は `restrict` と `apply` に統一します。
+`restrict` は有限部分関数を観測し、`apply` は選択した版を変更します。
+永続写像は `apply` の前に複製すれば旧版を保持でき、変更していない構造は共有されます。
+`FiniteOrderedMap` は共通負荷で表現を比較するための補助であり、別の論理操作体系ではありません。
 
 | 型 | 表現 | 比較する目的 |
 | --- | --- | --- |
@@ -152,7 +157,7 @@ assert_eq!(second.get(&"b"), Some(&2));
 | `PersistentBufferedTree` | B+木の前に置く順序付き更新バッファ | 完全なBε木へ進む前に一括反映の効果を測る |
 | `PersistentPackedMemoryMap` | 局所再配置する隙間付き整列配列 | 走査の局所性とPMAを不変化する費用を測る |
 
-Packed Memory Arrayには `with_inserted_batch` と `without_batch` もあり、
+Packed Memory Arrayは `AssociateBatch` と `RemoveBatch` も `apply` で受け取り、
 一括処理の最後に一度だけ再配置します。これにより、隙間付き配列が本来対象とする
 一括処理も比較できます。
 

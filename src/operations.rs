@@ -6,7 +6,7 @@ use std::{
 
 /// A collection's addressing domain, ordered traversal, and accepted changes.
 pub trait Collection: CollectionShape {
-    type Address: Copy;
+    type Address: Clone;
     type Item;
     type Change: ApplyRule<Self>;
 
@@ -53,7 +53,11 @@ impl<C: Collection> Selection<C> for All {
 
 impl<C: Collection> Selection<C> for One<C::Address> {
     fn select(self, collection: &C) -> impl Iterator<Item = (C::Address, &C::Item)> {
-        collection.at(self.0).map(|item| (self.0, item)).into_iter()
+        let address = self.0;
+        collection
+            .at(address.clone())
+            .map(|item| (address, item))
+            .into_iter()
     }
 }
 
@@ -65,7 +69,7 @@ where
     fn select(mut self, collection: &C) -> impl Iterator<Item = (C::Address, &C::Item)> {
         collection
             .entries()
-            .filter(move |&(address, item)| (self.0)(address, item))
+            .filter(move |entry| (self.0)(entry.0.clone(), entry.1))
     }
 }
 
@@ -116,6 +120,21 @@ pub trait InsertPosition: Collection<Address = usize> {
 /// An explicit unique key can be removed without changing any remaining keys.
 pub trait RemoveKey: Collection {
     fn remove_key(&mut self, key: Self::Address) -> io::Result<()>;
+}
+
+/// A key can be associated with a value, replacing an existing association.
+pub trait AssociateKey: Collection {
+    fn associate_key(&mut self, key: Self::Address, value: Self::Item) -> io::Result<()>;
+}
+
+/// Several keys can be associated in one representation-specific batch.
+pub trait AssociateMany: Collection {
+    fn associate_many(&mut self, entries: Vec<(Self::Address, Self::Item)>) -> io::Result<()>;
+}
+
+/// Several keys can be removed in one representation-specific batch.
+pub trait RemoveMany: Collection {
+    fn remove_many(&mut self, keys: Vec<Self::Address>) -> io::Result<()>;
 }
 
 /// An already allocated key can be inserted together with its next allocation state.
@@ -169,6 +188,54 @@ pub struct RemoveByKey<K>(pub K);
 impl<C: RemoveKey> ApplyRule<C> for RemoveByKey<C::Address> {
     fn apply_to(self, collection: &mut C) -> io::Result<()> {
         collection.remove_key(self.0)
+    }
+}
+
+/// Associate one key with a value, replacing the old value when present.
+pub struct Associate<K, V> {
+    pub key: K,
+    pub value: V,
+}
+
+impl<C: AssociateKey> ApplyRule<C> for Associate<C::Address, C::Item> {
+    fn apply_to(self, collection: &mut C) -> io::Result<()> {
+        collection.associate_key(self.key, self.value)
+    }
+}
+
+/// Associate several keys through the common `apply` operation.
+pub struct AssociateBatch<K, V>(pub Vec<(K, V)>);
+
+impl<C: AssociateMany> ApplyRule<C> for AssociateBatch<C::Address, C::Item> {
+    fn apply_to(self, collection: &mut C) -> io::Result<()> {
+        collection.associate_many(self.0)
+    }
+}
+
+/// Remove several keys through the common `apply` operation.
+pub struct RemoveBatch<K>(pub Vec<K>);
+
+impl<C: RemoveMany> ApplyRule<C> for RemoveBatch<C::Address> {
+    fn apply_to(self, collection: &mut C) -> io::Result<()> {
+        collection.remove_many(self.0)
+    }
+}
+
+/// A change to a finite partial function.
+pub enum MapChange<K, V> {
+    Associate { key: K, value: V },
+    Remove { key: K },
+}
+
+impl<C> ApplyRule<C> for MapChange<C::Address, C::Item>
+where
+    C: AssociateKey + RemoveKey,
+{
+    fn apply_to(self, collection: &mut C) -> io::Result<()> {
+        match self {
+            Self::Associate { key, value } => collection.associate_key(key, value),
+            Self::Remove { key } => collection.remove_key(key),
+        }
     }
 }
 

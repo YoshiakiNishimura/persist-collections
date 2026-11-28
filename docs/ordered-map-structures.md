@@ -29,7 +29,7 @@ structure versions; it does not imply durable storage after power loss.
 | `PersistentRedBlackTree` | left-leaning red-black tree | deterministic one-entry-per-node baseline |
 | `PersistentPaCTree` | binary tree with sorted array leaves | path sharing with fewer allocations |
 | `PersistentZipZipTree` | key-ranked binary search tree | compact expected balancing independent of insertion order |
-| `PersistentBPlusTree` | multiway branches and sorted leaf pages | range traversal and page-oriented storage |
+| `PersistentBPlusTree` | multiway branches and sorted leaf pages | range restriction and page-oriented storage |
 | `PersistentBufferedTree` | ordered update buffer over a B+ tree | measure update batching before implementing a full B-epsilon tree |
 | `PersistentPackedMemoryMap` | sorted gapped array | contiguous scans and batch updates |
 
@@ -78,7 +78,7 @@ full B-epsilon tree or the ESA 2025 partially persistent construction.
 [`persistent_packed_map.rs`](../src/persistent_packed_map.rs) stores entries in
 a sorted gapped array and redistributes the smallest sufficiently sparse
 aligned segment. A rank directory enables binary lookup. Point updates copy the
-slot array; `with_inserted_batch` and `without_batch` perform one final
+slot array; `AssociateBatch` and `RemoveBatch` through `apply` perform one final
 redistribution. This is a persistent PMA comparison, not the compressed,
 mutable, batch-parallel CPMA algorithm.
 

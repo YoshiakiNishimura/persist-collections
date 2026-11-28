@@ -69,7 +69,7 @@ impl<K, V> PersistentPackedMemoryMap<K, V> {
         self.packed.positions.is_empty()
     }
 
-    pub fn iter(&self) -> PackedMemoryMapIter<'_, K, V> {
+    pub(crate) fn iter(&self) -> PackedMemoryMapIter<'_, K, V> {
         PackedMemoryMapIter {
             packed: &self.packed,
             next: 0,
@@ -96,7 +96,7 @@ impl<K: Ord, V> PersistentPackedMemoryMap<K, V> {
         })
     }
 
-    pub fn get(&self, key: &K) -> Option<&V> {
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
         let rank = self.search(key).ok()?;
         let position = self.packed.positions[rank];
         Some(
@@ -108,14 +108,10 @@ impl<K: Ord, V> PersistentPackedMemoryMap<K, V> {
         )
     }
 
-    pub fn contains_key(&self, key: &K) -> bool {
-        self.search(key).is_ok()
-    }
-
-    pub fn visit_range<R, F>(&self, bounds: R, mut visitor: F)
+    pub(crate) fn visit_range<'a, R, F>(&'a self, bounds: R, mut visitor: F)
     where
         R: RangeBounds<K>,
-        F: FnMut(&K, &V),
+        F: FnMut(&'a K, &'a V),
     {
         for (key, value) in self.iter() {
             if bounds.contains(key) {
@@ -126,7 +122,7 @@ impl<K: Ord, V> PersistentPackedMemoryMap<K, V> {
 }
 
 impl<K: Clone + Ord, V> PersistentPackedMemoryMap<K, V> {
-    pub fn with_inserted(&self, key: K, value: V) -> Self {
+    pub(crate) fn with_inserted(&self, key: K, value: V) -> Self {
         let value = Arc::new(value);
         match self.search(&key) {
             Ok(rank) => {
@@ -144,7 +140,7 @@ impl<K: Clone + Ord, V> PersistentPackedMemoryMap<K, V> {
         }
     }
 
-    pub fn without(&self, key: &K) -> Self {
+    pub(crate) fn without(&self, key: &K) -> Self {
         let Ok(rank) = self.search(key) else {
             return self.clone();
         };
@@ -174,7 +170,7 @@ impl<K: Clone + Ord, V> PersistentPackedMemoryMap<K, V> {
     /// Apply an insertion batch with one final redistribution.
     ///
     /// Repeated keys use the last value encountered in the batch.
-    pub fn with_inserted_batch<I>(&self, updates: I) -> Self
+    pub(crate) fn with_inserted_batch<I>(&self, updates: I) -> Self
     where
         I: IntoIterator<Item = (K, V)>,
     {
@@ -197,7 +193,7 @@ impl<K: Clone + Ord, V> PersistentPackedMemoryMap<K, V> {
     }
 
     /// Apply a deletion batch with one final redistribution.
-    pub fn without_batch<I>(&self, keys: I) -> Self
+    pub(crate) fn without_batch<I>(&self, keys: I) -> Self
     where
         I: IntoIterator<Item = K>,
     {

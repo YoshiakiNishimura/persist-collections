@@ -1,6 +1,7 @@
 use persist_collections::{
-    FiniteOrderedMap, PersistentBPlusTree, PersistentBufferedTree, PersistentPaCTree,
-    PersistentPackedMemoryMap, PersistentRedBlackTree, PersistentZipZipTree,
+    Associate, AssociateBatch, FiniteOrderedMap, One, PersistentBPlusTree, PersistentBufferedTree,
+    PersistentPaCTree, PersistentPackedMemoryMap, PersistentRedBlackTree, PersistentZipZipTree,
+    RemoveBatch, RemoveByKey, apply, restrict,
 };
 use std::{
     hint::black_box,
@@ -14,22 +15,22 @@ where
     M: FiniteOrderedMap<i32, i32>,
 {
     let started = Instant::now();
-    let mut map = M::empty();
+    let mut map = M::default();
     for index in 0..ENTRIES {
         let key = (index * 7_919) % 20_011;
-        map = map.with_inserted(key, index);
+        apply(&mut map, Associate { key, value: index }).expect("valid association");
     }
     let insert = started.elapsed();
 
     let started = Instant::now();
     for key in 0..ENTRIES {
-        black_box(map.get(&key));
+        black_box(restrict(&map, One(key)).next());
     }
     let lookup = started.elapsed();
 
     let started = Instant::now();
     for key in (0..ENTRIES).step_by(3) {
-        map = map.without(&key);
+        apply(&mut map, RemoveByKey(key)).expect("valid removal");
     }
     let remove = started.elapsed();
 
@@ -38,7 +39,7 @@ where
         display(insert),
         display(lookup),
         display(remove),
-        map.len()
+        restrict(&map, persist_collections::All).count()
     );
 }
 
@@ -55,13 +56,22 @@ fn main() {
     measure::<PersistentPackedMemoryMap<i32, i32>>("packed memory array");
 
     let started = Instant::now();
-    let map = PersistentPackedMemoryMap::new().with_inserted_batch((0..ENTRIES).map(|index| {
-        let key = (index * 7_919) % 20_011;
-        (key, index)
-    }));
+    let mut map = PersistentPackedMemoryMap::new();
+    apply(
+        &mut map,
+        AssociateBatch(
+            (0..ENTRIES)
+                .map(|index| {
+                    let key = (index * 7_919) % 20_011;
+                    (key, index)
+                })
+                .collect(),
+        ),
+    )
+    .expect("valid batch association");
     let insert = started.elapsed();
     let started = Instant::now();
-    let map = map.without_batch((0..ENTRIES).step_by(3));
+    apply(&mut map, RemoveBatch((0..ENTRIES).step_by(3).collect())).expect("valid batch removal");
     println!(
         "{:24} insert={:>9} lookup={:>9} remove={:>9} remaining={}",
         "packed memory batch",

@@ -65,7 +65,7 @@ impl<K, V> PersistentZipZipTree<K, V> {
         self.root.is_none()
     }
 
-    pub fn iter(&self) -> ZipZipTreeIter<'_, K, V> {
+    pub(crate) fn iter(&self) -> ZipZipTreeIter<'_, K, V> {
         ZipZipTreeIter::new(self.root.as_deref())
     }
 
@@ -78,7 +78,7 @@ impl<K, V> PersistentZipZipTree<K, V> {
 }
 
 impl<K: Ord, V> PersistentZipZipTree<K, V> {
-    pub fn get(&self, key: &K) -> Option<&V> {
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
         let mut current = self.root.as_deref();
         while let Some(node) = current {
             current = match key.cmp(&node.key) {
@@ -90,27 +90,23 @@ impl<K: Ord, V> PersistentZipZipTree<K, V> {
         None
     }
 
-    pub fn contains_key(&self, key: &K) -> bool {
-        self.get(key).is_some()
-    }
-
-    pub fn visit_range<R, F>(&self, bounds: R, mut visitor: F)
+    pub(crate) fn visit_range<'a, R, F>(&'a self, bounds: R, mut visitor: F)
     where
         R: RangeBounds<K>,
-        F: FnMut(&K, &V),
+        F: FnMut(&'a K, &'a V),
     {
         visit_range(self.root.as_deref(), &bounds, &mut visitor);
     }
 }
 
 impl<K: Clone + Hash + Ord, V> PersistentZipZipTree<K, V> {
-    pub fn with_inserted(&self, key: K, value: V) -> Self {
+    pub(crate) fn with_inserted(&self, key: K, value: V) -> Self {
         Self {
             root: Some(insert(self.root.as_ref(), key, Arc::new(value))),
         }
     }
 
-    pub fn without(&self, key: &K) -> Self {
+    pub(crate) fn without(&self, key: &K) -> Self {
         let (root, removed) = remove(self.root.as_ref(), key);
         if removed { Self { root } } else { self.clone() }
     }
@@ -274,8 +270,8 @@ fn height<K, V>(node: Option<&Node<K, V>>) -> usize {
     })
 }
 
-fn visit_range<K: Ord, V, R: RangeBounds<K>, F: FnMut(&K, &V)>(
-    node: Option<&Node<K, V>>,
+fn visit_range<'a, K: Ord, V, R: RangeBounds<K>, F: FnMut(&'a K, &'a V)>(
+    node: Option<&'a Node<K, V>>,
     bounds: &R,
     visitor: &mut F,
 ) {

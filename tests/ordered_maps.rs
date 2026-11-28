@@ -1,35 +1,40 @@
 use persist_collections::{
-    FiniteOrderedMap, PersistentBPlusTree, PersistentBufferedTree, PersistentPaCTree,
-    PersistentPackedMemoryMap, PersistentRedBlackTree, PersistentZipZipTree,
+    All, Associate, AssociateKey, Collection, FiniteOrderedMap, One, OrderedAddresses,
+    PersistentBPlusTree, PersistentBufferedTree, PersistentPaCTree, PersistentPackedMemoryMap,
+    PersistentRedBlackTree, PersistentZipZipTree, RemoveByKey, RemoveKey, apply, restrict,
 };
 use std::collections::BTreeMap;
 
 fn check_laws<M>()
 where
-    M: FiniteOrderedMap<i32, i32>,
+    M: FiniteOrderedMap<i32, i32>
+        + Collection<Address = i32, Item = i32>
+        + OrderedAddresses
+        + AssociateKey
+        + RemoveKey,
 {
-    let empty = M::empty();
+    let empty = M::default();
     let mut map = empty.clone();
     let mut expected = BTreeMap::new();
     for index in 0..2_000_i32 {
         let key = (index * 173) % 1291;
-        map = map.with_inserted(key, index);
+        apply(&mut map, Associate { key, value: index }).unwrap();
         expected.insert(key, index);
     }
     let before_deletion = map.clone();
     for key in (0..1291).step_by(7) {
-        map = map.without(&key);
+        apply(&mut map, RemoveByKey(key)).unwrap();
         expected.remove(&key);
     }
-    assert!(empty.is_empty());
-    assert_eq!(map.len(), expected.len());
+    assert!(restrict(&empty, All).next().is_none());
+    assert_eq!(restrict(&map, All).count(), expected.len());
     assert_eq!(
-        map.iter()
-            .map(|(key, value)| (*key, *value))
+        restrict(&map, All)
+            .map(|(key, value)| (key, *value))
             .collect::<Vec<_>>(),
         expected.into_iter().collect::<Vec<_>>()
     );
-    assert_eq!(before_deletion.get(&0), Some(&1291));
+    assert_eq!(restrict(&before_deletion, One(0)).next(), Some((0, &1291)));
 }
 
 #[test]
@@ -40,4 +45,36 @@ fn all_representations_obey_the_same_finite_map_laws() {
     check_laws::<PersistentPackedMemoryMap<i32, i32>>();
     check_laws::<PersistentRedBlackTree<i32, i32>>();
     check_laws::<PersistentZipZipTree<i32, i32>>();
+}
+
+#[test]
+fn persistent_maps_accept_non_copy_keys_through_the_common_operations() {
+    let original = PersistentBPlusTree::<String, i32>::new();
+    let mut changed = original.clone();
+    apply(
+        &mut changed,
+        Associate {
+            key: "beta".to_owned(),
+            value: 2,
+        },
+    )
+    .unwrap();
+    apply(
+        &mut changed,
+        Associate {
+            key: "alpha".to_owned(),
+            value: 1,
+        },
+    )
+    .unwrap();
+
+    assert!(
+        restrict(&original, One("alpha".to_owned()))
+            .next()
+            .is_none()
+    );
+    assert_eq!(
+        restrict(&changed, One("alpha".to_owned())).next(),
+        Some(("alpha".to_owned(), &1))
+    );
 }

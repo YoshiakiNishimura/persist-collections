@@ -101,7 +101,7 @@ impl<K, V> PersistentBufferedTree<K, V> {
 }
 
 impl<K: Ord, V> PersistentBufferedTree<K, V> {
-    pub fn get(&self, key: &K) -> Option<&V> {
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
         match self.changes.get(key) {
             Some(Change::Put(value)) => Some(value.as_ref()),
             Some(Change::Delete) => None,
@@ -109,11 +109,11 @@ impl<K: Ord, V> PersistentBufferedTree<K, V> {
         }
     }
 
-    pub fn contains_key(&self, key: &K) -> bool {
+    pub(crate) fn contains_key(&self, key: &K) -> bool {
         self.get(key).is_some()
     }
 
-    pub fn iter(&self) -> BufferedTreeIter<'_, K, V> {
+    pub(crate) fn iter(&self) -> BufferedTreeIter<'_, K, V> {
         let mut base = self.base.iter().peekable();
         let mut changes = self.changes.iter().peekable();
         let mut entries = Vec::with_capacity(self.len);
@@ -157,10 +157,10 @@ impl<K: Ord, V> PersistentBufferedTree<K, V> {
         }
     }
 
-    pub fn visit_range<R, F>(&self, bounds: R, mut visitor: F)
+    pub(crate) fn visit_range<'a, R, F>(&'a self, bounds: R, mut visitor: F)
     where
         R: RangeBounds<K>,
-        F: FnMut(&K, &V),
+        F: FnMut(&'a K, &'a V),
     {
         for (key, value) in self.iter() {
             if bounds.contains(key) {
@@ -171,7 +171,7 @@ impl<K: Ord, V> PersistentBufferedTree<K, V> {
 }
 
 impl<K: Clone + Ord, V> PersistentBufferedTree<K, V> {
-    pub fn with_inserted(&self, key: K, value: V) -> Self {
+    pub(crate) fn with_inserted(&self, key: K, value: V) -> Self {
         let added = !self.contains_key(&key);
         let mut next = Self {
             base: self.base.clone(),
@@ -187,7 +187,7 @@ impl<K: Clone + Ord, V> PersistentBufferedTree<K, V> {
         next
     }
 
-    pub fn without(&self, key: &K) -> Self {
+    pub(crate) fn without(&self, key: &K) -> Self {
         if !self.contains_key(key) {
             return self.clone();
         }

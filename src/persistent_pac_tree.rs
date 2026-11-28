@@ -74,7 +74,7 @@ impl<K, V> PersistentPaCTree<K, V> {
         self.root.is_none()
     }
 
-    pub fn iter(&self) -> PaCTreeIter<'_, K, V> {
+    pub(crate) fn iter(&self) -> PaCTreeIter<'_, K, V> {
         PaCTreeIter::new(self.root.as_deref())
     }
 
@@ -93,7 +93,7 @@ impl<K, V> PersistentPaCTree<K, V> {
 }
 
 impl<K: Ord, V> PersistentPaCTree<K, V> {
-    pub fn get(&self, key: &K) -> Option<&V> {
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
         let mut node = self.root.as_deref()?;
         loop {
             match node {
@@ -112,14 +112,10 @@ impl<K: Ord, V> PersistentPaCTree<K, V> {
         }
     }
 
-    pub fn contains_key(&self, key: &K) -> bool {
-        self.get(key).is_some()
-    }
-
-    pub fn visit_range<R, F>(&self, bounds: R, mut visitor: F)
+    pub(crate) fn visit_range<'a, R, F>(&'a self, bounds: R, mut visitor: F)
     where
         R: RangeBounds<K>,
-        F: FnMut(&K, &V),
+        F: FnMut(&'a K, &'a V),
     {
         if let Some(root) = self.root.as_deref() {
             visit_range(root, &bounds, &mut visitor);
@@ -128,7 +124,7 @@ impl<K: Ord, V> PersistentPaCTree<K, V> {
 }
 
 impl<K: Clone + Ord, V> PersistentPaCTree<K, V> {
-    pub fn with_inserted(&self, key: K, value: V) -> Self {
+    pub(crate) fn with_inserted(&self, key: K, value: V) -> Self {
         let entry = Entry {
             key,
             value: Arc::new(value),
@@ -141,7 +137,7 @@ impl<K: Clone + Ord, V> PersistentPaCTree<K, V> {
         }
     }
 
-    pub fn without(&self, key: &K) -> Self {
+    pub(crate) fn without(&self, key: &K) -> Self {
         let Some(root) = self.root.as_ref() else {
             return self.clone();
         };
@@ -372,8 +368,8 @@ fn collect_stats<K, V>(node: &Node<K, V>, depth: usize, stats: &mut PaCTreeStats
     }
 }
 
-fn visit_range<K: Ord, V, R: RangeBounds<K>, F: FnMut(&K, &V)>(
-    node: &Node<K, V>,
+fn visit_range<'a, K: Ord, V, R: RangeBounds<K>, F: FnMut(&'a K, &'a V)>(
+    node: &'a Node<K, V>,
     bounds: &R,
     visitor: &mut F,
 ) {

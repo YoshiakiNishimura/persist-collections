@@ -21,9 +21,10 @@ mod records;
 mod shape;
 
 pub use operations::{
-    All, AppendPosition, ApplyRule, ArrayChange, Between, Collection, InsertAllocated,
-    InsertAllocatedKey, InsertAt, InsertPosition, Matching, One, OrderedAddresses, PushBack,
-    RemoveAt, RemoveByKey, RemoveKey, RemovePosition, ReplaceAt, ReplacePosition, Selection,
+    All, AppendPosition, ApplyRule, ArrayChange, Associate, AssociateBatch, AssociateKey,
+    AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey, InsertAt,
+    InsertPosition, MapChange, Matching, One, OrderedAddresses, PushBack, RemoveAt, RemoveBatch,
+    RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition, Selection,
     VecChange, apply, restrict,
 };
 pub use ordered_map::FiniteOrderedMap;
