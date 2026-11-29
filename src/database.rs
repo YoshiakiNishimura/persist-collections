@@ -4,10 +4,10 @@ use crate::{
     apply, restrict,
 };
 use persist_collections_proof_kernel::{
-    GenerationError, candidate_generation_valid, committed_generation,
+    GenerationError, candidate_generation_valid, committed_generation, incremental_constraint_valid,
 };
 use serde::{Deserialize, Serialize};
-use std::{io, marker::PhantomData};
+use std::{any::TypeId, collections::BTreeSet, io, marker::PhantomData};
 
 /// A database is a finite partial function from collection names to collections.
 pub type Database<N, C> = PersistentBPlusTree<N, C>;
@@ -115,6 +115,182 @@ pub type HeterogeneousDatabase<N, C> = Database<N, CollectionInstance<C>>;
 /// secondary indexes.
 pub trait DatabaseConstraint<N, C> {
     fn validate(database: &HeterogeneousDatabase<N, C>) -> io::Result<()>;
+
+    #[doc(hidden)]
+    fn complete_incremental_plan() -> Option<CompleteConstraintPlan<N, C>> {
+        None
+    }
+}
+
+/// The collection dependency of one constraint rule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ConstraintDependencies<N> {
+    /// The rule observes every collection and therefore requires full loading.
+    All,
+    /// The rule observes only these named collections.
+    Collections(Vec<N>),
+}
+
+/// One independently checkable database rule.
+///
+/// The validator receives a projection containing only its declared
+/// dependencies. This makes an unaffected rule's observation identical before
+/// and after a change, which is the premise used by the completeness proof.
+pub trait CompleteConstraintRule<N, C> {
+    fn dependencies(&self) -> ConstraintDependencies<N>;
+    fn validate(&self, observed: &HeterogeneousDatabase<N, C>) -> io::Result<()>;
+}
+
+/// Supplies the finite rule set of a complete incremental constraint.
+pub trait CompleteConstraintRuleSet<N, C> {
+    type Rule: CompleteConstraintRule<N, C> + 'static;
+
+    fn rules() -> Vec<Self::Rule>;
+}
+
+/// A database constraint whose full and differential checks are derived from
+/// the same dependency-restricted rules.
+pub struct CompleteIncrementalConstraint<R>(PhantomData<fn() -> R>);
+
+/// An opaque proof-carrying validation plan.
+///
+/// Its fields and constructor are private. The only public way to obtain one
+/// is [`CompleteIncrementalConstraint`], which derives full and differential
+/// validation from the same rules.
+pub struct CompleteConstraintPlan<N, C> {
+    owner: TypeId,
+    rules: Vec<PlannedConstraintRule<N, C>>,
+}
+
+struct PlannedConstraintRule<N, C> {
+    dependencies: ConstraintDependencies<N>,
+    rule: Box<dyn CompleteConstraintRule<N, C>>,
+}
+
+impl<N, C, R> DatabaseConstraint<N, C> for CompleteIncrementalConstraint<R>
+where
+    N: Clone + Ord + 'static,
+    C: CollectionFamily + 'static,
+    R: CompleteConstraintRuleSet<N, C> + 'static,
+{
+    fn validate(database: &HeterogeneousDatabase<N, C>) -> io::Result<()> {
+        Self::complete_incremental_plan()
+            .expect("complete incremental constraints always provide a plan")
+            .validate_full(database)
+    }
+
+    fn complete_incremental_plan() -> Option<CompleteConstraintPlan<N, C>> {
+        Some(CompleteConstraintPlan {
+            owner: TypeId::of::<Self>(),
+            rules: R::rules()
+                .into_iter()
+                .map(|rule| PlannedConstraintRule {
+                    dependencies: rule.dependencies(),
+                    rule: Box::new(rule),
+                })
+                .collect(),
+        })
+    }
+}
+
+impl<N, C> CompleteConstraintPlan<N, C>
+where
+    N: Clone + Ord,
+    C: CollectionFamily,
+{
+    pub(crate) fn validate_full(&self, database: &HeterogeneousDatabase<N, C>) -> io::Result<()> {
+        self.validate_rules(database, self.rules.iter())
+    }
+
+    pub(crate) fn validate_delta(
+        &self,
+        database: &HeterogeneousDatabase<N, C>,
+        changed: &BTreeSet<N>,
+    ) -> io::Result<()> {
+        self.validate_rules(
+            database,
+            self.rules
+                .iter()
+                .filter(|rule| dependencies_intersect(&rule.dependencies, changed)),
+        )
+    }
+
+    pub(crate) fn required_collections(&self, changed: &BTreeSet<N>) -> Option<BTreeSet<N>> {
+        let mut required = BTreeSet::new();
+        for rule in &self.rules {
+            if !dependencies_intersect(&rule.dependencies, changed) {
+                continue;
+            }
+            match &rule.dependencies {
+                ConstraintDependencies::All => return None,
+                ConstraintDependencies::Collections(names) => {
+                    required.extend(names.iter().cloned());
+                }
+            }
+        }
+        Some(required)
+    }
+
+    pub(crate) fn belongs_to<P: 'static>(&self) -> bool {
+        self.owner == TypeId::of::<P>()
+    }
+
+    fn validate_rules<'a>(
+        &self,
+        database: &HeterogeneousDatabase<N, C>,
+        rules: impl Iterator<Item = &'a PlannedConstraintRule<N, C>>,
+    ) -> io::Result<()>
+    where
+        N: 'a,
+        C: 'a,
+    {
+        let mut first_error = None;
+        for rule in rules {
+            let observed = project_database(database, &rule.dependencies);
+            if let Err(error) = rule.rule.validate(&observed)
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+        }
+        if incremental_constraint_valid(first_error.is_none()) {
+            Ok(())
+        } else {
+            Err(first_error.expect("a rejected rule records its error"))
+        }
+    }
+}
+
+fn dependencies_intersect<N: Ord>(
+    dependencies: &ConstraintDependencies<N>,
+    changed: &BTreeSet<N>,
+) -> bool {
+    match dependencies {
+        ConstraintDependencies::All => true,
+        ConstraintDependencies::Collections(names) => {
+            names.iter().any(|name| changed.contains(name))
+        }
+    }
+}
+
+fn project_database<N, C>(
+    database: &HeterogeneousDatabase<N, C>,
+    dependencies: &ConstraintDependencies<N>,
+) -> HeterogeneousDatabase<N, C>
+where
+    N: Clone + Ord,
+    C: CollectionFamily,
+{
+    match dependencies {
+        ConstraintDependencies::All => database.clone(),
+        ConstraintDependencies::Collections(names) => names.iter().fold(
+            HeterogeneousDatabase::new(),
+            |projected, name| match database.get(name) {
+                Some(collection) => projected.with_inserted(name.clone(), collection.clone()),
+                None => projected,
+            },
+        ),
+    }
 }
 
 /// The database-wide predicate that accepts every database.
@@ -132,6 +308,17 @@ pub enum HeterogeneousDatabaseChange<N, C: CollectionFamily> {
     ApplyToCollection { name: N, change: C::Change },
     MigrateCollection { name: N, migration: C::Migration },
     RemoveCollection { name: N },
+}
+
+impl<N, C: CollectionFamily> HeterogeneousDatabaseChange<N, C> {
+    pub(crate) const fn changed_name(&self) -> &N {
+        match self {
+            Self::CreateCollection { name, .. }
+            | Self::ApplyToCollection { name, .. }
+            | Self::MigrateCollection { name, .. }
+            | Self::RemoveCollection { name } => name,
+        }
+    }
 }
 
 impl<N, C> ApplyRule<HeterogeneousDatabase<N, C>> for HeterogeneousDatabaseChange<N, C>
@@ -511,13 +698,15 @@ where
     T: Clone + Ord,
     N: Clone + Ord,
     C: CollectionFamily,
-    P: DatabaseConstraint<N, C>,
+    P: DatabaseConstraint<N, C> + 'static,
 {
     /// Create a system after checking every individual collection and the
     /// complete database relation.
     pub fn new(database: HeterogeneousDatabase<N, C>) -> io::Result<Self> {
         validate_heterogeneous_database::<N, C, P>(&database)?;
-        Self::from_system(ConstrainedDatabaseSystem::new(database)?)
+        Ok(Self::from_valid_system(ConstrainedDatabaseSystem::new(
+            database,
+        )?))
     }
 
     /// Select the currently adopted heterogeneous database.
@@ -537,15 +726,22 @@ where
             DatabaseOperation::Change {
                 transaction,
                 change: database_change,
-            } => change(
-                &mut candidate,
-                transaction,
-                ApplyBatch(vec![database_change]),
-            )?,
+            } => {
+                let changed = BTreeSet::from([database_change.changed_name().clone()]);
+                let address = transaction.clone();
+                change(
+                    &mut candidate,
+                    transaction,
+                    ApplyBatch(vec![database_change]),
+                )?;
+                validate_candidate_delta::<T, N, C, P>(&candidate, address, &changed)?;
+            }
             DatabaseOperation::Rollback(transaction) => rollback(&mut candidate, transaction)?,
             DatabaseOperation::Commit(transaction) => commit(&mut candidate, transaction)?,
         }
-        Self::from_system(ConstrainedDatabaseSystem::try_from_raw(candidate)?)
+        Ok(Self::from_valid_system(
+            ConstrainedDatabaseSystem::try_from_raw(candidate)?,
+        ))
     }
 
     /// Apply a finite heterogeneous change composition to one candidate.
@@ -559,21 +755,51 @@ where
         transaction: T,
         batch: ApplyBatch<HeterogeneousDatabaseChange<N, C>>,
     ) -> io::Result<Self> {
+        let changed = batch
+            .0
+            .iter()
+            .map(|change| change.changed_name().clone())
+            .collect::<BTreeSet<_>>();
         let mut candidate = self.system.raw().clone();
+        let address = transaction.clone();
         change(&mut candidate, transaction, batch)?;
-        Self::from_system(ConstrainedDatabaseSystem::try_from_raw(candidate)?)
+        validate_candidate_delta::<T, N, C, P>(&candidate, address, &changed)?;
+        Ok(Self::from_valid_system(
+            ConstrainedDatabaseSystem::try_from_raw(candidate)?,
+        ))
     }
 
-    fn from_system(
+    fn from_valid_system(
         system: ConstrainedDatabaseSystem<T, HeterogeneousDatabase<N, C>>,
-    ) -> io::Result<Self> {
-        for (_, version) in restrict(system.raw(), crate::All) {
-            validate_heterogeneous_database::<N, C, P>(&version.database)?;
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             system,
             constraint: PhantomData,
-        })
+        }
+    }
+}
+
+fn validate_candidate_delta<T, N, C, P>(
+    system: &DatabaseSystem<T, HeterogeneousDatabase<N, C>>,
+    transaction: T,
+    changed: &BTreeSet<N>,
+) -> io::Result<()>
+where
+    T: Clone + Ord,
+    N: Clone + Ord,
+    C: CollectionFamily,
+    P: DatabaseConstraint<N, C> + 'static,
+{
+    let database = restrict(system, One(DatabaseAddress::Candidate(transaction)))
+        .next()
+        .map(|(_, version)| &version.database)
+        .ok_or_else(candidate_missing)?;
+    if let Some(plan) = P::complete_incremental_plan()
+        && plan.belongs_to::<P>()
+    {
+        plan.validate_delta(database, changed)
+    } else {
+        P::validate(database)
     }
 }
 
@@ -735,6 +961,7 @@ fn invalid_system(message: &'static str) -> io::Error {
 mod tests {
     use super::*;
     use crate::{Associate, One, RemoveByKey, restrict};
+    use std::cell::Cell;
 
     type NamedCollection = PersistentBPlusTree<String, i32>;
     type ExampleDatabase = Database<String, NamedCollection>;
@@ -864,6 +1091,68 @@ mod tests {
             Ok(())
         }
     }
+
+    thread_local! {
+        static PEOPLE_RULE_CALLS: Cell<usize> = const { Cell::new(0) };
+        static EVENTS_RULE_CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    enum NameSchemaRule {
+        People,
+        Events,
+    }
+
+    impl CompleteConstraintRule<String, ExampleCollectionFamily> for NameSchemaRule {
+        fn dependencies(&self) -> ConstraintDependencies<String> {
+            ConstraintDependencies::Collections(vec![match self {
+                Self::People => "people".to_owned(),
+                Self::Events => "events".to_owned(),
+            }])
+        }
+
+        fn validate(
+            &self,
+            observed: &HeterogeneousDatabase<String, ExampleCollectionFamily>,
+        ) -> io::Result<()> {
+            match self {
+                Self::People => {
+                    PEOPLE_RULE_CALLS.set(PEOPLE_RULE_CALLS.get() + 1);
+                    if observed.iter().any(|(name, collection)| {
+                        name != "people"
+                            || !matches!(
+                                collection.value(),
+                                ExampleCollectionFamily::People(_)
+                                    | ExampleCollectionFamily::PeopleV2(_)
+                            )
+                    }) {
+                        return Err(invalid_system("people rule failed"));
+                    }
+                }
+                Self::Events => {
+                    EVENTS_RULE_CALLS.set(EVENTS_RULE_CALLS.get() + 1);
+                    if observed.iter().any(|(name, collection)| {
+                        name != "events"
+                            || !matches!(collection.value(), ExampleCollectionFamily::Events(_))
+                    }) {
+                        return Err(invalid_system("events rule failed"));
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    struct NameSchemaRules;
+
+    impl CompleteConstraintRuleSet<String, ExampleCollectionFamily> for NameSchemaRules {
+        type Rule = NameSchemaRule;
+
+        fn rules() -> Vec<Self::Rule> {
+            vec![NameSchemaRule::People, NameSchemaRule::Events]
+        }
+    }
+
+    type IncrementalNames = CompleteIncrementalConstraint<NameSchemaRules>;
 
     #[test]
     fn system_is_one_set_with_restrict_apply_and_root() -> io::Result<()> {
@@ -1208,6 +1497,55 @@ mod tests {
                 .kind(),
             io::ErrorKind::InvalidInput,
         );
+    }
+
+    #[test]
+    fn complete_incremental_constraint_checks_exactly_affected_rules() -> io::Result<()> {
+        type System =
+            HeterogeneousDatabaseSystem<u64, String, ExampleCollectionFamily, IncrementalNames>;
+
+        let initial = System::new(HeterogeneousDatabase::new())?;
+        PEOPLE_RULE_CALLS.set(0);
+        EVENTS_RULE_CALLS.set(0);
+        let begun = initial.apply(DatabaseOperation::Begin(1))?;
+        let changed = begun.apply(DatabaseOperation::Change {
+            transaction: 1,
+            change: HeterogeneousDatabaseChange::CreateCollection {
+                name: "people".to_owned(),
+                collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+            },
+        })?;
+        assert_eq!(PEOPLE_RULE_CALLS.get(), 1);
+        assert_eq!(EVENTS_RULE_CALLS.get(), 0);
+        let committed = changed.apply(DatabaseOperation::Commit(1))?;
+        assert!(
+            restrict(committed.root(), One("people".to_owned()))
+                .next()
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn delta_validation_is_sound_and_complete_against_full_rules() -> io::Result<()> {
+        let valid = HeterogeneousDatabase::new().with_inserted(
+            "people".to_owned(),
+            CollectionInstance::new(ExampleCollectionFamily::People(PersistentBPlusTree::new()))?,
+        );
+        let invalid = HeterogeneousDatabase::new().with_inserted(
+            "people".to_owned(),
+            CollectionInstance::new(ExampleCollectionFamily::Events(PersistentBPlusTree::new()))?,
+        );
+        let changed = BTreeSet::from(["people".to_owned()]);
+        let plan = IncrementalNames::complete_incremental_plan().expect("verified plan");
+
+        for candidate in [&valid, &invalid] {
+            assert_eq!(
+                plan.validate_delta(candidate, &changed).is_ok(),
+                IncrementalNames::validate(candidate).is_ok(),
+            );
+        }
+        Ok(())
     }
 
     #[test]

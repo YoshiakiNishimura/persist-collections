@@ -165,6 +165,12 @@ Collection間参照、主Collectionと索引の一致などはこちらに置く
 旧木を指し続ける。commitで新schemaへ一度に切り替わるため、部分移行状態は公開されない。
 到達不能になった旧型付きページは後続のcompactで回収できる。
 
+Database全体制約は`CompleteIncrementalConstraint`として有限個の規則の論理積に分解できる。
+各規則には宣言したCollectionの射影だけを渡し、変更名集合`Δ`と依存集合が交差する規則だけを
+差分検査する。残りの規則の入力は有効な変更前Databaseから変化しないため、差分検査の受理と
+全規則検査の受理は同値になる。永続層は選択規則が依存するCollectionの和集合だけを復元し、
+`All`依存は意図的にDatabase全体を復元する。
+
 ## 比較と検証
 
 - 共通法則: [`tests/ordered_maps.rs`](../tests/ordered_maps.rs)

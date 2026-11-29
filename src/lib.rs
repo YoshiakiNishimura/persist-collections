@@ -29,9 +29,11 @@ pub use cost::{
     StrategyCostModel, WorkloadScale, cow_bplus_tree_cost_model, full_serialization_cost_model,
 };
 pub use database::{
-    CollectionFamily, CollectionInstance, CollectionSchema, ConstrainedDatabaseSystem, Database,
-    DatabaseChange, DatabaseConstraint, DatabaseOperation, HeterogeneousDatabase,
-    HeterogeneousDatabaseChange, HeterogeneousDatabaseSystem, NoDatabaseConstraint,
+    CollectionFamily, CollectionInstance, CollectionSchema, CompleteConstraintRule,
+    CompleteConstraintRuleSet, CompleteIncrementalConstraint, ConstrainedDatabaseSystem,
+    ConstraintDependencies, Database, DatabaseChange, DatabaseConstraint, DatabaseOperation,
+    HeterogeneousDatabase, HeterogeneousDatabaseChange, HeterogeneousDatabaseSystem,
+    NoDatabaseConstraint,
 };
 pub use durable_bplus_tree::{
     CompactionStats, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,

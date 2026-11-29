@@ -4,6 +4,7 @@ use crate::{
     ApplyBatch, CollectionFamily, CollectionInstance, CollectionSchema, DatabaseConstraint,
     HeterogeneousDatabase, HeterogeneousDatabaseChange, MapChange,
 };
+use std::collections::BTreeSet;
 
 /// The durable witness and encoded typed root of one collection.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -178,7 +179,7 @@ where
     N: Clone + Ord + DeserializeOwned + Serialize,
     C: DurableCollectionFamily<F>,
     C::Change: Clone,
-    P: DatabaseConstraint<N, C>,
+    P: DatabaseConstraint<N, C> + 'static,
     F: SnapshotFormat,
 {
     pub fn create(
@@ -418,6 +419,11 @@ where
         transaction: T,
         batch: ApplyBatch<HeterogeneousDatabaseChange<N, C>>,
     ) -> io::Result<()> {
+        let changed = batch
+            .0
+            .iter()
+            .map(|change| change.changed_name().clone())
+            .collect::<BTreeSet<_>>();
         self.publish(move |pages, system_root, system_len| {
             let address = DatabaseAddress::Candidate(transaction);
             let mut version =
@@ -427,7 +433,11 @@ where
                 version.database =
                     change_heterogeneous_database::<N, C, F>(pages, version.database, change)?;
             }
-            validate_stored_database::<N, C, P, F>(pages, version.database.clone())?;
+            validate_stored_database_delta::<N, C, P, F>(
+                pages,
+                version.database.clone(),
+                &changed,
+            )?;
             let insertion = tree_insert(pages, system_root, address, version)?;
             Ok((Some(insertion.root), system_len, ()))
         })
@@ -692,6 +702,59 @@ where
     validate_logical_database::<N, C, P>(&logical)
 }
 
+fn validate_stored_database_delta<N, C, P, F>(
+    pages: &mut PageWriter<F>,
+    database: ReferencedDatabaseRoot<N>,
+    changed: &BTreeSet<N>,
+) -> io::Result<()>
+where
+    N: Clone + Ord + DeserializeOwned,
+    C: DurableCollectionFamily<F>,
+    C::Change: Clone,
+    P: DatabaseConstraint<N, C> + 'static,
+    F: SnapshotFormat,
+{
+    let Some(plan) = P::complete_incremental_plan() else {
+        return validate_stored_database::<N, C, P, F>(pages, database);
+    };
+    if !plan.belongs_to::<P>() {
+        return validate_stored_database::<N, C, P, F>(pages, database);
+    }
+    let Some(required) = plan.required_collections(changed) else {
+        return validate_stored_database::<N, C, P, F>(pages, database);
+    };
+    let logical =
+        materialize_selected_database::<N, C, F>(&mut pages.reader()?, database, &required)?;
+    plan.validate_delta(&logical, changed)
+}
+
+fn materialize_selected_database<N, C, F>(
+    pages: &mut PageReader<F>,
+    database: ReferencedDatabaseRoot<N>,
+    names: &BTreeSet<N>,
+) -> io::Result<HeterogeneousDatabase<N, C>>
+where
+    N: Clone + Ord + DeserializeOwned,
+    C: DurableCollectionFamily<F>,
+    C::Change: Clone,
+    F: SnapshotFormat,
+{
+    let mut result = HeterogeneousDatabase::new();
+    for name in names {
+        let Some(stored) =
+            tree_get::<_, StoredCollectionRoot, F>(pages, database.root.clone(), name)?
+        else {
+            continue;
+        };
+        let collection = C::load(&stored, &mut DurableCollectionReader { pages })?;
+        if collection.schema() != stored.schema {
+            return Err(invalid("collection reader changed its schema"));
+        }
+        result = result.with_inserted(name.clone(), CollectionInstance::new(collection)?);
+    }
+    Ok(result)
+}
+
 fn change_heterogeneous_database<N, C, F>(
     pages: &mut PageWriter<F>,
     mut database: ReferencedDatabaseRoot<N>,
@@ -945,7 +1008,11 @@ where
 #[cfg(all(test, feature = "json"))]
 mod tests {
     use super::*;
-    use crate::{Json, One, apply, restrict};
+    use crate::{
+        CompleteConstraintRule, CompleteConstraintRuleSet, CompleteIncrementalConstraint,
+        ConstraintDependencies, Json, One, apply, restrict,
+    };
+    use std::cell::Cell;
 
     const PEOPLE: CollectionSchema = CollectionSchema::new(101, 1);
     const PEOPLE_V2: CollectionSchema = CollectionSchema::new(101, 2);
@@ -967,6 +1034,11 @@ mod tests {
 
     enum Migration {
         PeopleV1ToV2,
+    }
+
+    thread_local! {
+        static PEOPLE_LOADS: Cell<usize> = const { Cell::new(0) };
+        static EVENT_LOADS: Cell<usize> = const { Cell::new(0) };
     }
 
     impl CollectionFamily for Family {
@@ -1047,9 +1119,18 @@ mod tests {
             reader: &mut DurableCollectionReader<'_, Json>,
         ) -> io::Result<Self> {
             match stored.schema() {
-                PEOPLE => Ok(Self::People(reader.materialize(stored, PEOPLE)?)),
-                PEOPLE_V2 => Ok(Self::PeopleV2(reader.materialize(stored, PEOPLE_V2)?)),
-                EVENTS => Ok(Self::Events(reader.materialize(stored, EVENTS)?)),
+                PEOPLE => {
+                    PEOPLE_LOADS.set(PEOPLE_LOADS.get() + 1);
+                    Ok(Self::People(reader.materialize(stored, PEOPLE)?))
+                }
+                PEOPLE_V2 => {
+                    PEOPLE_LOADS.set(PEOPLE_LOADS.get() + 1);
+                    Ok(Self::PeopleV2(reader.materialize(stored, PEOPLE_V2)?))
+                }
+                EVENTS => {
+                    EVENT_LOADS.set(EVENT_LOADS.get() + 1);
+                    Ok(Self::Events(reader.materialize(stored, EVENTS)?))
+                }
                 _ => Err(invalid("unknown collection schema")),
             }
         }
@@ -1105,7 +1186,53 @@ mod tests {
         }
     }
 
+    enum NameRule {
+        People,
+        Events,
+    }
+
+    impl CompleteConstraintRule<String, Family> for NameRule {
+        fn dependencies(&self) -> ConstraintDependencies<String> {
+            ConstraintDependencies::Collections(vec![match self {
+                Self::People => "people".to_owned(),
+                Self::Events => "events".to_owned(),
+            }])
+        }
+
+        fn validate(&self, observed: &HeterogeneousDatabase<String, Family>) -> io::Result<()> {
+            let valid = observed.iter().all(|(name, collection)| match self {
+                Self::People => {
+                    name == "people"
+                        && matches!(collection.value(), Family::People(_) | Family::PeopleV2(_))
+                }
+                Self::Events => name == "events" && matches!(collection.value(), Family::Events(_)),
+            });
+            if valid {
+                Ok(())
+            } else {
+                Err(invalid("name and collection schema disagree"))
+            }
+        }
+    }
+
+    struct NameRules;
+
+    impl CompleteConstraintRuleSet<String, Family> for NameRules {
+        type Rule = NameRule;
+
+        fn rules() -> Vec<Self::Rule> {
+            vec![NameRule::People, NameRule::Events]
+        }
+    }
+
     type System = DurableHeterogeneousDatabaseSystem<u64, String, Family, Names, Json>;
+    type IncrementalSystem = DurableHeterogeneousDatabaseSystem<
+        u64,
+        String,
+        Family,
+        CompleteIncrementalConstraint<NameRules>,
+        Json,
+    >;
 
     fn empty_system(directory: &Path) -> io::Result<System> {
         System::create(directory, 91, HeterogeneousDatabase::new())
@@ -1241,6 +1368,83 @@ mod tests {
         assert_eq!(people.get(&"alice".to_owned()), Some(&20_u16));
         reopened.compact()?;
         assert_eq!(stored_collection(&reopened, "people")?.schema(), PEOPLE_V2);
+        Ok(())
+    }
+
+    #[test]
+    fn durable_delta_validation_loads_no_unaffected_collection() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut system =
+            IncrementalSystem::create(directory.path(), 92, HeterogeneousDatabase::new())?;
+        system.begin(1)?;
+        system.change_batch(
+            1,
+            ApplyBatch(vec![
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                    collection: Family::People(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "events".to_owned(),
+                    collection: Family::Events(PersistentBPlusTree::new()),
+                },
+            ]),
+        )?;
+        system.commit(1)?;
+
+        PEOPLE_LOADS.set(0);
+        EVENT_LOADS.set(0);
+        system.begin(2)?;
+        system.change(
+            2,
+            HeterogeneousDatabaseChange::ApplyToCollection {
+                name: "people".to_owned(),
+                change: Change::People(MapChange::Associate {
+                    key: "alice".to_owned(),
+                    value: 20,
+                }),
+            },
+        )?;
+        assert!(PEOPLE_LOADS.get() > 0);
+        assert_eq!(EVENT_LOADS.get(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn ordinary_constraint_falls_back_to_full_database_validation() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut system = empty_system(directory.path())?;
+        system.begin(1)?;
+        system.change_batch(
+            1,
+            ApplyBatch(vec![
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                    collection: Family::People(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "events".to_owned(),
+                    collection: Family::Events(PersistentBPlusTree::new()),
+                },
+            ]),
+        )?;
+        system.commit(1)?;
+
+        PEOPLE_LOADS.set(0);
+        EVENT_LOADS.set(0);
+        system.begin(2)?;
+        system.change(
+            2,
+            HeterogeneousDatabaseChange::ApplyToCollection {
+                name: "people".to_owned(),
+                change: Change::People(MapChange::Associate {
+                    key: "alice".to_owned(),
+                    value: 20,
+                }),
+            },
+        )?;
+        assert!(PEOPLE_LOADS.get() > 0);
+        assert!(EVENT_LOADS.get() > 0);
         Ok(())
     }
 

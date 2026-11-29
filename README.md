@@ -205,6 +205,17 @@ updated in either order within one atomic batch without admitting an invalid
 published database. The unconstrained relation is available explicitly as
 `NoDatabaseConstraint`.
 
+`CompleteIncrementalConstraint<R>` expresses a database predicate as a finite
+set of independently checkable rules. Every rule declares either the exact
+collection names it observes or `All`, and receives only that projected
+database. After a closed batch changes the name set `Delta`, the system checks
+exactly the rules whose dependencies intersect `Delta`. An unaffected rule has
+the same observation as it had in the already-valid source database, so the
+differential decision is both sound and complete with respect to checking all
+rules. Durable validation loads only the union of affected dependencies. A
+plain `DatabaseConstraint`, or a rule declaring `All`, keeps the full-load
+path.
+
 Mathematically, a heterogeneous database is the finite partial function
 `N -> Sigma(s in S). C_s`: an entry contains both its schema witness `s` and a
 value in that schema's collection set `C_s`. The family enum is Rust's tagged
@@ -262,9 +273,10 @@ another logical collection operation.
 
 ### Rust-to-Lean connection
 
-The generation checks at this boundary and the integer ceiling-division used
-by cost formulae live in the small `persist-collections-proof-kernel` Rust
-crate. Production code depends on those exact functions. Aeneas extracts that
+The generation checks at this boundary, the differential/full constraint
+decisions, and the integer ceiling-division used by cost formulae live in the
+small `persist-collections-proof-kernel` Rust crate. Production code depends on
+those exact functions. Aeneas extracts that
 crate into Lean, and the proofs import the generated definitions rather than a
 handwritten copy. CI regenerates the Lean files and rejects drift before
 checking the proofs. See [Rust implementation proof bridge](verification/README.md)

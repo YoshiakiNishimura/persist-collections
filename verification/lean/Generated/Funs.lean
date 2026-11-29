@@ -134,4 +134,22 @@ def ceil_div
     let i3 ← i + i2
     ok (some i3)
 
+/-- [persist_collections_proof_kernel::incremental_constraint_valid]:
+    Source: 'src/lib.rs', lines 45:0-47:1
+    Visibility: public -/
+def incremental_constraint_valid
+  (affected_rules_valid : Bool) : Result Bool := do
+  ok affected_rules_valid
+
+/-- [persist_collections_proof_kernel::full_constraint_valid]:
+    Source: 'src/lib.rs', lines 51:0-56:1
+    Visibility: public -/
+def full_constraint_valid
+  (affected_rules_valid : Bool) (unaffected_rules_valid : Bool) :
+  Result Bool
+  := do
+  if affected_rules_valid
+  then ok unaffected_rules_valid
+  else ok false
+
 end PersistCollectionsProofKernel

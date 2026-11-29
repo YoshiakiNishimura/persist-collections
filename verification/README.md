@@ -42,7 +42,12 @@ cd verification/lean
 
 The current theorems establish that the extracted candidate-generation test is
 the intended order test, future and stale candidate commits are rejected, and
-division by zero in the extracted cost primitive is explicit. Rust unit tests
-also cover successful commit, overflow, and ordinary ceiling division. This is
-a deliberately small trusted boundary; it does not claim that Aeneas currently
-extracts the full generic B+ tree, file I/O, or operating-system crash behavior.
+division by zero in the extracted cost primitive is explicit. They also prove
+both directions between the extracted differential rule decision and the full
+rule decision when unaffected rules remain valid. The Rust rule API supplies
+that premise structurally: a rule receives only its declared collection
+projection, and the closed change language reports every changed collection
+name. Rust unit tests cover projection, fallback, and durable selective loads.
+This is a deliberately small trusted boundary; it does not claim that Aeneas
+currently extracts the full generic B+ tree, file I/O, or operating-system
+crash behavior.

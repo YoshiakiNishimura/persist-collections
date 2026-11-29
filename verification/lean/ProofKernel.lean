@@ -30,4 +30,28 @@ theorem ceil_div_zero (numerator : Std.U64) :
     ceil_div numerator 0#u64 = ok none := by
   simp [ceil_div]
 
+/-- If every affected rule passes and every unaffected rule remains valid,
+    differential validation implies full validation. -/
+theorem incremental_constraint_sound
+    (affected : Bool)
+    (deltaValid : incremental_constraint_valid affected = ok true) :
+    full_constraint_valid affected true = ok true := by
+  simpa [incremental_constraint_valid, full_constraint_valid] using deltaValid
+
+/-- If full validation passes while unaffected rules remain valid, checking the
+    affected rules cannot reject the candidate. -/
+theorem incremental_constraint_complete
+    (affected : Bool)
+    (fullValid : full_constraint_valid affected true = ok true) :
+    incremental_constraint_valid affected = ok true := by
+  cases affected <;>
+    simp [incremental_constraint_valid, full_constraint_valid] at fullValid ⊢
+
+/-- The two decisions are extensionally equal under the dependency rule used
+    by the Rust projection: unchanged rules retain their valid observation. -/
+theorem incremental_constraint_iff_full (affected : Bool) :
+    incremental_constraint_valid affected =
+      full_constraint_valid affected true := by
+  cases affected <;> rfl
+
 end PersistCollectionsProofKernel

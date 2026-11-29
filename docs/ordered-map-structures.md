@@ -116,6 +116,15 @@ migrated collection. Compaction can later reclaim the old typed pages.
 A data structure still represents only the logical value of one version, while
 the durable types decide how its root becomes durable.
 
+Database-wide predicates may use `CompleteIncrementalConstraint`. Its full
+meaning is the conjunction of a finite rule set. Each rule is evaluated over
+only its declared collection projection. For changed names `Delta`, the
+differential evaluator selects rules whose dependencies intersect `Delta`.
+All remaining rules receive an unchanged projection from the previously valid
+database, hence differential acceptance is equivalent to full acceptance.
+The durable evaluator materializes only the selected dependency union; an
+`All` dependency deliberately selects the full database.
+
 ## Comparison and validation
 
 - Shared laws: [`tests/ordered_maps.rs`](../tests/ordered_maps.rs)

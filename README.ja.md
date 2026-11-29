@@ -182,6 +182,12 @@ variantとして持つ利用側定義の直和型で、`C::Change`も各型に�
 Collection間参照、主Collectionと索引の一致などはこちらに置きます。一括変更では各変更後に
 個別制約を検査し、最終候補に対して全体制約を検査します。このため主データと索引を一括で
 更新する途中順序は自由ですが、全体制約を破る状態をROOTには公開できません。
+`CompleteIncrementalConstraint<R>`では、Database制約を独立した有限個の規則として
+定義します。各規則は観測するCollection名、または`All`を宣言し、宣言した範囲の射影だけを
+受け取ります。閉じた一括変更が名前集合`Δ`を変更したときは、依存集合が`Δ`と交差する規則だけを
+検査します。交差しない規則の観測は有効な変更前Databaseと同一なので、差分検査は全規則検査に
+対してsoundかつcompleteです。永続層も影響規則の依存Collectionだけを復元します。通常の
+`DatabaseConstraint`と`All`依存規則は、従来の全体復元・全体検査へ戻ります。
 数学的には異種Databaseは有限部分関数`N -> Σ(s ∈ S). C_s`です。Rustのenumがschemaの
 証拠`s`と、そのschemaが定める集合`C_s`の値をタグ付きで保持します。型名推測、JSONへの
 退避、未検査のdowncastは使いません。
@@ -220,7 +226,7 @@ ROOTを上書きすることはありません。物理的な二面Root Anchor�
 
 ### Rust実装とLean証明の直接接続
 
-ROOT世代の検査とコスト式の切り上げ除算は、小さなRust crate
+ROOT世代の検査、差分・全体制約の判定、コスト式の切り上げ除算は、小さなRust crate
 `persist-collections-proof-kernel`に置き、本体もその関数を直接呼びます。Aeneasは
 そのRustからLean定義を生成し、証明は手書きの写しではなく生成された定義をimportします。
 CIは最初に再生成との差分を検査するため、Rustだけ変えてLean証明が古い状態を拒否します。

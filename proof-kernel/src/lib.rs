@@ -41,6 +41,20 @@ pub fn ceil_div(numerator: u64, denominator: u64) -> Option<u64> {
     }
 }
 
+/// The decision made after evaluating every rule affected by a change.
+pub const fn incremental_constraint_valid(affected_rules_valid: bool) -> bool {
+    affected_rules_valid
+}
+
+/// The corresponding full constraint decision, partitioned into affected and
+/// unaffected rules.
+pub const fn full_constraint_valid(
+    affected_rules_valid: bool,
+    unaffected_rules_valid: bool,
+) -> bool {
+    affected_rules_valid && unaffected_rules_valid
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +82,15 @@ mod tests {
     fn integer_cost_primitives_have_explicit_invalid_inputs() {
         assert_eq!(ceil_div(10, 3), Some(4));
         assert_eq!(ceil_div(10, 0), None);
+    }
+
+    #[test]
+    fn incremental_and_full_decisions_agree_when_unaffected_rules_stay_valid() {
+        for affected in [false, true] {
+            assert_eq!(
+                incremental_constraint_valid(affected),
+                full_constraint_valid(affected, true)
+            );
+        }
     }
 }
