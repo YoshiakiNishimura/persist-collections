@@ -12,6 +12,176 @@ use std::{io, marker::PhantomData};
 /// A database is a finite partial function from collection names to collections.
 pub type Database<N, C> = PersistentBPlusTree<N, C>;
 
+/// Stable identity of one collection type in a heterogeneous database.
+///
+/// `identity` identifies the logical key/value contract. `version` advances
+/// whenever that contract changes. Neither field is inferred from a Rust type
+/// name, because compiler paths are not a durable storage contract.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct CollectionSchema {
+    pub identity: u128,
+    pub version: u32,
+}
+
+impl CollectionSchema {
+    pub const fn new(identity: u128, version: u32) -> Self {
+        Self { identity, version }
+    }
+}
+
+/// The disjoint union of collection types admitted by one database.
+///
+/// Applications normally implement this trait for an enum whose variants
+/// contain differently typed collections. Its change type is another enum
+/// with one variant per collection type. Each variant owns its individual
+/// invariant in [`Self::validate`] and its closed change language in
+/// [`Self::apply_change`].
+pub trait CollectionFamily: Clone {
+    type Change;
+
+    /// Identify the concrete collection variant and its contract version.
+    fn schema(&self) -> CollectionSchema;
+
+    /// Identify the only collection variant to which a change may apply.
+    fn change_schema(change: &Self::Change) -> CollectionSchema;
+
+    /// Check the invariant specific to this concrete collection.
+    fn validate(&self) -> io::Result<()>;
+
+    /// Apply one change from the family's closed change language.
+    fn apply_change(&mut self, change: Self::Change) -> io::Result<()>;
+}
+
+/// One collection value paired with its persisted schema witness.
+///
+/// The fields are private so normal construction and change paths cannot make
+/// the witness disagree with the collection variant. Deserialization may
+/// produce arbitrary input, so [`HeterogeneousDatabaseSystem::new`] checks the
+/// stored witness before accepting it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct CollectionInstance<C> {
+    schema: CollectionSchema,
+    collection: C,
+}
+
+impl<C: CollectionFamily> CollectionInstance<C> {
+    fn new(collection: C) -> io::Result<Self> {
+        collection.validate()?;
+        Ok(Self {
+            schema: collection.schema(),
+            collection,
+        })
+    }
+
+    pub const fn schema(&self) -> CollectionSchema {
+        self.schema
+    }
+
+    pub const fn value(&self) -> &C {
+        &self.collection
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        if self.schema != self.collection.schema() {
+            return Err(invalid_system(
+                "stored collection schema does not match its value",
+            ));
+        }
+        self.collection.validate()
+    }
+}
+
+/// A finite partial function from names to schema-tagged collection values.
+pub type HeterogeneousDatabase<N, C> = Database<N, CollectionInstance<C>>;
+
+/// A constraint spanning the complete set of named collections.
+///
+/// Individual value constraints belong to [`CollectionFamily::validate`].
+/// This second layer expresses relations such as allowed name/schema pairs,
+/// foreign-key-like references, and agreement between primary collections and
+/// secondary indexes.
+pub trait DatabaseConstraint<N, C> {
+    fn validate(database: &HeterogeneousDatabase<N, C>) -> io::Result<()>;
+}
+
+/// The database-wide predicate that accepts every database.
+pub struct NoDatabaseConstraint;
+
+impl<N, C> DatabaseConstraint<N, C> for NoDatabaseConstraint {
+    fn validate(_database: &HeterogeneousDatabase<N, C>) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The closed change language for a heterogeneous database.
+pub enum HeterogeneousDatabaseChange<N, C: CollectionFamily> {
+    CreateCollection { name: N, collection: C },
+    ApplyToCollection { name: N, change: C::Change },
+    RemoveCollection { name: N },
+}
+
+impl<N, C> ApplyRule<HeterogeneousDatabase<N, C>> for HeterogeneousDatabaseChange<N, C>
+where
+    N: Clone + Ord,
+    C: CollectionFamily,
+{
+    fn apply_to(self, database: &mut HeterogeneousDatabase<N, C>) -> io::Result<()> {
+        match self {
+            Self::CreateCollection { name, collection } => {
+                if restrict(database, One(name.clone())).next().is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "collection already exists",
+                    ));
+                }
+                let collection = CollectionInstance::new(collection)?;
+                apply(
+                    database,
+                    Associate {
+                        key: name,
+                        value: collection,
+                    },
+                )
+            }
+            Self::ApplyToCollection {
+                name,
+                change: collection_change,
+            } => {
+                let expected = C::change_schema(&collection_change);
+                let mut collection = restrict(database, One(name.clone()))
+                    .next()
+                    .map(|(_, collection)| collection.clone())
+                    .ok_or_else(collection_missing)?;
+                collection.validate()?;
+                if collection.schema != expected {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "change targets a different collection schema",
+                    ));
+                }
+                collection.collection.apply_change(collection_change)?;
+                if collection.collection.schema() != expected {
+                    return Err(invalid_system("collection schema changed during apply"));
+                }
+                collection.validate()?;
+                apply(
+                    database,
+                    Associate {
+                        key: name,
+                        value: collection,
+                    },
+                )
+            }
+            Self::RemoveCollection { name } => {
+                if restrict(database, One(name.clone())).next().is_none() {
+                    return Err(collection_missing());
+                }
+                apply(database, RemoveByKey(name))
+            }
+        }
+    }
+}
+
 /// The closed change language for a database of named ordered maps.
 ///
 /// Collection creation and removal are explicit. An entry change can only be
@@ -246,6 +416,119 @@ where
     }
 }
 
+/// A database system containing differently typed collection variants.
+///
+/// The inner constrained system is private so callers cannot use the outer
+/// map's replacement operation to bypass a collection's individual contract.
+/// Every admitted change checks the target schema and individual invariant;
+/// every resulting candidate also passes the database-wide predicate `P`.
+pub struct HeterogeneousDatabaseSystem<T, N, C, P = NoDatabaseConstraint>
+where
+    C: CollectionFamily,
+{
+    system: ConstrainedDatabaseSystem<T, HeterogeneousDatabase<N, C>>,
+    constraint: PhantomData<fn() -> P>,
+}
+
+impl<T, N, C, P> Clone for HeterogeneousDatabaseSystem<T, N, C, P>
+where
+    T: Clone + Ord,
+    N: Clone + Ord,
+    C: CollectionFamily,
+{
+    fn clone(&self) -> Self {
+        Self {
+            system: self.system.clone(),
+            constraint: PhantomData,
+        }
+    }
+}
+
+impl<T, N, C, P> HeterogeneousDatabaseSystem<T, N, C, P>
+where
+    T: Clone + Ord,
+    N: Clone + Ord,
+    C: CollectionFamily,
+    P: DatabaseConstraint<N, C>,
+{
+    /// Create a system after checking every individual collection and the
+    /// complete database relation.
+    pub fn new(database: HeterogeneousDatabase<N, C>) -> io::Result<Self> {
+        validate_heterogeneous_database::<N, C, P>(&database)?;
+        Self::from_system(ConstrainedDatabaseSystem::new(database)?)
+    }
+
+    /// Select the currently adopted heterogeneous database.
+    pub fn root(&self) -> &HeterogeneousDatabase<N, C> {
+        self.system.root()
+    }
+
+    /// Apply one lifecycle or heterogeneous collection operation.
+    #[must_use = "a successful database apply returns a new valid state"]
+    pub fn apply(
+        &self,
+        operation: DatabaseOperation<T, HeterogeneousDatabaseChange<N, C>>,
+    ) -> io::Result<Self> {
+        let mut candidate = self.system.raw().clone();
+        match operation {
+            DatabaseOperation::Begin(transaction) => begin(&mut candidate, transaction)?,
+            DatabaseOperation::Change {
+                transaction,
+                change: database_change,
+            } => change(
+                &mut candidate,
+                transaction,
+                ApplyBatch(vec![database_change]),
+            )?,
+            DatabaseOperation::Rollback(transaction) => rollback(&mut candidate, transaction)?,
+            DatabaseOperation::Commit(transaction) => commit(&mut candidate, transaction)?,
+        }
+        Self::from_system(ConstrainedDatabaseSystem::try_from_raw(candidate)?)
+    }
+
+    /// Apply a finite heterogeneous change composition to one candidate.
+    ///
+    /// Per-collection predicates are checked after each element. The global
+    /// predicate is checked on the final candidate, allowing an index and its
+    /// primary collection to be updated atomically in either order.
+    #[must_use = "a successful database batch returns a new valid state"]
+    pub fn apply_batch(
+        &self,
+        transaction: T,
+        batch: ApplyBatch<HeterogeneousDatabaseChange<N, C>>,
+    ) -> io::Result<Self> {
+        let mut candidate = self.system.raw().clone();
+        change(&mut candidate, transaction, batch)?;
+        Self::from_system(ConstrainedDatabaseSystem::try_from_raw(candidate)?)
+    }
+
+    fn from_system(
+        system: ConstrainedDatabaseSystem<T, HeterogeneousDatabase<N, C>>,
+    ) -> io::Result<Self> {
+        for (_, version) in restrict(system.raw(), crate::All) {
+            validate_heterogeneous_database::<N, C, P>(&version.database)?;
+        }
+        Ok(Self {
+            system,
+            constraint: PhantomData,
+        })
+    }
+}
+
+fn validate_heterogeneous_database<N, C, P>(
+    database: &HeterogeneousDatabase<N, C>,
+) -> io::Result<()>
+where
+    N: Clone + Ord,
+    C: CollectionFamily,
+    P: DatabaseConstraint<N, C>,
+{
+    for (_, collection) in restrict(database, crate::All) {
+        collection.validate()?;
+    }
+    P::validate(database)
+}
+
 /// Create a database system containing only its initial ROOT element.
 pub(crate) fn new_system<T: Clone + Ord, D>(database: D) -> io::Result<DatabaseSystem<T, D>> {
     let mut system = DatabaseSystem::new();
@@ -404,6 +687,86 @@ mod tests {
             },
         )?;
         Ok(collection)
+    }
+
+    #[derive(Clone)]
+    enum ExampleCollectionFamily {
+        People(PersistentBPlusTree<String, u8>),
+        Events(PersistentBPlusTree<u64, String>),
+    }
+
+    enum ExampleCollectionChange {
+        People(MapChange<String, u8>),
+        Events(MapChange<u64, String>),
+    }
+
+    const PEOPLE_SCHEMA: CollectionSchema = CollectionSchema::new(1, 1);
+    const EVENTS_SCHEMA: CollectionSchema = CollectionSchema::new(2, 1);
+
+    impl CollectionFamily for ExampleCollectionFamily {
+        type Change = ExampleCollectionChange;
+
+        fn schema(&self) -> CollectionSchema {
+            match self {
+                Self::People(_) => PEOPLE_SCHEMA,
+                Self::Events(_) => EVENTS_SCHEMA,
+            }
+        }
+
+        fn change_schema(change: &Self::Change) -> CollectionSchema {
+            match change {
+                ExampleCollectionChange::People(_) => PEOPLE_SCHEMA,
+                ExampleCollectionChange::Events(_) => EVENTS_SCHEMA,
+            }
+        }
+
+        fn validate(&self) -> io::Result<()> {
+            match self {
+                Self::People(people) if people.iter().any(|(_, age)| *age > 120) => {
+                    Err(invalid_system("person age exceeds the collection limit"))
+                }
+                Self::Events(events) if events.iter().any(|(_, text)| text.is_empty()) => {
+                    Err(invalid_system("event text is empty"))
+                }
+                Self::People(_) | Self::Events(_) => Ok(()),
+            }
+        }
+
+        fn apply_change(&mut self, change: Self::Change) -> io::Result<()> {
+            match (self, change) {
+                (Self::People(people), ExampleCollectionChange::People(change)) => {
+                    apply(people, change)
+                }
+                (Self::Events(events), ExampleCollectionChange::Events(change)) => {
+                    apply(events, change)
+                }
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "collection change variant mismatch",
+                )),
+            }
+        }
+    }
+
+    struct NamesMatchSchemas;
+
+    impl DatabaseConstraint<String, ExampleCollectionFamily> for NamesMatchSchemas {
+        fn validate(
+            database: &HeterogeneousDatabase<String, ExampleCollectionFamily>,
+        ) -> io::Result<()> {
+            if database.iter().any(|(name, collection)| {
+                !matches!(
+                    (name.as_str(), collection.value()),
+                    ("people", ExampleCollectionFamily::People(_))
+                        | ("events", ExampleCollectionFamily::Events(_))
+                )
+            }) {
+                return Err(invalid_system(
+                    "collection name does not match its collection schema",
+                ));
+            }
+            Ok(())
+        }
     }
 
     #[test]
@@ -621,6 +984,156 @@ mod tests {
         let committed = removed.apply_database_operation(DatabaseOperation::Commit(2))?;
         assert!(
             restrict(committed.root(), One("people".to_owned()))
+                .next()
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn heterogeneous_database_holds_different_key_and_value_types() -> io::Result<()> {
+        type System =
+            HeterogeneousDatabaseSystem<u64, String, ExampleCollectionFamily, NamesMatchSchemas>;
+
+        let initial = System::new(Database::new())?;
+        let begun = initial.apply(DatabaseOperation::Begin(1))?;
+        let changed = begun.apply_batch(
+            1,
+            ApplyBatch(vec![
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                    collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "events".to_owned(),
+                    collection: ExampleCollectionFamily::Events(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::ApplyToCollection {
+                    name: "people".to_owned(),
+                    change: ExampleCollectionChange::People(MapChange::Associate {
+                        key: "alice".to_owned(),
+                        value: 20,
+                    }),
+                },
+                HeterogeneousDatabaseChange::ApplyToCollection {
+                    name: "events".to_owned(),
+                    change: ExampleCollectionChange::Events(MapChange::Associate {
+                        key: 7,
+                        value: "created".to_owned(),
+                    }),
+                },
+            ]),
+        )?;
+        let committed = changed.apply(DatabaseOperation::Commit(1))?;
+
+        let people = restrict(committed.root(), One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("people collection");
+        let ExampleCollectionFamily::People(people) = people.value() else {
+            panic!("schema constraint guarantees people type");
+        };
+        assert_eq!(people.get(&"alice".to_owned()), Some(&20));
+
+        let events = restrict(committed.root(), One("events".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("events collection");
+        let ExampleCollectionFamily::Events(events) = events.value() else {
+            panic!("schema constraint guarantees events type");
+        };
+        assert_eq!(events.get(&7), Some(&"created".to_owned()));
+        Ok(())
+    }
+
+    #[test]
+    fn heterogeneous_change_rejects_wrong_collection_schema() -> io::Result<()> {
+        type System =
+            HeterogeneousDatabaseSystem<u64, String, ExampleCollectionFamily, NamesMatchSchemas>;
+        let initial = System::new(Database::new())?;
+        let begun = initial.apply(DatabaseOperation::Begin(1))?;
+        let created = begun.apply(DatabaseOperation::Change {
+            transaction: 1,
+            change: HeterogeneousDatabaseChange::CreateCollection {
+                name: "people".to_owned(),
+                collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+            },
+        })?;
+        let result = created.apply(DatabaseOperation::Change {
+            transaction: 1,
+            change: HeterogeneousDatabaseChange::ApplyToCollection {
+                name: "people".to_owned(),
+                change: ExampleCollectionChange::Events(MapChange::Associate {
+                    key: 1,
+                    value: "wrong target".to_owned(),
+                }),
+            },
+        });
+        assert_eq!(
+            result.err().map(|error| error.kind()),
+            Some(io::ErrorKind::InvalidInput)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn heterogeneous_database_rejects_a_mismatched_stored_schema() {
+        type System =
+            HeterogeneousDatabaseSystem<u64, String, ExampleCollectionFamily, NamesMatchSchemas>;
+        let database = Database::new().with_inserted(
+            "people".to_owned(),
+            CollectionInstance {
+                schema: EVENTS_SCHEMA,
+                collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+            },
+        );
+        let error = System::new(database)
+            .err()
+            .expect("stored schema mismatch must be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn heterogeneous_batch_checks_individual_and_database_constraints() -> io::Result<()> {
+        type System =
+            HeterogeneousDatabaseSystem<u64, String, ExampleCollectionFamily, NamesMatchSchemas>;
+        let initial = System::new(Database::new())?;
+        let begun = initial.apply(DatabaseOperation::Begin(1))?;
+
+        let wrong_name = begun.apply(DatabaseOperation::Change {
+            transaction: 1,
+            change: HeterogeneousDatabaseChange::CreateCollection {
+                name: "events".to_owned(),
+                collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+            },
+        });
+        assert_eq!(
+            wrong_name.err().map(|error| error.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+
+        let invalid_value = begun.apply_batch(
+            1,
+            ApplyBatch(vec![
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                    collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::ApplyToCollection {
+                    name: "people".to_owned(),
+                    change: ExampleCollectionChange::People(MapChange::Associate {
+                        key: "alice".to_owned(),
+                        value: 121,
+                    }),
+                },
+            ]),
+        );
+        assert_eq!(
+            invalid_value.err().map(|error| error.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+        assert!(
+            restrict(begun.root(), One("people".to_owned()))
                 .next()
                 .is_none()
         );

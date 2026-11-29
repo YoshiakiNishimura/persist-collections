@@ -133,6 +133,27 @@ Collection固有の単件 `MapChange` を直接運ぶため、小規模更新で
 担当する。この境界を崩さず、外部記憶版を追加する場合も別型または別バックエンドに
 する。
 
+### 異なる型のCollection
+
+`HeterogeneousDatabaseSystem<T, N, C, P>` は、キー型・値型が異なるCollectionを
+同じDatabaseに格納する。`C` は各Collection型をvariantとして持つ直和型であり、
+`C::Change` も各型に許された変更の直和になる。`CollectionFamily` はvariantごとに
+安定した `CollectionSchema { identity, version }`、閉じた変更、個別制約を定義する。
+保存中のschemaと変更先schemaが一致しない変更は適用前に拒否し、適用後もschema不変性と
+個別制約を再検査する。
+Databaseの各要素は`CollectionInstance<C>`としてschemaの証拠を値と一緒に保存し、
+読込時に証拠と復号後のvariantが一致しなければ拒否する。
+
+`DatabaseConstraint<N, C>` はDatabase全体の制約を別に表す。名前とschemaの対応、
+Collection間参照、主Collectionと索引の一致などはこちらに置く。一括変更では各変更後に
+個別制約を検査し、最終候補に対して全体制約を検査する。このため、主データと索引を一括で
+更新する途中順序は自由だが、全体制約を破る状態をROOTには公開できない。
+
+数学的には異種Databaseを有限部分関数
+`N -> Σ(s ∈ S). C_s` とする。各要素はschemaの証拠 `s` と、そのschemaが定める集合
+`C_s` の値を組にして持つ。Rustのenumはこの直和をタグ付きで表すため、型名推測、JSONへの
+退避、未検査のdowncastを必要としない。
+
 ## 比較と検証
 
 - 共通法則: [`tests/ordered_maps.rs`](../tests/ordered_maps.rs)

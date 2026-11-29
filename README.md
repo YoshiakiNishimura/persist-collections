@@ -184,6 +184,34 @@ collection creation and removal explicit and carries one `MapChange<K, V>` for
 an existing named collection. Both durable database strategies use this same
 language; the storage strategy cannot change its logical result.
 
+Databases whose collections have different key and value types use
+`HeterogeneousDatabaseSystem<T, N, C, P>`. Here `C` is an application-defined
+sum type: each enum variant contains one concrete collection type, and its
+`C::Change` is a corresponding sum of the allowed changes. `CollectionFamily`
+assigns every variant a stable `CollectionSchema { identity, version }`, checks
+the invariant belonging to that variant, and applies its closed change
+language. The system rejects a change whose declared schema differs from the
+stored variant, then checks the variant invariant again after the change.
+Each database entry is a `CollectionInstance<C>` that persists the schema
+witness beside the value. Loading rejects a witness that no longer agrees with
+the decoded variant.
+
+`DatabaseConstraint<N, C>` is deliberately separate. It checks relations over
+the complete database, including permitted name/schema pairs, references
+between collections, and agreement between primary data and indexes. A batch
+checks each collection while it is changed and checks the database predicate on
+the final candidate. This permits an index and its primary collection to be
+updated in either order within one atomic batch without admitting an invalid
+published database. The unconstrained relation is available explicitly as
+`NoDatabaseConstraint`.
+
+Mathematically, a heterogeneous database is the finite partial function
+`N -> Sigma(s in S). C_s`: an entry contains both its schema witness `s` and a
+value in that schema's collection set `C_s`. The family enum is Rust's tagged
+representation of this dependent sum. It avoids type-name inference, JSON
+fallbacks, and unchecked downcasts; schema identity and version are durable,
+application-owned data.
+
 `ApplyBatch<R>` is a derived rule, not another primitive. It is the finite
 left-to-right composition of `apply` over rules `R`. The implementation applies
 the sequence to a cloned candidate, adopts it only after every element

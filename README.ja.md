@@ -169,6 +169,23 @@ Databaseの原始操作は、前述した表現層の汎用`apply`ではあり�
 ROOTより新しい世代を名乗る候補がないことを検査します。この型には可変参照や生の
 Database状態を取り出す公開経路がありません。
 
+キー型・値型が異なるCollectionを同じDatabaseに入れる場合は
+`HeterogeneousDatabaseSystem<T, N, C, P>`を使います。`C`は各Collection型を
+variantとして持つ利用側定義の直和型で、`C::Change`も各型に許された変更の直和です。
+`CollectionFamily`は各variantに安定した`CollectionSchema { identity, version }`、
+閉じた変更、個別制約を定義します。保存中のschemaと変更先schemaが一致しない変更を
+適用前に拒否し、適用後もschema不変性と個別制約を再検査します。
+各要素は`CollectionInstance<C>`としてschemaの証拠を値と一緒に保存します。読込時に
+証拠と復号後のvariantが一致しなければ受け入れません。
+
+`DatabaseConstraint<N, C>`はDatabase全体の制約を別に表します。名前とschemaの対応、
+Collection間参照、主Collectionと索引の一致などはこちらに置きます。一括変更では各変更後に
+個別制約を検査し、最終候補に対して全体制約を検査します。このため主データと索引を一括で
+更新する途中順序は自由ですが、全体制約を破る状態をROOTには公開できません。
+数学的には異種Databaseは有限部分関数`N -> Σ(s ∈ S). C_s`です。Rustのenumがschemaの
+証拠`s`と、そのschemaが定める集合`C_s`の値をタグ付きで保持します。型名推測、JSONへの
+退避、未検査のdowncastは使いません。
+
 数学的には`apply_D : D x Delta -> D`という部分関数です。Rustでは`D`を検査境界から
 だけ構築可能にし、`Delta`を閉じた変更列挙として表します。候補の再検査により、成功
 結果が必ず同じ状態集合へ戻る閉包性を保証します。高水準のDatabase関数を追加するときも
