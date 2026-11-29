@@ -236,23 +236,37 @@ active arena, committed page-file end, and root-manifest location. A publication
 5. replaces and syncs the inactive anchor slot.
 
 Opening chooses the newest valid slot. A torn newest slot therefore exposes the
-previous complete root, never a mixture. `DurableDatabaseSystem<T, D, F>` stores
-ROOT and candidate databases as elements of that set. On create, open, and
-refresh it constructs the same constrained state used in memory. Its lifecycle
-methods submit the matching `DatabaseOperation`; `change` accepts only
-`D::Change`. The storage adapter publishes only the set elements changed by
-that validated operation. Logical commit replaces ROOT and removes the
-candidate with one physical publication. The schema identifier is part of the
-application's on-disk format and must change when its encoded key or value
-contract changes.
+previous complete root, never a mixture.
+
+`DurableDatabaseSystem<T, N, K, V, F>` is the default database strategy for
+`Database<N, Database<K, V>>`. It stores three separately copy-on-write levels
+in the same page arena:
+
+```text
+system ROOT -> database ROOT -> named collection ROOT -> key/value pages
+```
+
+ROOT and candidates contain database-root references; database pages contain
+collection-root references. Replacing one logical collection compares it with
+the retained collection and writes only changed collection paths, one database
+path, one system path, and the manifest. Unchanged collections and pages remain
+shared. `begin`, `change`, `rollback`, and `commit` retain their logical meaning,
+and commit replaces ROOT and removes the candidate in one physical publication.
+
+`WholeValueDurableDatabaseSystem<T, D, F>` keeps the former whole-value
+serialization strategy as an explicit comparison baseline. Both strategies run
+the same lifecycle operations, and the test suite checks that they produce the
+same logical ROOT. The schema identifier is part of the application's on-disk
+format and must change when its strategy or encoded key/value contract changes.
 
 `compact(expected_generation)` traverses only pages reachable from the current
 root, bulk-builds densely packed leaves and branches in the inactive arena, and
 syncs that arena. It then publishes the compacted root to both anchor slots in
 sequence. Only after both slots can recover the new arena does it remove the old
 one. The returned `CompactionStats` reports entry count, physical generation,
-and bytes before, after, and reclaimed. `DurableDatabaseSystem::compact` applies
-the same procedure to ROOT and every retained candidate.
+and bytes before, after, and reclaimed. `DurableDatabaseSystem::compact` follows
+every database and collection ROOT reachable from ROOT or a retained candidate,
+preserves shared database roots, and omits unreachable pages.
 
 ## Ordered-map representations
 

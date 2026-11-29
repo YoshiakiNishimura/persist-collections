@@ -363,12 +363,12 @@ where
 }
 
 /// A durable database system whose ROOT and candidates are elements of one set.
-pub struct DurableDatabaseSystem<T, C, F> {
+pub struct WholeValueDurableDatabaseSystem<T, C, F> {
     tree: DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F>,
     system: ConstrainedDatabaseSystem<T, C>,
 }
 
-impl<T, C, F> DurableDatabaseSystem<T, C, F>
+impl<T, C, F> WholeValueDurableDatabaseSystem<T, C, F>
 where
     T: Clone + Ord + DeserializeOwned + Serialize,
     C: Clone + Collection + DeserializeOwned + Serialize,
@@ -475,6 +475,9 @@ where
         Ok(())
     }
 }
+
+mod referenced_database;
+pub use referenced_database::DurableDatabaseSystem;
 
 fn load_database_system<T, C, F>(
     tree: &DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F>,
@@ -900,6 +903,19 @@ where
     V: DeserializeOwned,
     F: SnapshotFormat,
 {
+    let anchors = read_anchors(directory, schema)?;
+    if anchors.is_empty() {
+        return Ok(empty_state());
+    }
+    for anchor in anchors {
+        if let Ok(state) = load_anchor_state::<K, V, F>(directory, anchor) {
+            return Ok(state);
+        }
+    }
+    Err(invalid("no root anchor points to a readable page arena"))
+}
+
+fn read_anchors(directory: &Path, schema: u64) -> io::Result<Vec<Anchor>> {
     let anchor_path = directory.join(ANCHOR);
     let mut bytes = Vec::new();
     match File::open(&anchor_path) {
@@ -913,7 +929,7 @@ where
             if page_path(directory, 0).try_exists()? || page_path(directory, 1).try_exists()? {
                 return Err(invalid("page file exists without a root anchor"));
             }
-            return Ok(empty_state());
+            return Ok(Vec::new());
         }
         Err(error) => return Err(error),
     }
@@ -933,15 +949,10 @@ where
         if nonzero {
             return Err(invalid("both root anchor slots are invalid"));
         }
-        return Ok(empty_state());
+        return Ok(Vec::new());
     }
     anchors.sort_unstable_by_key(|anchor| std::cmp::Reverse(anchor.generation));
-    for anchor in anchors {
-        if let Ok(state) = load_anchor_state::<K, V, F>(directory, anchor) {
-            return Ok(state);
-        }
-    }
-    Err(invalid("no root anchor points to a readable page arena"))
+    Ok(anchors)
 }
 
 fn load_anchor_state<K, V, F>(directory: &Path, anchor: Anchor) -> io::Result<State<K>>
@@ -1365,7 +1376,7 @@ mod tests {
         type NamedCollection = crate::Database<String, i32>;
         type ExampleDatabase = crate::Database<String, NamedCollection>;
         let directory = tempfile::tempdir()?;
-        let mut system = DurableDatabaseSystem::<u64, ExampleDatabase, Json>::create(
+        let mut system = DurableDatabaseSystem::<u64, String, String, i32, Json>::create(
             directory.path(),
             11,
             ExampleDatabase::new(),
@@ -1390,7 +1401,7 @@ mod tests {
         drop(system);
 
         let system =
-            DurableDatabaseSystem::<u64, ExampleDatabase, Json>::open(directory.path(), 11)?;
+            DurableDatabaseSystem::<u64, String, String, i32, Json>::open(directory.path(), 11)?;
         let database = system.root()?;
         let people = restrict(&database, One("people".to_owned()))
             .next()
@@ -1400,6 +1411,202 @@ mod tests {
             restrict(people, One("alpha".to_owned())).next(),
             Some(("alpha".to_owned(), &1))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn default_database_strategy_writes_only_changed_paths() -> io::Result<()> {
+        type NamedCollection = crate::Database<u64, String>;
+        type ExampleDatabase = crate::Database<String, NamedCollection>;
+        let directory = tempfile::tempdir()?;
+        let mut people = NamedCollection::new();
+        for key in 0..256_u64 {
+            apply(
+                &mut people,
+                Associate {
+                    key,
+                    value: format!("{key:04}-{}", "x".repeat(4096)),
+                },
+            )?;
+        }
+        let mut database = ExampleDatabase::new();
+        apply(
+            &mut database,
+            Associate {
+                key: "people".to_owned(),
+                value: people,
+            },
+        )?;
+        let mut system = DurableDatabaseSystem::<u64, String, u64, String, Json>::create(
+            directory.path(),
+            21,
+            database,
+        )?;
+        system.begin(1)?;
+        let before = arena_bytes(directory.path(), 0)? + arena_bytes(directory.path(), 1)?;
+        let mut changed = restrict(&system.root()?, One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection.clone())
+            .expect("people collection");
+        apply(
+            &mut changed,
+            Associate {
+                key: 100,
+                value: format!("changed-{}", "y".repeat(4096)),
+            },
+        )?;
+        system.change(
+            1,
+            MapChange::Associate {
+                key: "people".to_owned(),
+                value: changed,
+            },
+        )?;
+        let after = arena_bytes(directory.path(), 0)? + arena_bytes(directory.path(), 1)?;
+        let written = after - before;
+        assert!(
+            written < 256 * 4096 / 2,
+            "one entry update unexpectedly wrote {written} bytes"
+        );
+        system.commit(1)?;
+        drop(system);
+
+        let reopened =
+            DurableDatabaseSystem::<u64, String, u64, String, Json>::open(directory.path(), 21)?;
+        let root = reopened.root()?;
+        let people = restrict(&root, One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("people collection");
+        assert!(
+            restrict(people, One(100))
+                .next()
+                .is_some_and(|(_, value)| value.starts_with("changed-"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn partial_and_whole_value_strategies_are_logically_equivalent() -> io::Result<()> {
+        type NamedCollection = crate::Database<String, i32>;
+        type ExampleDatabase = crate::Database<String, NamedCollection>;
+        let partial_directory = tempfile::tempdir()?;
+        let whole_directory = tempfile::tempdir()?;
+        let mut partial = DurableDatabaseSystem::<u64, String, String, i32, Json>::create(
+            partial_directory.path(),
+            31,
+            ExampleDatabase::new(),
+        )?;
+        let mut whole = WholeValueDurableDatabaseSystem::<u64, ExampleDatabase, Json>::create(
+            whole_directory.path(),
+            32,
+            ExampleDatabase::new(),
+        )?;
+        let mut people = NamedCollection::new();
+        apply(
+            &mut people,
+            Associate {
+                key: "alpha".to_owned(),
+                value: 1,
+            },
+        )?;
+        apply(
+            &mut people,
+            Associate {
+                key: "beta".to_owned(),
+                value: 2,
+            },
+        )?;
+        partial.begin(7)?;
+        whole.begin(7)?;
+        partial.change(
+            7,
+            MapChange::Associate {
+                key: "people".to_owned(),
+                value: people.clone(),
+            },
+        )?;
+        whole.change(
+            7,
+            MapChange::Associate {
+                key: "people".to_owned(),
+                value: people,
+            },
+        )?;
+        partial.commit(7)?;
+        whole.commit(7)?;
+
+        let partial_root = partial.root()?;
+        let whole_root = whole.root()?;
+        let partial_rows = partial_root
+            .iter()
+            .map(|(name, collection)| {
+                (
+                    name.clone(),
+                    collection
+                        .iter()
+                        .map(|(key, value)| (key.clone(), *value))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let whole_rows = whole_root
+            .iter()
+            .map(|(name, collection)| {
+                (
+                    name.clone(),
+                    collection
+                        .iter()
+                        .map(|(key, value)| (key.clone(), *value))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(partial_rows, whole_rows);
+        Ok(())
+    }
+
+    #[test]
+    fn referenced_database_compaction_preserves_root() -> io::Result<()> {
+        type NamedCollection = crate::Database<u64, u64>;
+        type ExampleDatabase = crate::Database<String, NamedCollection>;
+        let directory = tempfile::tempdir()?;
+        let mut system = DurableDatabaseSystem::<u64, String, u64, u64, Json>::create(
+            directory.path(),
+            41,
+            ExampleDatabase::new(),
+        )?;
+        let mut values = NamedCollection::new();
+        for key in 0..100 {
+            apply(
+                &mut values,
+                Associate {
+                    key,
+                    value: key * 2,
+                },
+            )?;
+        }
+        system.begin(1)?;
+        system.change(
+            1,
+            MapChange::Associate {
+                key: "values".to_owned(),
+                value: values,
+            },
+        )?;
+        system.commit(1)?;
+        let generation = system.physical_generation();
+        let stats = system.compact()?;
+        assert_eq!(stats.generation, generation + 2);
+        drop(system);
+        let reopened =
+            DurableDatabaseSystem::<u64, String, u64, u64, Json>::open(directory.path(), 41)?;
+        let root = reopened.root()?;
+        let values = restrict(&root, One("values".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("values collection");
+        assert_eq!(restrict(values, One(63)).next(), Some((63, &126)));
         Ok(())
     }
 }

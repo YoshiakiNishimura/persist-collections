@@ -29,7 +29,9 @@ pub use cost::{
     StrategyCostModel, WorkloadScale, cow_bplus_tree_cost_model, full_serialization_cost_model,
 };
 pub use database::{ConstrainedDatabaseSystem, Database, DatabaseOperation};
-pub use durable_bplus_tree::{CompactionStats, DurableBPlusTree, DurableDatabaseSystem};
+pub use durable_bplus_tree::{
+    CompactionStats, DurableBPlusTree, DurableDatabaseSystem, WholeValueDurableDatabaseSystem,
+};
 pub use operations::{
     All, AppendPosition, ApplyChanges, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,

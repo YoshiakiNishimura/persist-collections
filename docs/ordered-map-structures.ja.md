@@ -121,9 +121,10 @@ PLDI 2022のPaC-treeが示した「純粋関数型の二分木、ブロック化
 再利用、チェックポイント、WALは提供しない。`DurableBPlusTree` は
 追記式ページ、書き手ロック、二面Root Anchorによる安全な公開を提供し、
 圧縮時は到達可能な木を別領域へ密に構築し、両Anchorの切り替え後に旧領域を
-回収する。`DurableDatabaseSystem` は論理 `DatabaseSystem` を復元し、すべての遷移を
-`restrict` / `apply` の合成へ委譲する。保存アダプターは変更された集合要素の公開だけを
-担当する。データ構造は
+回収する。既定の `DurableDatabaseSystem` は同じ公開領域にSystem、Database、
+名前付きCollectionのRootを別々に保存する。小規模更新では対象Collectionの経路と、
+それを含む二つのRoot経路だけをコピーする。従来の全体直列化方式は比較用の
+`WholeValueDurableDatabaseSystem` として残す。データ構造は
 「ある版の論理値」を表し、保存方式はその値またはrootをどのように確定するかを
 担当する。この境界を崩さず、外部記憶版を追加する場合も別型または別バックエンドに
 する。
