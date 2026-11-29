@@ -1,0 +1,17 @@
+name = "persist-collections-proofs"
+version = "0.1.0"
+defaultTargets = ["PersistCollectionsProofs"]
+
+[[lean_lib]]
+name = "PersistCollectionsProofs"
+roots = [
+  "Model",
+  "BPlusTree",
+  "BPlusUpdate",
+  "CowRecovery",
+  "CowHistory",
+  "CowReclaim",
+  "CowReuse",
+  "CowCompact",
+  "RestrictedApply",
+]
