@@ -1,5 +1,5 @@
 use super::*;
-use crate::{DatabaseChange, PersistentBPlusTree};
+use crate::{ApplyBatch, DatabaseChange, PersistentBPlusTree};
 use persist_collections_proof_kernel::{
     GenerationError, candidate_generation_valid, committed_generation,
 };
@@ -287,12 +287,23 @@ where
 
     /// Apply one explicit named-map database change.
     pub fn change(&mut self, transaction: T, change: DatabaseChange<N, K, V>) -> io::Result<()> {
+        self.change_batch(transaction, ApplyBatch(vec![change]))
+    }
+
+    /// Apply a finite composition with one physical publication.
+    pub fn change_batch(
+        &mut self,
+        transaction: T,
+        batch: ApplyBatch<DatabaseChange<N, K, V>>,
+    ) -> io::Result<()> {
         self.publish(move |pages, system_root, system_len| {
             let address = DatabaseAddress::Candidate(transaction);
             let mut version =
                 referenced_version(&mut pages.reader()?, system_root.clone(), &address)?
                     .ok_or_else(missing_candidate)?;
-            version.database = change_database(pages, version.database, change)?;
+            for change in batch.0 {
+                version.database = change_database(pages, version.database, change)?;
+            }
             let insertion = tree_insert(pages, system_root, address, version)?;
             Ok((Some(insertion.root), system_len, ()))
         })

@@ -184,6 +184,14 @@ collection creation and removal explicit and carries one `MapChange<K, V>` for
 an existing named collection. Both durable database strategies use this same
 language; the storage strategy cannot change its logical result.
 
+`ApplyBatch<R>` is a derived rule, not another primitive. It is the finite
+left-to-right composition of `apply` over rules `R`. The implementation applies
+the sequence to a cloned candidate, adopts it only after every element
+succeeds, and treats an empty sequence as the identity. Database
+`change_batch` accepts `ApplyBatch<DatabaseChange<...>>`; both durable strategies
+publish and sync the complete batch once. A one-element `change` delegates to
+that same path.
+
 Mathematically, the admitted operation is a partial function
 `apply_D : D x Delta -> D`. Rust represents `D` with values constructible only
 through the validated boundary, and `Delta` with the associated closed change
@@ -263,6 +271,11 @@ pages remain shared. A missing collection is rejected instead of being created
 implicitly. `begin`, `change`, `rollback`, and `commit` retain their logical
 meaning, and commit replaces ROOT and removes the candidate in one physical
 publication.
+
+`change_batch` composes any finite number of these logical changes while the
+page writer remains private. If one change fails, no new root is published;
+the next writer truncates the unpublished tail. A successful batch writes all
+changed paths and performs one anchor publication and synchronization.
 
 `WholeValueDurableDatabaseSystem<T, D, F>` keeps the former whole-value
 serialization strategy as an explicit comparison baseline. It applies the same

@@ -1,7 +1,7 @@
 use crate::restricted_apply::{RestrictedApply, ValidState};
 use crate::{
-    ApplyChanges, ApplyRule, Associate, Collection, MapChange, One, PersistentBPlusTree,
-    RemoveByKey, apply, restrict,
+    ApplyBatch, ApplyRule, Associate, Collection, MapChange, One, PersistentBPlusTree, RemoveByKey,
+    apply, restrict,
 };
 use persist_collections_proof_kernel::{
     GenerationError, candidate_generation_valid, committed_generation,
@@ -220,10 +220,28 @@ where
             DatabaseOperation::Change {
                 transaction,
                 change: database_change,
-            } => change(&mut candidate, transaction, database_change)?,
+            } => change(
+                &mut candidate,
+                transaction,
+                ApplyBatch(vec![database_change]),
+            )?,
             DatabaseOperation::Rollback(transaction) => rollback(&mut candidate, transaction)?,
             DatabaseOperation::Commit(transaction) => commit(&mut candidate, transaction)?,
         }
+        Self::try_from_raw(candidate)
+    }
+
+    /// Apply a finite composition of database changes to one candidate.
+    ///
+    /// Failure of any element rejects the complete batch.
+    #[must_use = "a successful database batch returns a new valid state"]
+    pub fn apply_database_batch(
+        &self,
+        transaction: T,
+        batch: ApplyBatch<DatabaseChange<N, K, V>>,
+    ) -> io::Result<Self> {
+        let mut candidate = self.raw().clone();
+        change(&mut candidate, transaction, batch)?;
         Self::try_from_raw(candidate)
     }
 }
@@ -343,7 +361,7 @@ pub(crate) fn commit<T: Clone + Ord, D: Clone>(
     )?;
     apply(
         system,
-        ApplyChanges(vec![
+        ApplyBatch(vec![
             MapChange::Associate {
                 key: DatabaseAddress::Root,
                 value: DatabaseVersion {
@@ -549,6 +567,22 @@ mod tests {
         assert_eq!(
             missing.err().map(|error| error.kind()),
             Some(io::ErrorKind::NotFound)
+        );
+
+        let failed_batch = begun.apply_database_batch(
+            1,
+            ApplyBatch(vec![
+                DatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                },
+                DatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                },
+            ]),
+        );
+        assert_eq!(
+            failed_batch.err().map(|error| error.kind()),
+            Some(io::ErrorKind::AlreadyExists)
         );
 
         let created = begun.apply_database_operation(DatabaseOperation::Change {

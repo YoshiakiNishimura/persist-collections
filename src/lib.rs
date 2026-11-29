@@ -33,7 +33,7 @@ pub use durable_bplus_tree::{
     CompactionStats, DurableBPlusTree, DurableDatabaseSystem, WholeValueDurableDatabaseSystem,
 };
 pub use operations::{
-    All, AppendPosition, ApplyChanges, ApplyRule, ArrayChange, Associate, AssociateBatch,
+    All, AppendPosition, ApplyBatch, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,
     InsertAt, InsertPosition, MapChange, Matching, One, OrderedAddresses, PushBack, RemoveAt,
     RemoveBatch, RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition,

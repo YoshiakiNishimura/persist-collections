@@ -97,18 +97,21 @@ pub fn apply<C: Collection>(collection: &mut C, rule: impl ApplyRule<C>) -> io::
     rule.apply_to(collection)
 }
 
-/// Apply several native changes to a cloned candidate and publish it only
-/// after every change succeeds.
-pub struct ApplyChanges<R>(pub Vec<R>);
+/// Derive one atomic rule by composing a finite sequence of `apply` rules.
+///
+/// The original collection is replaced only after every rule succeeds. An
+/// empty batch is the identity rule.
+pub struct ApplyBatch<R>(pub Vec<R>);
 
-impl<C> ApplyRule<C> for ApplyChanges<C::Change>
+impl<C, R> ApplyRule<C> for ApplyBatch<R>
 where
     C: Clone + Collection,
+    R: ApplyRule<C>,
 {
     fn apply_to(self, collection: &mut C) -> io::Result<()> {
         let mut candidate = collection.clone();
-        for change in self.0 {
-            apply(&mut candidate, change)?;
+        for rule in self.0 {
+            apply(&mut candidate, rule)?;
         }
         *collection = candidate;
         Ok(())

@@ -2,8 +2,8 @@ use crate::database::{
     ConstrainedDatabaseSystem, DatabaseAddress, DatabaseSystem, DatabaseVersion,
 };
 use crate::{
-    Associate, Collection, DatabaseChange, DatabaseOperation, MapChange, One, PersistentBPlusTree,
-    SnapshotFormat, apply, restrict,
+    ApplyBatch, Associate, Collection, DatabaseChange, DatabaseOperation, MapChange, One,
+    PersistentBPlusTree, SnapshotFormat, apply, restrict,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -489,12 +489,18 @@ where
     /// Apply the same named-map change language as the partial-write strategy,
     /// then serialize the resulting candidate as a whole value.
     pub fn change(&mut self, transaction: T, change: DatabaseChange<N, K, V>) -> io::Result<()> {
+        self.change_batch(transaction, ApplyBatch(vec![change]))
+    }
+
+    /// Apply a finite composition and serialize the candidate once.
+    pub fn change_batch(
+        &mut self,
+        transaction: T,
+        batch: ApplyBatch<DatabaseChange<N, K, V>>,
+    ) -> io::Result<()> {
         let candidate = self
             .system
-            .apply_database_operation(DatabaseOperation::Change {
-                transaction: transaction.clone(),
-                change,
-            })?;
+            .apply_database_batch(transaction.clone(), batch)?;
         self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 }
@@ -1503,6 +1509,44 @@ mod tests {
     }
 
     #[test]
+    fn failed_database_batch_publishes_none_of_its_changes() -> io::Result<()> {
+        type NamedCollection = crate::Database<String, i32>;
+        type ExampleDatabase = crate::Database<String, NamedCollection>;
+        let directory = tempfile::tempdir()?;
+        let mut system = DurableDatabaseSystem::<u64, String, String, i32, Json>::create(
+            directory.path(),
+            22,
+            ExampleDatabase::new(),
+        )?;
+        system.begin(1)?;
+        let generation = system.physical_generation();
+        let result = system.change_batch(
+            1,
+            ApplyBatch(vec![
+                DatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                },
+                DatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                },
+            ]),
+        );
+        assert_eq!(
+            result.err().map(|error| error.kind()),
+            Some(io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(system.physical_generation(), generation);
+
+        system.commit(1)?;
+        assert!(
+            restrict(&system.root()?, One("people".to_owned()))
+                .next()
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn partial_and_whole_value_strategies_are_logically_equivalent() -> io::Result<()> {
         type NamedCollection = crate::Database<String, i32>;
         type ExampleDatabase = crate::Database<String, NamedCollection>;
@@ -1520,40 +1564,33 @@ mod tests {
         )?;
         partial.begin(7)?;
         whole.begin(7)?;
-        partial.change(
-            7,
-            DatabaseChange::CreateCollection {
-                name: "people".to_owned(),
-            },
-        )?;
-        whole.change(
-            7,
-            DatabaseChange::CreateCollection {
-                name: "people".to_owned(),
-            },
-        )?;
-        for (key, value) in [("alpha", 1), ("beta", 2)] {
-            partial.change(
-                7,
+        let partial_generation = partial.physical_generation();
+        let whole_generation = whole.physical_generation();
+        let batch = || {
+            ApplyBatch(vec![
+                DatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                },
                 DatabaseChange::ApplyToCollection {
                     name: "people".to_owned(),
                     change: MapChange::Associate {
-                        key: key.to_owned(),
-                        value,
+                        key: "alpha".to_owned(),
+                        value: 1,
                     },
                 },
-            )?;
-            whole.change(
-                7,
                 DatabaseChange::ApplyToCollection {
                     name: "people".to_owned(),
                     change: MapChange::Associate {
-                        key: key.to_owned(),
-                        value,
+                        key: "beta".to_owned(),
+                        value: 2,
                     },
                 },
-            )?;
-        }
+            ])
+        };
+        partial.change_batch(7, batch())?;
+        whole.change_batch(7, batch())?;
+        assert_eq!(partial.physical_generation(), partial_generation + 1);
+        assert_eq!(whole.physical_generation(), whole_generation + 1);
         partial.commit(7)?;
         whole.commit(7)?;
 

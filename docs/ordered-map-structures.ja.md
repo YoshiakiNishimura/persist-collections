@@ -124,7 +124,9 @@ PLDI 2022のPaC-treeが示した「純粋関数型の二分木、ブロック化
 回収する。既定の `DurableDatabaseSystem` は同じ公開領域にSystem、Database、
 名前付きCollectionのRootを別々に保存する。`DatabaseChange::ApplyToCollection` は
 Collection固有の単件 `MapChange` を直接運ぶため、小規模更新では全件走査をせず、
-対象Collectionの経路と、それを含む二つのRoot経路だけをコピーする。従来の
+対象Collectionの経路と、それを含む二つのRoot経路だけをコピーする。
+`ApplyBatch` は単件変更を論理的に有限回合成し、変更された経路を一度のRoot更新で
+公開する。途中の要素が失敗した場合は一つも公開しない。従来の
 `WholeValueDurableDatabaseSystem` も同じ論理変更を受け取り、比較用に全体値を
 保存する。データ構造は
 「ある版の論理値」を表し、保存方式はその値またはrootをどのように確定するかを

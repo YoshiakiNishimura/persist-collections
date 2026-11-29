@@ -94,6 +94,8 @@ system, database, and named-collection roots separately in one publication
 arena. Its `DatabaseChange::ApplyToCollection` carries the collection's native
 single `MapChange`, so a small update copies only the affected collection path
 and the two containing root paths without scanning the collection.
+`ApplyBatch` composes these single changes logically and publishes all affected
+paths with one root update; a failed element publishes none of them.
 `WholeValueDurableDatabaseSystem` consumes the same logical change and retains
 the previous full-value encoding as a comparison strategy. A data structure still represents only the logical value of one
 version, while the durable types decide how its root becomes durable.
