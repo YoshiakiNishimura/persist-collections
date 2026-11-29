@@ -28,6 +28,24 @@ jobs:
         working-directory: lean
         run: ./check.sh
 
+  rust-lean-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check generated Lean is current
+        run: ./verification/regenerate.sh --check
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          lake-package-directory: verification/lean
+          auto-config: true
+          use-mathlib-cache: true
+      - name: Check proofs over extracted Rust
+        working-directory: verification/lean
+        run: ./check.sh
+
   test:
     strategy:
       fail-fast: false

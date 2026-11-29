@@ -920,7 +920,7 @@ where
 
     let mut anchors = Vec::new();
     let mut nonzero = false;
-    for slot in bytes.chunks_exact(ANCHOR_SLOT_BYTES) {
+    for slot in bytes.as_chunks::<ANCHOR_SLOT_BYTES>().0 {
         nonzero |= slot.iter().any(|byte| *byte != 0);
         if let Some(anchor) = decode_anchor(slot)? {
             if anchor.schema != schema {

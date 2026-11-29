@@ -121,12 +121,17 @@ name = "persist-collections"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "persist-collections-proof-kernel",
  "postcard",
  "rmp-serde",
  "serde",
  "serde_json",
  "tempfile",
 ]
+
+[[package]]
+name = "persist-collections-proof-kernel"
+version = "0.1.0"
 
 [[package]]
 name = "postcard"

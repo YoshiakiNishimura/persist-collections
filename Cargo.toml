@@ -20,6 +20,7 @@ path = "src/main.rs"
 required-features = ["json", "msgpack", "postcard", "checksum"]
 
 [dependencies]
+persist-collections-proof-kernel = { path = "proof-kernel" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 rmp-serde = { version = "1.3", optional = true }

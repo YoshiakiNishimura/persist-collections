@@ -3,6 +3,9 @@ use crate::{
     ApplyChanges, ApplyRule, Associate, Collection, MapChange, One, PersistentBPlusTree,
     RemoveByKey, apply, restrict,
 };
+use persist_collections_proof_kernel::{
+    GenerationError, candidate_generation_valid, committed_generation,
+};
 use serde::{Deserialize, Serialize};
 use std::{io, marker::PhantomData};
 
@@ -59,7 +62,8 @@ where
             .map(|(_, version)| version.generation)
             .ok_or_else(|| invalid_system("ROOT is missing"))?;
         if restrict(system, crate::All).any(|(address, version)| {
-            matches!(address, DatabaseAddress::Candidate(_)) && version.generation > root_generation
+            matches!(address, DatabaseAddress::Candidate(_))
+                && !candidate_generation_valid(root_generation, version.generation)
         }) {
             return Err(invalid_system("candidate generation is newer than ROOT"));
         }
@@ -239,15 +243,18 @@ pub(crate) fn commit<T: Clone + Ord, D: Clone>(
         .next()
         .map(|(_, version)| version.generation)
         .ok_or_else(|| invalid_system("ROOT is missing"))?;
-    if candidate.generation != root_generation {
-        return Err(io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "candidate is based on an older ROOT generation",
-        ));
-    }
-    let generation = root_generation
-        .checked_add(1)
-        .ok_or_else(|| invalid_system("ROOT generation overflow"))?;
+    let generation = committed_generation(root_generation, candidate.generation).map_err(
+        |error| match error {
+            GenerationError::StaleCandidate => io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "candidate is based on an older ROOT generation",
+            ),
+            GenerationError::CandidateNewerThanRoot => {
+                invalid_system("candidate generation is newer than ROOT")
+            }
+            GenerationError::RootOverflow => invalid_system("ROOT generation overflow"),
+        },
+    )?;
     apply(
         system,
         ApplyChanges(vec![

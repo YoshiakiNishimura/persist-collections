@@ -10,6 +10,11 @@ From this directory, check the models with the Lean 4.19.0 toolchain in
 The same files are also declared as one Lake library, so `lake build` checks
 the full proof set and its import graph.
 
+These handwritten models specify the wider design. The separate
+[`verification`](../verification/README.md) project extracts selected
+production Rust functions with Aeneas and proves properties of the generated
+Lean definitions.
+
 The state consists of rows in strictly ascending ID order and the next ID to
 allocate. IDs are modeled as natural numbers with the Rust `u64` bound.
 Insertion returns `none` when advancing the next ID would overflow. Deletion

@@ -138,6 +138,29 @@ The tree is a logical in-memory data structure. Snapshot formats, WAL,
 copy-on-write files, locking, and durable root publication remain independent
 storage concerns.
 
+## Comparable physical costs
+
+Logical `restrict` and restricted `apply` semantics do not choose a physical
+storage strategy. The `cost` module makes that freedom measurable. A
+`StrategyCostModel` defines integer formulae for bytes read and written,
+abstract work, peak memory, sync operations, and allocation at one
+`WorkloadScale`. Formula evaluation uses saturating arithmetic and rejects
+undefined division or logarithms instead of making a strategy look
+artificially cheap.
+
+`CostVector::pareto_compare` compares every resource dimension without hiding
+tradeoffs behind arbitrary weights. `CostSample` records elapsed time and an
+exact write-amplification ratio for measurements. The included whole-value
+serialization and path-copying B+ tree models are examples; applications may
+supply different formulae without changing the logical database.
+
+For data size `N`, logical change size `d`, page size `P`, fanout `F`, and
+collection count `C`, the examples expose the contrast directly: whole-value
+serialization writes `N`, while the illustrative path-copying model writes
+`d + P(ceil(log_F(ceil(N/P))) + ceil(log_F(max(C, 1))) + 2)`. Both formulae
+are evaluated at the same workload point, so a strategy decision remains
+separate from the collection semantics.
+
 ## Restricted apply
 
 The database primitive is not the representation-level `apply` helper above.
@@ -187,6 +210,16 @@ Each candidate records the ROOT generation from which it started. A candidate
 cannot replace ROOT after another candidate has committed. The physical
 two-slot root anchor only publishes the resulting constrained state; it is not
 another logical collection operation.
+
+### Rust-to-Lean connection
+
+The generation checks at this boundary and the integer ceiling-division used
+by cost formulae live in the small `persist-collections-proof-kernel` Rust
+crate. Production code depends on those exact functions. Aeneas extracts that
+crate into Lean, and the proofs import the generated definitions rather than a
+handwritten copy. CI regenerates the Lean files and rejects drift before
+checking the proofs. See [Rust implementation proof bridge](verification/README.md)
+for the pinned tools, commands, guarantees, and current proof boundary.
 
 ### Durable publication
 

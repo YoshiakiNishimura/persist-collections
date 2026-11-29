@@ -1,0 +1,72 @@
+#![forbid(unsafe_code)]
+
+/// Errors produced by the generation rules used at the database ROOT boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GenerationError {
+    CandidateNewerThanRoot,
+    StaleCandidate,
+    RootOverflow,
+}
+
+/// A candidate belongs to the admitted state set only when it was derived from
+/// the current ROOT or an earlier ROOT.
+pub const fn candidate_generation_valid(root: u64, candidate: u64) -> bool {
+    candidate <= root
+}
+
+/// Return the generation published by a commit.
+///
+/// Only a candidate based on the current ROOT may commit, and ROOT cannot wrap.
+pub fn committed_generation(root: u64, candidate: u64) -> Result<u64, GenerationError> {
+    if candidate > root {
+        return Err(GenerationError::CandidateNewerThanRoot);
+    }
+    if candidate < root {
+        return Err(GenerationError::StaleCandidate);
+    }
+    root.checked_add(1).ok_or(GenerationError::RootOverflow)
+}
+
+/// Integer division rounded toward positive infinity.
+#[allow(
+    clippy::manual_checked_ops,
+    clippy::manual_is_multiple_of,
+    reason = "the explicit zero branch and remainder are directly reducible in the Aeneas proof"
+)]
+pub fn ceil_div(numerator: u64, denominator: u64) -> Option<u64> {
+    if denominator == 0 {
+        None
+    } else {
+        Some(numerator / denominator + u64::from(numerator % denominator != 0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generation_rules_reject_future_stale_and_overflowing_commits() {
+        assert!(candidate_generation_valid(7, 6));
+        assert!(!candidate_generation_valid(7, 8));
+        assert_eq!(committed_generation(7, 7), Ok(8));
+        assert_eq!(
+            committed_generation(7, 8),
+            Err(GenerationError::CandidateNewerThanRoot)
+        );
+        assert_eq!(
+            committed_generation(7, 6),
+            Err(GenerationError::StaleCandidate)
+        );
+        assert_eq!(
+            committed_generation(u64::MAX, u64::MAX),
+            Err(GenerationError::RootOverflow)
+        );
+    }
+
+    #[test]
+    fn integer_cost_primitives_have_explicit_invalid_inputs() {
+        assert_eq!(ceil_div(10, 3), Some(4));
+        assert_eq!(ceil_div(10, 0), None);
+    }
+}

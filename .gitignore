@@ -1,2 +1,6 @@
 /target/
+/proof-kernel/target/
+/proof-kernel/*.llbc
 /lean/.lake/
+/verification/lean/.cache/
+/verification/lean/.lake/

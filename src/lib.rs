@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod cost;
 mod database;
 mod durable_bplus_tree;
 mod operations;
@@ -23,6 +24,10 @@ mod records;
 mod restricted_apply;
 mod shape;
 
+pub use cost::{
+    CostFormula, CostModelError, CostRatio, CostSample, CostVariable, CostVector, ParetoComparison,
+    StrategyCostModel, WorkloadScale, cow_bplus_tree_cost_model, full_serialization_cost_model,
+};
 pub use database::{ConstrainedDatabaseSystem, Database, DatabaseOperation};
 pub use durable_bplus_tree::{CompactionStats, DurableBPlusTree, DurableDatabaseSystem};
 pub use operations::{
