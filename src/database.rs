@@ -35,9 +35,13 @@ impl CollectionSchema {
 /// contain differently typed collections. Its change type is another enum
 /// with one variant per collection type. Each variant owns its individual
 /// invariant in [`Self::validate`] and its closed change language in
-/// [`Self::apply_change`].
+/// [`Self::apply_change`]. Its migration type closes the allowed transitions
+/// between schema versions through [`Self::migrate`].
 pub trait CollectionFamily: Clone {
+    /// Same-schema changes admitted by this family.
     type Change;
+    /// Version-changing transformations admitted by this family.
+    type Migration;
 
     /// Identify the concrete collection variant and its contract version.
     fn schema(&self) -> CollectionSchema;
@@ -50,6 +54,15 @@ pub trait CollectionFamily: Clone {
 
     /// Apply one change from the family's closed change language.
     fn apply_change(&mut self, change: Self::Change) -> io::Result<()>;
+
+    /// Declare the source and target contracts of one closed schema migration.
+    fn migration_schemas(migration: &Self::Migration) -> (CollectionSchema, CollectionSchema);
+
+    /// Rebuild one collection under a newer contract.
+    ///
+    /// Implementations consume the old value so callers cannot accidentally
+    /// continue using a partially migrated collection.
+    fn migrate(self, migration: Self::Migration) -> io::Result<Self>;
 }
 
 /// One collection value paired with its persisted schema witness.
@@ -117,6 +130,7 @@ impl<N, C> DatabaseConstraint<N, C> for NoDatabaseConstraint {
 pub enum HeterogeneousDatabaseChange<N, C: CollectionFamily> {
     CreateCollection { name: N, collection: C },
     ApplyToCollection { name: N, change: C::Change },
+    MigrateCollection { name: N, migration: C::Migration },
     RemoveCollection { name: N },
 }
 
@@ -172,6 +186,35 @@ where
                     },
                 )
             }
+            Self::MigrateCollection { name, migration } => {
+                let (source, target) = C::migration_schemas(&migration);
+                validate_schema_migration(source, target)?;
+                let collection = restrict(database, One(name.clone()))
+                    .next()
+                    .map(|(_, collection)| collection.clone())
+                    .ok_or_else(collection_missing)?;
+                collection.validate()?;
+                if collection.schema != source {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "migration source does not match the stored collection schema",
+                    ));
+                }
+                let migrated = collection.collection.migrate(migration)?;
+                if migrated.schema() != target {
+                    return Err(invalid_system(
+                        "migration result does not match its declared target schema",
+                    ));
+                }
+                let migrated = CollectionInstance::new(migrated)?;
+                apply(
+                    database,
+                    Associate {
+                        key: name,
+                        value: migrated,
+                    },
+                )
+            }
             Self::RemoveCollection { name } => {
                 if restrict(database, One(name.clone())).next().is_none() {
                     return Err(collection_missing());
@@ -180,6 +223,25 @@ where
             }
         }
     }
+}
+
+pub(crate) fn validate_schema_migration(
+    source: CollectionSchema,
+    target: CollectionSchema,
+) -> io::Result<()> {
+    if source.identity != target.identity {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "schema migration must preserve the collection identity",
+        ));
+    }
+    if target.version <= source.version {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "schema migration must advance the collection version",
+        ));
+    }
+    Ok(())
 }
 
 /// The closed change language for a database of named ordered maps.
@@ -692,6 +754,7 @@ mod tests {
     #[derive(Clone)]
     enum ExampleCollectionFamily {
         People(PersistentBPlusTree<String, u8>),
+        PeopleV2(PersistentBPlusTree<String, u16>),
         Events(PersistentBPlusTree<u64, String>),
     }
 
@@ -700,15 +763,22 @@ mod tests {
         Events(MapChange<u64, String>),
     }
 
+    enum ExampleCollectionMigration {
+        PeopleV1ToV2,
+    }
+
     const PEOPLE_SCHEMA: CollectionSchema = CollectionSchema::new(1, 1);
+    const PEOPLE_SCHEMA_V2: CollectionSchema = CollectionSchema::new(1, 2);
     const EVENTS_SCHEMA: CollectionSchema = CollectionSchema::new(2, 1);
 
     impl CollectionFamily for ExampleCollectionFamily {
         type Change = ExampleCollectionChange;
+        type Migration = ExampleCollectionMigration;
 
         fn schema(&self) -> CollectionSchema {
             match self {
                 Self::People(_) => PEOPLE_SCHEMA,
+                Self::PeopleV2(_) => PEOPLE_SCHEMA_V2,
                 Self::Events(_) => EVENTS_SCHEMA,
             }
         }
@@ -728,7 +798,10 @@ mod tests {
                 Self::Events(events) if events.iter().any(|(_, text)| text.is_empty()) => {
                     Err(invalid_system("event text is empty"))
                 }
-                Self::People(_) | Self::Events(_) => Ok(()),
+                Self::PeopleV2(people) if people.iter().any(|(_, age)| *age > 150) => {
+                    Err(invalid_system("person age exceeds the v2 collection limit"))
+                }
+                Self::People(_) | Self::PeopleV2(_) | Self::Events(_) => Ok(()),
             }
         }
 
@@ -746,6 +819,28 @@ mod tests {
                 )),
             }
         }
+
+        fn migration_schemas(migration: &Self::Migration) -> (CollectionSchema, CollectionSchema) {
+            match migration {
+                ExampleCollectionMigration::PeopleV1ToV2 => (PEOPLE_SCHEMA, PEOPLE_SCHEMA_V2),
+            }
+        }
+
+        fn migrate(self, migration: Self::Migration) -> io::Result<Self> {
+            match (self, migration) {
+                (Self::People(people), ExampleCollectionMigration::PeopleV1ToV2) => {
+                    let mut migrated = PersistentBPlusTree::new();
+                    for (name, age) in people.iter() {
+                        migrated = migrated.with_inserted(name.clone(), u16::from(*age));
+                    }
+                    Ok(Self::PeopleV2(migrated))
+                }
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "collection migration variant mismatch",
+                )),
+            }
+        }
     }
 
     struct NamesMatchSchemas;
@@ -758,6 +853,7 @@ mod tests {
                 !matches!(
                     (name.as_str(), collection.value()),
                     ("people", ExampleCollectionFamily::People(_))
+                        | ("people", ExampleCollectionFamily::PeopleV2(_))
                         | ("events", ExampleCollectionFamily::Events(_))
                 )
             }) {
@@ -1044,6 +1140,74 @@ mod tests {
         };
         assert_eq!(events.get(&7), Some(&"created".to_owned()));
         Ok(())
+    }
+
+    #[test]
+    fn schema_migration_builds_a_new_version_before_root_commit() -> io::Result<()> {
+        type System =
+            HeterogeneousDatabaseSystem<u64, String, ExampleCollectionFamily, NamesMatchSchemas>;
+
+        let initial = System::new(Database::new())?;
+        let begun = initial.apply(DatabaseOperation::Begin(1))?;
+        let populated = begun.apply_batch(
+            1,
+            ApplyBatch(vec![
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                    collection: ExampleCollectionFamily::People(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::ApplyToCollection {
+                    name: "people".to_owned(),
+                    change: ExampleCollectionChange::People(MapChange::Associate {
+                        key: "alice".to_owned(),
+                        value: 20,
+                    }),
+                },
+            ]),
+        )?;
+        let committed_v1 = populated.apply(DatabaseOperation::Commit(1))?;
+        let begun = committed_v1.apply(DatabaseOperation::Begin(2))?;
+        let migrated = begun.apply(DatabaseOperation::Change {
+            transaction: 2,
+            change: HeterogeneousDatabaseChange::MigrateCollection {
+                name: "people".to_owned(),
+                migration: ExampleCollectionMigration::PeopleV1ToV2,
+            },
+        })?;
+
+        let before_commit = restrict(migrated.root(), One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("adopted v1 collection remains visible");
+        assert_eq!(before_commit.schema(), PEOPLE_SCHEMA);
+
+        let committed_v2 = migrated.apply(DatabaseOperation::Commit(2))?;
+        let after_commit = restrict(committed_v2.root(), One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("migrated collection");
+        assert_eq!(after_commit.schema(), PEOPLE_SCHEMA_V2);
+        let ExampleCollectionFamily::PeopleV2(people) = after_commit.value() else {
+            panic!("migration must publish the v2 collection variant");
+        };
+        assert_eq!(people.get(&"alice".to_owned()), Some(&20_u16));
+        Ok(())
+    }
+
+    #[test]
+    fn schema_migration_preserves_identity_and_moves_only_forward() {
+        assert_eq!(
+            validate_schema_migration(CollectionSchema::new(1, 1), CollectionSchema::new(2, 2),)
+                .expect_err("identity change must fail")
+                .kind(),
+            io::ErrorKind::InvalidInput,
+        );
+        assert_eq!(
+            validate_schema_migration(CollectionSchema::new(1, 2), CollectionSchema::new(1, 1),)
+                .expect_err("version rollback must fail")
+                .kind(),
+            io::ErrorKind::InvalidInput,
+        );
     }
 
     #[test]

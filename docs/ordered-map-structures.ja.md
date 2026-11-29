@@ -160,6 +160,11 @@ Collection間参照、主Collectionと索引の一致などはこちらに置く
 観測同値、最終Database全体制約を順に検査し、すべて通った場合だけRoot Anchorを公開する。
 圧縮時も到達可能な各型付きROOTを正しい型で再構築する。
 
+`MigrateCollection`はschemaのidentityを維持してversionを前進させる明示的な変更である。
+対象Collectionを新しい不変の型付きB+木として構築し、候補状態の検査が終わるまで採用済みROOTは
+旧木を指し続ける。commitで新schemaへ一度に切り替わるため、部分移行状態は公開されない。
+到達不能になった旧型付きページは後続のcompactで回収できる。
+
 ## 比較と検証
 
 - 共通法則: [`tests/ordered_maps.rs`](../tests/ordered_maps.rs)

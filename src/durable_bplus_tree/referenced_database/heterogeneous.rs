@@ -1,4 +1,5 @@
 use super::*;
+use crate::database::validate_schema_migration;
 use crate::{
     ApplyBatch, CollectionFamily, CollectionInstance, CollectionSchema, DatabaseConstraint,
     HeterogeneousDatabase, HeterogeneousDatabaseChange, MapChange,
@@ -780,6 +781,47 @@ where
             let insertion = tree_insert(pages, database.root, name, changed)?;
             database.root = Some(insertion.root);
         }
+        HeterogeneousDatabaseChange::MigrateCollection { name, migration } => {
+            let stored = tree_get::<_, StoredCollectionRoot, F>(
+                &mut pages.reader()?,
+                database.root.clone(),
+                &name,
+            )?
+            .ok_or_else(collection_missing)?;
+            let (source, target) = C::migration_schemas(&migration);
+            validate_schema_migration(source, target)?;
+            ensure_collection_schema(&stored, source)?;
+            let collection = C::load(
+                &stored,
+                &mut DurableCollectionReader {
+                    pages: &mut pages.reader()?,
+                },
+            )?;
+            if collection.schema() != source {
+                return Err(invalid(
+                    "collection reader changed the migration source schema",
+                ));
+            }
+            collection.validate()?;
+            let migrated = collection.migrate(migration)?;
+            if migrated.schema() != target {
+                return Err(invalid(
+                    "migration result does not match its declared target schema",
+                ));
+            }
+            migrated.validate()?;
+            // A schema migration deliberately writes a new immutable typed
+            // tree. The previous tree remains reachable from the old
+            // database ROOT until commit/compaction decides otherwise.
+            let changed = C::store(&migrated, &mut DurableCollectionWriter { pages })?;
+            if changed.schema != target {
+                return Err(invalid(
+                    "collection writer changed the migration target schema",
+                ));
+            }
+            let insertion = tree_insert(pages, database.root, name, changed)?;
+            database.root = Some(insertion.root);
+        }
         HeterogeneousDatabaseChange::RemoveCollection { name } => {
             let deletion = tree_delete::<_, StoredCollectionRoot, F>(pages, database.root, &name)?;
             if !deletion.removed {
@@ -906,11 +948,13 @@ mod tests {
     use crate::{Json, One, apply, restrict};
 
     const PEOPLE: CollectionSchema = CollectionSchema::new(101, 1);
+    const PEOPLE_V2: CollectionSchema = CollectionSchema::new(101, 2);
     const EVENTS: CollectionSchema = CollectionSchema::new(102, 1);
 
     #[derive(Clone)]
     enum Family {
         People(PersistentBPlusTree<String, u8>),
+        PeopleV2(PersistentBPlusTree<String, u16>),
         Events(PersistentBPlusTree<u64, String>),
     }
 
@@ -921,12 +965,18 @@ mod tests {
         CorruptPhysicalForTest(MapChange<String, u8>),
     }
 
+    enum Migration {
+        PeopleV1ToV2,
+    }
+
     impl CollectionFamily for Family {
         type Change = Change;
+        type Migration = Migration;
 
         fn schema(&self) -> CollectionSchema {
             match self {
                 Self::People(_) => PEOPLE,
+                Self::PeopleV2(_) => PEOPLE_V2,
                 Self::Events(_) => EVENTS,
             }
         }
@@ -947,7 +997,10 @@ mod tests {
                 Self::Events(events) if events.iter().any(|(_, text)| text.is_empty()) => {
                     Err(invalid("empty event"))
                 }
-                Self::People(_) | Self::Events(_) => Ok(()),
+                Self::PeopleV2(people) if people.iter().any(|(_, age)| *age > 150) => {
+                    Err(invalid("invalid v2 person age"))
+                }
+                Self::People(_) | Self::PeopleV2(_) | Self::Events(_) => Ok(()),
             }
         }
 
@@ -964,6 +1017,28 @@ mod tests {
                 )),
             }
         }
+
+        fn migration_schemas(migration: &Self::Migration) -> (CollectionSchema, CollectionSchema) {
+            match migration {
+                Migration::PeopleV1ToV2 => (PEOPLE, PEOPLE_V2),
+            }
+        }
+
+        fn migrate(self, migration: Self::Migration) -> io::Result<Self> {
+            match (self, migration) {
+                (Self::People(people), Migration::PeopleV1ToV2) => {
+                    let mut migrated = PersistentBPlusTree::new();
+                    for (name, age) in people.iter() {
+                        migrated = migrated.with_inserted(name.clone(), u16::from(*age));
+                    }
+                    Ok(Self::PeopleV2(migrated))
+                }
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "collection migration variant mismatch",
+                )),
+            }
+        }
     }
 
     impl DurableCollectionFamily<Json> for Family {
@@ -973,6 +1048,7 @@ mod tests {
         ) -> io::Result<Self> {
             match stored.schema() {
                 PEOPLE => Ok(Self::People(reader.materialize(stored, PEOPLE)?)),
+                PEOPLE_V2 => Ok(Self::PeopleV2(reader.materialize(stored, PEOPLE_V2)?)),
                 EVENTS => Ok(Self::Events(reader.materialize(stored, EVENTS)?)),
                 _ => Err(invalid("unknown collection schema")),
             }
@@ -984,6 +1060,7 @@ mod tests {
         ) -> io::Result<StoredCollectionRoot> {
             match self {
                 Self::People(collection) => writer.write(PEOPLE, collection),
+                Self::PeopleV2(collection) => writer.write(PEOPLE_V2, collection),
                 Self::Events(collection) => writer.write(EVENTS, collection),
             }
         }
@@ -1003,6 +1080,7 @@ mod tests {
         fn equivalent(left: &Self, right: &Self) -> bool {
             match (left, right) {
                 (Self::People(left), Self::People(right)) => left.iter().eq(right.iter()),
+                (Self::PeopleV2(left), Self::PeopleV2(right)) => left.iter().eq(right.iter()),
                 (Self::Events(left), Self::Events(right)) => left.iter().eq(right.iter()),
                 _ => false,
             }
@@ -1016,7 +1094,9 @@ mod tests {
             if database.iter().any(|(name, instance)| {
                 !matches!(
                     (name.as_str(), instance.value()),
-                    ("people", Family::People(_)) | ("events", Family::Events(_))
+                    ("people", Family::People(_))
+                        | ("people", Family::PeopleV2(_))
+                        | ("events", Family::Events(_))
                 )
             }) {
                 return Err(invalid("name and collection schema disagree"));
@@ -1104,6 +1184,63 @@ mod tests {
                 .next()
                 .is_some()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn schema_migration_rebuilds_one_immutable_typed_tree() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut system = empty_system(directory.path())?;
+        system.begin(1)?;
+        system.change_batch(
+            1,
+            ApplyBatch(vec![
+                HeterogeneousDatabaseChange::CreateCollection {
+                    name: "people".to_owned(),
+                    collection: Family::People(PersistentBPlusTree::new()),
+                },
+                HeterogeneousDatabaseChange::ApplyToCollection {
+                    name: "people".to_owned(),
+                    change: Change::People(MapChange::Associate {
+                        key: "alice".to_owned(),
+                        value: 20,
+                    }),
+                },
+            ]),
+        )?;
+        system.commit(1)?;
+        let v1_root = stored_collection(&system, "people")?;
+        assert_eq!(v1_root.schema(), PEOPLE);
+
+        system.begin(2)?;
+        system.change(
+            2,
+            HeterogeneousDatabaseChange::MigrateCollection {
+                name: "people".to_owned(),
+                migration: Migration::PeopleV1ToV2,
+            },
+        )?;
+        // Candidate pages exist, but the adopted ROOT still exposes v1.
+        assert_eq!(stored_collection(&system, "people")?, v1_root);
+        system.commit(2)?;
+
+        let v2_root = stored_collection(&system, "people")?;
+        assert_eq!(v2_root.schema(), PEOPLE_V2);
+        assert_ne!(v2_root, v1_root);
+        drop(system);
+
+        let mut reopened = System::open(directory.path(), 91)?;
+        let root = reopened.root()?;
+        let collection = restrict(&root, One("people".to_owned()))
+            .next()
+            .map(|(_, value)| value.value())
+            .expect("people");
+        let Family::PeopleV2(people) = collection else {
+            panic!("reopen must decode the migrated schema");
+        };
+        assert_eq!(people.get(&"alice".to_owned()), Some(&20_u16));
+        reopened.compact()?;
+        assert_eq!(stored_collection(&reopened, "people")?.schema(), PEOPLE_V2);
         Ok(())
     }
 

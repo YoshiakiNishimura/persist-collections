@@ -212,6 +212,13 @@ representation of this dependent sum. It avoids type-name inference, JSON
 fallbacks, and unchecked downcasts; schema identity and version are durable,
 application-owned data.
 
+Schema evolution is another closed family operation. A
+`MigrateCollection` declares its source and target `CollectionSchema`, must
+preserve the logical identity, and must advance the version. It consumes the
+old variant and produces the new variant, possibly with different key and
+value types. The migrated collection and final database predicate are checked
+before commit, so ROOT never exposes a mixture of the old and new contract.
+
 `ApplyBatch<R>` is a derived rule, not another primitive. It is the finite
 left-to-right composition of `apply` over rules `R`. The implementation applies
 the sequence to a cloned candidate, adopts it only after every element
@@ -312,6 +319,12 @@ dispatches the closed collection/change enums to typed page operations; schema
 agreement is checked before decoding. An update writes only the selected typed
 tree path and its containing database and system paths. Unchanged typed roots
 remain shared.
+
+A durable schema migration reconstructs only its selected collection as a new
+immutable typed B+ tree. The old typed root remains reachable from the adopted
+database while the migration is only a candidate. Commit atomically advances
+the database ROOT to the new schema; later compaction reclaims the unreachable
+old pages. Ordinary same-schema changes continue to use path-local writes.
 
 Before publication, the durable system materializes the changed collection and
 checks its individual predicate. It also compares the result with the family's

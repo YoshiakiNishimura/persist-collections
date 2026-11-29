@@ -186,6 +186,11 @@ Collection間参照、主Collectionと索引の一致などはこちらに置き
 証拠`s`と、そのschemaが定める集合`C_s`の値をタグ付きで保持します。型名推測、JSONへの
 退避、未検査のdowncastは使いません。
 
+schema移行もCollection familyの閉じた操作です。`MigrateCollection`は移行元と移行先の
+`CollectionSchema`を宣言し、論理identityを維持したままversionを前進させます。旧variantを
+消費して新variantを作るため、キー型・値型の変更も表現できます。移行後Collectionの個別制約と
+最終Databaseの全体制約を確定前に検査し、旧schemaと新schemaが混在した状態をROOTへ公開しません。
+
 数学的には`apply_D : D x Delta -> D`という部分関数です。Rustでは`D`を検査境界から
 だけ構築可能にし、`Delta`を閉じた変更列挙として表します。候補の再検査により、成功
 結果が必ず同じ状態集合へ戻る閉包性を保証します。高水準のDatabase関数を追加するときも
@@ -253,6 +258,11 @@ ROOT記録位置を保存します。確定処理は次の順序です。
 `DurableCollectionFamily`が閉じたCollection/変更enumを対応する型付きページ操作へ
 振り分け、復号前にschema一致を検査します。変更時に書くのは対象の型付き木経路と、
 それを含むDatabase/System経路だけで、変更していない型付きROOTは共有します。
+
+永続schema移行では、対象Collectionだけを新しい不変の型付きB+木として再構築します。
+移行が候補である間は採用済みDatabaseから旧型付きROOTを読み続けられ、commitでDatabaseの
+ROOTを新schemaへ一度に進めます。到達不能になった旧ページは後のcompactで回収します。
+同じschema内の通常変更は、従来どおり変更経路だけを部分書き込みします。
 
 公開前に変更後Collectionの個別制約を検査し、通常の論理`apply_change`と物理部分更新が
 同じ観測結果になることも検査します。最後に候補Database全体を復元して

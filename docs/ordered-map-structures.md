@@ -107,6 +107,12 @@ checks the collection predicate, observational equality with logical
 `apply_change`, and the final whole-database predicate. Compaction reconstructs
 every reachable typed root through the same checked dispatcher.
 
+`MigrateCollection` is the explicit version-changing operation. It preserves
+the schema identity, advances its version, and builds a new immutable typed
+B+ tree for the selected collection. The candidate keeps the old database
+ROOT visible until commit; therefore no published root contains a partially
+migrated collection. Compaction can later reclaim the old typed pages.
+
 A data structure still represents only the logical value of one version, while
 the durable types decide how its root becomes durable.
 
