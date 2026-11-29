@@ -28,7 +28,7 @@ pub use cost::{
     CostFormula, CostModelError, CostRatio, CostSample, CostVariable, CostVector, ParetoComparison,
     StrategyCostModel, WorkloadScale, cow_bplus_tree_cost_model, full_serialization_cost_model,
 };
-pub use database::{ConstrainedDatabaseSystem, Database, DatabaseOperation};
+pub use database::{ConstrainedDatabaseSystem, Database, DatabaseChange, DatabaseOperation};
 pub use durable_bplus_tree::{
     CompactionStats, DurableBPlusTree, DurableDatabaseSystem, WholeValueDurableDatabaseSystem,
 };

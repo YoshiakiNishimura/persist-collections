@@ -2,7 +2,8 @@ use crate::database::{
     ConstrainedDatabaseSystem, DatabaseAddress, DatabaseSystem, DatabaseVersion,
 };
 use crate::{
-    Associate, Collection, DatabaseOperation, MapChange, One, SnapshotFormat, apply, restrict,
+    Associate, Collection, DatabaseChange, DatabaseOperation, MapChange, One, PersistentBPlusTree,
+    SnapshotFormat, apply, restrict,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -425,7 +426,7 @@ where
         self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
-    pub fn change(&mut self, transaction: T, change: C::Change) -> io::Result<()> {
+    pub fn change_whole(&mut self, transaction: T, change: C::Change) -> io::Result<()> {
         let candidate = self.system.apply(DatabaseOperation::Change {
             transaction: transaction.clone(),
             change,
@@ -473,6 +474,28 @@ where
         self.tree.publish(self.tree.generation(), changes)?;
         self.system = candidate;
         Ok(())
+    }
+}
+
+impl<T, N, K, V, F>
+    WholeValueDurableDatabaseSystem<T, PersistentBPlusTree<N, PersistentBPlusTree<K, V>>, F>
+where
+    T: Clone + Ord + DeserializeOwned + Serialize,
+    N: Clone + Ord + DeserializeOwned + Serialize,
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: Clone + DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    /// Apply the same named-map change language as the partial-write strategy,
+    /// then serialize the resulting candidate as a whole value.
+    pub fn change(&mut self, transaction: T, change: DatabaseChange<N, K, V>) -> io::Result<()> {
+        let candidate = self
+            .system
+            .apply_database_operation(DatabaseOperation::Change {
+                transaction: transaction.clone(),
+                change,
+            })?;
+        self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 }
 
@@ -1381,20 +1404,21 @@ mod tests {
             11,
             ExampleDatabase::new(),
         )?;
-        let mut people = NamedCollection::new();
-        apply(
-            &mut people,
-            Associate {
-                key: "alpha".into(),
-                value: 1,
-            },
-        )?;
         system.begin(1)?;
         system.change(
             1,
-            MapChange::Associate {
-                key: "people".into(),
-                value: people,
+            DatabaseChange::CreateCollection {
+                name: "people".into(),
+            },
+        )?;
+        system.change(
+            1,
+            DatabaseChange::ApplyToCollection {
+                name: "people".into(),
+                change: MapChange::Associate {
+                    key: "alpha".into(),
+                    value: 1,
+                },
             },
         )?;
         system.commit(1)?;
@@ -1444,22 +1468,14 @@ mod tests {
         )?;
         system.begin(1)?;
         let before = arena_bytes(directory.path(), 0)? + arena_bytes(directory.path(), 1)?;
-        let mut changed = restrict(&system.root()?, One("people".to_owned()))
-            .next()
-            .map(|(_, collection)| collection.clone())
-            .expect("people collection");
-        apply(
-            &mut changed,
-            Associate {
-                key: 100,
-                value: format!("changed-{}", "y".repeat(4096)),
-            },
-        )?;
         system.change(
             1,
-            MapChange::Associate {
-                key: "people".to_owned(),
-                value: changed,
+            DatabaseChange::ApplyToCollection {
+                name: "people".to_owned(),
+                change: MapChange::Associate {
+                    key: 100,
+                    value: format!("changed-{}", "y".repeat(4096)),
+                },
             },
         )?;
         let after = arena_bytes(directory.path(), 0)? + arena_bytes(directory.path(), 1)?;
@@ -1502,37 +1518,42 @@ mod tests {
             32,
             ExampleDatabase::new(),
         )?;
-        let mut people = NamedCollection::new();
-        apply(
-            &mut people,
-            Associate {
-                key: "alpha".to_owned(),
-                value: 1,
-            },
-        )?;
-        apply(
-            &mut people,
-            Associate {
-                key: "beta".to_owned(),
-                value: 2,
-            },
-        )?;
         partial.begin(7)?;
         whole.begin(7)?;
         partial.change(
             7,
-            MapChange::Associate {
-                key: "people".to_owned(),
-                value: people.clone(),
+            DatabaseChange::CreateCollection {
+                name: "people".to_owned(),
             },
         )?;
         whole.change(
             7,
-            MapChange::Associate {
-                key: "people".to_owned(),
-                value: people,
+            DatabaseChange::CreateCollection {
+                name: "people".to_owned(),
             },
         )?;
+        for (key, value) in [("alpha", 1), ("beta", 2)] {
+            partial.change(
+                7,
+                DatabaseChange::ApplyToCollection {
+                    name: "people".to_owned(),
+                    change: MapChange::Associate {
+                        key: key.to_owned(),
+                        value,
+                    },
+                },
+            )?;
+            whole.change(
+                7,
+                DatabaseChange::ApplyToCollection {
+                    name: "people".to_owned(),
+                    change: MapChange::Associate {
+                        key: key.to_owned(),
+                        value,
+                    },
+                },
+            )?;
+        }
         partial.commit(7)?;
         whole.commit(7)?;
 
@@ -1576,24 +1597,25 @@ mod tests {
             41,
             ExampleDatabase::new(),
         )?;
-        let mut values = NamedCollection::new();
-        for key in 0..100 {
-            apply(
-                &mut values,
-                Associate {
-                    key,
-                    value: key * 2,
-                },
-            )?;
-        }
         system.begin(1)?;
         system.change(
             1,
-            MapChange::Associate {
-                key: "values".to_owned(),
-                value: values,
+            DatabaseChange::CreateCollection {
+                name: "values".to_owned(),
             },
         )?;
+        for key in 0..100 {
+            system.change(
+                1,
+                DatabaseChange::ApplyToCollection {
+                    name: "values".to_owned(),
+                    change: MapChange::Associate {
+                        key,
+                        value: key * 2,
+                    },
+                },
+            )?;
+        }
         system.commit(1)?;
         let generation = system.physical_generation();
         let stats = system.compact()?;

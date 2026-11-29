@@ -1,5 +1,5 @@
 use super::*;
-use crate::PersistentBPlusTree;
+use crate::{DatabaseChange, PersistentBPlusTree};
 use persist_collections_proof_kernel::{
     GenerationError, candidate_generation_valid, committed_generation,
 };
@@ -41,8 +41,8 @@ struct ReferencedState<T> {
 ///
 /// ROOT, candidate databases, named collections, and collection contents are
 /// separate copy-on-write B+ tree roots in one atomically published page
-/// arena. A collection replacement is compared with its previous value and
-/// writes only changed collection paths plus the two containing root paths.
+/// arena. A `MapChange` is applied directly to one named collection and writes
+/// only its changed path plus the two containing root paths.
 pub struct DurableDatabaseSystem<T, N, K, V, F> {
     directory: PathBuf,
     schema: u64,
@@ -58,7 +58,7 @@ where
     T: Clone + Ord + DeserializeOwned + Serialize,
     N: Clone + Ord + DeserializeOwned + Serialize,
     K: Clone + Ord + DeserializeOwned + Serialize,
-    V: Clone + PartialEq + DeserializeOwned + Serialize,
+    V: Clone + DeserializeOwned + Serialize,
     F: SnapshotFormat,
 {
     /// Create a database whose physical default is root-referenced partial
@@ -285,13 +285,8 @@ where
         })
     }
 
-    /// Replace or remove a named logical collection while physically writing
-    /// only entries whose key/value relation changed.
-    pub fn change(
-        &mut self,
-        transaction: T,
-        change: MapChange<N, PersistentBPlusTree<K, V>>,
-    ) -> io::Result<()> {
+    /// Apply one explicit named-map database change.
+    pub fn change(&mut self, transaction: T, change: DatabaseChange<N, K, V>) -> io::Result<()> {
         self.publish(move |pages, system_root, system_len| {
             let address = DatabaseAddress::Candidate(transaction);
             let mut version =
@@ -524,115 +519,84 @@ where
 fn change_database<N, K, V, F>(
     pages: &mut PageWriter<F>,
     mut database: ReferencedDatabaseRoot<N>,
-    change: MapChange<N, PersistentBPlusTree<K, V>>,
+    change: DatabaseChange<N, K, V>,
 ) -> io::Result<ReferencedDatabaseRoot<N>>
 where
     N: Clone + Ord + DeserializeOwned + Serialize,
     K: Clone + Ord + DeserializeOwned + Serialize,
-    V: Clone + PartialEq + DeserializeOwned + Serialize,
+    V: Clone + DeserializeOwned + Serialize,
     F: SnapshotFormat,
 {
     match change {
-        MapChange::Associate { key, value } => {
-            let current = tree_get::<_, CollectionRoot<K>, F>(
+        DatabaseChange::CreateCollection { name } => {
+            if tree_get::<_, CollectionRoot<K>, F>(
                 &mut pages.reader()?,
                 database.root.clone(),
-                &key,
+                &name,
             )?
-            .unwrap_or(CollectionRoot { root: None, len: 0 });
-            let collection = change_collection(pages, current, value)?;
-            let insertion = tree_insert(pages, database.root, key, collection)?;
+            .is_some()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "collection already exists",
+                ));
+            }
+            let insertion = tree_insert(
+                pages,
+                database.root,
+                name,
+                CollectionRoot::<K> { root: None, len: 0 },
+            )?;
             database.root = Some(insertion.root);
             database.len = database
                 .len
                 .checked_add(u64::from(insertion.added))
                 .ok_or_else(|| invalid("database length overflow"))?;
         }
-        MapChange::Remove { key } => {
-            let deletion = tree_delete::<_, CollectionRoot<K>, F>(pages, database.root, &key)?;
+        DatabaseChange::ApplyToCollection {
+            name,
+            change: collection_change,
+        } => {
+            let mut collection = tree_get::<_, CollectionRoot<K>, F>(
+                &mut pages.reader()?,
+                database.root.clone(),
+                &name,
+            )?
+            .ok_or_else(collection_missing)?;
+            match collection_change {
+                MapChange::Associate { key, value } => {
+                    let insertion = tree_insert(pages, collection.root, key, value)?;
+                    collection.root = Some(insertion.root);
+                    collection.len = collection
+                        .len
+                        .checked_add(u64::from(insertion.added))
+                        .ok_or_else(|| invalid("collection length overflow"))?;
+                }
+                MapChange::Remove { key } => {
+                    let deletion = tree_delete::<K, V, F>(pages, collection.root, &key)?;
+                    collection.root = deletion.root;
+                    collection.len = collection
+                        .len
+                        .checked_sub(u64::from(deletion.removed))
+                        .ok_or_else(|| invalid("collection length underflow"))?;
+                }
+            }
+            let insertion = tree_insert(pages, database.root, name, collection)?;
+            database.root = Some(insertion.root);
+        }
+        DatabaseChange::RemoveCollection { name } => {
+            let deletion = tree_delete::<_, CollectionRoot<K>, F>(pages, database.root, &name)?;
+            if !deletion.removed {
+                return Err(collection_missing());
+            }
             database.root = deletion.root;
             database.len = database
                 .len
-                .checked_sub(u64::from(deletion.removed))
+                .checked_sub(1)
                 .ok_or_else(|| invalid("database length underflow"))?;
         }
     }
     Ok(database)
-}
-
-fn change_collection<K, V, F>(
-    pages: &mut PageWriter<F>,
-    mut current: CollectionRoot<K>,
-    next: PersistentBPlusTree<K, V>,
-) -> io::Result<CollectionRoot<K>>
-where
-    K: Clone + Ord + DeserializeOwned + Serialize,
-    V: Clone + PartialEq + DeserializeOwned + Serialize,
-    F: SnapshotFormat,
-{
-    let mut previous: Vec<(K, V)> = Vec::new();
-    if let Some(root) = current.root.clone() {
-        tree_collect(&mut pages.reader()?, root, &mut previous)?;
-    }
-    if previous.len() as u64 != current.len {
-        return Err(invalid("collection root length does not match its entries"));
-    }
-    let desired = next
-        .iter()
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect::<Vec<_>>();
-    let mut old = previous.into_iter().peekable();
-    let mut new = desired.into_iter().peekable();
-    while old.peek().is_some() || new.peek().is_some() {
-        match (old.peek(), new.peek()) {
-            (Some((old_key, _)), Some((new_key, _))) if old_key < new_key => {
-                let key = old.next().expect("peeked entry").0;
-                let deletion = tree_delete::<K, V, F>(pages, current.root, &key)?;
-                current.root = deletion.root;
-                current.len = current
-                    .len
-                    .checked_sub(u64::from(deletion.removed))
-                    .ok_or_else(|| invalid("collection length underflow"))?;
-            }
-            (Some((old_key, _)), Some((new_key, _))) if old_key > new_key => {
-                let (key, value) = new.next().expect("peeked entry");
-                let insertion = tree_insert(pages, current.root, key, value)?;
-                current.root = Some(insertion.root);
-                current.len = current
-                    .len
-                    .checked_add(u64::from(insertion.added))
-                    .ok_or_else(|| invalid("collection length overflow"))?;
-            }
-            (Some(_), Some(_)) => {
-                let (_, old_value) = old.next().expect("peeked entry");
-                let (key, new_value) = new.next().expect("peeked entry");
-                if old_value != new_value {
-                    let insertion = tree_insert(pages, current.root, key, new_value)?;
-                    current.root = Some(insertion.root);
-                }
-            }
-            (Some(_), None) => {
-                let key = old.next().expect("peeked entry").0;
-                let deletion = tree_delete::<K, V, F>(pages, current.root, &key)?;
-                current.root = deletion.root;
-                current.len = current
-                    .len
-                    .checked_sub(u64::from(deletion.removed))
-                    .ok_or_else(|| invalid("collection length underflow"))?;
-            }
-            (None, Some(_)) => {
-                let (key, value) = new.next().expect("peeked entry");
-                let insertion = tree_insert(pages, current.root, key, value)?;
-                current.root = Some(insertion.root);
-                current.len = current
-                    .len
-                    .checked_add(u64::from(insertion.added))
-                    .ok_or_else(|| invalid("collection length overflow"))?;
-            }
-            (None, None) => break,
-        }
-    }
-    Ok(current)
 }
 
 fn read_referenced_state<T, N, F>(directory: &Path, schema: u64) -> io::Result<ReferencedState<T>>
@@ -726,4 +690,8 @@ where
 
 fn missing_candidate() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "candidate does not exist")
+}
+
+fn collection_missing() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, "collection does not exist")
 }

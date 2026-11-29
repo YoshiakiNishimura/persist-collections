@@ -12,6 +12,66 @@ use std::{io, marker::PhantomData};
 /// A database is a finite partial function from collection names to collections.
 pub type Database<N, C> = PersistentBPlusTree<N, C>;
 
+/// The closed change language for a database of named ordered maps.
+///
+/// Collection creation and removal are explicit. An entry change can only be
+/// applied to an existing collection, so a miss cannot silently create a
+/// collection or replace its complete value.
+pub enum DatabaseChange<N, K, V> {
+    CreateCollection { name: N },
+    ApplyToCollection { name: N, change: MapChange<K, V> },
+    RemoveCollection { name: N },
+}
+
+impl<N, K, V> ApplyRule<Database<N, PersistentBPlusTree<K, V>>> for DatabaseChange<N, K, V>
+where
+    N: Clone + Ord,
+    K: Clone + Ord,
+{
+    fn apply_to(self, database: &mut Database<N, PersistentBPlusTree<K, V>>) -> io::Result<()> {
+        match self {
+            Self::CreateCollection { name } => {
+                if restrict(database, One(name.clone())).next().is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "collection already exists",
+                    ));
+                }
+                apply(
+                    database,
+                    Associate {
+                        key: name,
+                        value: PersistentBPlusTree::new(),
+                    },
+                )
+            }
+            Self::ApplyToCollection {
+                name,
+                change: collection_change,
+            } => {
+                let mut collection = restrict(database, One(name.clone()))
+                    .next()
+                    .map(|(_, collection)| collection.clone())
+                    .ok_or_else(collection_missing)?;
+                apply(&mut collection, collection_change)?;
+                apply(
+                    database,
+                    Associate {
+                        key: name,
+                        value: collection,
+                    },
+                )
+            }
+            Self::RemoveCollection { name } => {
+                if restrict(database, One(name.clone())).next().is_none() {
+                    return Err(collection_missing());
+                }
+                apply(database, RemoveByKey(name))
+            }
+        }
+    }
+}
+
 /// Addresses in the set of database versions.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub(crate) enum DatabaseAddress<T> {
@@ -139,6 +199,32 @@ where
 
     pub(crate) fn raw(&self) -> &DatabaseSystem<T, D> {
         self.state.get()
+    }
+}
+
+impl<T, N, K, V> ConstrainedDatabaseSystem<T, Database<N, PersistentBPlusTree<K, V>>>
+where
+    T: Clone + Ord,
+    N: Clone + Ord,
+    K: Clone + Ord,
+{
+    /// Apply one operation from the named-map database change language.
+    #[must_use = "a successful database apply returns a new valid state"]
+    pub fn apply_database_operation(
+        &self,
+        operation: DatabaseOperation<T, DatabaseChange<N, K, V>>,
+    ) -> io::Result<Self> {
+        let mut candidate = self.raw().clone();
+        match operation {
+            DatabaseOperation::Begin(transaction) => begin(&mut candidate, transaction)?,
+            DatabaseOperation::Change {
+                transaction,
+                change: database_change,
+            } => change(&mut candidate, transaction, database_change)?,
+            DatabaseOperation::Rollback(transaction) => rollback(&mut candidate, transaction)?,
+            DatabaseOperation::Commit(transaction) => commit(&mut candidate, transaction)?,
+        }
+        Self::try_from_raw(candidate)
     }
 }
 
@@ -272,6 +358,10 @@ pub(crate) fn commit<T: Clone + Ord, D: Clone>(
 
 fn candidate_missing() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "candidate does not exist")
+}
+
+fn collection_missing() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, "collection does not exist")
 }
 
 fn invalid_system(message: &'static str) -> io::Error {
@@ -435,6 +525,68 @@ mod tests {
         );
         assert!(
             restrict(changed.root(), One("people".to_owned()))
+                .next()
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn named_map_changes_are_closed_and_require_explicit_collections() -> io::Result<()> {
+        let initial =
+            ConstrainedDatabaseSystem::<u64, ExampleDatabase>::new(ExampleDatabase::new())?;
+        let begun = initial.apply_database_operation(DatabaseOperation::Begin(1))?;
+        let missing = begun.apply_database_operation(DatabaseOperation::Change {
+            transaction: 1,
+            change: DatabaseChange::ApplyToCollection {
+                name: "people".to_owned(),
+                change: MapChange::Associate {
+                    key: "alpha".to_owned(),
+                    value: 1,
+                },
+            },
+        });
+        assert_eq!(
+            missing.err().map(|error| error.kind()),
+            Some(io::ErrorKind::NotFound)
+        );
+
+        let created = begun.apply_database_operation(DatabaseOperation::Change {
+            transaction: 1,
+            change: DatabaseChange::CreateCollection {
+                name: "people".to_owned(),
+            },
+        })?;
+        let changed = created.apply_database_operation(DatabaseOperation::Change {
+            transaction: 1,
+            change: DatabaseChange::ApplyToCollection {
+                name: "people".to_owned(),
+                change: MapChange::Associate {
+                    key: "alpha".to_owned(),
+                    value: 1,
+                },
+            },
+        })?;
+        let committed = changed.apply_database_operation(DatabaseOperation::Commit(1))?;
+        let people = restrict(committed.root(), One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("created collection");
+        assert_eq!(
+            restrict(people, One("alpha".to_owned())).next(),
+            Some(("alpha".to_owned(), &1))
+        );
+
+        let begun = committed.apply_database_operation(DatabaseOperation::Begin(2))?;
+        let removed = begun.apply_database_operation(DatabaseOperation::Change {
+            transaction: 2,
+            change: DatabaseChange::RemoveCollection {
+                name: "people".to_owned(),
+            },
+        })?;
+        let committed = removed.apply_database_operation(DatabaseOperation::Commit(2))?;
+        assert!(
+            restrict(committed.root(), One("people".to_owned()))
                 .next()
                 .is_none()
         );

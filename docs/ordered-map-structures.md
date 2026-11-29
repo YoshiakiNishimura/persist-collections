@@ -91,9 +91,11 @@ two-slot root publication. Its compaction operation bulk-builds the reachable
 tree in an alternate arena and reclaims the old arena only after both anchor
 slots publish the replacement. The default `DurableDatabaseSystem` stores
 system, database, and named-collection roots separately in one publication
-arena. A small update therefore copies only the affected collection path and
-the two containing root paths. `WholeValueDurableDatabaseSystem` retains the
-previous full-value encoding as a comparison strategy. A data structure still represents only the logical value of one
+arena. Its `DatabaseChange::ApplyToCollection` carries the collection's native
+single `MapChange`, so a small update copies only the affected collection path
+and the two containing root paths without scanning the collection.
+`WholeValueDurableDatabaseSystem` consumes the same logical change and retains
+the previous full-value encoding as a comparison strategy. A data structure still represents only the logical value of one
 version, while the durable types decide how its root becomes durable.
 
 ## Comparison and validation

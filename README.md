@@ -178,6 +178,12 @@ system checks that ROOT exists and that no candidate claims a generation newer
 than ROOT both when raw state enters the boundary and after every operation.
 There is no mutable or raw-state accessor on the constrained database type.
 
+For `Database<N, PersistentBPlusTree<K, V>>`, the more specific
+`DatabaseChange<N, K, V>` is the closed nested change language. It makes
+collection creation and removal explicit and carries one `MapChange<K, V>` for
+an existing named collection. Both durable database strategies use this same
+language; the storage strategy cannot change its logical result.
+
 Mathematically, the admitted operation is a partial function
 `apply_D : D x Delta -> D`. Rust represents `D` with values constructible only
 through the validated boundary, and `Delta` with the associated closed change
@@ -247,17 +253,23 @@ system ROOT -> database ROOT -> named collection ROOT -> key/value pages
 ```
 
 ROOT and candidates contain database-root references; database pages contain
-collection-root references. Replacing one logical collection compares it with
-the retained collection and writes only changed collection paths, one database
-path, one system path, and the manifest. Unchanged collections and pages remain
-shared. `begin`, `change`, `rollback`, and `commit` retain their logical meaning,
-and commit replaces ROOT and removes the candidate in one physical publication.
+collection-root references. Both durable strategies accept the same closed
+`DatabaseChange` language: `CreateCollection`, `ApplyToCollection`, and
+`RemoveCollection`. `ApplyToCollection` carries one native `MapChange<K, V>`.
+The default strategy therefore descends directly to that key and writes one
+collection path, one database path, one system path, and the manifest; it does
+not materialize or compare the complete collection. Unchanged collections and
+pages remain shared. A missing collection is rejected instead of being created
+implicitly. `begin`, `change`, `rollback`, and `commit` retain their logical
+meaning, and commit replaces ROOT and removes the candidate in one physical
+publication.
 
 `WholeValueDurableDatabaseSystem<T, D, F>` keeps the former whole-value
-serialization strategy as an explicit comparison baseline. Both strategies run
-the same lifecycle operations, and the test suite checks that they produce the
-same logical ROOT. The schema identifier is part of the application's on-disk
-format and must change when its strategy or encoded key/value contract changes.
+serialization strategy as an explicit comparison baseline. It applies the same
+`DatabaseChange` in memory before serializing the complete candidate. The test
+suite checks that both physical strategies produce the same logical ROOT. The
+schema identifier is part of the application's on-disk format and must change
+when its strategy or encoded key/value contract changes.
 
 `compact(expected_generation)` traverses only pages reachable from the current
 root, bulk-builds densely packed leaves and branches in the inactive arena, and
