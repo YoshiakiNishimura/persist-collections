@@ -138,29 +138,54 @@ The tree is a logical in-memory data structure. Snapshot formats, WAL,
 copy-on-write files, locking, and durable root publication remain independent
 storage concerns.
 
+## Restricted apply
+
+The database primitive is not the representation-level `apply` helper above.
+It is a closed partial operation over a validated state set. The internal
+restricted operation defines that set, one complete change language, and its
+transition. Its validated-state wrapper keeps the value private, admits
+externally loaded values only through validation, and validates every proposed
+result before returning another valid state. A failed transition leaves the
+original state unchanged.
+
+`ConstrainedDatabaseSystem<T, D>` specializes this boundary for databases. It
+accepts only `DatabaseOperation::{Begin, Change, Rollback, Commit}`. A `Change`
+contains `D::Change`, so an arbitrary new rule is not silently admitted. The
+system checks that ROOT exists and that no candidate claims a generation newer
+than ROOT both when raw state enters the boundary and after every operation.
+There is no mutable or raw-state accessor on the constrained database type.
+
+Mathematically, the admitted operation is a partial function
+`apply_D : D x Delta -> D`. Rust represents `D` with values constructible only
+through the validated boundary, and `Delta` with the associated closed change
+enum. Validation of the candidate enforces closure: every successful result
+belongs to the same state set. Adding a high-level database function therefore
+means composing `DatabaseOperation` values; it cannot publish a new database
+state directly.
+
 ## Database as one set
 
 `Database<N, C>` is the finite partial function from collection names `N` to
-collections `C`. `DatabaseSystem<T, D>` is one persistent set whose elements
-are database versions. The element addressed by `DatabaseAddress::Root` is the
-adopted database; candidate addresses name other elements of the same set.
-There is no separate `State` object.
+collections `C`. `ConstrainedDatabaseSystem<T, D>` contains one persistent set
+whose elements are database versions. Its private ROOT element is the adopted
+database; candidate addresses name other elements of the same set. There is no
+separate public `State` object or mutable raw-system access.
 
 Mathematically, if `D` is the set of possible databases, `R` is the graph of
 `restrict`, `A` is the graph of `apply`, and `r` is the adopted element, the
-system is the set-coded tuple `DB = <D, R, A, r>`. Rust represents `D` with
-`DatabaseSystem`, `R` and `A` with the common functions, and `r` with the ROOT
-address. Lifecycle functions are compositions of those operations:
+system is the set-coded tuple `DB = <D, R, A, r>`. Rust keeps the raw set and
+ROOT address behind `ConstrainedDatabaseSystem`, exposes observation through
+`root`, and exposes transitions through its constrained `apply`. Lifecycle
+operations are the closed `DatabaseOperation` variants:
 
-- `begin` uses `restrict` to clone current and `apply` to associate a candidate.
-- `change` uses `restrict`, applies the supplied rule to the candidate, and
-  associates the result back through `apply`.
-- `rollback` removes the candidate through `apply`.
-- `commit` uses one `apply` to replace current and remove the candidate.
+- `Begin` clones ROOT into a candidate.
+- `Change` accepts only the database collection's declared `D::Change`.
+- `Rollback` removes one candidate.
+- `Commit` replaces ROOT and removes the candidate atomically in the logical set.
 
 Each candidate records the ROOT generation from which it started. A candidate
 cannot replace ROOT after another candidate has committed. The physical
-two-slot root anchor only publishes the resulting `DatabaseSystem`; it is not
+two-slot root anchor only publishes the resulting constrained state; it is not
 another logical collection operation.
 
 ### Durable publication
@@ -179,12 +204,13 @@ active arena, committed page-file end, and root-manifest location. A publication
 
 Opening chooses the newest valid slot. A torn newest slot therefore exposes the
 previous complete root, never a mixture. `DurableDatabaseSystem<T, D, F>` stores
-ROOT and candidate databases as elements of that set. It reconstructs the same
-`DatabaseSystem` used in memory and delegates `begin`/`change`/`rollback`/`commit`
-to the logical functions above. The storage adapter only publishes the set
-elements changed by that operation. Logical commit replaces ROOT and removes
-the candidate with one physical publication. The schema identifier is part of
-the application's on-disk format and must change when its encoded key or value
+ROOT and candidate databases as elements of that set. On create, open, and
+refresh it constructs the same constrained state used in memory. Its lifecycle
+methods submit the matching `DatabaseOperation`; `change` accepts only
+`D::Change`. The storage adapter publishes only the set elements changed by
+that validated operation. Logical commit replaces ROOT and removes the
+candidate with one physical publication. The schema identifier is part of the
+application's on-disk format and must change when its encoded key or value
 contract changes.
 
 `compact(expected_generation)` traverses only pages reachable from the current

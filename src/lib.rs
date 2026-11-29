@@ -20,12 +20,10 @@ mod persistent_red_black_tree;
 mod persistent_zip_zip_tree;
 mod predicate;
 mod records;
+mod restricted_apply;
 mod shape;
 
-pub use database::{
-    Database, DatabaseAddress, DatabaseSystem, DatabaseVersion, begin, change, commit, new_system,
-    rollback, root,
-};
+pub use database::{ConstrainedDatabaseSystem, Database, DatabaseOperation};
 pub use durable_bplus_tree::{CompactionStats, DurableBPlusTree, DurableDatabaseSystem};
 pub use operations::{
     All, AppendPosition, ApplyChanges, ApplyRule, ArrayChange, Associate, AssociateBatch,

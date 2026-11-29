@@ -137,26 +137,47 @@ assert_eq!(restrict(&second, One("b")).next(), Some(("b", &2)));
 ファイルのコピーオンライト、ロック、rootの永続的な公開は独立した保存上の
 関心事です。
 
+## 制約付きapply
+
+Databaseの原始操作は、前述した表現層の汎用`apply`ではありません。検査済み状態の
+集合上に定義した、閉じた部分演算です。内部の制約付き演算が状態集合、許可する変更の
+全体、状態遷移を一組として定義します。検査済み状態の内部値は非公開で、外部から
+読み込んだ値を検査なしに受け入れません。遷移が返した候補も再検査し、同じ有効状態
+集合に属すると確認できた場合だけ次の状態として返します。失敗時は元の状態を変更しません。
+
+`ConstrainedDatabaseSystem<T, D>`はこの境界をDatabaseに限定した型です。受け付ける
+変更は`DatabaseOperation::{Begin, Change, Rollback, Commit}`だけです。`Change`が
+保持できる変更も`D::Change`に限るため、新しく作った任意の規則が暗黙に許可される
+ことはありません。生の状態を境界へ入れるときと各操作の後に、ROOTが存在すること、
+ROOTより新しい世代を名乗る候補がないことを検査します。この型には可変参照や生の
+Database状態を取り出す公開経路がありません。
+
+数学的には`apply_D : D x Delta -> D`という部分関数です。Rustでは`D`を検査境界から
+だけ構築可能にし、`Delta`を閉じた変更列挙として表します。候補の再検査により、成功
+結果が必ず同じ状態集合へ戻る閉包性を保証します。高水準のDatabase関数を追加するときも
+`DatabaseOperation`を合成することになり、直接新しい有効状態を公開することはできません。
+
 ## 一つの集合としてのDatabase
 
 `Database<N, C>` はCollection名 `N` からCollection `C` への有限部分関数です。
-`DatabaseSystem<T, D>` はDatabaseの各版を要素として持つ一つの永続集合です。
-`DatabaseAddress::Root` の要素が採用中のDatabaseで、候補も同じ集合の要素です。
-独立した `State` オブジェクトはありません。
+`ConstrainedDatabaseSystem<T, D>` はDatabaseの各版を要素として持つ一つの永続集合を
+内部に保持します。非公開のROOT要素が採用中のDatabaseで、候補も同じ集合の要素です。
+独立した公開`State`や、生の集合への可変アクセスはありません。
 
 Databaseの集合を `D`、`restrict` のグラフを `R`、`apply` のグラフを `A`、
 採用中の要素を `r` とすると、全体は集合で符号化した組 `DB = <D, R, A, r>` です。
-Rustでは `D` を `DatabaseSystem`、`R` と `A` を共通関数、`r` をROOTアドレスで
-表します。各段階は同じ二つの操作を合成します。
+Rustでは生の集合とROOTアドレスを`ConstrainedDatabaseSystem`の背後に隠し、`root`で
+観測し、制約付き`apply`でだけ遷移します。ライフサイクル操作は閉じた
+`DatabaseOperation`の列挙です。
 
-- `begin` は `restrict` で現在値を複製し、`apply` で候補を対応付ける。
-- `change` は `restrict` で候補を選び、指定された規則を適用してから、`apply` で戻す。
-- `rollback` は `apply` で候補を除く。
-- `commit` は一回の `apply` で現在値の置換と候補の除去を行う。
+- `Begin` はROOTを候補へ複製する。
+- `Change` はDatabase Collectionが宣言した`D::Change`だけを受け付ける。
+- `Rollback` は候補を除く。
+- `Commit` は論理集合内でROOTの置換と候補の除去を一体で行う。
 
 候補は開始時のROOT世代を保持するため、別の候補が先に確定した後で古い候補が
 ROOTを上書きすることはありません。物理的な二面Root Anchorは、結果となる
-`DatabaseSystem`を公開するだけで、別の論理操作ではありません。
+制約付き状態を公開するだけで、別の論理操作ではありません。
 
 ### 永続的な公開
 
@@ -176,8 +197,10 @@ ROOT記録位置を保存します。確定処理は次の順序です。
 開始時は有効な面のうち最も新しいものを選びます。新しい面が途中までしか
 書かれていなければ、一つ前の完全なROOTだけが見え、両者が混ざることは
 ありません。`DurableDatabaseSystem<T, D, F>` はROOTと候補Databaseを同じ集合の
-要素として保存し、永続版の `begin`、`change`、`rollback`、`commit` を提供します。
-論理的なcommitは、ROOTの置換と候補の除去を一回の物理確定で行います。
+要素として保存します。作成、再開、再読込のすべてでメモリ版と同じ制約付き状態を
+構築し、各ライフサイクル関数は対応する`DatabaseOperation`を投入します。`change`が
+受け付けるのは`D::Change`だけです。論理的なcommitは、ROOTの置換と候補の除去を
+一回の物理確定で行います。
 スキーマ識別子は保存形式の一部なので、キーや値の符号化契約を変えるときは
 識別子も変更してください。
 

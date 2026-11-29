@@ -1,6 +1,8 @@
+use crate::database::{
+    ConstrainedDatabaseSystem, DatabaseAddress, DatabaseSystem, DatabaseVersion,
+};
 use crate::{
-    ApplyRule, Associate, Collection, DatabaseAddress, DatabaseSystem, DatabaseVersion, MapChange,
-    One, SnapshotFormat, apply, restrict,
+    Associate, Collection, DatabaseOperation, MapChange, One, SnapshotFormat, apply, restrict,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -363,33 +365,37 @@ where
 /// A durable database system whose ROOT and candidates are elements of one set.
 pub struct DurableDatabaseSystem<T, C, F> {
     tree: DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F>,
-    system: DatabaseSystem<T, C>,
+    system: ConstrainedDatabaseSystem<T, C>,
 }
 
 impl<T, C, F> DurableDatabaseSystem<T, C, F>
 where
     T: Clone + Ord + DeserializeOwned + Serialize,
-    C: Clone + DeserializeOwned + Serialize,
+    C: Clone + Collection + DeserializeOwned + Serialize,
     F: SnapshotFormat,
 {
     /// Create a system containing one initial database at ROOT.
     pub fn create(directory: impl AsRef<Path>, schema: u64, database: C) -> io::Result<Self> {
-        let mut system = Self::open(directory, schema)?;
-        if !system.tree.is_empty() {
+        let tree = DurableBPlusTree::open(directory, schema)?;
+        if !tree.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "durable database system already exists",
             ));
         }
-        let candidate = crate::database::new_system::<T, C>(database)?;
-        system.publish_transition(candidate, [DatabaseAddress::Root])?;
+        let constrained = ConstrainedDatabaseSystem::new(database)?;
+        let mut system = Self {
+            tree,
+            system: constrained.clone(),
+        };
+        system.publish_transition(constrained, [DatabaseAddress::Root])?;
         Ok(system)
     }
 
     /// Open a durable database system. Use [`Self::create`] for a new store.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
         let tree = DurableBPlusTree::open(directory, schema)?;
-        let system = load_database_system(&tree)?;
+        let system = ConstrainedDatabaseSystem::try_from_raw(load_database_system(&tree)?)?;
         Ok(Self { tree, system })
     }
 
@@ -399,7 +405,7 @@ where
 
     pub fn refresh(&mut self) -> io::Result<()> {
         self.tree.refresh()?;
-        self.system = load_database_system(&self.tree)?;
+        self.system = ConstrainedDatabaseSystem::try_from_raw(load_database_system(&self.tree)?)?;
         Ok(())
     }
 
@@ -409,34 +415,35 @@ where
     }
 
     pub fn root(&self) -> io::Result<C> {
-        crate::database::root(&self.system).cloned()
+        Ok(self.system.root().clone())
     }
 
     pub fn begin(&mut self, transaction: T) -> io::Result<()> {
-        let mut candidate = self.system.clone();
-        crate::database::begin(&mut candidate, transaction.clone())?;
+        let candidate = self
+            .system
+            .apply(DatabaseOperation::Begin(transaction.clone()))?;
         self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
-    pub fn change<R>(&mut self, transaction: T, rule: R) -> io::Result<()>
-    where
-        C: Collection,
-        R: ApplyRule<C>,
-    {
-        let mut candidate = self.system.clone();
-        crate::database::change(&mut candidate, transaction.clone(), rule)?;
+    pub fn change(&mut self, transaction: T, change: C::Change) -> io::Result<()> {
+        let candidate = self.system.apply(DatabaseOperation::Change {
+            transaction: transaction.clone(),
+            change,
+        })?;
         self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
     pub fn rollback(&mut self, transaction: T) -> io::Result<()> {
-        let mut candidate = self.system.clone();
-        crate::database::rollback(&mut candidate, transaction.clone())?;
+        let candidate = self
+            .system
+            .apply(DatabaseOperation::Rollback(transaction.clone()))?;
         self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
     pub fn commit(&mut self, transaction: T) -> io::Result<()> {
-        let mut candidate = self.system.clone();
-        crate::database::commit(&mut candidate, transaction.clone())?;
+        let candidate = self
+            .system
+            .apply(DatabaseOperation::Commit(transaction.clone()))?;
         self.publish_transition(
             candidate,
             [
@@ -448,13 +455,13 @@ where
 
     fn publish_transition(
         &mut self,
-        candidate: DatabaseSystem<T, C>,
+        candidate: ConstrainedDatabaseSystem<T, C>,
         addresses: impl IntoIterator<Item = DatabaseAddress<T>>,
     ) -> io::Result<()> {
         let changes = addresses
             .into_iter()
             .map(
-                |address| match restrict(&candidate, One(address.clone())).next() {
+                |address| match restrict(candidate.raw(), One(address.clone())).next() {
                     Some((_, value)) => MapChange::Associate {
                         key: address,
                         value: value.clone(),
@@ -1374,7 +1381,7 @@ mod tests {
         system.begin(1)?;
         system.change(
             1,
-            Associate {
+            MapChange::Associate {
                 key: "people".into(),
                 value: people,
             },
