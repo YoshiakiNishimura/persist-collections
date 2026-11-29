@@ -4,15 +4,7 @@ From this directory, check the models with the Lean 4.19.0 toolchain in
 `lean-toolchain` (POSIX shell). The models need no Mathlib.
 
 ```sh
-check_dir=$(mktemp -d)
-LEAN_PATH="$check_dir" lean -o "$check_dir/Model.olean" Model.lean
-LEAN_PATH="$check_dir" lean -o "$check_dir/BPlusTree.olean" BPlusTree.lean
-LEAN_PATH="$check_dir" lean -o "$check_dir/BPlusUpdate.olean" BPlusUpdate.lean
-LEAN_PATH="$check_dir" lean -o "$check_dir/CowRecovery.olean" CowRecovery.lean
-LEAN_PATH="$check_dir" lean -o "$check_dir/CowHistory.olean" CowHistory.lean
-LEAN_PATH="$check_dir" lean -o "$check_dir/CowReclaim.olean" CowReclaim.lean
-LEAN_PATH="$check_dir" lean -o "$check_dir/CowReuse.olean" CowReuse.lean
-LEAN_PATH="$check_dir" lean CowCompact.lean
+./check.sh
 ```
 
 The state consists of rows in strictly ascending ID order and the next ID to
@@ -27,6 +19,25 @@ returns `none` for a missing ID and preserves the allocation counter.
 | `bounds_sound` | Every matching row with a valid ID lies inside the extracted inclusive interval |
 | `range_pushdown` | Restricting to the extracted interval before checking the predicate preserves the result |
 | `bplus_restrict` | A B+ tree range scan that satisfies the ordered range contract can take the place of the reference scan |
+
+## Restricted apply boundary
+
+`RestrictedApply.lean` is the formal counterpart of
+[`src/restricted_apply.rs`](../src/restricted_apply.rs) and the closed
+`DatabaseOperation` language in
+[`src/database.rs`](../src/database.rs). It models the valid state set as a
+proposition, runs one admitted raw operation, and validates the candidate
+again before it can become a successor state.
+
+| Theorem | Guarantee |
+| --- | --- |
+| `restrictedApply_closed` | Every successfully published successor belongs to the same valid state set |
+| `restrictedApply_congruent` | If validity and raw operations respect an equivalence, checked operations preserve that equivalence, including rejection |
+| `restrictedApply_applicable_iff` | Equivalent states admit or reject the same operation together |
+
+The proof covers the generic checked boundary. Database-specific validity is
+implemented by Rust's `DatabaseOperationSet::validate`; its rules and the raw
+B+ tree implementation are not extracted into Lean by this file.
 
 `BPlusTree.lean` models the successful range traversal in
 [`src/bptree.rs`](../src/bptree.rs) over one fixed root. An internal page
