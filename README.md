@@ -171,8 +171,10 @@ active arena, committed page-file end, and root-manifest location. A publication
 
 Opening chooses the newest valid slot. A torn newest slot therefore exposes the
 previous complete root, never a mixture. `DurableRoot<T, C, F>` stores current
-and candidate collections as rows of that tree and supplies durable
-`begin`/`change`/`rollback`/`commit`. Logical commit replaces current and removes
+and candidate collections as rows of that tree. It reconstructs the same
+`RootCollection` used in memory and delegates `begin`/`change`/`rollback`/`commit`
+to the logical functions above. The storage adapter only publishes the ROOT
+addresses changed by that operation. Logical commit replaces current and removes
 the candidate with one physical publication. The schema identifier is part of
 the application's on-disk format and must change when its encoded key or value
 contract changes.

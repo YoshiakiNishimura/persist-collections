@@ -1,4 +1,7 @@
-use crate::{ApplyRule, Collection, MapChange, RootAddress, RootEntry, SnapshotFormat, apply};
+use crate::{
+    ApplyRule, Associate, Collection, MapChange, One, RootAddress, RootCollection, RootEntry,
+    SnapshotFormat, apply, restrict,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs::{self, File, OpenOptions},
@@ -133,6 +136,19 @@ where
             last,
             &mut rows,
         )?;
+        Ok(rows)
+    }
+
+    fn all_entries(&self) -> io::Result<Vec<(K, V)>> {
+        let Some(root) = self.state.root.clone() else {
+            return Ok(Vec::new());
+        };
+        let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
+        let mut rows = Vec::with_capacity(
+            usize::try_from(self.state.len)
+                .map_err(|_| invalid("collection is too large for this process"))?,
+        );
+        tree_collect(&mut pages, root, &mut rows)?;
         Ok(rows)
     }
 
@@ -347,6 +363,7 @@ where
 /// A durable logical ROOT whose current value and candidates are B+ tree rows.
 pub struct DurableRoot<T, C, F> {
     tree: DurableBPlusTree<RootAddress<T>, RootEntry<C>, F>,
+    root: RootCollection<T, C>,
 }
 
 impl<T, C, F> DurableRoot<T, C, F>
@@ -364,24 +381,16 @@ where
                 "durable root already exists",
             ));
         }
-        root.tree.publish(
-            root.tree.generation(),
-            [MapChange::Associate {
-                key: RootAddress::Current,
-                value: RootEntry::Current {
-                    generation: 0,
-                    collection,
-                },
-            }],
-        )?;
+        let candidate = crate::root::new_root::<T, C>(collection)?;
+        root.publish_transition(candidate, [RootAddress::Current])?;
         Ok(root)
     }
 
     /// Open a durable root. Use [`Self::create`] for a new store.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
-        Ok(Self {
-            tree: DurableBPlusTree::open(directory, schema)?,
-        })
+        let tree = DurableBPlusTree::open(directory, schema)?;
+        let root = load_root_collection(&tree)?;
+        Ok(Self { tree, root })
     }
 
     pub const fn physical_generation(&self) -> u64 {
@@ -389,7 +398,9 @@ where
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
-        self.tree.refresh()
+        self.tree.refresh()?;
+        self.root = load_root_collection(&self.tree)?;
+        Ok(())
     }
 
     /// Rebuild the durable ROOT and its candidates into dense pages.
@@ -398,44 +409,13 @@ where
     }
 
     pub fn current(&self) -> io::Result<C> {
-        match self.tree.get(&RootAddress::Current)? {
-            Some(RootEntry::Current { collection, .. }) => Ok(collection),
-            Some(RootEntry::Transaction { .. }) => {
-                Err(invalid("current address has a transaction value"))
-            }
-            None => Err(invalid("current address is missing")),
-        }
+        crate::root::current(&self.root).cloned()
     }
 
     pub fn begin(&mut self, transaction: T) -> io::Result<()> {
-        let address = RootAddress::Transaction(transaction);
-        if self.tree.get(&address)?.is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "transaction already exists",
-            ));
-        }
-        let (base_generation, candidate) = match self.tree.get(&RootAddress::Current)? {
-            Some(RootEntry::Current {
-                generation,
-                collection,
-            }) => (generation, collection),
-            Some(RootEntry::Transaction { .. }) => {
-                return Err(invalid("current address has a transaction value"));
-            }
-            None => return Err(invalid("current address is missing")),
-        };
-        self.tree.publish(
-            self.tree.generation(),
-            [MapChange::Associate {
-                key: address,
-                value: RootEntry::Transaction {
-                    base_generation,
-                    candidate,
-                },
-            }],
-        )?;
-        Ok(())
+        let mut candidate = self.root.clone();
+        crate::root::begin(&mut candidate, transaction.clone())?;
+        self.publish_transition(candidate, [RootAddress::Transaction(transaction)])
     }
 
     pub fn change<R>(&mut self, transaction: T, rule: R) -> io::Result<()>
@@ -443,84 +423,62 @@ where
         C: Collection,
         R: ApplyRule<C>,
     {
-        let address = RootAddress::Transaction(transaction);
-        let (base_generation, mut candidate) = match self.tree.get(&address)? {
-            Some(RootEntry::Transaction {
-                base_generation,
-                candidate,
-            }) => (base_generation, candidate),
-            Some(RootEntry::Current { .. }) => {
-                return Err(invalid("transaction address has a current value"));
-            }
-            None => return Err(transaction_missing()),
-        };
-        apply(&mut candidate, rule)?;
-        self.tree.publish(
-            self.tree.generation(),
-            [MapChange::Associate {
-                key: address,
-                value: RootEntry::Transaction {
-                    base_generation,
-                    candidate,
-                },
-            }],
-        )?;
-        Ok(())
+        let mut candidate = self.root.clone();
+        crate::root::change(&mut candidate, transaction.clone(), rule)?;
+        self.publish_transition(candidate, [RootAddress::Transaction(transaction)])
     }
 
     pub fn rollback(&mut self, transaction: T) -> io::Result<()> {
-        let address = RootAddress::Transaction(transaction);
-        if self.tree.get(&address)?.is_none() {
-            return Err(transaction_missing());
-        }
-        self.tree
-            .publish(self.tree.generation(), [MapChange::Remove { key: address }])?;
-        Ok(())
+        let mut candidate = self.root.clone();
+        crate::root::rollback(&mut candidate, transaction.clone())?;
+        self.publish_transition(candidate, [RootAddress::Transaction(transaction)])
     }
 
     pub fn commit(&mut self, transaction: T) -> io::Result<()> {
-        let address = RootAddress::Transaction(transaction);
-        let (base_generation, candidate) = match self.tree.get(&address)? {
-            Some(RootEntry::Transaction {
-                base_generation,
-                candidate,
-            }) => (base_generation, candidate),
-            Some(RootEntry::Current { .. }) => {
-                return Err(invalid("transaction address has a current value"));
-            }
-            None => return Err(transaction_missing()),
-        };
-        let current_generation = match self.tree.get(&RootAddress::Current)? {
-            Some(RootEntry::Current { generation, .. }) => generation,
-            Some(RootEntry::Transaction { .. }) => {
-                return Err(invalid("current address has a transaction value"));
-            }
-            None => return Err(invalid("current address is missing")),
-        };
-        if base_generation != current_generation {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "transaction is based on an older root generation",
-            ));
-        }
-        let generation = current_generation
-            .checked_add(1)
-            .ok_or_else(|| invalid("logical root generation overflow"))?;
-        self.tree.publish(
-            self.tree.generation(),
-            [
-                MapChange::Associate {
-                    key: RootAddress::Current,
-                    value: RootEntry::Current {
-                        generation,
-                        collection: candidate,
+        let mut candidate = self.root.clone();
+        crate::root::commit(&mut candidate, transaction.clone())?;
+        self.publish_transition(
+            candidate,
+            [RootAddress::Current, RootAddress::Transaction(transaction)],
+        )
+    }
+
+    fn publish_transition(
+        &mut self,
+        candidate: RootCollection<T, C>,
+        addresses: impl IntoIterator<Item = RootAddress<T>>,
+    ) -> io::Result<()> {
+        let changes = addresses
+            .into_iter()
+            .map(
+                |address| match restrict(&candidate, One(address.clone())).next() {
+                    Some((_, value)) => MapChange::Associate {
+                        key: address,
+                        value: value.clone(),
                     },
+                    None => MapChange::Remove { key: address },
                 },
-                MapChange::Remove { key: address },
-            ],
-        )?;
+            )
+            .collect::<Vec<_>>();
+        self.tree.publish(self.tree.generation(), changes)?;
+        self.root = candidate;
         Ok(())
     }
+}
+
+fn load_root_collection<T, C, F>(
+    tree: &DurableBPlusTree<RootAddress<T>, RootEntry<C>, F>,
+) -> io::Result<RootCollection<T, C>>
+where
+    T: Clone + Ord + DeserializeOwned + Serialize,
+    C: Clone + DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    let mut root = RootCollection::new();
+    for (key, value) in tree.all_entries()? {
+        apply(&mut root, Associate { key, value })?;
+    }
+    Ok(root)
 }
 
 struct PageReader<F> {
@@ -1168,10 +1126,6 @@ fn sync_directory(directory: &Path) -> io::Result<()> {
 #[cfg(not(unix))]
 fn sync_directory(_directory: &Path) -> io::Result<()> {
     Ok(())
-}
-
-fn transaction_missing() -> io::Error {
-    io::Error::new(io::ErrorKind::NotFound, "transaction does not exist")
 }
 
 fn invalid(message: &'static str) -> io::Error {
