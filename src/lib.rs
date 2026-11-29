@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod database;
 mod durable_bplus_tree;
 mod operations;
 mod ordered_map;
@@ -19,10 +20,13 @@ mod persistent_red_black_tree;
 mod persistent_zip_zip_tree;
 mod predicate;
 mod records;
-mod root;
 mod shape;
 
-pub use durable_bplus_tree::{CompactionStats, DurableBPlusTree, DurableRoot};
+pub use database::{
+    Database, DatabaseAddress, DatabaseSystem, DatabaseVersion, begin, change, commit, new_system,
+    rollback, root,
+};
+pub use durable_bplus_tree::{CompactionStats, DurableBPlusTree, DurableDatabaseSystem};
 pub use operations::{
     All, AppendPosition, ApplyChanges, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,
@@ -41,9 +45,6 @@ pub use persistent_red_black_tree::{PersistentRedBlackTree, RedBlackTreeIter};
 pub use persistent_zip_zip_tree::{PersistentZipZipTree, ZipZipTreeIter, ZipZipTreeStats};
 pub use predicate::RecordPredicate;
 pub use records::{IdChange, IdRecord, IdRecords};
-pub use root::{
-    RootAddress, RootCollection, RootEntry, begin, change, commit, current, new_root, rollback,
-};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};
 
 /// A standard collection paired with a storage backend.

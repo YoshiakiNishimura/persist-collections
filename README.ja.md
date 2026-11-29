@@ -137,10 +137,17 @@ assert_eq!(restrict(&second, One("b")).next(), Some(("b", &2)));
 ファイルのコピーオンライト、ロック、rootの永続的な公開は独立した保存上の
 関心事です。
 
-## ROOTと候補版
+## 一つの集合としてのDatabase
 
-`RootCollection` は物理Root Anchorから到達する論理コレクションです。
-トランザクションの各段階は別の変更体系を導入せず、同じ二つの操作を合成します。
+`Database<N, C>` はCollection名 `N` からCollection `C` への有限部分関数です。
+`DatabaseSystem<T, D>` はDatabaseの各版を要素として持つ一つの永続集合です。
+`DatabaseAddress::Root` の要素が採用中のDatabaseで、候補も同じ集合の要素です。
+独立した `State` オブジェクトはありません。
+
+Databaseの集合を `D`、`restrict` のグラフを `R`、`apply` のグラフを `A`、
+採用中の要素を `r` とすると、全体は集合で符号化した組 `DB = <D, R, A, r>` です。
+Rustでは `D` を `DatabaseSystem`、`R` と `A` を共通関数、`r` をROOTアドレスで
+表します。各段階は同じ二つの操作を合成します。
 
 - `begin` は `restrict` で現在値を複製し、`apply` で候補を対応付ける。
 - `change` は `restrict` で候補を選び、指定された規則を適用してから、`apply` で戻す。
@@ -148,8 +155,8 @@ assert_eq!(restrict(&second, One("b")).next(), Some(("b", &2)));
 - `commit` は一回の `apply` で現在値の置換と候補の除去を行う。
 
 候補は開始時のROOT世代を保持するため、別の候補が先に確定した後で古い候補が
-現在値を上書きすることはありません。物理的な二面Root Anchorは、結果となる
-`RootCollection`を公開するだけで、別の論理操作ではありません。
+ROOTを上書きすることはありません。物理的な二面Root Anchorは、結果となる
+`DatabaseSystem`を公開するだけで、別の論理操作ではありません。
 
 ### 永続的な公開
 
@@ -168,9 +175,9 @@ ROOT記録位置を保存します。確定処理は次の順序です。
 
 開始時は有効な面のうち最も新しいものを選びます。新しい面が途中までしか
 書かれていなければ、一つ前の完全なROOTだけが見え、両者が混ざることは
-ありません。`DurableRoot<T, C, F>` は現在Collectionと候補Collectionをこの木の
+ありません。`DurableDatabaseSystem<T, D, F>` はROOTと候補Databaseを同じ集合の
 要素として保存し、永続版の `begin`、`change`、`rollback`、`commit` を提供します。
-論理的なcommitは、現在値の置換と候補の除去を一回の物理確定で行います。
+論理的なcommitは、ROOTの置換と候補の除去を一回の物理確定で行います。
 スキーマ識別子は保存形式の一部なので、キーや値の符号化契約を変えるときは
 識別子も変更してください。
 
@@ -178,8 +185,8 @@ ROOT記録位置を保存します。確定処理は次の順序です。
 未使用側の領域へ葉と枝を密に一括構築して同期します。その後、二つのAnchorを
 順番に圧縮済みROOTへ進め、どちらの面からも新しい領域を復元できるようになって
 から旧領域を削除します。返される `CompactionStats` で要素数、物理世代、圧縮前後
-のバイト数、回収量を確認できます。`DurableRoot::compact` は現在Collectionと保持中
-の全候補Collectionを同じ手順で圧縮します。
+のバイト数、回収量を確認できます。`DurableDatabaseSystem::compact` はROOTと保持中
+の全候補Databaseを同じ手順で圧縮します。
 
 ## 順序写像の実装候補
 

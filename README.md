@@ -138,11 +138,19 @@ The tree is a logical in-memory data structure. Snapshot formats, WAL,
 copy-on-write files, locking, and durable root publication remain independent
 storage concerns.
 
-## Root and candidate versions
+## Database as one set
 
-`RootCollection` is the logical collection reached from the physical root
-anchor. Transaction lifecycle functions are compositions of the same two
-collection operations rather than a separate mutation system:
+`Database<N, C>` is the finite partial function from collection names `N` to
+collections `C`. `DatabaseSystem<T, D>` is one persistent set whose elements
+are database versions. The element addressed by `DatabaseAddress::Root` is the
+adopted database; candidate addresses name other elements of the same set.
+There is no separate `State` object.
+
+Mathematically, if `D` is the set of possible databases, `R` is the graph of
+`restrict`, `A` is the graph of `apply`, and `r` is the adopted element, the
+system is the set-coded tuple `DB = <D, R, A, r>`. Rust represents `D` with
+`DatabaseSystem`, `R` and `A` with the common functions, and `r` with the ROOT
+address. Lifecycle functions are compositions of those operations:
 
 - `begin` uses `restrict` to clone current and `apply` to associate a candidate.
 - `change` uses `restrict`, applies the supplied rule to the candidate, and
@@ -150,9 +158,9 @@ collection operations rather than a separate mutation system:
 - `rollback` removes the candidate through `apply`.
 - `commit` uses one `apply` to replace current and remove the candidate.
 
-Each candidate records the root generation from which it started. A candidate
-cannot replace current after another candidate has committed. The physical
-two-slot root anchor only publishes the resulting `RootCollection`; it is not
+Each candidate records the ROOT generation from which it started. A candidate
+cannot replace ROOT after another candidate has committed. The physical
+two-slot root anchor only publishes the resulting `DatabaseSystem`; it is not
 another logical collection operation.
 
 ### Durable publication
@@ -170,11 +178,11 @@ active arena, committed page-file end, and root-manifest location. A publication
 5. replaces and syncs the inactive anchor slot.
 
 Opening chooses the newest valid slot. A torn newest slot therefore exposes the
-previous complete root, never a mixture. `DurableRoot<T, C, F>` stores current
-and candidate collections as rows of that tree. It reconstructs the same
-`RootCollection` used in memory and delegates `begin`/`change`/`rollback`/`commit`
-to the logical functions above. The storage adapter only publishes the ROOT
-addresses changed by that operation. Logical commit replaces current and removes
+previous complete root, never a mixture. `DurableDatabaseSystem<T, D, F>` stores
+ROOT and candidate databases as elements of that set. It reconstructs the same
+`DatabaseSystem` used in memory and delegates `begin`/`change`/`rollback`/`commit`
+to the logical functions above. The storage adapter only publishes the set
+elements changed by that operation. Logical commit replaces ROOT and removes
 the candidate with one physical publication. The schema identifier is part of
 the application's on-disk format and must change when its encoded key or value
 contract changes.
@@ -184,8 +192,8 @@ root, bulk-builds densely packed leaves and branches in the inactive arena, and
 syncs that arena. It then publishes the compacted root to both anchor slots in
 sequence. Only after both slots can recover the new arena does it remove the old
 one. The returned `CompactionStats` reports entry count, physical generation,
-and bytes before, after, and reclaimed. `DurableRoot::compact` applies the same
-procedure to the current collection and every retained candidate.
+and bytes before, after, and reclaimed. `DurableDatabaseSystem::compact` applies
+the same procedure to ROOT and every retained candidate.
 
 ## Ordered-map representations
 
@@ -494,7 +502,7 @@ cargo run -- --format postcard-crc32 checked.postcard list
 
 ## Scope
 
-The snapshot, WAL, and original `cow-btree` CLI strategies manage one collection per store. The library's `DurableRoot` supports multi-operation candidate collections and atomic root publication. Process termination tests run on Linux, Windows, and macOS. Physical power-loss recovery on real hardware remains unverified.
+The snapshot, WAL, and original `cow-btree` CLI strategies manage one collection per store. The library's `DurableDatabaseSystem` supports candidate databases and atomic ROOT publication. Process termination tests run on Linux, Windows, and macOS. Physical power-loss recovery on real hardware remains unverified.
 
 ## Verify
 

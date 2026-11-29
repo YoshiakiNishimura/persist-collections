@@ -1,6 +1,6 @@
 use crate::{
-    ApplyRule, Associate, Collection, MapChange, One, RootAddress, RootCollection, RootEntry,
-    SnapshotFormat, apply, restrict,
+    ApplyRule, Associate, Collection, DatabaseAddress, DatabaseSystem, DatabaseVersion, MapChange,
+    One, SnapshotFormat, apply, restrict,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -360,37 +360,37 @@ where
     }
 }
 
-/// A durable logical ROOT whose current value and candidates are B+ tree rows.
-pub struct DurableRoot<T, C, F> {
-    tree: DurableBPlusTree<RootAddress<T>, RootEntry<C>, F>,
-    root: RootCollection<T, C>,
+/// A durable database system whose ROOT and candidates are elements of one set.
+pub struct DurableDatabaseSystem<T, C, F> {
+    tree: DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F>,
+    system: DatabaseSystem<T, C>,
 }
 
-impl<T, C, F> DurableRoot<T, C, F>
+impl<T, C, F> DurableDatabaseSystem<T, C, F>
 where
     T: Clone + Ord + DeserializeOwned + Serialize,
     C: Clone + DeserializeOwned + Serialize,
     F: SnapshotFormat,
 {
-    /// Create the initial current collection in an empty durable store.
-    pub fn create(directory: impl AsRef<Path>, schema: u64, collection: C) -> io::Result<Self> {
-        let mut root = Self::open(directory, schema)?;
-        if !root.tree.is_empty() {
+    /// Create a system containing one initial database at ROOT.
+    pub fn create(directory: impl AsRef<Path>, schema: u64, database: C) -> io::Result<Self> {
+        let mut system = Self::open(directory, schema)?;
+        if !system.tree.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                "durable root already exists",
+                "durable database system already exists",
             ));
         }
-        let candidate = crate::root::new_root::<T, C>(collection)?;
-        root.publish_transition(candidate, [RootAddress::Current])?;
-        Ok(root)
+        let candidate = crate::database::new_system::<T, C>(database)?;
+        system.publish_transition(candidate, [DatabaseAddress::Root])?;
+        Ok(system)
     }
 
-    /// Open a durable root. Use [`Self::create`] for a new store.
+    /// Open a durable database system. Use [`Self::create`] for a new store.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
         let tree = DurableBPlusTree::open(directory, schema)?;
-        let root = load_root_collection(&tree)?;
-        Ok(Self { tree, root })
+        let system = load_database_system(&tree)?;
+        Ok(Self { tree, system })
     }
 
     pub const fn physical_generation(&self) -> u64 {
@@ -399,23 +399,23 @@ where
 
     pub fn refresh(&mut self) -> io::Result<()> {
         self.tree.refresh()?;
-        self.root = load_root_collection(&self.tree)?;
+        self.system = load_database_system(&self.tree)?;
         Ok(())
     }
 
-    /// Rebuild the durable ROOT and its candidates into dense pages.
+    /// Rebuild the durable database set into dense pages.
     pub fn compact(&mut self) -> io::Result<CompactionStats> {
         self.tree.compact(self.tree.generation())
     }
 
-    pub fn current(&self) -> io::Result<C> {
-        crate::root::current(&self.root).cloned()
+    pub fn root(&self) -> io::Result<C> {
+        crate::database::root(&self.system).cloned()
     }
 
     pub fn begin(&mut self, transaction: T) -> io::Result<()> {
-        let mut candidate = self.root.clone();
-        crate::root::begin(&mut candidate, transaction.clone())?;
-        self.publish_transition(candidate, [RootAddress::Transaction(transaction)])
+        let mut candidate = self.system.clone();
+        crate::database::begin(&mut candidate, transaction.clone())?;
+        self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
     pub fn change<R>(&mut self, transaction: T, rule: R) -> io::Result<()>
@@ -423,30 +423,33 @@ where
         C: Collection,
         R: ApplyRule<C>,
     {
-        let mut candidate = self.root.clone();
-        crate::root::change(&mut candidate, transaction.clone(), rule)?;
-        self.publish_transition(candidate, [RootAddress::Transaction(transaction)])
+        let mut candidate = self.system.clone();
+        crate::database::change(&mut candidate, transaction.clone(), rule)?;
+        self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
     pub fn rollback(&mut self, transaction: T) -> io::Result<()> {
-        let mut candidate = self.root.clone();
-        crate::root::rollback(&mut candidate, transaction.clone())?;
-        self.publish_transition(candidate, [RootAddress::Transaction(transaction)])
+        let mut candidate = self.system.clone();
+        crate::database::rollback(&mut candidate, transaction.clone())?;
+        self.publish_transition(candidate, [DatabaseAddress::Candidate(transaction)])
     }
 
     pub fn commit(&mut self, transaction: T) -> io::Result<()> {
-        let mut candidate = self.root.clone();
-        crate::root::commit(&mut candidate, transaction.clone())?;
+        let mut candidate = self.system.clone();
+        crate::database::commit(&mut candidate, transaction.clone())?;
         self.publish_transition(
             candidate,
-            [RootAddress::Current, RootAddress::Transaction(transaction)],
+            [
+                DatabaseAddress::Root,
+                DatabaseAddress::Candidate(transaction),
+            ],
         )
     }
 
     fn publish_transition(
         &mut self,
-        candidate: RootCollection<T, C>,
-        addresses: impl IntoIterator<Item = RootAddress<T>>,
+        candidate: DatabaseSystem<T, C>,
+        addresses: impl IntoIterator<Item = DatabaseAddress<T>>,
     ) -> io::Result<()> {
         let changes = addresses
             .into_iter()
@@ -461,24 +464,24 @@ where
             )
             .collect::<Vec<_>>();
         self.tree.publish(self.tree.generation(), changes)?;
-        self.root = candidate;
+        self.system = candidate;
         Ok(())
     }
 }
 
-fn load_root_collection<T, C, F>(
-    tree: &DurableBPlusTree<RootAddress<T>, RootEntry<C>, F>,
-) -> io::Result<RootCollection<T, C>>
+fn load_database_system<T, C, F>(
+    tree: &DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F>,
+) -> io::Result<DatabaseSystem<T, C>>
 where
     T: Clone + Ord + DeserializeOwned + Serialize,
     C: Clone + DeserializeOwned + Serialize,
     F: SnapshotFormat,
 {
-    let mut root = RootCollection::new();
+    let mut system = DatabaseSystem::new();
     for (key, value) in tree.all_entries()? {
-        apply(&mut root, Associate { key, value })?;
+        apply(&mut system, Associate { key, value })?;
     }
-    Ok(root)
+    Ok(system)
 }
 
 struct PageReader<F> {
@@ -1135,7 +1138,7 @@ fn invalid(message: &'static str) -> io::Error {
 #[cfg(all(test, feature = "json", feature = "postcard"))]
 mod tests {
     use super::*;
-    use crate::{Associate, Json, One, PersistentBPlusTree, Postcard, restrict};
+    use crate::{Associate, Json, One, Postcard, restrict};
     use std::collections::BTreeMap;
 
     #[test]
@@ -1351,27 +1354,44 @@ mod tests {
     }
 
     #[test]
-    fn durable_root_reopens_committed_collection() -> io::Result<()> {
-        type State = PersistentBPlusTree<String, i32>;
+    fn durable_system_reopens_the_database_at_root() -> io::Result<()> {
+        type NamedCollection = crate::Database<String, i32>;
+        type ExampleDatabase = crate::Database<String, NamedCollection>;
         let directory = tempfile::tempdir()?;
-        let mut root = DurableRoot::<u64, State, Json>::create(directory.path(), 11, State::new())?;
-        root.begin(1)?;
-        root.change(
-            1,
+        let mut system = DurableDatabaseSystem::<u64, ExampleDatabase, Json>::create(
+            directory.path(),
+            11,
+            ExampleDatabase::new(),
+        )?;
+        let mut people = NamedCollection::new();
+        apply(
+            &mut people,
             Associate {
                 key: "alpha".into(),
                 value: 1,
             },
         )?;
-        root.commit(1)?;
-        drop(root);
+        system.begin(1)?;
+        system.change(
+            1,
+            Associate {
+                key: "people".into(),
+                value: people,
+            },
+        )?;
+        system.commit(1)?;
+        drop(system);
 
-        let root = DurableRoot::<u64, State, Json>::open(directory.path(), 11)?;
+        let system =
+            DurableDatabaseSystem::<u64, ExampleDatabase, Json>::open(directory.path(), 11)?;
+        let database = system.root()?;
+        let people = restrict(&database, One("people".to_owned()))
+            .next()
+            .map(|(_, collection)| collection)
+            .expect("committed collection");
         assert_eq!(
-            restrict(&root.current()?, One("alpha".to_owned()))
-                .next()
-                .map(|(_, value)| *value),
-            Some(1)
+            restrict(people, One("alpha".to_owned())).next(),
+            Some(("alpha".to_owned(), &1))
         );
         Ok(())
     }

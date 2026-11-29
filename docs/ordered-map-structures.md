@@ -89,9 +89,9 @@ multi-map transactions, interprocess locking, page reclamation, checkpoints,
 or a WAL. `DurableBPlusTree` supplies append-only pages, writer locking, and
 two-slot root publication. Its compaction operation bulk-builds the reachable
 tree in an alternate arena and reclaims the old arena only after both anchor
-slots publish the replacement. `DurableRoot` reconstructs the logical
-`RootCollection`, delegates every lifecycle transition to its `restrict`/`apply`
-composition, and limits the storage adapter to publishing the changed ROOT rows.
+slots publish the replacement. `DurableDatabaseSystem` reconstructs the logical
+`DatabaseSystem`, delegates every lifecycle transition to its `restrict`/`apply`
+composition, and limits the storage adapter to publishing the changed set elements.
 A data structure still represents only the logical value of one
 version, while the durable types decide how its root becomes durable.
 
