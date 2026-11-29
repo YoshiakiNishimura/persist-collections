@@ -5,6 +5,12 @@ use persist_collections_proof_kernel::{
 };
 use std::collections::BTreeMap;
 
+mod heterogeneous;
+pub use heterogeneous::{
+    DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
+    DurableHeterogeneousDatabaseSystem, StoredCollectionRoot,
+};
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct CollectionRoot<K> {
     root: Option<Link<K>>,

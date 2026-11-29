@@ -97,8 +97,18 @@ and the two containing root paths without scanning the collection.
 `ApplyBatch` composes these single changes logically and publishes all affected
 paths with one root update; a failed element publishes none of them.
 `WholeValueDurableDatabaseSystem` consumes the same logical change and retains
-the previous full-value encoding as a comparison strategy. A data structure still represents only the logical value of one
-version, while the durable types decide how its root becomes durable.
+the previous full-value encoding as a comparison strategy.
+
+`DurableHeterogeneousDatabaseSystem` stores a schema witness, typed root, and
+length for each member of a `CollectionFamily`. Its durable family dispatcher
+applies a change to the corresponding key/value page type, so only that typed
+tree path and its containing roots are copied. Before root publication it
+checks the collection predicate, observational equality with logical
+`apply_change`, and the final whole-database predicate. Compaction reconstructs
+every reachable typed root through the same checked dispatcher.
+
+A data structure still represents only the logical value of one version, while
+the durable types decide how its root becomes durable.
 
 ## Comparison and validation
 

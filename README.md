@@ -305,6 +305,22 @@ page writer remains private. If one change fails, no new root is published;
 the next writer truncates the unpublished tail. A successful batch writes all
 changed paths and performs one anchor publication and synchronization.
 
+`DurableHeterogeneousDatabaseSystem<T, N, C, P, F>` applies the same physical
+layout to a `CollectionFamily`. A database page stores each collection's
+`CollectionSchema`, encoded typed ROOT, and length. `DurableCollectionFamily`
+dispatches the closed collection/change enums to typed page operations; schema
+agreement is checked before decoding. An update writes only the selected typed
+tree path and its containing database and system paths. Unchanged typed roots
+remain shared.
+
+Before publication, the durable system materializes the changed collection and
+checks its individual predicate. It also compares the result with the family's
+ordinary logical `apply_change`, rejecting a physical dispatcher that produced
+a different observable collection. The final candidate database is then
+materialized and checked with `DatabaseConstraint`. A failed individual,
+equivalence, or whole-database check publishes no anchor. Open, refresh,
+commit, and compaction pass through the same predicates.
+
 `WholeValueDurableDatabaseSystem<T, D, F>` keeps the former whole-value
 serialization strategy as an explicit comparison baseline. It applies the same
 `DatabaseChange` in memory before serializing the complete candidate. The test

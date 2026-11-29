@@ -154,6 +154,12 @@ Collection間参照、主Collectionと索引の一致などはこちらに置く
 `C_s` の値を組にして持つ。Rustのenumはこの直和をタグ付きで表すため、型名推測、JSONへの
 退避、未検査のdowncastを必要としない。
 
+永続層の`DurableHeterogeneousDatabaseSystem`は、各要素をschema、型付きROOT、要素数として
+保存する。`DurableCollectionFamily`が変更variantを対応するキー・値型へ振り分けるため、
+対象CollectionのB+木経路だけを更新できる。変更後は個別制約、論理`apply_change`との
+観測同値、最終Database全体制約を順に検査し、すべて通った場合だけRoot Anchorを公開する。
+圧縮時も到達可能な各型付きROOTを正しい型で再構築する。
+
 ## 比較と検証
 
 - 共通法則: [`tests/ordered_maps.rs`](../tests/ordered_maps.rs)

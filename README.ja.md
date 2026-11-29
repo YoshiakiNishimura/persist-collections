@@ -245,7 +245,19 @@ ROOT記録位置を保存します。確定処理は次の順序です。
 受け付けるのは`D::Change`だけです。論理的なcommitは、ROOTの置換と候補の除去を
 一回の物理確定で行います。
 スキーマ識別子は保存形式の一部なので、キーや値の符号化契約を変えるときは
-識別子も変更してください。
+更新します。
+
+`DurableHeterogeneousDatabaseSystem<T, N, C, P, F>`は、この部分書き込み構造を
+`CollectionFamily`へ拡張します。Databaseページには各Collectionの
+`CollectionSchema`、符号化した型付きROOT、要素数を保存します。
+`DurableCollectionFamily`が閉じたCollection/変更enumを対応する型付きページ操作へ
+振り分け、復号前にschema一致を検査します。変更時に書くのは対象の型付き木経路と、
+それを含むDatabase/System経路だけで、変更していない型付きROOTは共有します。
+
+公開前に変更後Collectionの個別制約を検査し、通常の論理`apply_change`と物理部分更新が
+同じ観測結果になることも検査します。最後に候補Database全体を復元して
+`DatabaseConstraint`を検査します。個別制約、演算同値、全体制約のどれかが失敗した場合は
+Anchorを公開しません。open、refresh、commit、compactも同じ制約を通ります。
 
 `compact(expected_generation)` は現在のROOTから到達可能なページだけをたどり、
 未使用側の領域へ葉と枝を密に一括構築して同期します。その後、二つのAnchorを

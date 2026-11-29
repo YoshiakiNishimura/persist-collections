@@ -243,6 +243,7 @@ impl<C: RemoveMany> ApplyRule<C> for RemoveBatch<C::Address> {
 }
 
 /// A change to a finite partial function.
+#[derive(Clone)]
 pub enum MapChange<K, V> {
     Associate { key: K, value: V },
     Remove { key: K },

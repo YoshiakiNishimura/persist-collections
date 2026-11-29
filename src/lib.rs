@@ -34,7 +34,9 @@ pub use database::{
     HeterogeneousDatabaseChange, HeterogeneousDatabaseSystem, NoDatabaseConstraint,
 };
 pub use durable_bplus_tree::{
-    CompactionStats, DurableBPlusTree, DurableDatabaseSystem, WholeValueDurableDatabaseSystem,
+    CompactionStats, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,
+    DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
+    StoredCollectionRoot, WholeValueDurableDatabaseSystem,
 };
 pub use operations::{
     All, AppendPosition, ApplyBatch, ApplyRule, ArrayChange, Associate, AssociateBatch,

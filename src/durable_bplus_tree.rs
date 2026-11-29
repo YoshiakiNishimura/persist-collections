@@ -506,7 +506,10 @@ where
 }
 
 mod referenced_database;
-pub use referenced_database::DurableDatabaseSystem;
+pub use referenced_database::{
+    DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
+    DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, StoredCollectionRoot,
+};
 
 fn load_database_system<T, C, F>(
     tree: &DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F>,

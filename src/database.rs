@@ -65,7 +65,7 @@ pub struct CollectionInstance<C> {
 }
 
 impl<C: CollectionFamily> CollectionInstance<C> {
-    fn new(collection: C) -> io::Result<Self> {
+    pub fn new(collection: C) -> io::Result<Self> {
         collection.validate()?;
         Ok(Self {
             schema: collection.schema(),
