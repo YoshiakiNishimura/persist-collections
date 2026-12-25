@@ -2,6 +2,7 @@
 -- [persist_collections_proof_kernel]: function definitions
 module
 public import Aeneas.Std
+public import Aeneas.Tactic.RustAttributes
 public import Generated.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
@@ -231,5 +232,47 @@ def live_frame
        then ok (some (start, «end»))
        else ok none
   else ok none
+
+/-- [persist_collections_proof_kernel::walk_pages]: loop body 0:
+    Source: 'src/lib.rs', lines 121:4-127:1
+    Visibility: public -/
+@[rust_loop_body]
+def walk_pages_loop.body
+  {W : Type _} {Clause0_Link : Type _} {Clause0_Error : Type _} (PageWalkInst :
+  PageWalk W Clause0_Link Clause0_Error) (walk : W) :
+  Result (ControlFlow W ((core.result.Result Unit Clause0_Error) × W))
+  := do
+  let (o, walk1) ← PageWalkInst.pop walk
+  match o with
+  | none => ok (done (core.result.Result.Ok (), walk1))
+  | some link =>
+    let (r, walk2) ← PageWalkInst.visit walk1 link
+    match r with
+    | core.result.Result.Ok _ => ok (cont walk2)
+    | core.result.Result.Err _ => ok (done (r, walk2))
+
+/-- [persist_collections_proof_kernel::walk_pages]: loop 0:
+    Source: 'src/lib.rs', lines 121:4-127:1
+    Visibility: public -/
+@[rust_loop]
+def walk_pages_loop
+  {W : Type _} {Clause0_Link : Type _} {Clause0_Error : Type _} (PageWalkInst :
+  PageWalk W Clause0_Link Clause0_Error) (walk : W) :
+  Result ((core.result.Result Unit Clause0_Error) × W)
+  := do
+  loop
+    (fun walk1 => walk_pages_loop.body PageWalkInst walk1)
+    walk
+
+/-- [persist_collections_proof_kernel::walk_pages]:
+    Source: 'src/lib.rs', lines 120:0-127:1
+    Visibility: public -/
+@[reducible]
+def walk_pages
+  {W : Type _} {Clause0_Link : Type _} {Clause0_Error : Type _} (PageWalkInst :
+  PageWalk W Clause0_Link Clause0_Error) (walk : W) :
+  Result ((core.result.Result Unit Clause0_Error) × W)
+  := do
+  walk_pages_loop PageWalkInst walk
 
 end PersistCollectionsProofKernel

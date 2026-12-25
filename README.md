@@ -601,8 +601,10 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 Before reuse or cleanup, the writer syncs the visible directory entry to settle an uncertain publication. Recovery assumes atomic root replacement, reliable file and directory sync, and writes that cannot damage bytes outside their target. Tests interrupt processes and simulate torn writes and alternative root outcomes. They do not test physical power loss.
 
-The [Lean traversal proof](verification/lean/Walk.lean) connects successful
-depth-first walks to the [maintenance proofs](verification/lean/Maintenance.lean).
+The [extracted Rust loop proof](verification/lean/OuterLoop.lean) derives
+successful termination for a valid tree under the page adapter contract.
+It supplies the [walk](verification/lean/Walk.lean) used by the
+[maintenance proofs](verification/lean/Maintenance.lean).
 For each root, the recorded addresses equal the addresses reachable by decoding
 its frames. The recovery proof uses the union for multiple candidates, or the
 visible root alone after a successful directory sync. See the

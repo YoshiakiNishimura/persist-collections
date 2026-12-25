@@ -107,9 +107,74 @@ pub fn live_frame(start: u64, end: u64, limit: u64) -> Option<(u64, u64)> {
     }
 }
 
+/// Page storage supplies the stack and one checked expansion.
+pub trait PageWalk {
+    type Link;
+    type Error;
+    fn pop(&mut self) -> Option<Self::Link>;
+    fn visit(&mut self, link: Self::Link) -> Result<(), Self::Error>;
+}
+
+/// Drain the frontier, stopping immediately on a failed page read or check.
+#[allow(clippy::question_mark, reason = "extract the explicit error branch")]
+pub fn walk_pages<W: PageWalk>(walk: &mut W) -> Result<(), W::Error> {
+    while let Some(link) = walk.pop() {
+        if let Err(error) = walk.visit(link) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct TestWalk {
+        stack: Vec<u64>,
+        visited: Vec<u64>,
+        fail: Option<u64>,
+    }
+
+    impl PageWalk for TestWalk {
+        type Link = u64;
+        type Error = u64;
+
+        fn pop(&mut self) -> Option<u64> {
+            self.stack.pop()
+        }
+
+        fn visit(&mut self, link: u64) -> Result<(), u64> {
+            self.visited.push(link);
+            if self.fail == Some(link) {
+                return Err(link);
+            }
+            if link > 1 {
+                let children = [link - 1, link - 2];
+                queue_children(&mut self.stack, &children, children.len());
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn outer_loop_drains_or_returns_the_first_error() {
+        let mut walk = TestWalk::default();
+        assert_eq!(walk_pages(&mut walk), Ok(()));
+        assert!(walk.visited.is_empty());
+        walk.stack.push(2);
+        assert_eq!(walk_pages(&mut walk), Ok(()));
+        assert_eq!(walk.visited, [2, 1, 0]);
+        assert!(walk.stack.is_empty());
+
+        walk.visited.clear();
+        walk.stack.push(2);
+        walk.fail = Some(1);
+        assert_eq!(walk_pages(&mut walk), Err(1));
+        assert_eq!(walk.visited, [2, 1]);
+        assert_eq!(walk.stack, [0]);
+    }
 
     #[test]
     fn bounded_branch_and_frame_checks() {

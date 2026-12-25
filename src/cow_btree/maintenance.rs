@@ -1,6 +1,7 @@
 use super::*;
 use persist_collections_proof_kernel::{
-    compact_target, live_frame, queue_children, reclaim_gap, relocate_link, reuse_gap,
+    PageWalk, compact_target, live_frame, queue_children, reclaim_gap, relocate_link, reuse_gap,
+    walk_pages,
 };
 use std::{collections::BTreeMap, fs};
 
@@ -76,6 +77,46 @@ pub(super) fn checkpoint(_stage: &str) {
     }
 }
 
+// The proof kernel owns the loop. Only the checked page expansion and
+// concrete storage operations depend on the file format.
+struct LiveWalk<'a, F> {
+    src: &'a mut Pages<F>,
+    stack: Vec<Link<u64, u64>>,
+    live: BTreeMap<u64, u64>,
+    last: u64,
+    next_id: u64,
+}
+
+impl<F: SnapshotFormat> PageWalk for LiveWalk<'_, F> {
+    type Link = Link<u64, u64>;
+    type Error = io::Error;
+
+    fn pop(&mut self) -> Option<Self::Link> {
+        self.stack.pop()
+    }
+
+    fn visit(&mut self, link: Self::Link) -> io::Result<()> {
+        let page = crate::bptree::read(self.src, link)?;
+        let (start, end) = live_frame(link.address, self.src.file.stream_position()?, self.src.end)
+            .ok_or_else(|| invalid("invalid live frame bounds"))?;
+        if self.live.insert(start, end).is_some() {
+            return Err(invalid("duplicate live page"));
+        }
+        match page {
+            Page::Branch(children) => queue_children(&mut self.stack, &children, children.len()),
+            Page::Leaf(rows) => {
+                for (id, _) in rows {
+                    if id <= self.last || id >= self.next_id {
+                        return Err(invalid("invalid record order"));
+                    }
+                    self.last = id;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<F: SnapshotFormat> Tree<'_, F> {
     pub(super) fn save_root(&self) -> io::Result<()> {
         checkpoint("before-root");
@@ -101,28 +142,15 @@ impl<F: SnapshotFormat> Tree<'_, F> {
 
     // Unreachable bytes can contain torn frames. Never parse them.
     fn live(&self, src: &mut Pages<F>) -> io::Result<BTreeMap<u64, u64>> {
-        let mut live = BTreeMap::new();
-        let mut stack = Vec::from_iter(self.root.tree);
-        let mut last = 0;
-        while let Some(link) = stack.pop() {
-            let page = crate::bptree::read(src, link)?;
-            let (start, end) = live_frame(link.address, src.file.stream_position()?, src.end)
-                .ok_or_else(|| invalid("invalid live frame bounds"))?;
-            if live.insert(start, end).is_some() {
-                return Err(invalid("duplicate live page"));
-            }
-            match page {
-                Page::Branch(children) => queue_children(&mut stack, &children, children.len()),
-                Page::Leaf(rows) => {
-                    for (id, _) in rows {
-                        if id <= last || id >= self.root.next_id {
-                            return Err(invalid("invalid record order"));
-                        }
-                        last = id;
-                    }
-                }
-            }
-        }
+        let mut walk = LiveWalk {
+            src,
+            stack: Vec::from_iter(self.root.tree),
+            live: BTreeMap::new(),
+            last: 0,
+            next_id: self.root.next_id,
+        };
+        walk_pages(&mut walk)?;
+        let live = walk.live;
         let mut cursor = 0;
         for (&start, &end) in &live {
             if start < cursor {
@@ -270,6 +298,35 @@ mod tests {
             fs::metadata(dir.path().join(PAGES))?.len()
                 - expected.iter().map(|(a, b)| b - a).sum::<u64>()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn damaged_live_child_aborts_before_reclaim_publication() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        for i in 1..=24 {
+            open(path).insert(i.to_string())?;
+        }
+        open(path).reclaim()?;
+        let tree = open(path);
+        let original = fs::read(path.join("root"))?;
+        let Page::Branch(children) = tree.reader()?.read_page(tree.root.tree.unwrap().address)?
+        else {
+            panic!("expected split root");
+        };
+        // Fail after at least one child has already been recorded.
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(path.join(tree.root.page_name()))?;
+        file.seek(SeekFrom::Start(children.last().unwrap().address))?;
+        file.write_all(&0u32.to_le_bytes())?;
+        drop(file);
+        assert_eq!(
+            tree.reclaim().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(fs::read(path.join("root"))?, original);
         Ok(())
     }
 

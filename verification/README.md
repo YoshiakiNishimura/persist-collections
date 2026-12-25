@@ -4,15 +4,14 @@ This directory connects selected production Rust functions directly to Lean.
 It complements the wider handwritten models in [`lean`](../lean/README.md).
 
 The source of truth is [`proof-kernel/src/lib.rs`](../proof-kernel/src/lib.rs).
-The main crate calls that kernel for database generation admission and commit,
-and for integer ceiling division in physical cost formulae. The bridge runs
+The main crate calls that kernel for generation checks, integer cost
+calculations and COW page maintenance. The bridge runs
 Charon on that Rust crate, translates its LLBC with Aeneas, and writes
 `lean/Generated/Types.lean` and `lean/Generated/Funs.lean`. Handwritten proofs
 in `lean/ProofKernel.lean` import those generated definitions. After extraction,
 the regeneration script narrows the generated umbrella import from all Aeneas
-developer modules to `Aeneas.Std` plus its discriminant attribute module, the
-runtime model used by these definitions; the generated function bodies are
-otherwise unchanged.
+developer modules to `Aeneas.Std` plus the discriminant and Rust loop
+attribute modules. The generated function bodies are unchanged.
 
 The toolchain is intentionally pinned:
 
@@ -59,12 +58,13 @@ functions and the original [byte recovery model](../lean/ByteMaintenance.lean).
 Lake builds the same model sources with Lean 4.36 for this bridge. The
 standalone model also builds with Lean 4.19.
 
-The [CLI page store](../src/cow_btree/maintenance.rs) calls these six
+The [CLI page store](../src/cow_btree/maintenance.rs) calls these seven
 extracted functions directly. The equality proofs distinguish a Rust
 `None` from an extraction-level failure.
 
 | Production function | Checked statement |
 | --- | --- |
+| `walk_pages` | `Outer.total_exact` derives termination and equality with decoder reachability for a normal tree under the page adapter contract. |
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
@@ -73,7 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `compact_target` | `target_exact` selects the other file for either initial bit. |
 
 The iteration in Lean sequences generated decisions over lists. Rust's
-iterator adapters, outer DFS loop, free-list mutation and map implementation are
+iterator adapters for gap scans, free-list mutation and map implementation are
 outside extraction. The main conditional results are:
 
 - `reclaim_reuse_recovery` assumes an ordered walk bounded by the durable
@@ -117,9 +117,35 @@ This measure is used only in the proof.
   frame write, restart reads the synced version, at or above the prior
   confirmed floor. This is before publishing any replacement root.
 
-The proof models the outer loop by successful traces. It relies on correct
-frame decoding and stream positions, the correspondence of Rust links to
-pairs of words, stack pop and map insertion semantics, and the file and
-directory durability assumptions above. It does not extract the entire
-I/O loop or guarantee that malformed data, allocation failure or I/O errors
-produce a successful trace.
+## Extracted outer loop
+
+[OuterLoop.lean](lean/OuterLoop.lean) proves properties of the actual
+`while let` in [walk_pages](../proof-kernel/src/lib.rs). The CLI uses it in
+both reclaim and compaction. Aeneas emits a partial fixpoint. The proof
+unfolds it one iteration at a time and uses strong induction on the work
+measure above. No runtime fuel or depth limit is added.
+
+* `terminates` covers both return paths. Under `CheckedSteps`, each callback
+  returns, and each successful visit schedules only bounded, backward links.
+  The first Rust error is returned immediately.
+* `TreeData` describes a fixed decoded tree closed under child links.
+  Subtree offsets and row IDs are specified by structural equations.
+  `Normal` requires valid roots, no repeated offsets in the expansion,
+  and increasing positive IDs below the next ID. Backward links alone
+  would still allow two branches to point to the same page.
+* `total_exact` starts with an empty map, last ID zero and the root stack.
+  The invariant keeps pending addresses distinct and disjoint from visited
+  ones, and the remaining IDs valid. It derives a successful `Walk` and
+  proves equality of the returned address set with `PathTo`, including
+  for an empty tree. Physical offset order may differ from DFS order.
+* `loop_reuse_recovery` supplies that result to the byte recovery proof.
+  The final interval overlap check and the first allocation from the
+  resulting scan remain explicit conditions.
+
+The generic loop is extracted. The proof **assumes** that the concrete
+`LiveWalk` implementation of `PageWalk` meets a local contract covering faithful
+stack pop, successful expansion of a valid fresh frame with accepted IDs,
+correct stream position and decoding, sufficient resources, and exact map
+insertion. The proof does not verify these callbacks, filesystem behavior
+or the post-loop map iteration. A permanently blocked read is outside the
+termination guarantee.

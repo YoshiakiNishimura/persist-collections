@@ -66,6 +66,8 @@ sed -i 's/^public import Aeneas$/public import Aeneas.Std/' \
 sed -i '/^public import Aeneas.Std$/a public import Aeneas.Data.Discriminant' \
   "$generated/Generated/Types.lean"
 
+sed -i '/^public import Aeneas.Std$/a public import Aeneas.Tactic.RustAttributes' "$generated/Generated/Funs.lean"
+
 if [ "${1:-}" = "--check" ]; then
   cmp "$generated/Generated/Types.lean" "$repo_dir/verification/lean/Generated/Types.lean"
   cmp "$generated/Generated/Funs.lean" "$repo_dir/verification/lean/Generated/Funs.lean"

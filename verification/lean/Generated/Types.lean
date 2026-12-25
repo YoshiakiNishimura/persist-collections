@@ -30,4 +30,13 @@ inductive GenerationError where
 | StaleCandidate : GenerationError
 | RootOverflow : GenerationError
 
+/-- Trait declaration: [persist_collections_proof_kernel::PageWalk]
+    Source: 'src/lib.rs', lines 111:0-116:1
+    Visibility: public -/
+structure PageWalk (Self : Type _) (Self_Link : Type _) (Self_Error : Type _)
+  where
+  pop : Self → Result ((Option Self_Link) × Self)
+  visit : Self → Self_Link → Result ((core.result.Result Unit Self_Error)
+    × Self)
+
 end PersistCollectionsProofKernel
