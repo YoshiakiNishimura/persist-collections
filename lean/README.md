@@ -36,12 +36,23 @@ to change during compaction.
 | `Run.publish_reused` | A staged reuse and publication can be composed with a logical edit |
 | `recover_after_run` | Recovery from a run beginning at the empty store opens a complete valid candidate at or above the confirmed floor |
 | `compact_after_run` | A crash during a layout switch preserves candidate contents and permits further operations on the selected durable layout |
+| `restart_compact_disk` | The actual surviving file supports a power restart whose visible generation has the original candidate's logical contents |
 
 The model assumes a fixed sufficient read depth, serialized operations,
 and the storage guarantees described below. Publication requires a readable
 staged image encoding the logical update. A restart can interrupt staging
-before publication or select among candidates after rename. Compaction
-resumes on the selected stable layout with unpublished tails ignored.
+before publication or select among candidates after rename. Ordinary
+publication may reference only live pages and the fresh append. Reused
+pages follow the separate reservation, placement, and source checks in
+`Reuse.published`. Interrupted overwrites cannot authorize a later edit
+to adopt orphan records.
+
+Compaction holds the store lock through the switch. During an unconfirmed
+catalog rename, either layout can be read. The integrated run can resume
+writes only at a stable cut, with unpublished tails ignored. The model
+does not allow concurrent edits or model writes during layout uncertainty.
+The example in `Integrated.lean` confirms a deletion, reclaims its page,
+publishes an insert into that slot, switches layouts, and restarts.
 The proof covers safety for enabled transitions. It leaves construction
 of physical write plans and their correspondence to Rust as separate work.
 
