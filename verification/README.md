@@ -64,6 +64,9 @@ extracted functions directly. The equality proofs distinguish a Rust
 
 | Production function | Checked statement |
 | --- | --- |
+| `frame_end`, `read_frame` | `PageRead.end_exact` and `decode_exact` connect checked Rust framing to the byte model for arbitrary input. |
+| `decode_body` | `bad_checksum` and `trailing_bytes` cover early rejection and full consumption. |
+| `valid_child`, `valid_row` | `checked_links` and `checked_rows` connect the production predicates to backward references and ordered IDs. |
 | `Frontier::pop`, `Frontier::visit` | `Collections.adapter` derives the stack, insertion and scheduling contracts under the collection models below. |
 | `walk_pages` | `Outer.total_exact` derives termination and equality with decoder reachability for a normal tree under the page adapter contract. |
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
@@ -174,9 +177,39 @@ It does not verify allocator code, raw pointers or Rust's internal tree
 balancing. The CLI tests exercise the actual wrappers for all fanouts,
 map splits, repeated keys, extreme offsets and duplicate rejection.
 
-The remaining reader contract `Reads` covers frame decoding, stream position
-and leaf ID validation. The proof assumes sufficient memory and a responsive
-file system. The post-loop overlap check and durability assumptions still
-apply. For malformed input, a leaf ID error may be reported before a duplicate
-address error because validation now occurs in the reader. Neither error
-publishes a partial free list.
+## From bytes to traversal
+
+[PageRead.lean](lean/PageRead.lean) derives `Collections.Reads` for a reader
+built from the extracted framing and checksum control flow. Reclaim and
+compaction use the same frame end computed before allocation. The file
+format has not changed.
+
+- `end_exact` compares Rust checked addition to natural-number arithmetic.
+  Both the four-byte header and the payload must fit within the published
+  prefix. Zero-length and over-16-MiB payloads are rejected.
+- `decode_exact` proves that, for every byte list with a representable
+  length and every u64 offset, projecting the modeled Rust result to a page
+  or rejection agrees with `Physical.readFrame`. Error messages and I/O
+  failure modes are outside this equality. `checked_exact` connects the
+  versioned envelope and four-byte checksum trailer to `Physical.uncheck`.
+  The extracted checksum gate skips parsing after a mismatch and rejects a
+  parser result with unconsumed bytes.
+- `read_stored` starts with canonical frame bytes and a size bound. It
+  recovers the original page and the exact end offset. `LayoutData.tree`
+  constructs the earlier `Decoded` witnesses from these byte facts.
+- `reads` derives the reader contract, including child links and the last
+  accepted row ID. `traversal` instantiates the previous loop theorem with
+  that reader. `recovery` carries its result through the first reuse of a
+  reclaimed interval under the existing publication and restart assumptions.
+
+The proof assumes a stable published byte prefix, exact seek/read operations
+and sufficient memory. Lean models the little-endian conversion, envelope
+slicing, checksum comparison, page validation and iteration over decoded
+links and rows. The correspondence of these operations to the Rust adapters
+is tested. The internals of Serde, JSON, MessagePack, Postcard, crc32fast and
+the OS are outside extraction. A codec must round-trip canonical pages and
+report success only after consuming the body. CRC32 is an error detector
+and the proof makes no collision-freedom claim. Static tree assumptions
+include ordered keys, fence keys, backward links, representable fields,
+unique reachable offsets and globally ordered IDs. The overlap check and
+durability assumptions remain in force.

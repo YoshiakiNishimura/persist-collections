@@ -174,9 +174,117 @@ impl<R: WalkStorage> PageWalk for Frontier<R> {
     }
 }
 
+/// Seek and decode are the only format-specific operations in a frame read.
+pub trait FrameInput {
+    type Page;
+    type Error;
+    fn header(&mut self, offset: u64) -> Result<u64, Self::Error>;
+    fn decode(&mut self, size: u64) -> Result<Self::Page, Self::Error>;
+    fn bad_header() -> Self::Error;
+    fn bad_length() -> Self::Error;
+}
+
+/// End of a nonempty, bounded read. Arithmetic never wraps.
+pub fn frame_end(start: u64, size: u64, limit: u64) -> Option<u64> {
+    if size == 0 || size > 16_777_216 {
+        return None;
+    }
+    match start.checked_add(size) {
+        Some(end) if end <= limit => Some(end),
+        _ => None,
+    }
+}
+
+/// Check the published boundary before each I/O, including before allocation.
+pub fn read_frame<I: FrameInput>(
+    input: &mut I,
+    offset: u64,
+    limit: u64,
+) -> Result<(I::Page, u64), I::Error> {
+    let Some(body) = frame_end(offset, 4, limit) else {
+        return Err(I::bad_header());
+    };
+    match input.header(offset) {
+        Err(e) => Err(e),
+        Ok(size) => {
+            let Some(end) = frame_end(body, size, limit) else {
+                return Err(I::bad_length());
+            };
+            match input.decode(size) {
+                Err(e) => Err(e),
+                Ok(page) => Ok((page, end)),
+            }
+        }
+    }
+}
+
+pub fn valid_child(child: u64, parent: u64) -> bool {
+    child < parent
+}
+
+pub fn valid_row(last: u64, id: u64, next: u64) -> bool {
+    last < id && id < next
+}
+
+/// External codec boundary. A parsed value also reports whether all bytes
+/// were consumed. The caller computes the checksum over the exact body.
+pub trait DecodeBody: Sized {
+    type Value;
+    type Error;
+    fn parse(self) -> Result<(Self::Value, bool), Self::Error>;
+    fn mismatch() -> Self::Error;
+    fn trailing() -> Self::Error;
+}
+
+pub fn decode_body<D: DecodeBody>(body: D, checksum_ok: bool) -> Result<D::Value, D::Error> {
+    if !checksum_ok {
+        return Err(D::mismatch());
+    }
+    match body.parse() {
+        Err(e) => Err(e),
+        Ok((value, true)) => Ok(value),
+        Ok((_, false)) => Err(D::trailing()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_arithmetic_rejects_overflow_and_invalid_sizes() {
+        assert_eq!(frame_end(0, 0, u64::MAX), None);
+        assert_eq!(frame_end(0, 16_777_216, 16_777_216), Some(16_777_216));
+        assert_eq!(frame_end(0, 16_777_217, u64::MAX), None);
+        assert_eq!(frame_end(u64::MAX - 4, 4, u64::MAX), Some(u64::MAX));
+        assert_eq!(frame_end(u64::MAX - 3, 4, u64::MAX), None);
+        assert_eq!(frame_end(10, 4, 13), None);
+        assert!(!valid_child(8, 8));
+        assert!(!valid_row(1, 1, 3));
+        assert!(!valid_row(1, 3, 3));
+        assert!(valid_row(1, 2, 3));
+    }
+
+    #[test]
+    fn checksum_failure_skips_parse_and_trailing_input_is_rejected() {
+        struct Body(bool);
+        impl DecodeBody for Body {
+            type Value = ();
+            type Error = &'static str;
+            fn parse(self) -> Result<((), bool), Self::Error> {
+                assert!(self.0, "parser called before checksum validation");
+                Ok(((), false))
+            }
+            fn mismatch() -> Self::Error {
+                "checksum"
+            }
+            fn trailing() -> Self::Error {
+                "trailing"
+            }
+        }
+        assert_eq!(decode_body(Body(false), false), Err("checksum"));
+        assert_eq!(decode_body(Body(true), true), Err("trailing"));
+    }
 
     #[derive(Default)]
     struct TestWalk {

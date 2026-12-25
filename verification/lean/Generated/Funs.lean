@@ -335,4 +335,93 @@ def Frontier.Insts.Persist_collections_proof_kernelPageWalk {R : Type _}
     WalkStorageInst
 }
 
+/-- [persist_collections_proof_kernel::frame_end]:
+    Source: 'src/lib.rs', lines 188:0-196:1
+    Visibility: public -/
+def frame_end
+  (start : Std.U64) (size : Std.U64) (limit : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  if size = 0#u64
+  then ok none
+  else
+    if size > 16777216#u64
+    then ok none
+    else
+      let o ← lift (U64.checked_add start size)
+      match o with
+      | none => ok none
+      | some «end» => if «end» <= limit
+                        then ok o
+                        else ok none
+
+/-- [persist_collections_proof_kernel::read_frame]:
+    Source: 'src/lib.rs', lines 199:0-219:1
+    Visibility: public -/
+def read_frame
+  {I : Type _} {Clause0_Page : Type _} {Clause0_Error : Type _} (FrameInputInst
+  : FrameInput I Clause0_Page Clause0_Error) (input : I) (offset : Std.U64)
+  (limit : Std.U64) :
+  Result ((core.result.Result (Clause0_Page × Std.U64) Clause0_Error) × I)
+  := do
+  let o ← frame_end offset 4#u64 limit
+  match o with
+  | none =>
+    let t ← FrameInputInst.bad_header
+    ok (core.result.Result.Err t, input)
+  | some body =>
+    let (r, input1) ← FrameInputInst.header input offset
+    match r with
+    | core.result.Result.Ok size =>
+      let o1 ← frame_end body size limit
+      match o1 with
+      | none =>
+        let t ← FrameInputInst.bad_length
+        ok (core.result.Result.Err t, input1)
+      | some «end» =>
+        let (r1, input2) ← FrameInputInst.decode input1 size
+        match r1 with
+        | core.result.Result.Ok page =>
+          ok (core.result.Result.Ok (page, «end»), input2)
+        | core.result.Result.Err e => ok (core.result.Result.Err e, input2)
+    | core.result.Result.Err e => ok (core.result.Result.Err e, input1)
+
+/-- [persist_collections_proof_kernel::valid_child]:
+    Source: 'src/lib.rs', lines 221:0-223:1
+    Visibility: public -/
+def valid_child (child : Std.U64) (parent : Std.U64) : Result Bool := do
+  ok (child < parent)
+
+/-- [persist_collections_proof_kernel::valid_row]:
+    Source: 'src/lib.rs', lines 225:0-227:1
+    Visibility: public -/
+def valid_row
+  (last : Std.U64) (id : Std.U64) (next : Std.U64) : Result Bool := do
+  if last < id
+  then ok (id < next)
+  else ok false
+
+/-- [persist_collections_proof_kernel::decode_body]:
+    Source: 'src/lib.rs', lines 239:0-248:1
+    Visibility: public -/
+def decode_body
+  {D : Type _} {Clause0_Value : Type _} {Clause0_Error : Type _}
+  (DecodeBodyInst : DecodeBody D Clause0_Value Clause0_Error) (body : D)
+  (checksum_ok : Bool) :
+  Result (core.result.Result Clause0_Value Clause0_Error)
+  := do
+  if checksum_ok
+  then
+    let r ← DecodeBodyInst.parse body
+    match r with
+    | core.result.Result.Ok p =>
+      let (value, b) := p
+      if b
+      then ok (core.result.Result.Ok value)
+      else let t ← DecodeBodyInst.trailing
+           ok (core.result.Result.Err t)
+    | core.result.Result.Err e => ok (core.result.Result.Err e)
+  else let t ← DecodeBodyInst.mismatch
+       ok (core.result.Result.Err t)
+
 end PersistCollectionsProofKernel

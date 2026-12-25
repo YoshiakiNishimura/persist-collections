@@ -1,5 +1,6 @@
 use crate::SnapshotFormat;
 use crc32fast::Hasher;
+use persist_collections_proof_kernel::{DecodeBody, decode_body};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     io::{self, Read, Write},
@@ -11,6 +12,27 @@ const HEADER: &[u8; 5] = b"PCSC\x01";
 /// Wrap a snapshot format with a versioned header and a CRC-32 over its payload.
 pub struct Checked<F>(PhantomData<fn() -> F>);
 
+struct Body<'a, F, T>(&'a [u8], PhantomData<fn() -> (F, T)>);
+
+impl<F: SnapshotFormat, T: DeserializeOwned> DecodeBody for Body<'_, F, T> {
+    type Value = T;
+    type Error = io::Error;
+
+    fn parse(self) -> io::Result<(T, bool)> {
+        let mut payload = self.0;
+        let value = F::decode(&mut payload)?;
+        Ok((value, payload.is_empty()))
+    }
+
+    fn mismatch() -> io::Error {
+        invalid("snapshot checksum mismatch")
+    }
+
+    fn trailing() -> io::Error {
+        invalid("trailing snapshot payload")
+    }
+}
+
 impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
     fn decode<T: DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
         let mut header = [0; HEADER.len()];
@@ -21,18 +43,13 @@ impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
 
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes)?;
-        let (mut payload, trailer) = bytes
+        let (payload, trailer) = bytes
             .split_last_chunk::<4>()
             .ok_or_else(|| invalid("missing snapshot checksum"))?;
-        if crc32fast::hash(payload) != u32::from_le_bytes(*trailer) {
-            return Err(invalid("snapshot checksum mismatch"));
-        }
-
-        let value = F::decode(&mut payload)?;
-        if !payload.is_empty() {
-            return Err(invalid("trailing snapshot payload"));
-        }
-        Ok(value)
+        decode_body(
+            Body::<F, T>(payload, PhantomData),
+            crc32fast::hash(payload) == u32::from_le_bytes(*trailer),
+        )
     }
 
     fn encode<T: Serialize + ?Sized>(mut writer: impl Write, data: &T) -> io::Result<()> {

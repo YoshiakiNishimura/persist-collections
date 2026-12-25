@@ -134,17 +134,20 @@ pub(super) fn read<K: Copy + Ord, V, A: Copy>(
     link: Link<K, A>,
 ) -> io::Result<Page<K, V, A>> {
     let page = pages.read_page(link.address)?;
-    let valid = match &page {
+    validate_page(&page, link.first)?;
+    Ok(page)
+}
+
+pub(super) fn validate_page<K: Copy + Ord, V, A>(page: &Page<K, V, A>, first: K) -> io::Result<()> {
+    let valid = match page {
         Page::Leaf(rows) => {
             rows.len() <= FANOUT
-                && rows.first().is_some_and(|row| row.0 == link.first)
+                && rows.first().is_some_and(|row| row.0 == first)
                 && rows.windows(2).all(|pair| pair[0].0 < pair[1].0)
         }
         Page::Branch(children) => {
             children.len() <= FANOUT
-                && children
-                    .first()
-                    .is_some_and(|child| child.first == link.first)
+                && children.first().is_some_and(|child| child.first == first)
                 && children
                     .windows(2)
                     .all(|pair| pair[0].first < pair[1].first)
@@ -156,7 +159,7 @@ pub(super) fn read<K: Copy + Ord, V, A: Copy>(
             "invalid B+ tree page ordering",
         ));
     }
-    Ok(page)
+    Ok(())
 }
 
 fn write<K: Copy, V, A: Copy>(

@@ -70,4 +70,25 @@ structure Frontier (R : Type _) (Clause0_Link : Type _) (Clause0_Map : Type _)
   stack : alloc.vec.Vec Clause0_Link
   live : Clause0_Map
 
+/-- Trait declaration: [persist_collections_proof_kernel::FrameInput]
+    Source: 'src/lib.rs', lines 178:0-185:1
+    Visibility: public -/
+structure FrameInput (Self : Type _) (Self_Page : Type _) (Self_Error : Type _)
+  where
+  header : Self → Std.U64 → Result ((core.result.Result Std.U64 Self_Error)
+    × Self)
+  decode : Self → Std.U64 → Result ((core.result.Result Self_Page
+    Self_Error) × Self)
+  bad_header : Result Self_Error
+  bad_length : Result Self_Error
+
+/-- Trait declaration: [persist_collections_proof_kernel::DecodeBody]
+    Source: 'src/lib.rs', lines 231:0-237:1
+    Visibility: public -/
+structure DecodeBody (Self : Type _) (Self_Value : Type _) (Self_Error :
+  Type _) where
+  parse : Self → Result (core.result.Result (Self_Value × Bool) Self_Error)
+  mismatch : Result Self_Error
+  trailing : Result Self_Error
+
 end PersistCollectionsProofKernel

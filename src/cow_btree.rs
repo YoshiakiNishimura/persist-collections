@@ -1,5 +1,6 @@
 use super::bptree::{BPlusTree, Link, Page, ReadPages, WritePages};
 use persist_collections::{Checked, FileSnapshot, Json, SnapshotFormat};
+use persist_collections_proof_kernel::{FrameInput, read_frame, valid_child};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
@@ -201,35 +202,52 @@ struct Pages<F> {
     format: PhantomData<fn() -> F>,
 }
 
+impl<F: SnapshotFormat> FrameInput for Pages<F> {
+    type Page = Page<u64, String, u64>;
+    type Error = io::Error;
+
+    fn header(&mut self, address: u64) -> io::Result<u64> {
+        self.file.seek(SeekFrom::Start(address))?;
+        let mut header = [0; 4];
+        self.file.read_exact(&mut header)?;
+        Ok(u32::from_le_bytes(header).into())
+    }
+
+    fn decode(&mut self, size: u64) -> io::Result<Self::Page> {
+        // read_frame checks the 16 MiB cap before allocation.
+        let mut payload = vec![0; usize::try_from(size).map_err(|_| Self::bad_length())?];
+        self.file.read_exact(&mut payload)?;
+        Checked::<F>::decode(payload.as_slice())
+    }
+
+    fn bad_header() -> io::Error {
+        invalid("B+ tree page header is outside the published file")
+    }
+
+    fn bad_length() -> io::Error {
+        invalid("invalid B+ tree page length")
+    }
+}
+
+impl<F: SnapshotFormat> Pages<F> {
+    fn read_at(&mut self, address: u64) -> io::Result<(Page<u64, String, u64>, u64)> {
+        let (page, end) = read_frame(self, address, self.end)?;
+        if let Page::Branch(children) = &page
+            && children
+                .iter()
+                .any(|child| !valid_child(child.address, address))
+        {
+            return Err(invalid("invalid copy-on-write child link"));
+        }
+        Ok((page, end))
+    }
+}
+
 impl<F: SnapshotFormat> ReadPages<u64, String> for Pages<F> {
     type Address = u64;
 
     fn read_page(&mut self, address: u64) -> io::Result<Page<u64, String, u64>> {
-        let payload_start = address
-            .checked_add(4)
-            .filter(|end| *end <= self.end)
-            .ok_or_else(|| invalid("B+ tree page header is outside the published file"))?;
-        self.file.seek(SeekFrom::Start(address))?;
-        let mut header = [0; 4];
-        self.file.read_exact(&mut header)?;
-        let len = u32::from_le_bytes(header) as usize;
-        if len == 0
-            || len > MAX_PAGE_BYTES
-            || payload_start
-                .checked_add(len as u64)
-                .is_none_or(|end| end > self.end)
-        {
-            return Err(invalid("invalid B+ tree page length"));
-        }
-        let mut payload = vec![0; len];
-        self.file.read_exact(&mut payload)?;
-        let page = Checked::<F>::decode(payload.as_slice())?;
-        if let Page::Branch(children) = &page
-            && children.iter().any(|child| child.address >= address)
-        {
-            return Err(invalid("invalid copy-on-write child link"));
-        }
-        Ok(page)
+        self.read_at(address).map(|(page, _)| page)
     }
 }
 
@@ -285,6 +303,54 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn check_frame_reads<F: SnapshotFormat>() -> io::Result<()> {
+        let mut pages = Pages::<F> {
+            file: tempfile::tempfile()?,
+            end: 0,
+            tail: 0,
+            free: Vec::new(),
+            format: PhantomData,
+        };
+        pages.write_page(None, Page::Leaf(vec![(1, "before".into())]))?;
+        let offset = pages.write_page(None, Page::Leaf(vec![(2, "日本語".into())]))?;
+        let stop = pages.tail;
+        pages.write_page(None, Page::Leaf(vec![(3, "unpublished".into())]))?;
+
+        // Physical bytes exist beyond every simulated publication boundary.
+        for end in offset..stop {
+            pages.end = end;
+            assert!(pages.read_at(offset).is_err(), "cut at {end}");
+        }
+        pages.end = stop;
+        let (page, end) = pages.read_at(offset)?;
+        assert_eq!(end, stop);
+        assert_eq!(pages.file.stream_position()?, stop);
+        assert!(matches!(page,Page::Leaf(rows) if rows == [(2,"日本語".into())]));
+        assert!(pages.read_at(stop).is_err());
+        assert!(pages.read_at(u64::MAX - 2).is_err());
+
+        // Mutate the magic, version, encoded value and checksum independently.
+        for position in [offset + 4, offset + 8, offset + 9, stop - 1] {
+            pages.file.seek(SeekFrom::Start(position))?;
+            let mut byte = [0];
+            pages.file.read_exact(&mut byte)?;
+            pages.file.seek(SeekFrom::Start(position))?;
+            pages.file.write_all(&[byte[0] ^ 1])?;
+            assert!(pages.read_at(offset).is_err());
+            pages.file.seek(SeekFrom::Start(position))?;
+            pages.file.write_all(&byte)?;
+        }
+        assert!(pages.read_at(offset).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn published_frame_boundaries_and_corruption() -> io::Result<()> {
+        check_frame_reads::<Json>()?;
+        check_frame_reads::<persist_collections::MessagePack>()?;
+        check_frame_reads::<persist_collections::Postcard>()
+    }
 
     #[test]
     fn inserts_split_pages_and_previous_root_still_reads_previous_state() -> io::Result<()> {

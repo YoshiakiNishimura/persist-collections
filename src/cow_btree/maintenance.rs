@@ -1,7 +1,7 @@
 use super::*;
 use persist_collections_proof_kernel::{
     Frame, Frontier, WalkStorage, compact_target, live_frame, reclaim_gap, relocate_link,
-    reuse_gap, walk_pages,
+    reuse_gap, valid_row, walk_pages,
 };
 use std::{collections::BTreeMap, fs};
 
@@ -103,14 +103,15 @@ impl<F: SnapshotFormat> WalkStorage for LiveSource<'_, F> {
     }
 
     fn read(&mut self, link: Self::Link) -> io::Result<Frame<Self::Link>> {
-        let page = crate::bptree::read(self.src, link)?;
-        let (start, end) = live_frame(link.address, self.src.file.stream_position()?, self.src.end)
+        let (page, frame_end) = self.src.read_at(link.address)?;
+        crate::bptree::validate_page(&page, link.first)?;
+        let (start, end) = live_frame(link.address, frame_end, self.src.end)
             .ok_or_else(|| invalid("invalid live frame bounds"))?;
         let children = match page {
             Page::Branch(children) => Some(children),
             Page::Leaf(rows) => {
                 for (id, _) in rows {
-                    if id <= self.last || id >= self.next_id {
+                    if !valid_row(self.last, id, self.next_id) {
                         return Err(invalid("invalid record order"));
                     }
                     self.last = id;
