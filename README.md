@@ -587,7 +587,19 @@ cargo run -- --strategy cow-btree --format postcard tree-store range 1 10
 
 The B+ tree defines search, range traversal, and how to split or prune pages. It asks a page store to write new or replacement pages. The copy-on-write strategy writes replacements at fresh locations, syncs the page file, then publishes the new root and next ID together. Readers navigate from the published root.
 
-Empty branches can be pruned; partially filled pages are retained. This implementation uses a store lock and retains old pages. Page space reclamation and CLI backup/restore for this strategy are future work. Keep the root and page file together.
+On Unix, run maintenance under the same store lock as reads and writes.
+
+```sh
+cargo run -- --strategy cow-btree --format postcard tree-store reclaim
+cargo run -- --strategy cow-btree --format postcard tree-store compact
+```
+
+- `reclaim` walks the published tree and prints the total bytes available in up to 4,096 gaps. Later inserts and deletes reuse fitting gaps automatically, preserving backward child references. Run it again to discover newly retired pages.
+- `compact` copies live pages to the inactive file, syncs it and its directory, publishes the root, then removes the old file. It prints the reduction in active file length. Allow room for both copies. Interrupted cleanup can leave an inactive file until the next compaction.
+
+**Compatibility:** starting either operation on an initialized store upgrades the root to v2, even if the operation later fails. Older binaries reject v2. Keep the dedicated directory together, including `root`, `pages` and `pages.alternate` when present. Historical root copies cannot pin pages. CLI backup and restore are unavailable for this strategy.
+
+Before reuse or cleanup, the writer syncs the visible directory entry to settle an uncertain publication. Recovery assumes atomic root replacement, reliable file and directory sync, and writes that cannot damage bytes outside their target. Tests interrupt processes and simulate torn writes and alternative root outcomes. They do not test physical power loss.
 
 ## Compose restrictions by condition
 

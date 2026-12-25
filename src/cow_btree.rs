@@ -11,6 +11,11 @@ use std::{
 const VERSION: u8 = 1;
 const MAX_PAGE_BYTES: usize = 16 * 1024 * 1024;
 const PAGES: &str = "pages";
+const ALTERNATE: &str = "pages.alternate";
+const MAINTAINED: u8 = 2;
+
+mod maintenance;
+use maintenance::{Extent, checkpoint, sync_directory};
 
 #[derive(Deserialize, Serialize)]
 struct Root {
@@ -19,6 +24,10 @@ struct Root {
     next_id: u64,
     end: u64,
     tree: Option<Link<u64, u64>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alternate: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    free: Vec<Extent>,
 }
 
 pub(super) struct Tree<'a, F> {
@@ -35,7 +44,10 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         let (root, initialized) = match manifest.read_value::<Root>() {
             Ok(root) => (root, true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                if directory.join(PAGES).try_exists()? || directory.join("format").try_exists()? {
+                if directory.join(PAGES).try_exists()?
+                    || directory.join(ALTERNATE).try_exists()?
+                    || directory.join("format").try_exists()?
+                {
                     return Err(invalid(
                         "missing B+ tree root or directory belongs to a WAL store",
                     ));
@@ -47,13 +59,15 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
                         next_id: 1,
                         end: 0,
                         tree: None,
+                        alternate: false,
+                        free: Vec::new(),
                     },
                     false,
                 )
             }
             Err(error) => return Err(error),
         };
-        if root.version != VERSION || root.codec != codec {
+        if !matches!(root.version, VERSION | MAINTAINED) || root.codec != codec {
             return Err(invalid("B+ tree uses a different format or version"));
         }
         if root.next_id == 0
@@ -63,6 +77,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         {
             return Err(invalid("invalid B+ tree root"));
         }
+        root.validate_space()?;
         Ok(Self {
             directory,
             root,
@@ -127,17 +142,22 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
     }
 
     fn reader(&self) -> io::Result<Pages<F>> {
-        self.pages(File::open(self.directory.join(PAGES))?)
+        self.pages(File::open(self.directory.join(self.root.page_name()))?)
     }
 
     fn writer(&self) -> io::Result<Pages<F>> {
+        if self.root.version == MAINTAINED {
+            sync_directory(self.directory)?;
+        }
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(self.root.end == 0)
             .truncate(false)
-            .open(self.directory.join(PAGES))?;
-        self.pages(file)
+            .open(self.directory.join(self.root.page_name()))?;
+        let mut pages = self.pages(file)?;
+        pages.free.clone_from(&self.root.free);
+        Ok(pages)
     }
 
     fn pages(&self, file: File) -> io::Result<Pages<F>> {
@@ -151,12 +171,14 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
             file,
             end: self.root.end,
             tail,
+            free: Vec::new(),
             format: PhantomData,
         })
     }
 
     fn publish(mut self, pages: Pages<F>, tree: Option<Link<u64, u64>>) -> io::Result<()> {
         pages.file.sync_all()?;
+        checkpoint("pages-synced");
         // The first commit can create pages. Its name must survive before the
         // manifest can begin to reference it, even if the final sync is interrupted.
         #[cfg(unix)]
@@ -165,8 +187,9 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         }
         self.root.tree = tree;
         self.root.end = pages.tail;
+        self.root.free = pages.free;
         // The new root becomes visible only after all new pages have been synced.
-        FileSnapshot::<Checked<Json>>::new(self.directory.join("root"))?.save_value(&self.root)
+        self.save_root()
     }
 }
 
@@ -174,6 +197,7 @@ struct Pages<F> {
     file: File,
     end: u64,
     tail: u64,
+    free: Vec<Extent>,
     format: PhantomData<fn() -> F>,
 }
 
@@ -223,11 +247,32 @@ impl<F: SnapshotFormat> WritePages<u64, String> for Pages<F> {
                 "B+ tree page exceeds 16 MiB",
             ));
         }
-        let offset = self.tail;
+        let size = 4 + payload.len() as u64;
+        let lower = match &page {
+            Page::Leaf(_) => 0,
+            Page::Branch(links) => links
+                .iter()
+                .map(|c| c.address)
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| invalid("page offset overflow"))?,
+        };
+        let offset = self.allocate(lower, size)?;
         self.file.seek(SeekFrom::Start(offset))?;
         self.file.write_all(&(payload.len() as u32).to_le_bytes())?;
-        self.file.write_all(&payload)?;
-        self.tail += 4 + payload.len() as u64;
+        checkpoint("frame-header");
+        #[cfg(test)]
+        let payload = {
+            let (start, rest) = payload.split_at(payload.len() / 2);
+            self.file.write_all(start)?;
+            checkpoint("frame-partial");
+            if matches!(page, Page::Branch(_)) {
+                checkpoint("branch-partial");
+            }
+            rest
+        };
+        self.file.write_all(payload.as_ref())?;
         Ok(offset)
     }
 }

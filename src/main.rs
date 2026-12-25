@@ -26,7 +26,7 @@ mod wal;
 const USAGE: &str = "Usage:
   persist-collections [--format <format>] <file> (insert <text> | list | get <id> | range <first> <last> | delete <id> | backup <new-file> | restore <backup-file>)
   persist-collections --strategy wal [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id> | checkpoint | backup <new-file>)
-  persist-collections --strategy cow-btree [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id>)
+  persist-collections --strategy cow-btree [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id> | reclaim | compact)
   persist-collections daemon serve <socket>
   persist-collections --backend daemon [--format <format>] <socket> (insert <text> | list | get <id> | range <first> <last> | delete <id> | backup <new-file>)
 Backup and restore accept --backup-format <format> before the file or socket.
@@ -44,6 +44,8 @@ enum Command {
     Backup(PathBuf),
     Restore(PathBuf),
     Checkpoint,
+    Reclaim,
+    Compact,
 }
 
 #[derive(Clone, Copy)]
@@ -133,6 +135,8 @@ fn run() -> io::Result<()> {
                 .and(RecordPredicate::TextEq(parse_text(text)?)),
         ),
         (Some("checkpoint"), []) => Command::Checkpoint,
+        (Some("reclaim"), []) if matches!(strategy, FileStrategy::CowBtree) => Command::Reclaim,
+        (Some("compact"), []) if matches!(strategy, FileStrategy::CowBtree) => Command::Compact,
         (Some("backup"), [destination]) => Command::Backup(PathBuf::from(destination)),
         (Some("restore"), [source]) => Command::Restore(PathBuf::from(source)),
         (Some("delete"), [id]) => Command::Delete(parse_id(id)?),
@@ -229,6 +233,8 @@ fn run_on_bptree<F: SnapshotFormat>(
     let _lock = lock_snapshot(&directory.join("store"))?;
     let tree = cow_btree::Tree::<F>::open(directory, format)?;
     match command {
+        Command::Reclaim => writeln!(io::stdout().lock(), "{}", tree.reclaim()?),
+        Command::Compact => writeln!(io::stdout().lock(), "{}", tree.compact()?),
         Command::Insert(text) => writeln!(io::stdout().lock(), "{}", tree.insert(text)?),
         Command::Get(id) => {
             let text = tree.get(id)?;
@@ -428,7 +434,11 @@ fn run_records<B>(
         Command::Delete(id) => {
             delete_once(state, commit)(id)?;
         }
-        Command::Backup(_) | Command::Restore(_) | Command::Checkpoint => unreachable!(),
+        Command::Backup(_)
+        | Command::Restore(_)
+        | Command::Checkpoint
+        | Command::Reclaim
+        | Command::Compact => unreachable!(),
     }
     Ok(())
 }

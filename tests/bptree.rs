@@ -90,3 +90,44 @@ fn cli_reads_and_writes_a_separate_cow_btree_store() {
         .unwrap();
     assert!(!other_strategy.status.success());
 }
+
+#[cfg(unix)]
+#[test]
+fn maintenance_reuses_then_compacts_each_format() {
+    for format in ["json", "msgpack", "postcard"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let run = |args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_persist-collections"))
+                .args(["--strategy", "cow-btree", "--format", format])
+                .arg(path)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        run(&["insert", &"x".repeat(1024)]);
+        run(&["insert", "keep"]);
+        run(&["delete", "1"]);
+        let size = fs::metadata(path.join("pages")).unwrap().len();
+        assert!(run(&["reclaim"]).trim().parse::<u64>().unwrap() > 0);
+        assert_eq!(run(&["insert", "new"]), "3\n");
+        assert_eq!(fs::metadata(path.join("pages")).unwrap().len(), size);
+        let expected = run(&["list"]);
+        let saved = run(&["compact"]).trim().parse::<u64>().unwrap();
+        assert!(saved > 0);
+        assert_eq!(
+            fs::metadata(path.join("pages.alternate")).unwrap().len(),
+            size - saved
+        );
+        assert!(!path.join("pages").exists());
+        assert_eq!(run(&["list"]), expected);
+        run(&["compact"]);
+        assert_eq!(run(&["list"]), expected);
+        run(&["delete", "2"]);
+        run(&["delete", "3"]);
+        run(&["compact"]);
+        assert_eq!(run(&["insert", "next"]), "4\n");
+    }
+}

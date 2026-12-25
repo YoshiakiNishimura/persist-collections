@@ -1,0 +1,341 @@
+use super::*;
+use std::{collections::BTreeMap, fs};
+
+const MAX_GAPS: usize = 4096;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Extent {
+    start: u64,
+    end: u64,
+}
+
+impl Root {
+    pub(super) fn page_name(&self) -> &'static str {
+        if self.alternate { ALTERNATE } else { PAGES }
+    }
+    pub(super) fn validate_space(&self) -> io::Result<()> {
+        if (self.version == VERSION && (self.alternate || !self.free.is_empty()))
+            || self.free.len() > MAX_GAPS
+        {
+            return Err(invalid("invalid allocation metadata"));
+        }
+        let mut prev = 0;
+        for g in &self.free {
+            if g.start < prev || g.start >= g.end || g.end > self.end {
+                return Err(invalid("invalid free extent"));
+            }
+            prev = g.end;
+        }
+        Ok(())
+    }
+}
+
+impl<F> Pages<F> {
+    // Retired pages cannot be reused until a later reclaim publishes their gaps.
+    pub(super) fn allocate(&mut self, lower: u64, size: u64) -> io::Result<u64> {
+        if let Some(i) = self
+            .free
+            .iter()
+            .position(|g| g.start >= lower && g.end - g.start >= size)
+        {
+            let g = &mut self.free[i];
+            let offset = g.start;
+            g.start += size;
+            if g.start == g.end {
+                self.free.remove(i);
+            }
+            return Ok(offset);
+        }
+        let offset = self.tail;
+        self.tail = offset
+            .checked_add(size)
+            .ok_or_else(|| invalid("page offset overflow"))?;
+        Ok(offset)
+    }
+}
+
+pub(super) fn sync_directory(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "maintenance requires directory sync",
+        ))
+    }
+}
+
+pub(super) fn checkpoint(_stage: &str) {
+    #[cfg(test)]
+    if std::env::var("COW_CRASH_STAGE").as_deref() == Ok(_stage) {
+        std::process::exit(86);
+    }
+}
+
+impl<F: SnapshotFormat> Tree<'_, F> {
+    pub(super) fn save_root(&self) -> io::Result<()> {
+        checkpoint("before-root");
+        FileSnapshot::<Checked<Json>>::new(self.directory.join("root"))?.save_value(&self.root)?;
+        checkpoint("after-root");
+        Ok(())
+    }
+
+    // Pin the visible root under the store lock before discarding older candidates.
+    fn prepare(&mut self) -> io::Result<()> {
+        sync_directory(self.directory)?;
+        if self.root.version == VERSION {
+            match fs::symlink_metadata(self.directory.join(ALTERNATE)) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+                Ok(_) => return Err(invalid("alternate file already exists")),
+            }
+            self.root.version = MAINTAINED;
+            self.save_root()?;
+        }
+        Ok(())
+    }
+
+    // Unreachable bytes can contain torn frames. Never parse them.
+    fn live(&self, src: &mut Pages<F>) -> io::Result<BTreeMap<u64, u64>> {
+        let mut live = BTreeMap::new();
+        let mut stack = Vec::from_iter(self.root.tree);
+        let mut last = 0;
+        while let Some(link) = stack.pop() {
+            let page = crate::bptree::read(src, link)?;
+            if live
+                .insert(link.address, src.file.stream_position()?)
+                .is_some()
+            {
+                return Err(invalid("duplicate live page"));
+            }
+            match page {
+                Page::Branch(children) => stack.extend(children.into_iter().rev()),
+                Page::Leaf(rows) => {
+                    for (id, _) in rows {
+                        if id <= last || id >= self.root.next_id {
+                            return Err(invalid("invalid record order"));
+                        }
+                        last = id;
+                    }
+                }
+            }
+        }
+        let mut cursor = 0;
+        for (&start, &end) in &live {
+            if start < cursor {
+                return Err(invalid("overlapping pages"));
+            }
+            cursor = end;
+        }
+        Ok(live)
+    }
+
+    pub(crate) fn reclaim(mut self) -> io::Result<u64> {
+        if !self.initialized {
+            return Ok(0);
+        }
+        self.prepare()?;
+        let mut src = self.writer()?;
+        let mut cursor = 0;
+        src.free.clear();
+        for (start, end) in self
+            .live(&mut src)?
+            .into_iter()
+            .chain([(src.tail, src.tail)])
+        {
+            if cursor < start && src.free.len() < MAX_GAPS {
+                src.free.push(Extent {
+                    start: cursor,
+                    end: start,
+                });
+            }
+            cursor = end;
+        }
+        let total = src.free.iter().map(|g| g.end - g.start).sum();
+        let root = self.root.tree;
+        self.publish(src, root)?;
+        Ok(total)
+    }
+
+    pub(crate) fn compact(mut self) -> io::Result<u64> {
+        if !self.initialized {
+            return Ok(0);
+        }
+        self.prepare()?;
+        let mut src = self.writer()?;
+        let old = self.directory.join(self.root.page_name());
+        let new = self.directory.join(if self.root.alternate {
+            PAGES
+        } else {
+            ALTERNATE
+        });
+        // v2 reserves both names. The inactive one may contain an interrupted copy.
+        match fs::remove_file(&new) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => (),
+        }
+        let file = OpenOptions::new().write(true).create_new(true).open(new)?;
+        let mut dest = Pages::<F> {
+            file,
+            end: 0,
+            tail: 0,
+            free: Vec::new(),
+            format: PhantomData,
+        };
+        let mut moved = BTreeMap::new();
+        // Backward references make ascending physical order a child-first traversal.
+        for address in self.live(&mut src)?.into_keys() {
+            let mut page = src.read_page(address)?;
+            if let Page::Branch(children) = &mut page {
+                for child in children {
+                    child.address = *moved
+                        .get(&child.address)
+                        .ok_or_else(|| invalid("unmapped child"))?;
+                }
+            }
+            moved.insert(address, dest.write_page(None, page)?);
+        }
+        let mut root = self.root.tree;
+        if let Some(link) = &mut root {
+            link.address = *moved
+                .get(&link.address)
+                .ok_or_else(|| invalid("unmapped root"))?;
+        }
+        let saved = src.tail.saturating_sub(dest.tail);
+        drop(src);
+        dest.file.sync_all()?;
+        sync_directory(self.directory)?;
+        checkpoint("copy-synced");
+        self.root.alternate = !self.root.alternate;
+        let directory = self.directory;
+        self.publish(dest, root)?;
+        // Publication succeeded. Retry any failed cleanup on the next compaction.
+        if fs::remove_file(old).is_ok() {
+            let _ = sync_directory(directory);
+        }
+        checkpoint("cleanup");
+        Ok(saved)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn open(dir: &Path) -> Tree<'_, Json> {
+        Tree::open(dir, "json").unwrap()
+    }
+    fn rows(dir: &Path) -> (u64, Vec<(u64, String)>) {
+        let tree = open(dir);
+        let mut rows = Vec::new();
+        tree.visit(1, u64::MAX, |id, text| {
+            rows.push((id, text.to_owned()));
+            Ok(())
+        })
+        .unwrap();
+        (tree.root.next_id, rows)
+    }
+
+    #[test]
+    fn crash_child() {
+        let Some(path) = std::env::var_os("COW_TEST_STORE") else {
+            return;
+        };
+        let tree = open(Path::new(&path));
+        match std::env::var("COW_OPERATION").unwrap().as_str() {
+            "insert" => {
+                tree.insert("new".into()).unwrap();
+            }
+            "delete" => {
+                assert!(tree.delete(1).unwrap());
+            }
+            "compact" => {
+                tree.compact().unwrap();
+            }
+            "reclaim" => {
+                tree.reclaim().unwrap();
+            }
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn restart_at_each_barrier() -> io::Result<()> {
+        let template = tempfile::tempdir()?;
+        let base = template.path();
+        for id in 1..=42 {
+            open(base).insert(format!("row {id}"))?;
+        }
+        assert!(open(base).delete(12)?);
+        assert!(open(base).reclaim()? > 0);
+        let before = rows(base);
+        let original = fs::read(base.join(PAGES))?;
+        for op in ["insert", "delete", "compact", "reclaim"] {
+            let mut expected = before.clone();
+            if op == "insert" {
+                expected.1.push((expected.0, "new".into()));
+                expected.0 += 1;
+            }
+            if op == "delete" {
+                expected.1.remove(0);
+            }
+            let mut stages = vec!["pages-synced", "before-root", "after-root"];
+            if op != "reclaim" {
+                stages.extend(["frame-header", "frame-partial", "branch-partial"]);
+            }
+            if op == "compact" {
+                stages.extend(["copy-synced", "cleanup"]);
+            }
+            for stage in stages {
+                let tmp = tempfile::tempdir()?;
+                let dir = tmp.path();
+                for name in [PAGES, "root"] {
+                    fs::copy(base.join(name), dir.join(name))?;
+                }
+                let status = Command::new(std::env::current_exe()?)
+                    .args(["--exact", "cow_btree::maintenance::tests::crash_child"])
+                    .env("COW_TEST_STORE", dir)
+                    .env("COW_OPERATION", op)
+                    .env("COW_CRASH_STAGE", stage)
+                    .output()?;
+                assert_eq!(status.status.code(), Some(86), "{op}/{stage}: {status:?}");
+                let published = matches!(stage, "after-root" | "cleanup");
+                assert_eq!(
+                    &rows(dir),
+                    if published { &expected } else { &before },
+                    "{op}/{stage}"
+                );
+                if matches!(op, "insert" | "delete") && stage == "frame-partial" {
+                    let bytes = fs::read(dir.join(PAGES))?;
+                    assert_eq!(bytes.len(), original.len());
+                    assert_ne!(bytes, original);
+                    // Simulate non-prefix persistence of the in-place write.
+                    let torn: Vec<_> = bytes
+                        .iter()
+                        .zip(&original)
+                        .enumerate()
+                        .map(|(i, (a, b))| if i % 2 == 0 { *a } else { *b })
+                        .collect();
+                    fs::write(dir.join(PAGES), torn)?;
+                    assert_eq!(rows(dir), before);
+                }
+                if stage == "after-root" {
+                    // Model the other possible directory image at an interrupted rename barrier.
+                    fs::copy(base.join("root"), dir.join("root"))?;
+                    assert_eq!(rows(dir), before);
+                }
+                let recovered = rows(dir);
+                open(dir).reclaim()?;
+                open(dir).compact()?;
+                assert_eq!(rows(dir), recovered);
+                assert_eq!(open(dir).insert("retry".into())?, recovered.0);
+            }
+        }
+        Ok(())
+    }
+}

@@ -129,7 +129,7 @@ impl<K: Copy + Ord, A: Copy> BPlusTree<K, A> {
     }
 }
 
-fn read<K: Copy + Ord, V, A: Copy>(
+pub(super) fn read<K: Copy + Ord, V, A: Copy>(
     pages: &mut impl ReadPages<K, V, Address = A>,
     link: Link<K, A>,
 ) -> io::Result<Page<K, V, A>> {
