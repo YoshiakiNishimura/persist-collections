@@ -140,7 +140,7 @@ theorem found_inside (gs : List (Nat × Nat)) (lo size start stop : Nat)
       obtain ⟨x,hx,okx⟩ := ih found
       exact ⟨x,List.mem_cons_of_mem _ hx,okx⟩
 
-private theorem covers_subset {small large : Nat → Prop}
+theorem covers_subset {small large : Nat → Prop}
     (sub : ∀ i, small i → large i) (d : Nat) (link : Link)
     (safe : Covers codec bytes large d link) : Covers codec bytes small d link := by
   induction d generalizing link with

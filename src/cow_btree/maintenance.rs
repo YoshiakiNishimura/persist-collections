@@ -1,5 +1,7 @@
 use super::*;
-use persist_collections_proof_kernel::{compact_target, reclaim_gap, relocate_link, reuse_gap};
+use persist_collections_proof_kernel::{
+    compact_target, live_frame, queue_children, reclaim_gap, relocate_link, reuse_gap,
+};
 use std::{collections::BTreeMap, fs};
 
 const MAX_GAPS: usize = 4096;
@@ -104,14 +106,13 @@ impl<F: SnapshotFormat> Tree<'_, F> {
         let mut last = 0;
         while let Some(link) = stack.pop() {
             let page = crate::bptree::read(src, link)?;
-            if live
-                .insert(link.address, src.file.stream_position()?)
-                .is_some()
-            {
+            let (start, end) = live_frame(link.address, src.file.stream_position()?, src.end)
+                .ok_or_else(|| invalid("invalid live frame bounds"))?;
+            if live.insert(start, end).is_some() {
                 return Err(invalid("duplicate live page"));
             }
             match page {
-                Page::Branch(children) => stack.extend(children.into_iter().rev()),
+                Page::Branch(children) => queue_children(&mut stack, &children, children.len()),
                 Page::Leaf(rows) => {
                     for (id, _) in rows {
                         if id <= last || id >= self.root.next_id {
@@ -231,6 +232,45 @@ mod tests {
         })
         .unwrap();
         (tree.root.next_id, rows)
+    }
+
+    #[test]
+    fn live_walk_keeps_only_reachable_frames_in_offset_order() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut tree = open(dir.path());
+        let mut file = tree.writer()?;
+        assert!(tree.live(&mut file)?.is_empty());
+        let mut expected = BTreeMap::new();
+        // Physical order disagrees with traversal order. A retired frame
+        // sits between siblings, and an interrupted append follows the root.
+        let mut write = |first, page, kept| -> io::Result<Link<u64, u64>> {
+            let address = file.write_page(None, page)?;
+            if kept {
+                expected.insert(address, file.tail);
+            }
+            Ok(Link { first, address })
+        };
+        let right = write(3, Page::Leaf(vec![(3, "right".into())]), true)?;
+        write(1, Page::Leaf(vec![(1, "old".into())]), false)?;
+        let left = write(1, Page::Leaf(vec![(1, "left".into())]), true)?;
+        let a = write(1, Page::Branch(vec![left]), true)?;
+        let b = write(3, Page::Branch(vec![right]), true)?;
+        let root = write(1, Page::Branch(vec![a, b]), true)?;
+        tree.root.next_id = 4;
+        tree.publish(file, Some(root))?;
+        OpenOptions::new()
+            .append(true)
+            .open(dir.path().join(PAGES))?
+            .write_all(&[0xff; 3])?;
+        let tree = open(dir.path());
+        let actual = tree.live(&mut tree.reader()?)?;
+        assert_eq!(actual, expected);
+        assert_eq!(
+            tree.reclaim()?,
+            fs::metadata(dir.path().join(PAGES))?.len()
+                - expected.iter().map(|(a, b)| b - a).sum::<u64>()
+        );
+        Ok(())
     }
 
     #[test]

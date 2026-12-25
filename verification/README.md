@@ -59,19 +59,21 @@ functions and the original [byte recovery model](../lean/ByteMaintenance.lean).
 Lake builds the same model sources with Lean 4.36 for this bridge. The
 standalone model also builds with Lean 4.19.
 
-The [CLI page store](../src/cow_btree/maintenance.rs) calls these four
+The [CLI page store](../src/cow_btree/maintenance.rs) calls these six
 extracted functions directly. The equality proofs distinguish a Rust
 `None` from an extraction-level failure.
 
 | Production function | Checked statement |
 | --- | --- |
+| `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
+| `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
 | `reuse_gap` | `reuse_exact` and `first_fit_exact` select the first interval whose start meets the lower bound and whose end accommodates the frame. Arithmetic overflow is a miss. |
 | `relocate_link` | `relocation_exact` rejects missing or non-backward destinations. `copy_exact` preserves leaves and applies the relocation map to every branch link without changing fence keys. |
 | `compact_target` | `target_exact` selects the other file for either initial bit. |
 
 The iteration in Lean sequences generated decisions over lists. Rust's
-iterator adapters, vector mutation, traversal and map implementation are
+iterator adapters, outer DFS loop, free-list mutation and map implementation are
 outside extraction. The main conditional results are:
 
 - `reclaim_reuse_recovery` assumes an ordered walk bounded by the durable
@@ -90,3 +92,34 @@ outside extraction. The main conditional results are:
 The bridge does not verify Rust codecs, the lock and directory barriers,
 the reduction of recovery candidates to the visible root, or OS behavior.
 The durability claim is conditional on the modeled crash protocol.
+
+## Reachable frames
+
+[Walk.lean](lean/Walk.lean) discharges the coverage premise of
+`reclaim_reuse_recovery` for a successful walk. The extracted recursive
+scheduler pushes up to 16 children in reverse order. Its postcondition
+includes every child and the original stack. With backward pointers the
+sum of 17 raised to each pending offset strictly decreases at every step.
+This measure is used only in the proof.
+
+- `Walk.exact` proves both inclusions between the recorded addresses and
+  paths through the byte decoder. `Walk.covers` protects the entire frame,
+  including the length header, at every reader depth.
+- `candidate_complete` and `candidates_free` apply to all candidates,
+  including the confirmed generation, given individual walks included
+  in the protected set. A shared frame can occur in several walks.
+- The CLI synchronizes the directory under the store lock before walking.
+  `synced_walk` uses the model's confirm transition to reduce the candidate
+  set to the visible version. A failed sync aborts maintenance. Scanning
+  just one root before that barrier would be insufficient.
+- `walk_reuse_recovery` derives ordered, protected intervals from a successful
+  single-root walk and the overlap check. After a cut in the first selected
+  frame write, restart reads the synced version, at or above the prior
+  confirmed floor. This is before publishing any replacement root.
+
+The proof models the outer loop by successful traces. It relies on correct
+frame decoding and stream positions, the correspondence of Rust links to
+pairs of words, stack pop and map insertion semantics, and the file and
+directory durability assumptions above. It does not extract the entire
+I/O loop or guarantee that malformed data, allocation failure or I/O errors
+produce a successful trace.

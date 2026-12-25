@@ -202,4 +202,34 @@ def relocate_link
 def compact_target (alternate : Bool) : Result Bool := do
   ok (¬ alternate)
 
+/-- [persist_collections_proof_kernel::queue_children]:
+    Source: 'src/lib.rs', lines 93:0-99:1
+    Visibility: public -/
+def queue_children
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
+  (stack : alloc.vec.Vec T) (children : Slice T) (count : Std.Usize) :
+  Result (alloc.vec.Vec T)
+  := do
+  if count != 0#usize
+  then
+    let last ← count - 1#usize
+    let t ← Slice.index_usize children last
+    let stack1 ← alloc.vec.Vec.push stack t
+    queue_children coremarkerCopyInst stack1 children last
+  else ok stack
+partial_fixpoint
+
+/-- [persist_collections_proof_kernel::live_frame]:
+    Source: 'src/lib.rs', lines 102:0-108:1
+    Visibility: public -/
+def live_frame
+  (start : Std.U64) («end» : Std.U64) (limit : Std.U64) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  if start < «end»
+  then if «end» <= limit
+       then ok (some (start, «end»))
+       else ok none
+  else ok none
+
 end PersistCollectionsProofKernel

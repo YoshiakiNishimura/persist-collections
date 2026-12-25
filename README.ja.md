@@ -459,7 +459,7 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 再利用・削除前にディレクトリを同期し、結果不明のルート切り替えを確定します。復旧はルートの原子的な置換、ファイルとディレクトリの同期、書き込み範囲外を壊さないストレージが前提です。プロセスの強制終了、部分書き込み、新旧ルートの復旧をテストしています。実機の電源断は未検証です。
 
-[Leanによる保守操作の証明](verification/lean/Maintenance.lean)は、このCLIが使うRustの4関数を抽出し、空き領域の選択、リンクの移動、ファイルの選択を復旧定理に接続します。到達ページの列挙、コピーしたバイト列の正しさ、同期の動作などは[証明の前提](verification/README.md#cow-b-tree-maintenance)です。
+[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ
 

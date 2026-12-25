@@ -23,7 +23,7 @@ structure Torn (reserved : Nat → Prop) (before after : Bytes) : Prop where
   length : after.length = before.length
   outside : ∀ i, ¬ reserved i → before[i]? = after[i]?
 
-private theorem frame_at (codec : Codec) (file : Bytes) (addr : Nat) (p : DiskPage)
+theorem frame_at (codec : Codec) (file : Bytes) (addr : Nat) (p : DiskPage)
     (fits : (checked codec p).length ≤ 16777216)
     (bytes : (file.drop addr).take (frame codec p).length = frame codec p) :
     readFrame codec file addr = some p := by

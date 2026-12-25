@@ -601,11 +601,12 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 Before reuse or cleanup, the writer syncs the visible directory entry to settle an uncertain publication. Recovery assumes atomic root replacement, reliable file and directory sync, and writes that cannot damage bytes outside their target. Tests interrupt processes and simulate torn writes and alternative root outcomes. They do not test physical power loss.
 
-[The Lean maintenance proofs](verification/lean/Maintenance.lean) use four
-functions extracted from this CLI strategy. They connect gap selection, link
-relocation and file selection to recovery under explicit assumptions about
-the live walk, frame copies and persistence. The
-[proof boundary](verification/README.md#cow-b-tree-maintenance) lists what remains unverified.
+The [Lean traversal proof](verification/lean/Walk.lean) connects successful
+depth-first walks to the [maintenance proofs](verification/lean/Maintenance.lean).
+For each root, the recorded addresses equal the addresses reachable by decoding
+its frames. The recovery proof uses the union for multiple candidates, or the
+visible root alone after a successful directory sync. See the
+[proof boundary](verification/README.md#reachable-frames) for assumptions.
 
 ## Compose restrictions by condition
 

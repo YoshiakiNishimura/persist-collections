@@ -88,9 +88,42 @@ pub fn compact_target(alternate: bool) -> bool {
     !alternate
 }
 
+/// Queue a branch's bounded prefix in reverse, so DFS visits left to right.
+/// The page reader limits children to FANOUT (16).
+pub fn queue_children<T: Copy>(stack: &mut Vec<T>, children: &[T], count: usize) {
+    if count != 0 {
+        let last = count - 1;
+        stack.push(children[last]);
+        queue_children(stack, children, last);
+    }
+}
+
+/// The reader has consumed the frame, including its length prefix.
+pub fn live_frame(start: u64, end: u64, limit: u64) -> Option<(u64, u64)> {
+    if start < end && end <= limit {
+        Some((start, end))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_branch_and_frame_checks() {
+        let mut stack = vec![99];
+        let children = std::array::from_fn::<_, 16, _>(|i| i);
+        queue_children(&mut stack, &children, children.len());
+        for child in children {
+            assert_eq!(stack.pop(), Some(child));
+        }
+        assert_eq!(stack, [99]);
+        assert_eq!(live_frame(8, 13, 13), Some((8, 13)));
+        assert_eq!(live_frame(8, 8, 13), None);
+        assert_eq!(live_frame(8, 14, 13), None);
+    }
 
     #[test]
     fn maintenance_boundary_cases() {
