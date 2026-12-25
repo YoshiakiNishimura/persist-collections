@@ -64,6 +64,43 @@ The theorem assumes the integrated publication preconditions and codec
 round trip. It abstracts manifest serialization, actual device behavior,
 in-place slot overwrites, and moving compaction at the byte level.
 
+## Byte-level reuse and moving compaction
+
+`ByteMaintenance.lean` extends the append-only history with changes to
+existing bytes and replacement of the whole byte file. The ordinary
+integrated run and the byte images use the same logical generations.
+
+The reuse reservation must avoid every byte of every reachable frame in
+every candidate's published prefix. This includes the length field,
+version header, encoded body, and CRC. Writes keep the file size fixed.
+An interrupted write may change any subset of reserved bytes arbitrarily.
+The model checks a new reservation against the current candidates under
+the store lock. A subsequent publication requires a successful write
+witness for the complete tree, including backward child links.
+
+Compaction builds a fresh byte file from offset zero. Each candidate gets
+a physical manifest at its own end position. Later copies can share earlier
+records. The catalog selects the file and all its physical offsets together.
+The staging file can contain arbitrary bytes while the old catalog is
+active. A switch to the new catalog requires the complete synced copy.
+Both layouts can be read at an uncertain rename. Resuming writes requires
+a stable layout. The model allows compaction even when re-encoding saves
+no space.
+
+| Theorem | Guarantee |
+| --- | --- |
+| `torn_backed` | Arbitrary changes confined to free bytes preserve every candidate |
+| `recover_splice` | Any byte cut of an in-place frame write leaves a complete recoverable version |
+| `stage_reused` | A completed replacement can be published with its verified physical root |
+| `Copies.spec` | Each candidate reopens from its own byte offsets after all subsequent copies |
+| `recover_compacting` | The active catalog and corresponding byte file recover the same logical contents at every crash cut |
+| `recover_maintained` | Arbitrary finite sequences of enabled maintenance and update operations preserve recovery at or above the confirmed floor |
+
+The allocator must supply a disjoint reservation. The storage device must
+preserve bytes outside it, including during torn writes. The earlier codec,
+sync, and atomic catalog assumptions still apply. Physical allocation,
+catalog serialization, and device behavior are abstractions here.
+
 ## Integrated invariant
 
 `Integrated.lean` combines logical edits, publication, reclamation, slot

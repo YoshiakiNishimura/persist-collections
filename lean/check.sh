@@ -14,5 +14,6 @@ LEAN_PATH="$check_dir" lean -o "$check_dir/CowReuse.olean" CowReuse.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowCompact.olean" CowCompact.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/Integrated.olean" Integrated.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/Physical.olean" Physical.lean
-LEAN_PATH="$check_dir" lean ByteRecovery.lean
+LEAN_PATH="$check_dir" lean -o "$check_dir/ByteRecovery.olean" ByteRecovery.lean
+LEAN_PATH="$check_dir" lean ByteMaintenance.lean
 LEAN_PATH="$check_dir" lean RestrictedApply.lean

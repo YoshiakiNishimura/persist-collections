@@ -16,5 +16,6 @@ roots = [
   "Integrated",
   "Physical",
   "ByteRecovery",
+  "ByteMaintenance",
   "RestrictedApply",
 ]
