@@ -1,6 +1,6 @@
 use crate::SnapshotFormat;
 use crc32fast::Hasher;
-use persist_collections_proof_kernel::{DecodeBody, decode_body};
+use persist_collections_proof_kernel::{DecodeBody, EncodeOutput, decode_body, encode_checked};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     io::{self, Read, Write},
@@ -52,15 +52,40 @@ impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
         )
     }
 
-    fn encode<T: Serialize + ?Sized>(mut writer: impl Write, data: &T) -> io::Result<()> {
-        writer.write_all(HEADER)?;
+    fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()> {
+        encode_checked(&mut Output::<F, _, _> {
+            writer,
+            data,
+            format: PhantomData,
+        })
+    }
+}
+
+struct Output<'a, F, W, T: ?Sized> {
+    writer: W,
+    data: &'a T,
+    format: PhantomData<fn() -> F>,
+}
+
+impl<F: SnapshotFormat, W: Write, T: Serialize + ?Sized> EncodeOutput for Output<'_, F, W, T> {
+    type Digest = u32;
+    type Error = io::Error;
+
+    fn magic(&mut self) -> io::Result<()> {
+        self.writer.write_all(HEADER)
+    }
+
+    fn body(&mut self) -> io::Result<u32> {
         let mut checksum = ChecksumWriter {
-            writer: &mut writer,
+            writer: &mut self.writer,
             hasher: Hasher::new(),
         };
-        F::encode(&mut checksum, data)?;
-        let trailer = checksum.hasher.finalize().to_le_bytes();
-        writer.write_all(&trailer)
+        F::encode(&mut checksum, self.data)?;
+        Ok(checksum.hasher.finalize())
+    }
+
+    fn trailer(&mut self, digest: u32) -> io::Result<()> {
+        self.writer.write_all(&digest.to_le_bytes())
     }
 }
 

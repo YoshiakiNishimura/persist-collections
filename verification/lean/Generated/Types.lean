@@ -91,4 +91,25 @@ structure DecodeBody (Self : Type _) (Self_Value : Type _) (Self_Error :
   mismatch : Result Self_Error
   trailing : Result Self_Error
 
+/-- Trait declaration: [persist_collections_proof_kernel::EncodeOutput]
+    Source: 'src/lib.rs', lines 251:0-257:1
+    Visibility: public -/
+structure EncodeOutput (Self : Type _) (Self_Digest : Type _) (Self_Error :
+  Type _) where
+  magic : Self → Result ((core.result.Result Unit Self_Error) × Self)
+  body : Self → Result ((core.result.Result Self_Digest Self_Error) × Self)
+  trailer : Self → Self_Digest → Result ((core.result.Result Unit
+    Self_Error) × Self)
+
+/-- Trait declaration: [persist_collections_proof_kernel::FrameOutput]
+    Source: 'src/lib.rs', lines 270:0-276:1
+    Visibility: public -/
+structure FrameOutput (Self : Type _) (Self_Error : Type _) where
+  bad_size : Result Self_Error
+  reserve : Self → Std.U64 → Result ((core.result.Result Std.U64
+    Self_Error) × Self)
+  header : Self → Std.U64 → Std.U64 → Result ((core.result.Result Unit
+    Self_Error) × Self)
+  payload : Self → Result ((core.result.Result Unit Self_Error) × Self)
+
 end PersistCollectionsProofKernel

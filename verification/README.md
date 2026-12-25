@@ -64,6 +64,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 
 | Production function | Checked statement |
 | --- | --- |
+| `encode_checked`, `write_frame` | `PageWrite.encoding_exact` and `emit_exact` derive the bytes consumed by the reader. |
 | `frame_end`, `read_frame` | `PageRead.end_exact` and `decode_exact` connect checked Rust framing to the byte model for arbitrary input. |
 | `decode_body` | `bad_checksum` and `trailing_bytes` cover early rejection and full consumption. |
 | `valid_child`, `valid_row` | `checked_links` and `checked_rows` connect the production predicates to backward references and ordered IDs. |
@@ -178,6 +179,30 @@ balancing. The CLI tests exercise the actual wrappers for all fanouts,
 map splits, repeated keys, extreme offsets and duplicate rejection.
 
 ## From bytes to traversal
+
+[PageWrite.lean](lean/PageWrite.lean) connects the writer to the reader below.
+The production Rust paths use the two extracted functions for envelope and
+frame sequencing. The on-disk format is unchanged.
+
+- `encoding_exact` allows any chunking of the accepted body bytes. The CRC
+  covers only those bytes, excluding the magic and the trailer. `emit_exact`
+  connects the size gate, reservation, little-endian length and payload to
+  the physical frame model.
+- `save_load` quantifies over successful recursive saves from any prior
+  prefix. Children are written before their parent. Reopening at the returned
+  link and published length recovers the first key and the entire logical
+  tree, including branch keys and leaf rows, for any unpublished suffix.
+- `placed_read` handles a selected offset and gives the exact next cursor.
+  `reused_leaf` and `shared_branch` cover a replacement page with existing
+  children stored before the new branch. Protecting other roots still requires
+  the separate free-range condition for every recovery candidate.
+
+Tree recursion and byte callbacks are Lean models. The proof assumes the
+codec round trip, successful file operations with the modeled byte effects,
+and matching CRC and integer conversions. It does not verify the concrete
+serializers, crc32fast, allocator choice, OS durability or the full Rust
+mutation path. Rust tests reopen a branch in each format and exercise short
+writes and callback failures.
 
 [PageRead.lean](lean/PageRead.lean) derives `Collections.Reads` for a reader
 built from the extracted framing and checksum control flow. Reclaim and

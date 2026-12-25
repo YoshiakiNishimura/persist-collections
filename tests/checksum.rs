@@ -29,3 +29,30 @@ fn checksum_detects_a_change_to_valid_json() -> io::Result<()> {
     assert_eq!(error.to_string(), "snapshot checksum mismatch");
     Ok(())
 }
+
+#[test]
+fn short_writes_checksum_only_accepted_body_bytes() -> io::Result<()> {
+    use persist_collections::SnapshotFormat;
+    #[derive(Default)]
+    struct Short(Vec<u8>);
+    impl io::Write for Short {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let count = bytes.len().min(2);
+            self.0.extend_from_slice(&bytes[..count]);
+            Ok(count)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut sink = Short::default();
+    let value = "日本語 and a long string";
+    Checked::<Json>::encode(&mut sink, value)?;
+    let body = serde_json::to_vec(value)?;
+    let mut expected = b"PCSC\x01".to_vec();
+    expected.extend_from_slice(&body);
+    expected.extend_from_slice(&crc32fast::hash(&body).to_le_bytes());
+    assert_eq!(sink.0, expected);
+    assert_eq!(Checked::<Json>::decode::<String>(&sink.0[..])?, value);
+    Ok(())
+}

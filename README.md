@@ -606,6 +606,10 @@ successful termination for a valid tree. The [stack and map proof](verification/
 derives the adapter contract from the page reader and standard collection
 models. The [page read proof](verification/lean/PageRead.lean) derives
 the reader contract from canonical frame bytes and the codec model.
+The [page write proof](verification/lean/PageWrite.lean) connects the extracted
+encoder and frame writer to that reader. Under the codec and byte I/O contracts,
+reopening a successfully saved tree recovers its keys, values and branch structure
+even with unpublished bytes after the recorded end.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

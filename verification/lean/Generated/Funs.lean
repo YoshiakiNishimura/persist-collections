@@ -424,4 +424,48 @@ def decode_body
   else let t ← DecodeBodyInst.mismatch
        ok (core.result.Result.Err t)
 
+/-- [persist_collections_proof_kernel::encode_checked]:
+    Source: 'src/lib.rs', lines 259:0-267:1
+    Visibility: public -/
+def encode_checked
+  {O : Type _} {Clause0_Digest : Type _} {Clause0_Error : Type _}
+  (EncodeOutputInst : EncodeOutput O Clause0_Digest Clause0_Error) (out : O) :
+  Result ((core.result.Result Unit Clause0_Error) × O)
+  := do
+  let (r, out1) ← EncodeOutputInst.magic out
+  match r with
+  | core.result.Result.Ok _ =>
+    let (r1, out2) ← EncodeOutputInst.body out1
+    match r1 with
+    | core.result.Result.Ok digest => EncodeOutputInst.trailer out2 digest
+    | core.result.Result.Err e => ok (core.result.Result.Err e, out2)
+  | core.result.Result.Err _ => ok (r, out1)
+
+/-- [persist_collections_proof_kernel::write_frame]:
+    Source: 'src/lib.rs', lines 278:0-292:1
+    Visibility: public -/
+def write_frame
+  {O : Type _} {Clause0_Error : Type _} (FrameOutputInst : FrameOutput O
+  Clause0_Error) (out : O) (size : Std.U64) :
+  Result ((core.result.Result Std.U64 Clause0_Error) × O)
+  := do
+  let o ← frame_end 4#u64 size core.num.U64.MAX
+  match o with
+  | none =>
+    let t ← FrameOutputInst.bad_size
+    ok (core.result.Result.Err t, out)
+  | some bytes =>
+    let (r, out1) ← FrameOutputInst.reserve out bytes
+    match r with
+    | core.result.Result.Ok offset =>
+      let (r1, out2) ← FrameOutputInst.header out1 offset size
+      match r1 with
+      | core.result.Result.Ok _ =>
+        let (r2, out3) ← FrameOutputInst.payload out2
+        match r2 with
+        | core.result.Result.Ok _ => ok (r, out3)
+        | core.result.Result.Err e => ok (core.result.Result.Err e, out3)
+      | core.result.Result.Err e => ok (core.result.Result.Err e, out2)
+    | core.result.Result.Err _ => ok (r, out1)
+
 end PersistCollectionsProofKernel

@@ -247,9 +247,101 @@ pub fn decode_body<D: DecodeBody>(body: D, checksum_ok: bool) -> Result<D::Value
     }
 }
 
+/// The checksum covers only bytes accepted during the body stage.
+pub trait EncodeOutput {
+    type Digest;
+    type Error;
+    fn magic(&mut self) -> Result<(), Self::Error>;
+    fn body(&mut self) -> Result<Self::Digest, Self::Error>;
+    fn trailer(&mut self, digest: Self::Digest) -> Result<(), Self::Error>;
+}
+
+pub fn encode_checked<O: EncodeOutput>(out: &mut O) -> Result<(), O::Error> {
+    match out.magic() {
+        Err(e) => Err(e),
+        Ok(()) => match out.body() {
+            Err(e) => Err(e),
+            Ok(digest) => out.trailer(digest),
+        },
+    }
+}
+
+/// Storage selects the location and writes the length and body in order.
+pub trait FrameOutput {
+    type Error;
+    fn bad_size() -> Self::Error;
+    fn reserve(&mut self, bytes: u64) -> Result<u64, Self::Error>;
+    fn header(&mut self, offset: u64, size: u64) -> Result<(), Self::Error>;
+    fn payload(&mut self) -> Result<(), Self::Error>;
+}
+
+pub fn write_frame<O: FrameOutput>(out: &mut O, size: u64) -> Result<u64, O::Error> {
+    let Some(bytes) = frame_end(4, size, u64::MAX) else {
+        return Err(O::bad_size());
+    };
+    match out.reserve(bytes) {
+        Err(e) => Err(e),
+        Ok(offset) => match out.header(offset, size) {
+            Err(e) => Err(e),
+            Ok(()) => match out.payload() {
+                Err(e) => Err(e),
+                Ok(()) => Ok(offset),
+            },
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_stops_at_first_error() {
+        struct Sink {
+            calls: u8,
+            fail: u8,
+        }
+        impl Sink {
+            fn step(&mut self, n: u8) -> Result<(), u8> {
+                self.calls += 1;
+                assert_eq!(self.calls, n);
+                if n == self.fail {
+                    Err(n)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+        impl FrameOutput for Sink {
+            type Error = u8;
+            fn bad_size() -> u8 {
+                0
+            }
+            fn reserve(&mut self, bytes: u64) -> Result<u64, u8> {
+                assert_eq!(bytes, 13);
+                self.step(1)?;
+                Ok(42)
+            }
+            fn header(&mut self, offset: u64, size: u64) -> Result<(), u8> {
+                assert_eq!((offset, size), (42, 9));
+                self.step(2)
+            }
+            fn payload(&mut self) -> Result<(), u8> {
+                self.step(3)
+            }
+        }
+        for fail in 1..=4 {
+            let mut sink = Sink { calls: 0, fail };
+            for size in [0, 16 * 1024 * 1024 + 1, u64::MAX] {
+                assert_eq!(write_frame(&mut sink, size), Err(0));
+            }
+            assert_eq!(
+                write_frame(&mut sink, 9),
+                if fail == 4 { Ok(42) } else { Err(fail) }
+            );
+            assert_eq!(sink.calls, fail.min(3));
+        }
+    }
 
     #[test]
     fn frame_arithmetic_rejects_overflow_and_invalid_sizes() {

@@ -1,6 +1,8 @@
 use super::bptree::{BPlusTree, Link, Page, ReadPages, WritePages};
 use persist_collections::{Checked, FileSnapshot, Json, SnapshotFormat};
-use persist_collections_proof_kernel::{FrameInput, read_frame, valid_child};
+use persist_collections_proof_kernel::{
+    FrameInput, FrameOutput, read_frame, valid_child, write_frame,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
@@ -10,7 +12,6 @@ use std::{
 };
 
 const VERSION: u8 = 1;
-const MAX_PAGE_BYTES: usize = 16 * 1024 * 1024;
 const PAGES: &str = "pages";
 const ALTERNATE: &str = "pages.alternate";
 const MAINTAINED: u8 = 2;
@@ -259,13 +260,6 @@ impl<F: SnapshotFormat> WritePages<u64, String> for Pages<F> {
     ) -> io::Result<u64> {
         let mut payload = Vec::new();
         Checked::<F>::encode(&mut payload, &page)?;
-        if payload.len() > MAX_PAGE_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "B+ tree page exceeds 16 MiB",
-            ));
-        }
-        let size = 4 + payload.len() as u64;
         let lower = match &page {
             Page::Leaf(_) => 0,
             Page::Branch(links) => links
@@ -276,22 +270,57 @@ impl<F: SnapshotFormat> WritePages<u64, String> for Pages<F> {
                 .checked_add(1)
                 .ok_or_else(|| invalid("page offset overflow"))?,
         };
-        let offset = self.allocate(lower, size)?;
-        self.file.seek(SeekFrom::Start(offset))?;
-        self.file.write_all(&(payload.len() as u32).to_le_bytes())?;
+        write_frame(
+            &mut PageOutput {
+                pages: self,
+                lower,
+                payload: &payload,
+                #[cfg(test)]
+                branch: matches!(page, Page::Branch(_)),
+            },
+            payload.len() as u64,
+        )
+    }
+}
+
+struct PageOutput<'a, F> {
+    pages: &'a mut Pages<F>,
+    lower: u64,
+    payload: &'a [u8],
+    #[cfg(test)]
+    branch: bool,
+}
+
+impl<F> FrameOutput for PageOutput<'_, F> {
+    type Error = io::Error;
+    fn bad_size() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidInput, "B+ tree page exceeds 16 MiB")
+    }
+
+    fn reserve(&mut self, bytes: u64) -> io::Result<u64> {
+        self.pages.allocate(self.lower, bytes)
+    }
+
+    fn header(&mut self, offset: u64, size: u64) -> io::Result<()> {
+        self.pages.file.seek(SeekFrom::Start(offset))?;
+        self.pages.file.write_all(&(size as u32).to_le_bytes())?;
         checkpoint("frame-header");
+        Ok(())
+    }
+
+    fn payload(&mut self) -> io::Result<()> {
+        let payload = self.payload;
         #[cfg(test)]
         let payload = {
             let (start, rest) = payload.split_at(payload.len() / 2);
-            self.file.write_all(start)?;
+            self.pages.file.write_all(start)?;
             checkpoint("frame-partial");
-            if matches!(page, Page::Branch(_)) {
+            if self.branch {
                 checkpoint("branch-partial");
             }
             rest
         };
-        self.file.write_all(payload.as_ref())?;
-        Ok(offset)
+        self.pages.file.write_all(payload)
     }
 }
 
@@ -343,6 +372,52 @@ mod tests {
         }
         assert!(pages.read_at(offset).is_ok());
         Ok(())
+    }
+
+    fn check_branch_roundtrip<F: SnapshotFormat>(codec: &str) -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut tree = Tree::<F>::open(dir.path(), codec)?;
+        let mut pages = tree.writer()?;
+        let mut links = Vec::new();
+        let leaves = [
+            vec![(1, "first".to_string()), (3, "三".into())],
+            vec![(9, "last".into())],
+        ];
+        for rows in &leaves {
+            let address = pages.write_page(None, Page::Leaf(rows.clone()))?;
+            links.push(Link {
+                first: rows[0].0,
+                address,
+            });
+        }
+        let address = pages.write_page(None, Page::Branch(links.clone()))?;
+        tree.root.next_id = 10;
+        tree.publish(pages, Some(Link { first: 1, address }))?;
+        let reopened = Tree::<F>::open(dir.path(), codec)?;
+        let root = reopened.root.tree.unwrap();
+        assert_eq!((root.first, root.address), (1, address));
+        let mut reader = reopened.reader()?;
+        let Page::Branch(children) = reader.read_page(root.address)? else {
+            panic!("expected branch")
+        };
+        assert_eq!(children.len(), leaves.len());
+        for ((child, expected), rows) in children.iter().zip(links).zip(leaves) {
+            assert_eq!(
+                (child.first, child.address),
+                (expected.first, expected.address)
+            );
+            assert!(
+                matches!(reader.read_page(child.address)?, Page::Leaf(actual) if actual == rows)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn published_branch_roundtrips_across_codecs() -> io::Result<()> {
+        check_branch_roundtrip::<Json>("json")?;
+        check_branch_roundtrip::<persist_collections::MessagePack>("msgpack")?;
+        check_branch_roundtrip::<persist_collections::Postcard>("postcard")
     }
 
     #[test]
