@@ -40,8 +40,29 @@ The proof assumes the chosen page codec decodes its own complete encoding.
 It models successful file operations on lists of bytes. The Rust JSON
 fixture checks one frame including its CRC. General Serde correctness,
 CRC collision detection, and physical I/O failures are outside this proof.
-The earlier crash models use logical slots and have a separate storage
-contract.
+
+## Byte-level recovery
+
+`ByteRecovery.lean` pairs each publication in the integrated history with
+a physical manifest and a synced byte prefix. The physical reader follows
+byte offsets and compares the decoded tree, format, codec and next ID with
+the logical generation selected by recovery. A generation index is proof
+bookkeeping. It does not require an on-disk manifest archive.
+
+| Theorem | Guarantee |
+| --- | --- |
+| `ByteRun.invariant` | Every confirmed or pending candidate remains backed by readable bytes across repeated writes, syncs, confirmations and restarts |
+| `recover_partial_write` | Cutting a write at any byte, including inside a header or CRC, still yields a complete candidate at or above the confirmed floor |
+| `recover_bytes` | Any suffix beyond the synced prefix is harmless, including corrupt or orphaned bytes. Both readers recover the same logical contents |
+| `recover_confirmed` | A restart after confirmation and before another publication recovers precisely the confirmed view |
+
+The model covers append-only byte writes, including trees sharing earlier
+records and deletion of the final row. The writer starts after any orphan
+suffix observed at EOF. The file prefix must survive sync, and an atomic
+manifest switch must select the matching generation and its byte offsets.
+The theorem assumes the integrated publication preconditions and codec
+round trip. It abstracts manifest serialization, actual device behavior,
+in-place slot overwrites, and moving compaction at the byte level.
 
 ## Integrated invariant
 
