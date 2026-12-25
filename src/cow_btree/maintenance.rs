@@ -1,7 +1,7 @@
 use super::*;
 use persist_collections_proof_kernel::{
-    Frame, Frontier, WalkStorage, compact_target, live_frame, reclaim_gap, relocate_link,
-    reuse_gap, valid_row, walk_pages,
+    Frame, Frontier, GapCursor, WalkStorage, allocate, compact_target, live_frame, reclaim_gap,
+    relocate_link, valid_row, walk_pages,
 };
 use std::{collections::BTreeMap, fs};
 
@@ -37,21 +37,36 @@ impl Root {
 impl<F> Pages<F> {
     // Retired pages cannot be reused until a later reclaim publishes their gaps.
     pub(super) fn allocate(&mut self, lower: u64, size: u64) -> io::Result<u64> {
-        if let Some((i, (offset, next))) = self.free.iter().enumerate().find_map(|(i, g)| {
-            reuse_gap(g.start, g.end, lower, size).map(|allocation| (i, allocation))
-        }) {
-            let g = &mut self.free[i];
-            g.start = next;
-            if g.start == g.end {
-                self.free.remove(i);
-            }
-            return Ok(offset);
-        }
-        let offset = self.tail;
-        self.tail = offset
-            .checked_add(size)
+        let mut cursor = Cursor {
+            free: &mut self.free,
+            index: 0,
+        };
+        let (offset, tail) = allocate(&mut cursor, self.tail, lower, size)
             .ok_or_else(|| invalid("page offset overflow"))?;
+        self.tail = tail;
         Ok(offset)
+    }
+}
+
+struct Cursor<'a> {
+    free: &'a mut Vec<Extent>,
+    index: usize,
+}
+
+impl GapCursor for Cursor<'_> {
+    fn advance(&mut self) -> Option<(u64, u64)> {
+        let gap = self.free.get(self.index)?;
+        self.index += 1;
+        Some((gap.start, gap.end))
+    }
+
+    fn consume(&mut self, remaining_start: Option<u64>) {
+        let i = self.index - 1;
+        if let Some(start) = remaining_start {
+            self.free[i].start = start;
+        } else {
+            self.free.remove(i);
+        }
     }
 }
 
@@ -517,6 +532,39 @@ mod tests {
                 assert_eq!(open(dir).insert("retry".into())?, recovered.0);
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::*;
+
+    #[test]
+    fn cursor_preserves_skipped_extents_and_checks_append_overflow() -> io::Result<()> {
+        let mut pages = Pages::<Json> {
+            file: tempfile::tempfile()?,
+            end: 100,
+            tail: 100,
+            free: vec![
+                Extent { start: 2, end: 12 },
+                Extent { start: 20, end: 23 },
+                Extent { start: 30, end: 40 },
+                Extent { start: 55, end: 65 },
+            ],
+            format: PhantomData,
+        };
+        let gaps = |p: &Pages<Json>| p.free.iter().map(|g| (g.start, g.end)).collect::<Vec<_>>();
+        assert_eq!(pages.allocate(10, 6)?, 30);
+        assert_eq!(gaps(&pages), [(2, 12), (20, 23), (36, 40), (55, 65)]);
+        assert_eq!(pages.allocate(10, 4)?, 36);
+        assert_eq!(gaps(&pages), [(2, 12), (20, 23), (55, 65)]);
+        assert_eq!(pages.tail, 100);
+        assert_eq!(pages.allocate(0, 11)?, 100);
+        assert_eq!(pages.tail, 111);
+        assert!(pages.allocate(0, u64::MAX).is_err());
+        assert_eq!(pages.tail, 111);
+        assert_eq!(gaps(&pages), [(2, 12), (20, 23), (55, 65)]);
         Ok(())
     }
 }

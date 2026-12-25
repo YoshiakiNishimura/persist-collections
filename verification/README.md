@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `allocate` | [Allocator.lean](lean/Allocator.lean) proves termination, first-fit consumption, checked append and recovery for every byte cut. |
 | `reuse_gap` | `reuse_exact` and `first_fit_exact` select the first interval whose start meets the lower bound and whose end accommodates the frame. Arithmetic overflow is a miss. |
 | `relocate_link` | `relocation_exact` rejects missing or non-backward destinations. `copy_exact` preserves leaves and applies the relocation map to every branch link without changing fence keys. |
 | `compact_target` | `target_exact` selects the other file for either initial bit. |
@@ -148,6 +149,33 @@ measure above. No runtime fuel or depth limit is added.
   The final interval overlap check and the first allocation from the
   resulting scan remain explicit conditions.
 
+## Page allocation
+
+The Rust page writer calls the extracted `allocate` loop through a forward
+cursor. The model represents its Vec as a reversed visited prefix and a
+remaining suffix. `terminates` and `exact_result` show that the loop either
+consumes the first suitable extent or reaches the tail. Exact fits remove
+the extent. Partial fits advance its start. Skipped entries retain their
+order. `failure` requires both exhaustion and an overflowing append, and
+leaves the list unchanged.
+
+`reclaimed` derives safe extents from an ordered, bounded live scan.
+`reservation` proves that the selected bytes and remaining gaps exclude
+the live set. `cut_safe` lifts this to all candidate roots, including the
+confirmed root. `reclaim_allocate_write` uses the frame length including
+its four-byte header and the offset returned by the allocator. After a
+successful placement, all candidates still load and the extracted reader
+returns the new page and exact next offset. `recover_cut` requires no
+successful placement. A partial reuse changes only free bytes, while
+a partial append adds an unpublished suffix.
+
+The scan must cover the union of candidate frames and the allocation tail
+must equal the modeled file length. The cursor callbacks model Vec access,
+mutation and removal. The proof does not validate arbitrary persisted
+free lists or maintain the live set across a sequence of new publications.
+The Rust adapter test exercises skipped extents, partial and exact fits,
+append and overflow.
+
 ## Stack and map operations
 
 [Collections.lean](lean/Collections.lean) instantiates the outer loop with
@@ -174,7 +202,7 @@ It has no access to the stack or map.
 The bridge trusts the correspondence between the Rust standard library and
 the models for `Vec::pop` (last element and remaining prefix),
 `BTreeMap::insert` (old lookup and updated map), construction and iteration.
-It does not verify allocator code, raw pointers or Rust's internal tree
+It does not verify heap allocation, raw pointers or Rust's internal tree
 balancing. The CLI tests exercise the actual wrappers for all fanouts,
 map splits, repeated keys, extreme offsets and duplicate rejection.
 
@@ -200,7 +228,7 @@ frame sequencing. The on-disk format is unchanged.
 Tree recursion and byte callbacks are Lean models. The proof assumes the
 codec round trip, successful file operations with the modeled byte effects,
 and matching CRC and integer conversions. It does not verify the concrete
-serializers, crc32fast, allocator choice, OS durability or the full Rust
+serializers, crc32fast, OS durability or the full Rust
 mutation path. Rust tests reopen a branch in each format and exercise short
 writes and callback failures.
 

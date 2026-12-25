@@ -610,6 +610,10 @@ The [page write proof](verification/lean/PageWrite.lean) connects the extracted
 encoder and frame writer to that reader. Under the codec and byte I/O contracts,
 reopening a successfully saved tree recovers its keys, values and branch structure
 even with unpublished bytes after the recorded end.
+The [allocator proof](verification/lean/Allocator.lean) connects the extracted
+first-fit loop to reclamation and page writes. Given an ordered scan covering
+all recovery candidates, neither reuse nor append overwrites a protected
+frame. Every byte cut preserves recovery at or above the confirmed version.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

@@ -291,6 +291,36 @@ pub fn write_frame<O: FrameOutput>(out: &mut O, size: u64) -> Result<u64, O::Err
     }
 }
 
+/// Forward-only cursor. Consume updates the most recently inspected gap.
+pub trait GapCursor {
+    fn advance(&mut self) -> Option<(u64, u64)>;
+    fn consume(&mut self, remaining_start: Option<u64>);
+}
+
+/// Return the reserved offset and the new high-water mark.
+#[allow(clippy::manual_map, reason = "extract the explicit overflow branch")]
+pub fn allocate<C: GapCursor>(
+    cursor: &mut C,
+    tail: u64,
+    lower: u64,
+    size: u64,
+) -> Option<(u64, u64)> {
+    while let Some((start, end)) = cursor.advance() {
+        if let Some((offset, next)) = reuse_gap(start, end, lower, size) {
+            if next == end {
+                cursor.consume(None);
+            } else {
+                cursor.consume(Some(next));
+            }
+            return Some((offset, tail));
+        }
+    }
+    match tail.checked_add(size) {
+        Some(next) => Some((tail, next)),
+        None => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

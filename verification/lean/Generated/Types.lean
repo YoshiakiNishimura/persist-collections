@@ -112,4 +112,11 @@ structure FrameOutput (Self : Type _) (Self_Error : Type _) where
     Self_Error) × Self)
   payload : Self → Result ((core.result.Result Unit Self_Error) × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::GapCursor]
+    Source: 'src/lib.rs', lines 295:0-298:1
+    Visibility: public -/
+structure GapCursor (Self : Type _) where
+  advance : Self → Result ((Option (Std.U64 × Std.U64)) × Self)
+  consume : Self → Option Std.U64 → Result Self
+
 end PersistCollectionsProofKernel

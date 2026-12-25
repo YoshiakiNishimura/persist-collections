@@ -468,4 +468,59 @@ def write_frame
       | core.result.Result.Err e => ok (core.result.Result.Err e, out2)
     | core.result.Result.Err _ => ok (r, out1)
 
+/-- [persist_collections_proof_kernel::allocate]: loop body 0:
+    Source: 'src/lib.rs', lines 308:4-322:1
+    Visibility: public -/
+@[rust_loop_body]
+def allocate_loop.body
+  {C : Type _} (GapCursorInst : GapCursor C) (tail : Std.U64) (lower : Std.U64)
+  (size : Std.U64) (cursor : C) :
+  Result (ControlFlow C ((Option (Std.U64 × Std.U64)) × C))
+  := do
+  let (o, cursor1) ← GapCursorInst.advance cursor
+  match o with
+  | none =>
+    let o1 ← lift (U64.checked_add tail size)
+    match o1 with
+    | none => ok (done (none, cursor1))
+    | some next => ok (done (some (tail, next), cursor1))
+  | some p =>
+    let (start, «end») := p
+    let o1 ← reuse_gap start «end» lower size
+    match o1 with
+    | none => ok (cont cursor1)
+    | some p1 =>
+      let (offset, next) := p1
+      if next = «end»
+      then
+        let cursor2 ← GapCursorInst.consume cursor1 none
+        ok (done (some (offset, tail), cursor2))
+      else
+        let cursor2 ← GapCursorInst.consume cursor1 (some next)
+        ok (done (some (offset, tail), cursor2))
+
+/-- [persist_collections_proof_kernel::allocate]: loop 0:
+    Source: 'src/lib.rs', lines 308:4-322:1
+    Visibility: public -/
+@[rust_loop]
+def allocate_loop
+  {C : Type _} (GapCursorInst : GapCursor C) (cursor : C) (tail : Std.U64)
+  (lower : Std.U64) (size : Std.U64) :
+  Result ((Option (Std.U64 × Std.U64)) × C)
+  := do
+  loop
+    (fun cursor1 => allocate_loop.body GapCursorInst tail lower size cursor1)
+    cursor
+
+/-- [persist_collections_proof_kernel::allocate]:
+    Source: 'src/lib.rs', lines 302:0-322:1
+    Visibility: public -/
+@[reducible]
+def allocate
+  {C : Type _} (GapCursorInst : GapCursor C) (cursor : C) (tail : Std.U64)
+  (lower : Std.U64) (size : Std.U64) :
+  Result ((Option (Std.U64 × Std.U64)) × C)
+  := do
+  allocate_loop GapCursorInst cursor tail lower size
+
 end PersistCollectionsProofKernel
