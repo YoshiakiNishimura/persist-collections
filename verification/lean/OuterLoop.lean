@@ -108,6 +108,7 @@ structure Adapter (ops : PageWalk W L E) (tree : TreeData codec file) where
   expand : ∀ t x n, tree.valid (link x) →
     (link x).2 ∉ (seen t).map (fun g => g.1.val) →
     checkIds tree.limit (last t) (leafIds (tree.page (link x))) = some n →
+    (todo t).length + (linksOf (tree.page (link x))).length ≤ Usize.max →
     ∃ u, ops.visit t x = ok (.Ok (),u) ∧ last u = n ∧
       Scheduled (todo t) (tree.page (link x)) (todo u) ∧
       ∀ g, g ∈ seen u ↔ g = tree.extent (link x) ∨ g ∈ seen t
@@ -120,9 +121,20 @@ variable {ops : PageWalk W L E} {tree : TreeData codec file}
     with visited addresses, and globally increasing leaf IDs. -/
 structure Ready (a : Adapter ops tree) (s : W) : Prop where
   valid : ∀ l ∈ a.todo s, tree.valid l
+  capacity : ((a.todo s).flatMap tree.offsets).length ≤ Usize.max
   unique : ((a.todo s).flatMap tree.offsets).Nodup
   disjoint : ∀ addr ∈ (a.todo s).flatMap tree.offsets, addr ∉ addresses (a.seen s)
   rows : ∃ n, checkIds tree.limit (a.last s) ((a.todo s).flatMap tree.ids) = some n
+
+private theorem frontier_bound (roots : List Link) (valid : ∀ l ∈ roots, tree.valid l) :
+    roots.length ≤ (roots.flatMap tree.offsets).length := by
+  induction roots with
+  | nil => simp
+  | cons l ls ih =>
+    have tail := ih (fun c hc => valid c (List.mem_cons_of_mem _ hc))
+    rw [List.flatMap_cons,tree.addresses l (valid l (by simp))]
+    simp only [List.length_append,List.length_cons]
+    omega
 
 theorem finish (a : Adapter ops tree) (s : W) (ready : Ready a s) :
     ∃ out delta, walk_pages ops s = ok (.Ok (),out) ∧
@@ -136,12 +148,16 @@ theorem finish (a : Adapter ops tree) (s : W) (ready : Ready a s) :
       obtain ⟨t,pop,eq⟩ := a.emptyPop s frontier
       exact ⟨t,[],empty ops pop,.done,rfl,fun g => by simp [eq]⟩
     | cons l rest =>
-      obtain ⟨valid,unique,disjoint,final,rows⟩ := ready
-      rw [frontier] at valid unique disjoint rows h
+      obtain ⟨valid,capacity,unique,disjoint,final,rows⟩ := ready
+      rw [frontier] at valid capacity unique disjoint rows h
       have good := valid l (by simp)
       obtain ⟨x,t,pop,link,stack,seen,last⟩ := a.pop s l rest frontier
       have extent := (tree.decoded l good).ends.1
-      rw [List.flatMap_cons,tree.addresses l good,List.cons_append] at unique disjoint
+      rw [List.flatMap_cons,tree.addresses l good,List.cons_append] at capacity unique disjoint
+      rw [List.length_cons,List.length_append] at capacity
+      have restBound := frontier_bound (tree := tree) rest
+        (fun c hc => valid c (List.mem_cons_of_mem _ hc))
+      have childBound := frontier_bound (tree := tree) _ (tree.children l good)
       rw [List.flatMap_cons,tree.records l good,List.append_assoc,check_append] at rows
       cases keys : checkIds tree.limit (a.last s) (leafIds (tree.page l)) with
       | none => simp [keys] at rows
@@ -149,6 +165,7 @@ theorem finish (a : Adapter ops tree) (s : W) (ready : Ready a s) :
         rw [keys] at rows
         obtain ⟨u,visit,lastU,schedule,insert⟩ := a.expand t x next (link ▸ good)
           (by rw [link,seen]; exact disjoint _ (by simp)) (by rw [last,link]; exact keys)
+          (by rw [stack,link]; omega)
         rw [stack,link] at schedule
         simp only [link,seen] at insert
         have smaller := schedule_decreases schedule l (tree.fanout l good) (tree.back l good)
@@ -163,6 +180,7 @@ theorem finish (a : Adapter ops tree) (s : W) (ready : Ready a s) :
             rcases List.mem_append.mp hc with child | sibling
             · exact tree.children l good c child
             · exact valid c (List.mem_cons_of_mem _ sibling)
+          · rw [pending,List.length_append]; omega
           · rw [pending]; exact uniq
           · rw [pending]
             intro addr ha collision
@@ -203,6 +221,7 @@ private theorem changeOrder (run : Walk codec file roots xs)
 /-- The only global input conditions are on the tree, before the first pop. -/
 structure Normal (tree : TreeData codec file) (roots : List Link) : Prop where
   valid : ∀ l ∈ roots, tree.valid l
+  capacity : (roots.flatMap tree.offsets).length ≤ Usize.max
   unique : (roots.flatMap tree.offsets).Nodup
   rows : ∃ n, checkIds tree.limit 0 (roots.flatMap tree.ids) = some n
 
@@ -222,6 +241,7 @@ theorem total_exact (a : Adapter ops tree) (s : W)
   have ready : Ready a s := by
     constructor
     · rw [init.todo]; exact normal.valid
+    · rw [init.todo]; exact normal.capacity
     · rw [init.todo]; exact normal.unique
     · simp [addresses,init.seen]
     · rw [init.todo,init.last]; exact normal.rows

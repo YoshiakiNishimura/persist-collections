@@ -58,12 +58,13 @@ functions and the original [byte recovery model](../lean/ByteMaintenance.lean).
 Lake builds the same model sources with Lean 4.36 for this bridge. The
 standalone model also builds with Lean 4.19.
 
-The [CLI page store](../src/cow_btree/maintenance.rs) calls these seven
+The [CLI page store](../src/cow_btree/maintenance.rs) uses the following
 extracted functions directly. The equality proofs distinguish a Rust
 `None` from an extraction-level failure.
 
 | Production function | Checked statement |
 | --- | --- |
+| `Frontier::pop`, `Frontier::visit` | `Collections.adapter` derives the stack, insertion and scheduling contracts under the collection models below. |
 | `walk_pages` | `Outer.total_exact` derives termination and equality with decoder reachability for a normal tree under the page adapter contract. |
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
@@ -131,7 +132,8 @@ measure above. No runtime fuel or depth limit is added.
 * `TreeData` describes a fixed decoded tree closed under child links.
   Subtree offsets and row IDs are specified by structural equations.
   `Normal` requires valid roots, no repeated offsets in the expansion,
-  and increasing positive IDs below the next ID. Backward links alone
+  increasing positive IDs below the next ID and a page count that fits in
+  `usize`. The remaining page count bounds pending stack length. Backward links alone
   would still allow two branches to point to the same page.
 * `total_exact` starts with an empty map, last ID zero and the root stack.
   The invariant keeps pending addresses distinct and disjoint from visited
@@ -142,10 +144,39 @@ measure above. No runtime fuel or depth limit is added.
   The final interval overlap check and the first allocation from the
   resulting scan remain explicit conditions.
 
-The generic loop is extracted. The proof **assumes** that the concrete
-`LiveWalk` implementation of `PageWalk` meets a local contract covering faithful
-stack pop, successful expansion of a valid fresh frame with accepted IDs,
-correct stream position and decoding, sufficient resources, and exact map
-insertion. The proof does not verify these callbacks, filesystem behavior
-or the post-loop map iteration. A permanently blocked read is outside the
-termination guarantee.
+## Stack and map operations
+
+[Collections.lean](lean/Collections.lean) instantiates the outer loop with
+the extracted `Frontier` implementation of `PageWalk`. The compiler-visible
+state splits into a reader, stack and map. Only the reader can modify its
+file position and last ID. It returns the frame bounds and optional children.
+It has no access to the stack or map.
+
+* `pop_empty` and `pop_cons` relate the last element of an Aeneas vector to
+  the first pending link. `Step.visit` uses the extracted `queue_children`
+  proof for every branch. The size invariant in `OuterLoop.lean` derives
+  the capacity bound for each push from the unvisited page count.
+* The map model uses Lean's `Std.TreeMap` with unsigned 64-bit keys.
+  `lookup_insert` preserves lookups at other addresses. `insert_fresh`
+  proves exact membership after insertion. `iteration_order` proves that
+  iteration yields strictly increasing start addresses. This alone does
+  not rule out overlapping frames.
+* On an existing key, insertion returns the old value and replaces it in
+  the temporary map. `Step.duplicate_stops` proves that the extracted loop
+  immediately returns the duplicate error. The CLI discards that map.
+* `Collections.total_exact` and `Collections.recovery` reuse the outer-loop
+  proofs without requiring a caller-supplied stack or insertion contract.
+
+The bridge trusts the correspondence between the Rust standard library and
+the models for `Vec::pop` (last element and remaining prefix),
+`BTreeMap::insert` (old lookup and updated map), construction and iteration.
+It does not verify allocator code, raw pointers or Rust's internal tree
+balancing. The CLI tests exercise the actual wrappers for all fanouts,
+map splits, repeated keys, extreme offsets and duplicate rejection.
+
+The remaining reader contract `Reads` covers frame decoding, stream position
+and leaf ID validation. The proof assumes sufficient memory and a responsive
+file system. The post-loop overlap check and durability assumptions still
+apply. For malformed input, a leaf ID error may be reported before a duplicate
+address error because validation now occurs in the reader. Neither error
+publishes a partial free list.

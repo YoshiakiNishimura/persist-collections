@@ -126,6 +126,54 @@ pub fn walk_pages<W: PageWalk>(walk: &mut W) -> Result<(), W::Error> {
     Ok(())
 }
 
+/// The storage boundary for the extracted DFS adapter. The two collection
+/// primitives delegate directly to their standard-library counterparts.
+pub trait WalkStorage {
+    type Link: Copy;
+    type Map;
+    type Error;
+    fn pop(stack: &mut Vec<Self::Link>) -> Option<Self::Link>;
+    fn insert(map: &mut Self::Map, start: u64, end: u64) -> Option<u64>;
+    fn duplicate() -> Self::Error;
+    fn read(&mut self, link: Self::Link) -> Result<Frame<Self::Link>, Self::Error>;
+}
+
+pub struct Frame<L> {
+    pub start: u64,
+    pub end: u64,
+    pub children: Option<Vec<L>>,
+}
+
+pub struct Frontier<R: WalkStorage> {
+    pub source: R,
+    pub stack: Vec<R::Link>,
+    pub live: R::Map,
+}
+
+impl<R: WalkStorage> PageWalk for Frontier<R> {
+    type Link = R::Link;
+    type Error = R::Error;
+
+    fn pop(&mut self) -> Option<Self::Link> {
+        R::pop(&mut self.stack)
+    }
+
+    fn visit(&mut self, link: Self::Link) -> Result<(), Self::Error> {
+        match self.source.read(link) {
+            Err(e) => Err(e),
+            Ok(frame) => {
+                if R::insert(&mut self.live, frame.start, frame.end).is_some() {
+                    return Err(R::duplicate());
+                }
+                if let Some(children) = frame.children {
+                    queue_children(&mut self.stack, &children, children.len());
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

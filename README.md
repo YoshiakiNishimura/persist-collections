@@ -602,7 +602,9 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 Before reuse or cleanup, the writer syncs the visible directory entry to settle an uncertain publication. Recovery assumes atomic root replacement, reliable file and directory sync, and writes that cannot damage bytes outside their target. Tests interrupt processes and simulate torn writes and alternative root outcomes. They do not test physical power loss.
 
 The [extracted Rust loop proof](verification/lean/OuterLoop.lean) derives
-successful termination for a valid tree under the page adapter contract.
+successful termination for a valid tree. The [stack and map proof](verification/lean/Collections.lean)
+derives the adapter contract from the page reader and standard collection
+models. Rust tests check the correspondence with `Vec` and `BTreeMap`.
 It supplies the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).
 For each root, the recorded addresses equal the addresses reachable by decoding

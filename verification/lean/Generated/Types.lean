@@ -39,4 +39,35 @@ structure PageWalk (Self : Type _) (Self_Link : Type _) (Self_Error : Type _)
   visit : Self → Self_Link → Result ((core.result.Result Unit Self_Error)
     × Self)
 
+/-- [persist_collections_proof_kernel::Frame]
+    Source: 'src/lib.rs', lines 141:0-145:1
+    Visibility: public -/
+structure Frame (L : Type _) where
+  start : Std.U64
+  «end» : Std.U64
+  children : Option (alloc.vec.Vec L)
+
+/-- Trait declaration: [persist_collections_proof_kernel::WalkStorage]
+    Source: 'src/lib.rs', lines 131:0-139:1
+    Visibility: public -/
+structure WalkStorage (Self : Type _) (Self_Link : Type _) (Self_Map : Type _)
+  (Self_Error : Type _) where
+  coremarkerCopyInst : core.marker.Copy Self_Link
+  pop : alloc.vec.Vec Self_Link → Result ((Option Self_Link) ×
+    (alloc.vec.Vec Self_Link))
+  insert : Self_Map → Std.U64 → Std.U64 → Result ((Option Std.U64) ×
+    Self_Map)
+  duplicate : Result Self_Error
+  read : Self → Self_Link → Result ((core.result.Result (Frame Self_Link)
+    Self_Error) × Self)
+
+/-- [persist_collections_proof_kernel::Frontier]
+    Source: 'src/lib.rs', lines 147:0-151:1
+    Visibility: public -/
+structure Frontier (R : Type _) (Clause0_Link : Type _) (Clause0_Map : Type _)
+  (Clause0_Error : Type _) where
+  source : R
+  stack : alloc.vec.Vec Clause0_Link
+  live : Clause0_Map
+
 end PersistCollectionsProofKernel

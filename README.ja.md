@@ -459,7 +459,7 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 再利用・削除前にディレクトリを同期し、結果不明のルート切り替えを確定します。復旧はルートの原子的な置換、ファイルとディレクトリの同期、書き込み範囲外を壊さないストレージが前提です。プロセスの強制終了、部分書き込み、新旧ルートの復旧をテストしています。実機の電源断は未検証です。
 
-[Rustから抽出した外側ループの証明](verification/lean/OuterLoop.lean)では、ページの読み取りやスタック・マップの操作が契約を満たす前提で、正常な木の走査が必ず成功して終了することを示します。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
+[Rustから抽出した外側ループの証明](verification/lean/OuterLoop.lean)では、正常な木の走査が必ず成功して終了することを示します。[スタックとマップの証明](verification/lean/Collections.lean)では、ページ読み取りの契約と標準型の操作モデルから、ループが必要とする条件を導きます。Rustの `Vec`・`BTreeMap` とモデルの対応はテストで確認しています。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ
 

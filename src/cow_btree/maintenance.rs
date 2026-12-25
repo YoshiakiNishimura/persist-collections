@@ -1,7 +1,7 @@
 use super::*;
 use persist_collections_proof_kernel::{
-    PageWalk, compact_target, live_frame, queue_children, reclaim_gap, relocate_link, reuse_gap,
-    walk_pages,
+    Frame, Frontier, WalkStorage, compact_target, live_frame, reclaim_gap, relocate_link,
+    reuse_gap, walk_pages,
 };
 use std::{collections::BTreeMap, fs};
 
@@ -77,33 +77,37 @@ pub(super) fn checkpoint(_stage: &str) {
     }
 }
 
-// The proof kernel owns the loop. Only the checked page expansion and
-// concrete storage operations depend on the file format.
-struct LiveWalk<'a, F> {
+// Only the standard-library primitives and checked file read stay outside
+// extraction. Frontier owns duplicate detection and child scheduling.
+struct LiveSource<'a, F> {
     src: &'a mut Pages<F>,
-    stack: Vec<Link<u64, u64>>,
-    live: BTreeMap<u64, u64>,
     last: u64,
     next_id: u64,
 }
 
-impl<F: SnapshotFormat> PageWalk for LiveWalk<'_, F> {
+impl<F: SnapshotFormat> WalkStorage for LiveSource<'_, F> {
     type Link = Link<u64, u64>;
+    type Map = BTreeMap<u64, u64>;
     type Error = io::Error;
 
-    fn pop(&mut self) -> Option<Self::Link> {
-        self.stack.pop()
+    fn pop(stack: &mut Vec<Self::Link>) -> Option<Self::Link> {
+        stack.pop()
     }
 
-    fn visit(&mut self, link: Self::Link) -> io::Result<()> {
+    fn insert(map: &mut Self::Map, start: u64, end: u64) -> Option<u64> {
+        map.insert(start, end)
+    }
+
+    fn duplicate() -> Self::Error {
+        invalid("duplicate live page")
+    }
+
+    fn read(&mut self, link: Self::Link) -> io::Result<Frame<Self::Link>> {
         let page = crate::bptree::read(self.src, link)?;
         let (start, end) = live_frame(link.address, self.src.file.stream_position()?, self.src.end)
             .ok_or_else(|| invalid("invalid live frame bounds"))?;
-        if self.live.insert(start, end).is_some() {
-            return Err(invalid("duplicate live page"));
-        }
-        match page {
-            Page::Branch(children) => queue_children(&mut self.stack, &children, children.len()),
+        let children = match page {
+            Page::Branch(children) => Some(children),
             Page::Leaf(rows) => {
                 for (id, _) in rows {
                     if id <= self.last || id >= self.next_id {
@@ -111,9 +115,14 @@ impl<F: SnapshotFormat> PageWalk for LiveWalk<'_, F> {
                     }
                     self.last = id;
                 }
+                None
             }
-        }
-        Ok(())
+        };
+        Ok(Frame {
+            start,
+            end,
+            children,
+        })
     }
 }
 
@@ -142,12 +151,14 @@ impl<F: SnapshotFormat> Tree<'_, F> {
 
     // Unreachable bytes can contain torn frames. Never parse them.
     fn live(&self, src: &mut Pages<F>) -> io::Result<BTreeMap<u64, u64>> {
-        let mut walk = LiveWalk {
-            src,
+        let mut walk = Frontier {
+            source: LiveSource {
+                src,
+                last: 0,
+                next_id: self.root.next_id,
+            },
             stack: Vec::from_iter(self.root.tree),
             live: BTreeMap::new(),
-            last: 0,
-            next_id: self.root.next_id,
         };
         walk_pages(&mut walk)?;
         let live = walk.live;
@@ -240,6 +251,86 @@ impl<F: SnapshotFormat> Tree<'_, F> {
         }
         checkpoint("cleanup");
         Ok(saved)
+    }
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    use persist_collections_proof_kernel::queue_children;
+
+    #[test]
+    fn stack_matches_top_first_model_for_all_fanouts() {
+        for count in 0..=16 {
+            let mut stack = vec![Link {
+                first: 90,
+                address: u64::MAX,
+            }];
+            let children: Vec<_> = (0..count)
+                .map(|i| Link {
+                    first: i + 1,
+                    address: 100 - i,
+                })
+                .collect();
+            queue_children(&mut stack, &children, children.len());
+            for expected in children {
+                let link = LiveSource::<Json>::pop(&mut stack).unwrap();
+                assert_eq!(
+                    (link.first, link.address),
+                    (expected.first, expected.address)
+                );
+            }
+            assert_eq!(
+                LiveSource::<Json>::pop(&mut stack).unwrap().address,
+                u64::MAX
+            );
+            assert!(LiveSource::<Json>::pop(&mut stack).is_none());
+        }
+    }
+
+    #[test]
+    fn map_matches_sorted_pairs_through_splits_and_replacements() {
+        let mut map = BTreeMap::new();
+        let mut model = Vec::<(u64, u64)>::new();
+        for (i, k) in [u64::MAX, 0, 1 << 63]
+            .into_iter()
+            .chain((0..1024).map(|i| i * 73 % 509))
+            .enumerate()
+        {
+            let v = i as u64 + 1;
+            let old = match model.binary_search_by_key(&k, |p| p.0) {
+                Ok(at) => Some(std::mem::replace(&mut model[at].1, v)),
+                Err(at) => {
+                    model.insert(at, (k, v));
+                    None
+                }
+            };
+            assert_eq!(LiveSource::<Json>::insert(&mut map, k, v), old);
+            assert!(map.iter().map(|(&k, &v)| (k, v)).eq(model.iter().copied()));
+        }
+    }
+
+    #[test]
+    fn duplicate_stops_before_remaining_work() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        Tree::<Json>::open(dir.path(), "json")?.insert("live".into())?;
+        let tree = Tree::<Json>::open(dir.path(), "json")?;
+        let mut src = tree.reader()?;
+        let root = tree.root.tree.unwrap();
+        let mut walk = Frontier {
+            source: LiveSource {
+                src: &mut src,
+                last: 0,
+                next_id: tree.root.next_id,
+            },
+            stack: vec![root, root],
+            live: BTreeMap::from([(root.address, 0)]),
+        };
+        let error = walk_pages(&mut walk).unwrap_err();
+        assert_eq!(error.to_string(), "duplicate live page");
+        assert_eq!(walk.stack.len(), 1);
+        assert_eq!(walk.live[&root.address], tree.root.end);
+        Ok(())
     }
 }
 

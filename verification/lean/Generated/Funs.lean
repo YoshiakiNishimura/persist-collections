@@ -275,4 +275,64 @@ def walk_pages
   := do
   walk_pages_loop PageWalkInst walk
 
+/-- [persist_collections_proof_kernel::{impl persist_collections_proof_kernel::PageWalk<Clause0_Link, Clause0_Error> for persist_collections_proof_kernel::Frontier<R, Clause0_Link, Clause0_Map, Clause0_Error>}::visit]:
+    Source: 'src/lib.rs', lines 161:4-174:5
+    Visibility: public -/
+def Frontier.Insts.Persist_collections_proof_kernelPageWalk.visit
+  {R : Type _} {Clause0_Link : Type _} {Clause0_Map : Type _} {Clause0_Error :
+  Type _} (WalkStorageInst : WalkStorage R Clause0_Link Clause0_Map
+  Clause0_Error) (self : Frontier R Clause0_Link Clause0_Map Clause0_Error)
+  (link : Clause0_Link) :
+  Result ((core.result.Result Unit Clause0_Error) × (Frontier R Clause0_Link
+    Clause0_Map Clause0_Error))
+  := do
+  let (r, t) ← WalkStorageInst.read self.source link
+  match r with
+  | core.result.Result.Ok frame =>
+    let (o, t1) ← WalkStorageInst.insert self.live frame.start frame.end
+    let b := core.option.Option.is_some o
+    if b
+    then
+      let t2 ← WalkStorageInst.duplicate
+      ok (core.result.Result.Err t2, { self with source := t, live := t1 })
+    else
+      match frame.children with
+      | none =>
+        ok (core.result.Result.Ok (), { self with source := t, live := t1 })
+      | some children =>
+        let s := alloc.vec.Vec.deref children
+        let i := alloc.vec.Vec.len children
+        let v ←
+          queue_children WalkStorageInst.coremarkerCopyInst self.stack s i
+        ok (core.result.Result.Ok (), { source := t, stack := v, live := t1 })
+  | core.result.Result.Err e =>
+    ok (core.result.Result.Err e, { self with source := t })
+
+/-- [persist_collections_proof_kernel::{impl persist_collections_proof_kernel::PageWalk<Clause0_Link, Clause0_Error> for persist_collections_proof_kernel::Frontier<R, Clause0_Link, Clause0_Map, Clause0_Error>}::pop]:
+    Source: 'src/lib.rs', lines 157:4-159:5
+    Visibility: public -/
+def Frontier.Insts.Persist_collections_proof_kernelPageWalk.pop
+  {R : Type _} {Clause0_Link : Type _} {Clause0_Map : Type _} {Clause0_Error :
+  Type _} (WalkStorageInst : WalkStorage R Clause0_Link Clause0_Map
+  Clause0_Error) (self : Frontier R Clause0_Link Clause0_Map Clause0_Error) :
+  Result ((Option Clause0_Link) × (Frontier R Clause0_Link Clause0_Map
+    Clause0_Error))
+  := do
+  let (o, v) ← WalkStorageInst.pop self.stack
+  ok (o, { self with stack := v })
+
+/-- Trait implementation: [persist_collections_proof_kernel::{impl persist_collections_proof_kernel::PageWalk<Clause0_Link, Clause0_Error> for persist_collections_proof_kernel::Frontier<R, Clause0_Link, Clause0_Map, Clause0_Error>}]
+    Source: 'src/lib.rs', lines 153:0-175:1 -/
+@[reducible]
+def Frontier.Insts.Persist_collections_proof_kernelPageWalk {R : Type _}
+  {Clause0_Link : Type _} {Clause0_Map : Type _} {Clause0_Error : Type _}
+  (WalkStorageInst : WalkStorage R Clause0_Link Clause0_Map Clause0_Error) :
+  PageWalk (Frontier R Clause0_Link Clause0_Map Clause0_Error) Clause0_Link
+  Clause0_Error := {
+  pop := Frontier.Insts.Persist_collections_proof_kernelPageWalk.pop
+    WalkStorageInst
+  visit := Frontier.Insts.Persist_collections_proof_kernelPageWalk.visit
+    WalkStorageInst
+}
+
 end PersistCollectionsProofKernel
