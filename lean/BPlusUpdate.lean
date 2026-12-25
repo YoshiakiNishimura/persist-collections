@@ -408,11 +408,11 @@ private theorem pack_branches (depth : Nat) (edit : Edit) (cs : List Child)
   apply branch_exact depth xs (chunks_nonempty edit cs xs hx)
   have rowsSub : List.Sublist (childRows depth xs) (childRows depth cs) := by
     clear forest hx
-    induction sub with
-    | slnil => exact List.Sublist.slnil
-    | cons a _ ih =>
+    induction sub
+    · exact List.Sublist.slnil
+    next a _ ih =>
       exact ih.trans (List.sublist_append_right _ _)
-    | cons₂ a _ ih =>
+    next a _ ih =>
       exact ih.append_left (flatten depth a.2)
   exact ⟨forest.1.sublist rowsSub, fun c hc => forest.2 c (sub.subset hc)⟩
 

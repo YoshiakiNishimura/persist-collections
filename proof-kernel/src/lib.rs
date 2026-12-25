@@ -55,9 +55,58 @@ pub const fn full_constraint_valid(
     affected_rules_valid && unaffected_rules_valid
 }
 
+/// Emit one gap between consecutive live frames, subject to the manifest limit.
+pub fn reclaim_gap(cursor: u64, start: u64, count: u64) -> Option<(u64, u64)> {
+    if cursor < start && count < 4096 {
+        Some((cursor, start))
+    } else {
+        None
+    }
+}
+
+/// A successful allocation returns its address and the new free cursor.
+pub fn reuse_gap(start: u64, end: u64, lower: u64, size: u64) -> Option<(u64, u64)> {
+    if start < lower {
+        return None;
+    }
+    match start.checked_add(size) {
+        Some(next) if next <= end => Some((start, next)),
+        _ => None,
+    }
+}
+
+/// Keep the fence key, and require a mapped, strictly earlier destination.
+pub fn relocate_link(first: u64, mapped: Option<u64>, limit: u64) -> Option<(u64, u64)> {
+    match mapped {
+        Some(address) if address < limit => Some((first, address)),
+        _ => None,
+    }
+}
+
+/// The compacted layout must occupy the other file.
+pub fn compact_target(alternate: bool) -> bool {
+    !alternate
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maintenance_boundary_cases() {
+        assert_eq!(reclaim_gap(1, 2, 4095), Some((1, 2)));
+        assert_eq!(reclaim_gap(1, 2, 4096), None);
+        assert_eq!(reclaim_gap(2, 2, 0), None);
+        assert_eq!(reuse_gap(3, 9, 4, 1), None);
+        assert_eq!(reuse_gap(3, 9, 3, 6), Some((3, 9)));
+        assert_eq!(reuse_gap(3, u64::MAX, 0, u64::MAX), None);
+        assert_eq!(relocate_link(7, Some(4), 5), Some((7, 4)));
+        assert_eq!(relocate_link(7, Some(5), 5), None);
+        assert_eq!(relocate_link(7, None, 5), None);
+        for active in [false, true] {
+            assert_ne!(compact_target(active), active);
+        }
+    }
 
     #[test]
     fn generation_rules_reject_future_stale_and_overflowing_commits() {

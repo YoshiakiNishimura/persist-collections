@@ -601,6 +601,12 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 Before reuse or cleanup, the writer syncs the visible directory entry to settle an uncertain publication. Recovery assumes atomic root replacement, reliable file and directory sync, and writes that cannot damage bytes outside their target. Tests interrupt processes and simulate torn writes and alternative root outcomes. They do not test physical power loss.
 
+[The Lean maintenance proofs](verification/lean/Maintenance.lean) use four
+functions extracted from this CLI strategy. They connect gap selection, link
+relocation and file selection to recovery under explicit assumptions about
+the live walk, frame copies and persistence. The
+[proof boundary](verification/README.md#cow-b-tree-maintenance) lists what remains unverified.
+
 ## Compose restrictions by condition
 
 Combine typed predicates with `.and(...)` and pass the result to `restrict`. Intersecting two predicates selects the same entries as applying the two restrictions in sequence.

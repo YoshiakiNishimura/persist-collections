@@ -166,8 +166,10 @@ theorem readTree_relocated (before after : PageFile) (move : Address → Address
                   obtain ⟨_, ready⟩ := mapM_success_at f links p hp done
                   simp [f, readTree] at ready
                 | succ d => exact member p hp p.2 (by simp [markTree])
-              simpa [moveLink] using order p.2 childMarked address hm below
-            rw [if_pos newBack, mapM_map_list]
+              exact decide_eq_true (order p.2 childMarked address hm below)
+            split
+            case isFalse h => exact False.elim (h newBack)
+            rw [mapM_map_list]
             change (links.mapM g).map Page.branch = some tree
             rw [equal]
             exact read
@@ -413,8 +415,7 @@ theorem compact_crash_candidate (depth : Nat) (codec : String)
   rw [pages] at oldRead
   have newRead := compact_candidate depth codec s file pages valid v candidate
   cases crash with
-  | copying old _ kept | fileSynced old _ kept |
-      catalogSynced old _ kept _ | renameOld old _ kept _ =>
+  | copying old _ kept | fileSynced old _ kept | catalogSynced old _ kept _ | renameOld old _ kept _ =>
     have read := reopen_prefix depth codec v.view.manifest (some file) old v.view kept oldRead
     simp [openCandidate, read]
   | renameNew _ new _ kept | directorySynced _ new _ kept | oldRemoved _ new kept =>

@@ -1,4 +1,5 @@
 use super::*;
+use persist_collections_proof_kernel::{compact_target, reclaim_gap, relocate_link, reuse_gap};
 use std::{collections::BTreeMap, fs};
 
 const MAX_GAPS: usize = 4096;
@@ -33,14 +34,11 @@ impl Root {
 impl<F> Pages<F> {
     // Retired pages cannot be reused until a later reclaim publishes their gaps.
     pub(super) fn allocate(&mut self, lower: u64, size: u64) -> io::Result<u64> {
-        if let Some(i) = self
-            .free
-            .iter()
-            .position(|g| g.start >= lower && g.end - g.start >= size)
-        {
+        if let Some((i, (offset, next))) = self.free.iter().enumerate().find_map(|(i, g)| {
+            reuse_gap(g.start, g.end, lower, size).map(|allocation| (i, allocation))
+        }) {
             let g = &mut self.free[i];
-            let offset = g.start;
-            g.start += size;
+            g.start = next;
             if g.start == g.end {
                 self.free.remove(i);
             }
@@ -147,11 +145,8 @@ impl<F: SnapshotFormat> Tree<'_, F> {
             .into_iter()
             .chain([(src.tail, src.tail)])
         {
-            if cursor < start && src.free.len() < MAX_GAPS {
-                src.free.push(Extent {
-                    start: cursor,
-                    end: start,
-                });
+            if let Some((start, end)) = reclaim_gap(cursor, start, src.free.len() as u64) {
+                src.free.push(Extent { start, end });
             }
             cursor = end;
         }
@@ -168,11 +163,8 @@ impl<F: SnapshotFormat> Tree<'_, F> {
         self.prepare()?;
         let mut src = self.writer()?;
         let old = self.directory.join(self.root.page_name());
-        let new = self.directory.join(if self.root.alternate {
-            PAGES
-        } else {
-            ALTERNATE
-        });
+        let target = compact_target(self.root.alternate);
+        let new = self.directory.join(if target { ALTERNATE } else { PAGES });
         // v2 reserves both names. The inactive one may contain an interrupted copy.
         match fs::remove_file(&new) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
@@ -192,25 +184,25 @@ impl<F: SnapshotFormat> Tree<'_, F> {
             let mut page = src.read_page(address)?;
             if let Page::Branch(children) = &mut page {
                 for child in children {
-                    child.address = *moved
-                        .get(&child.address)
-                        .ok_or_else(|| invalid("unmapped child"))?;
+                    (child.first, child.address) =
+                        relocate_link(child.first, moved.get(&child.address).copied(), dest.tail)
+                            .ok_or_else(|| invalid("missing or non-backward relocation"))?;
                 }
             }
             moved.insert(address, dest.write_page(None, page)?);
         }
         let mut root = self.root.tree;
         if let Some(link) = &mut root {
-            link.address = *moved
-                .get(&link.address)
-                .ok_or_else(|| invalid("unmapped root"))?;
+            (link.first, link.address) =
+                relocate_link(link.first, moved.get(&link.address).copied(), dest.tail)
+                    .ok_or_else(|| invalid("missing or non-backward relocation"))?;
         }
         let saved = src.tail.saturating_sub(dest.tail);
         drop(src);
         dest.file.sync_all()?;
         sync_directory(self.directory)?;
         checkpoint("copy-synced");
-        self.root.alternate = !self.root.alternate;
+        self.root.alternate = target;
         let directory = self.directory;
         self.publish(dest, root)?;
         // Publication succeeded. Retry any failed cleanup on the next compaction.

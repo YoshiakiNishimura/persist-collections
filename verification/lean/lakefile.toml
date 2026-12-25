@@ -10,4 +10,9 @@ rev = "b434e6e83413c88a359dd15a2068885ccc4744c2"
 
 [[lean_lib]]
 name = "PersistCollectionsRustProof"
-roots = ["Generated.Types", "Generated.Funs", "ProofKernel"]
+roots = ["Generated.Types", "Generated.Funs", "ProofKernel", "Maintenance"]
+
+[[lean_lib]]
+name = "MaintenanceModel"
+srcDir = "../../lean"
+roots = ["Model", "BPlusTree", "BPlusUpdate", "CowRecovery", "CowHistory", "CowReclaim", "CowReuse", "CowCompact", "Integrated", "Physical", "ByteRecovery", "ByteMaintenance"]

@@ -122,9 +122,7 @@ def Transaction.synced (txn : Transaction) : PageFile :=
 theorem appended_record_at_tail (txn : Transaction) (index : Nat) :
     txn.synced[(txn.before.getD []).length + txn.orphanTail.length + index]? =
       txn.writes[index]?.map some := by
-  simp [Transaction.synced, ← List.append_assoc, List.getElem?_append_right]
-  congr 2
-  omega
+  simp [Transaction.synced, ← List.append_assoc, List.getElem?_append_right] <;> congr 2 <;> omega
 
 theorem old_prefix_survives_sync (txn : Transaction) :
     Extends txn.before (some txn.synced) := by
@@ -170,8 +168,7 @@ theorem Crash.durableVersion (crash : Crash txn cut disk) :
   cases crash with
   | appending _ kept => exact Or.inl ⟨rfl, kept⟩
   | pagesNameLost newFile => exact Or.inl ⟨rfl, by simp [Extends, newFile]⟩
-  | pagesSynced _ kept | pageNameSynced _ kept | manifestWritten _ kept |
-      manifestSynced _ kept | renameOld _ kept =>
+  | pagesSynced _ kept | pageNameSynced _ kept | manifestWritten _ kept | manifestSynced _ kept | renameOld _ kept =>
     exact Or.inl ⟨rfl, extends_trans (old_prefix_survives_sync txn) kept⟩
   | renameNew _ kept | directorySynced _ kept => exact Or.inr ⟨rfl, kept⟩
 

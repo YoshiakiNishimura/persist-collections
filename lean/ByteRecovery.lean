@@ -157,8 +157,11 @@ theorem recover_partial_write (run : ByteRun depth name codec s image)
   obtain ⟨bytes, layout⟩ := extendsFile
   have h := recover_bytes run crash (orphan ++ bytes.take cut)
   refine ⟨h.2.1, ?_⟩
-  rw [layout, ← List.length_append, List.take_append_eq_append_take,
-    List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left, List.append_assoc]
+  have takePrefix (xs ys : Bytes) : (xs ++ ys).take (xs.length + cut) = xs ++ ys.take cut := by
+    induction xs with
+    | nil => simp
+    | cons x xs ih => simp [Nat.succ_add, ih]
+  rw [layout, ← List.length_append, takePrefix, List.append_assoc]
   exact h.2.2.2.2.1
 
 /-- Directory confirmation removes the old alternatives. A later power loss

@@ -119,14 +119,15 @@ theorem bounds_sound (predicate : Predicate) (row : Row)
     predicate.bounds.contains row.id = true := by
   induction predicate with
   | idBetween interval => exact hit
-  | textEq expected => simpa [Predicate.bounds, Interval.contains] using validId
+  | textEq expected => exact decide_eq_true validId
   | and left right ihLeft ihRight =>
     have both : left.eval row = true ∧ right.eval row = true := by
       simpa [Predicate.eval] using hit
     have hl := ihLeft both.1
     have hr := ihRight both.2
     simp only [Interval.contains, decide_eq_true_eq] at hl hr
-    simp only [Predicate.bounds, Interval.intersect, Interval.contains, decide_eq_true_eq]
+    apply decide_eq_true
+    simp only [Predicate.bounds, Interval.intersect]
     exact ⟨Nat.max_le.mpr ⟨hl.1, hr.1⟩, Nat.le_min.mpr ⟨hl.2, hr.2⟩⟩
 
 private theorem filter_pushdown (rows : List Row) (test candidate : Row → Bool)

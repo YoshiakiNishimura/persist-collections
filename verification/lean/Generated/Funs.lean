@@ -152,4 +152,54 @@ def full_constraint_valid
   then ok unaffected_rules_valid
   else ok false
 
+/-- [persist_collections_proof_kernel::reclaim_gap]:
+    Source: 'src/lib.rs', lines 59:0-65:1
+    Visibility: public -/
+def reclaim_gap
+  (cursor : Std.U64) (start : Std.U64) (count : Std.U64) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  if cursor < start
+  then if count < 4096#u64
+       then ok (some (cursor, start))
+       else ok none
+  else ok none
+
+/-- [persist_collections_proof_kernel::reuse_gap]:
+    Source: 'src/lib.rs', lines 68:0-76:1
+    Visibility: public -/
+def reuse_gap
+  (start : Std.U64) («end» : Std.U64) (lower : Std.U64) (size : Std.U64) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  if start < lower
+  then ok none
+  else
+    let o ← lift (U64.checked_add start size)
+    match o with
+    | none => ok none
+    | some next => if next <= «end»
+                   then ok (some (start, next))
+                   else ok none
+
+/-- [persist_collections_proof_kernel::relocate_link]:
+    Source: 'src/lib.rs', lines 79:0-84:1
+    Visibility: public -/
+def relocate_link
+  (first : Std.U64) (mapped : Option Std.U64) (limit : Std.U64) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  match mapped with
+  | none => ok none
+  | some address =>
+    if address < limit
+    then ok (some (first, address))
+    else ok none
+
+/-- [persist_collections_proof_kernel::compact_target]:
+    Source: 'src/lib.rs', lines 87:0-89:1
+    Visibility: public -/
+def compact_target (alternate : Bool) : Result Bool := do
+  ok (¬ alternate)
+
 end PersistCollectionsProofKernel
