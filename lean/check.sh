@@ -12,4 +12,5 @@ LEAN_PATH="$check_dir" lean -o "$check_dir/CowHistory.olean" CowHistory.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowReclaim.olean" CowReclaim.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowReuse.olean" CowReuse.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowCompact.olean" CowCompact.lean
+LEAN_PATH="$check_dir" lean Integrated.lean
 LEAN_PATH="$check_dir" lean RestrictedApply.lean

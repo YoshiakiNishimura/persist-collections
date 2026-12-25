@@ -13,5 +13,6 @@ roots = [
   "CowReclaim",
   "CowReuse",
   "CowCompact",
+  "Integrated",
   "RestrictedApply",
 ]

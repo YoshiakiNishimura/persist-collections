@@ -20,6 +20,33 @@ allocate. IDs are modeled as natural numbers with the Rust `u64` bound.
 Insertion returns `none` when advancing the next ID would overflow. Deletion
 returns `none` for a missing ID and preserves the allocation counter.
 
+## Integrated invariant
+
+`Integrated.lean` combines logical edits, publication, reclamation, slot
+reuse, compaction, and restart in one transition relation. Every candidate
+must reopen as its complete view and have a logical root with exact fences,
+strict ID order, and IDs within the allocation bounds. The confirmed floor
+compares generation numbers and logical contents, allowing physical offsets
+to change during compaction.
+
+| Theorem | Guarantee |
+| --- | --- |
+| `edit_preserves` | The logical update and allocation rules imply the new tree and state invariants |
+| `Run.preserves` | Any finite sequence of enabled operations preserves the invariant and confirmed floor |
+| `Run.publish_reused` | A staged reuse and publication can be composed with a logical edit |
+| `recover_after_run` | Recovery from a run beginning at the empty store opens a complete valid candidate at or above the confirmed floor |
+| `compact_after_run` | A crash during a layout switch preserves candidate contents and permits further operations on the selected durable layout |
+
+The model assumes a fixed sufficient read depth, serialized operations,
+and the storage guarantees described below. Publication requires a readable
+staged image encoding the logical update. A restart can interrupt staging
+before publication or select among candidates after rename. Compaction
+resumes on the selected stable layout with unpublished tails ignored.
+The proof covers safety for enabled transitions. It leaves construction
+of physical write plans and their correspondence to Rust as separate work.
+
+## Collection operations
+
 | Theorem | Guarantee |
 | --- | --- |
 | `apply_preserves_valid` | Successful updates preserve ID ordering, uniqueness, and allocation bounds |
