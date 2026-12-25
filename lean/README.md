@@ -20,6 +20,29 @@ allocate. IDs are modeled as natural numbers with the Rust `u64` bound.
 Insertion returns `none` when advancing the next ID would overflow. Deletion
 returns `none` for a missing ID and preserves the allocation counter.
 
+## Physical page round trip
+
+`Physical.lean` models the byte file in [cow_btree.rs](../src/cow_btree.rs)
+and the [checked envelope](../src/checksum.rs). Each record starts with a
+four-byte little-endian payload length. The payload contains the five-byte
+PCSC version header, encoded page body, and a little-endian CRC-32 over the
+body. The model limits payloads to 16 MiB and the file end to the u64 range.
+
+`writeTree` writes children before parents and uses the byte length of the
+file as each new offset. `writeTree_roundtrip` proves that a successful
+write preserves the existing byte prefix and root key. Reading from the
+returned root using the published end restores the entire input tree even
+with arbitrary bytes appended later. `Stored` also permits a parent to
+reference previously written subtrees. Strict backward links justify a
+read recursion budget of the root offset plus one.
+
+The proof assumes the chosen page codec decodes its own complete encoding.
+It models successful file operations on lists of bytes. The Rust JSON
+fixture checks one frame including its CRC. General Serde correctness,
+CRC collision detection, and physical I/O failures are outside this proof.
+The earlier crash models use logical slots and have a separate storage
+contract.
+
 ## Integrated invariant
 
 `Integrated.lean` combines logical edits, publication, reclamation, slot
