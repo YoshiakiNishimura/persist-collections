@@ -856,6 +856,29 @@ assert_eq!(join([1, 1], [1, 1, 1], |a, b| a == b).count(), 6);
 
 This nested-loop strategy streams the left side and buffers the finite right side once, on the first left item. An empty left input never reads the right. With L and R rows it uses O(L × R) comparisons and O(R) buffer space. Candidates are cloned before testing. Pass references or borrowed `restrict` results for large rows. [Lean verifies](verification/lean/Joining.lean) the exact sequence, multiplicities and composition with map and fold.
 
+#### Choosing a join strategy
+
+```rust
+use persist_collections::{JoinStrategy, JoinTable};
+
+let prices = JoinTable::new([("tea", 4), ("tea", 5)], |p| p.0).with_index();
+let plan = prices.plan([("tea", 2), ("tea", 3)], |o| o.0, JoinStrategy::Auto).unwrap();
+assert_eq!(plan.strategy(), JoinStrategy::Index);
+let amounts: Vec<_> = plan.iter().map(|(o, p)| o.1 * p.1).collect();
+assert_eq!(amounts, [8, 10, 12, 15]);
+```
+
+The definition is the ordered Cartesian product filtered by the relation. For arbitrary predicates, `join_with` accepts `NestedLoop` or `Auto`. For equality, supply the two key projections. Change only the strategy to compare plans. Each plan preserves left order and the original order of right matches.
+
+`Auto` uses the first applicable strategy in this list. This is a priority rule, independent of the query cost model.
+
+1. `Index` probes a reusable in-memory BTreeMap built by `with_index` on the same immutable right snapshot.
+2. `Merge` requires both projected key sequences to be nondecreasing. Planning checks every adjacent pair and reuses equal runs.
+3. `Hash` builds temporary right buckets. Use consistent Ord, Eq and Hash implementations.
+4. `NestedLoop` checks every pair.
+
+An unavailable explicit choice returns `UnsupportedJoin`. Both keyed inputs are buffered with their keys, and `iter()` streams borrowed pairs. Use `plan_ordered` for Ord keys without Hash. See the [equivalence proof](verification/lean/JoinStrategy.lean).
+
 ### Compose restrict, map and fold
 
 `map` transforms each selected occurrence on demand. The two copies of 2 below both contribute to the total. Include the original address in the returned tuple if later steps need it.

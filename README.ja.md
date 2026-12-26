@@ -680,6 +680,29 @@ assert_eq!(join([1, 1], [1, 1, 1], |a, b| a == b).count(), 6);
 
 二重ループで左側を順に読み、最初の左要素を取り出した時点で有限の右側を一度だけ保持します。左側が空なら右側を読みません。左右の件数がL、Rのとき比較回数は O(L × R)、追加領域は O(R) です。条件判定前に候補を複製するため、大きなレコードには参照や `restrict` の借用結果を使ってください。[Leanで出力順・重複度・mapとfoldの合成を証明しています](verification/lean/Joining.lean)。
 
+#### 結合戦略の選択
+
+```rust
+use persist_collections::{JoinStrategy, JoinTable};
+
+let prices = JoinTable::new([("tea", 4), ("tea", 5)], |p| p.0).with_index();
+let plan = prices.plan([("tea", 2), ("tea", 3)], |o| o.0, JoinStrategy::Auto).unwrap();
+assert_eq!(plan.strategy(), JoinStrategy::Index);
+let amounts: Vec<_> = plan.iter().map(|(o, p)| o.1 * p.1).collect();
+assert_eq!(amounts, [8, 10, 12, 15]);
+```
+
+結合は左右の直積を入力順に並べ、関係を満たす組だけを残す操作です。任意の述語には `join_with` で `NestedLoop` または `Auto` を指定できます。等値結合では左右のキーを取り出す関数を渡し、戦略だけを交換できます。左の入力順と、各左要素に対応する右の入力順を保ちます。
+
+`Auto` は次の順で最初に使える方式を選びます。検索のコストモデルとは独立した優先順位です。
+
+1. `Index` は `with_index` で右側の同じスナップショットから作ったメモリ上の BTreeMap を再利用します。
+2. `Merge` は左右のキーがともに昇順（同値可）のときに使えます。隣接する全組を検査し、同じキーの区間を再利用します。
+3. `Hash` は右側に一時ハッシュ表を作ります。Ord・Eq・Hash の整合性が必要です。
+4. `NestedLoop` はすべての組を調べます。
+
+使えない戦略を指定すると `UnsupportedJoin` を返します。等値結合では左右の入力とキーをメモリに保持し、`iter()` が参照の組を順次返します。Ord のみのキーには `plan_ordered` が使えます。[Leanでの同値性証明](verification/lean/JoinStrategy.lean)も参照してください。
+
 ### restrict・map・fold の合成
 
 `map` は次の要素が必要になった時点で変換します。この例では2が2回現れ、どちらも合計に含まれます。後続の処理で元のアドレスを使う場合は、変換結果の組に含めます。

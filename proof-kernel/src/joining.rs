@@ -42,3 +42,54 @@ impl<T, L: Source<Item = T>, R: Replay<T>> Source for Product<L, R, T> {
         }
     }
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum JoinStrategy {
+    Auto,
+    NestedLoop,
+    Hash,
+    Merge,
+    Index,
+}
+
+pub fn choose(
+    request: JoinStrategy,
+    equality: bool,
+    hashable: bool,
+    ordered: bool,
+    indexed: bool,
+) -> Option<JoinStrategy> {
+    use JoinStrategy::*;
+    match request {
+        Auto => {
+            if equality && indexed {
+                Some(Index)
+            } else if equality && ordered {
+                Some(Merge)
+            } else if equality && hashable {
+                Some(Hash)
+            } else {
+                Some(NestedLoop)
+            }
+        }
+        NestedLoop => Some(NestedLoop),
+        Hash if equality && hashable => Some(Hash),
+        Merge if equality && ordered => Some(Merge),
+        Index if equality && indexed => Some(Index),
+        _ => None,
+    }
+}
+
+// Keep formatting on the same write_str primitive supported by Aeneas
+// for smaller enums. Rust derives a different helper for five variants.
+impl core::fmt::Debug for JoinStrategy {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Auto => f.write_str("Auto"),
+            Self::NestedLoop => f.write_str("NestedLoop"),
+            Self::Hash => f.write_str("Hash"),
+            Self::Merge => f.write_str("Merge"),
+            Self::Index => f.write_str("Index"),
+        }
+    }
+}

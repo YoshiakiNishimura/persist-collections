@@ -248,6 +248,163 @@ def joining.Product.Insts.Persist_collections_proof_kernelFoldingSourcePair {T
     foldingSourceInst ReplayInst
 }
 
+/-- [persist_collections_proof_kernel::joining::{impl core::clone::Clone for persist_collections_proof_kernel::joining::JoinStrategy}::clone]:
+    Source: 'src/joining.rs', lines 46:9-46:14
+    Visibility: public -/
+def joining.JoinStrategy.Insts.CoreCloneClone.clone
+  (self : joining.JoinStrategy) : Result joining.JoinStrategy := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl core::clone::Clone for persist_collections_proof_kernel::joining::JoinStrategy}]
+    Source: 'src/joining.rs', lines 46:9-46:14 -/
+@[reducible]
+def joining.JoinStrategy.Insts.CoreCloneClone : core.clone.Clone
+  joining.JoinStrategy := {
+  clone := joining.JoinStrategy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl core::marker::Copy for persist_collections_proof_kernel::joining::JoinStrategy}]
+    Source: 'src/joining.rs', lines 46:16-46:20 -/
+@[reducible]
+def joining.JoinStrategy.Insts.CoreMarkerCopy : core.marker.Copy
+  joining.JoinStrategy := {
+  cloneInst := joining.JoinStrategy.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::joining::JoinStrategy}]
+    Source: 'src/joining.rs', lines 46:22-46:31 -/
+@[reducible]
+def joining.JoinStrategy.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq joining.JoinStrategy := {
+}
+
+/-- [persist_collections_proof_kernel::joining::{impl core::cmp::PartialEq<persist_collections_proof_kernel::joining::JoinStrategy> for persist_collections_proof_kernel::joining::JoinStrategy}::eq]:
+    Source: 'src/joining.rs', lines 46:22-46:31
+    Visibility: public -/
+def joining.JoinStrategy.Insts.CoreCmpPartialEqJoinStrategy.eq
+  (self : joining.JoinStrategy) (other : joining.JoinStrategy) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl core::cmp::PartialEq<persist_collections_proof_kernel::joining::JoinStrategy> for persist_collections_proof_kernel::joining::JoinStrategy}]
+    Source: 'src/joining.rs', lines 46:22-46:31 -/
+@[reducible]
+def joining.JoinStrategy.Insts.CoreCmpPartialEqJoinStrategy :
+  core.cmp.PartialEq joining.JoinStrategy joining.JoinStrategy := {
+  eq := joining.JoinStrategy.Insts.CoreCmpPartialEqJoinStrategy.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl core::cmp::Eq for persist_collections_proof_kernel::joining::JoinStrategy}]
+    Source: 'src/joining.rs', lines 46:33-46:35 -/
+@[reducible]
+impl_def joining.JoinStrategy.Insts.CoreCmpEq : core.cmp.Eq
+  joining.JoinStrategy := {
+  partialEqInst := joining.JoinStrategy.Insts.CoreCmpPartialEqJoinStrategy
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    joining.JoinStrategy.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::joining::choose]:
+    Source: 'src/joining.rs', lines 55:0-81:1
+    Visibility: public -/
+def joining.choose
+  (request : joining.JoinStrategy) (equality : Bool) (hashable : Bool)
+  (ordered : Bool) (indexed : Bool) :
+  Result (Option joining.JoinStrategy)
+  := do
+  match request with
+  | joining.JoinStrategy.Auto =>
+    if equality
+    then
+      if indexed
+      then ok (some joining.JoinStrategy.Index)
+      else
+        if equality
+        then
+          if ordered
+          then ok (some joining.JoinStrategy.Merge)
+          else
+            if equality
+            then
+              if hashable
+              then ok (some joining.JoinStrategy.Hash)
+              else ok (some joining.JoinStrategy.NestedLoop)
+            else ok (some joining.JoinStrategy.NestedLoop)
+        else
+          if equality
+          then
+            if hashable
+            then ok (some joining.JoinStrategy.Hash)
+            else ok (some joining.JoinStrategy.NestedLoop)
+          else ok (some joining.JoinStrategy.NestedLoop)
+    else
+      if equality
+      then
+        if ordered
+        then ok (some joining.JoinStrategy.Merge)
+        else
+          if equality
+          then
+            if hashable
+            then ok (some joining.JoinStrategy.Hash)
+            else ok (some joining.JoinStrategy.NestedLoop)
+          else ok (some joining.JoinStrategy.NestedLoop)
+      else
+        if equality
+        then
+          if hashable
+          then ok (some joining.JoinStrategy.Hash)
+          else ok (some joining.JoinStrategy.NestedLoop)
+        else ok (some joining.JoinStrategy.NestedLoop)
+  | joining.JoinStrategy.NestedLoop =>
+    ok (some joining.JoinStrategy.NestedLoop)
+  | joining.JoinStrategy.Hash =>
+    if equality
+    then if hashable
+         then ok (some joining.JoinStrategy.Hash)
+         else ok none
+    else ok none
+  | joining.JoinStrategy.Merge =>
+    if equality
+    then if ordered
+         then ok (some joining.JoinStrategy.Merge)
+         else ok none
+    else ok none
+  | joining.JoinStrategy.Index =>
+    if equality
+    then if indexed
+         then ok (some joining.JoinStrategy.Index)
+         else ok none
+    else ok none
+
+/-- [persist_collections_proof_kernel::joining::{impl core::fmt::Debug for persist_collections_proof_kernel::joining::JoinStrategy}::fmt]:
+    Source: 'src/joining.rs', lines 86:4-94:5
+    Visibility: public -/
+def joining.JoinStrategy.Insts.CoreFmtDebug.fmt
+  (self : joining.JoinStrategy) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | joining.JoinStrategy.Auto => core.fmt.Formatter.write_str f (toStr "Auto")
+  | joining.JoinStrategy.NestedLoop =>
+    core.fmt.Formatter.write_str f (toStr "NestedLoop")
+  | joining.JoinStrategy.Hash => core.fmt.Formatter.write_str f (toStr "Hash")
+  | joining.JoinStrategy.Merge =>
+    core.fmt.Formatter.write_str f (toStr "Merge")
+  | joining.JoinStrategy.Index =>
+    core.fmt.Formatter.write_str f (toStr "Index")
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl core::fmt::Debug for persist_collections_proof_kernel::joining::JoinStrategy}]
+    Source: 'src/joining.rs', lines 85:0-95:1 -/
+@[reducible]
+def joining.JoinStrategy.Insts.CoreFmtDebug : core.fmt.Debug
+  joining.JoinStrategy := {
+  fmt := joining.JoinStrategy.Insts.CoreFmtDebug.fmt
+}
+
 /-- [persist_collections_proof_kernel::{impl core::clone::Clone for persist_collections_proof_kernel::GenerationError}::clone]:
     Source: 'src/lib.rs', lines 4:9-4:14
     Visibility: public -/

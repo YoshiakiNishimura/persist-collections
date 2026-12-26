@@ -75,6 +75,17 @@ structure joining.Product (L : Type _) (R : Type _) (T : Type _) where
   right : R
   current : Option T
 
+/-- [persist_collections_proof_kernel::joining::JoinStrategy]
+    Source: 'src/joining.rs', lines 47:0-53:1
+    Visibility: public -/
+@[discriminant isize]
+inductive joining.JoinStrategy where
+| Auto : joining.JoinStrategy
+| NestedLoop : joining.JoinStrategy
+| Hash : joining.JoinStrategy
+| Merge : joining.JoinStrategy
+| Index : joining.JoinStrategy
+
 /-- [persist_collections_proof_kernel::GenerationError]
     Source: 'src/lib.rs', lines 5:0-9:1
     Visibility: public -/
