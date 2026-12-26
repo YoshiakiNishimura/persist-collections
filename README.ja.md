@@ -1088,6 +1088,38 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 様相μ計算
+
+有限の状態集合の外にある辺の端点や命題の要素はエラーになります。
+各クエリは式を満たす開始状態を返します。`diamond()`（◇、ある遷移先）と
+`box_all()`（□、すべての遷移先）を Rule の演算や μ・ν と合成できます。
+遷移先がない状態では □ は真、◇ は偽です。
+
+| クエリ | 式 | 意味 |
+|---|---|---|
+| reachable | μX. P ∪ ◇X | 現在を含めて P に到達できる |
+| safe | νX. P ∩ □X | 到達可能な全状態で P が成り立つ |
+| live | μX. P ∪ (◇true ∩ □X) | 行き止まりで終わる経路も含め、すべての極大経路でいつか P を訪れる |
+| fair | νZ. μY. (P ∩ ◇Z) ∪ ◇Y | P を無限回訪れる無限経路が存在する（Büchi 条件） |
+
+例では 0 から 1 でループする経路が公平性を満たします。一方、3 で終わる分岐があるため
+0 は活性を満たしません。差分反復は到達可能性だけに適用し、ν の2式では双対評価も選べます。
+公平性では外側の反復ごとに内側の μ を再計算します。
+
+```rust
+use persist_collections::logical::typed::{modal::Model, nu};
+let m = Model::new((0u8..4).collect(), [(0,1), (1,1), (0,2), (2,3)]).unwrap();
+assert_eq!(m.diamond().apply(&[1].into()), [0,1].into());
+assert_eq!(m.box_all().apply(&[1].into()), [1,3].into());
+assert_eq!(m.reachable([1].into()).unwrap().execute(), vec![0,1]);
+assert_eq!(m.safe([0,1,2].into()).unwrap().execute(), vec![1]);
+assert_eq!(m.live([1].into()).unwrap().execute(), vec![1]);
+let body = m.diamond().restrict(|&x| x == 1).least(m.states().clone(), m.diamond());
+let q = nu(m.states().clone(), body);
+assert_eq!(q.execute(), vec![0,1]);
+assert_eq!(q.execute(), m.fair([1].into()).unwrap().execute());
+```
+
 #### 最大固定点 ν
 
 `nu(U, F)` は有限な全体集合Uから始め、`X = U ∩ F(X)` になるまで要素を取り除きます。

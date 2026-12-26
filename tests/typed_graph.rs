@@ -1048,3 +1048,78 @@ fn nested_greatest_in_mu() {
     assert_eq!(q.execute(), vec![1, 2, 3]);
     assert_eq!(check(&q), 8);
 }
+
+#[test]
+fn modal_truth_tables() {
+    use persist_collections::logical::typed::modal::Model;
+    use std::collections::BTreeSet;
+    fn closure(mut a: [[bool; 3]; 3]) -> [[bool; 3]; 3] {
+        for k in 0..3 {
+            for i in 0..3 {
+                for j in 0..3 {
+                    a[i][j] |= a[i][k] && a[k][j]
+                }
+            }
+        }
+        a
+    }
+    fn compare<E: Expression<Item = usize>>(q: &Plan<E>, test: impl Fn(usize) -> bool) {
+        let expected: Vec<_> = (0..3).filter(|&i| test(i)).collect();
+        assert_eq!(q.execute(), expected);
+        Auto.saturate_typed(q, 3, Limits::default())
+            .unwrap()
+            .visit(|e| assert_eq!(e.execute(), expected));
+    }
+    for bits in 0..512 {
+        let edge = |i: usize, j: usize| bits & (1 << (3 * i + j)) != 0;
+        let edges = (0..9).map(|i| (i / 3, i % 3)).filter(|&(i, j)| edge(i, j));
+        let model = Model::new((0..3).collect(), edges).unwrap();
+        let path = closure(std::array::from_fn(|i| std::array::from_fn(|j| edge(i, j))));
+        for mask in 0..8 {
+            let p = |i: usize| mask & (1 << i) != 0;
+            let goal: BTreeSet<_> = (0..3).filter(|&i| p(i)).collect();
+            let avoid = closure(std::array::from_fn(|i| {
+                std::array::from_fn(|j| edge(i, j) && !p(i) && !p(j))
+            }));
+            let dia = model.diamond().apply(&goal);
+            let all = model.box_all().apply(&goal);
+            assert_eq!(
+                model.diamond().intersection(model.box_all()).apply(&goal),
+                &dia & &all
+            );
+            for i in 0..3 {
+                assert_eq!(dia.contains(&i), (0..3).any(|j| edge(i, j) && p(j)));
+                assert_eq!(all.contains(&i), (0..3).all(|j| !edge(i, j) || p(j)));
+            }
+            compare(&model.reachable(goal.clone()).unwrap(), |i| {
+                (0..3).any(|j| p(j) && (i == j || path[i][j]))
+            });
+            compare(&model.safe(goal.clone()).unwrap(), |i| {
+                p(i) && (0..3).all(|j| !path[i][j] || p(j))
+            });
+            compare(&model.live(goal.clone()).unwrap(), |i| {
+                p(i) || !(0..3).any(|j| {
+                    (i == j || avoid[i][j]) && (avoid[j][j] || !(0..3).any(|k| edge(j, k)))
+                })
+            });
+            compare(&model.fair(goal).unwrap(), |i| {
+                (0..3).any(|j| p(j) && path[i][j] && path[j][j])
+            });
+        }
+    }
+}
+#[test]
+fn modal_boundaries() {
+    use persist_collections::logical::typed::{modal::Model, mu};
+    assert!(Model::new([0].into(), [(0, 1)]).is_err());
+    let m = Model::new([0, 1].into(), [(0, 1)]).unwrap();
+    assert!(m.fair([2].into()).is_err());
+    assert!(m.safe([2].into()).is_err());
+    assert!(m.live([2].into()).is_err());
+    assert!(m.reachable([2].into()).is_err());
+    let q = mu(m.states().clone(), [].into(), m.box_all()).unwrap();
+    assert_eq!(q.execute(), vec![0, 1]);
+    assert_eq!(check(&q), 1);
+    assert!(m.live([0].into()).unwrap().execute() == vec![0]);
+    assert_eq!(check(&m.fair([1].into()).unwrap()), 2);
+}

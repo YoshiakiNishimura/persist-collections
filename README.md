@@ -1288,6 +1288,38 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Modal μ-calculus
+
+A finite model rejects edges and proposition sets outside its universe.
+Each query returns satisfying starting states. Compose `diamond()` (◇, some successor)
+and `box_all()` (□, every successor) with Rule operations and μ or ν.
+At a sink □ is true and ◇ is false.
+
+| Query | Formula | Meaning |
+|---|---|---|
+| reachable | μX. P ∪ ◇X | Some finite path reaches P, possibly now |
+| safe | νX. P ∩ □X | P holds at every reachable state |
+| live | μX. P ∪ (◇true ∩ □X) | Every maximal path eventually visits P |
+| fair | νZ. μY. (P ∩ ◇Z) ∪ ◇Y | Some infinite path visits P infinitely often (Büchi) |
+
+From 0 the loop at 1 permits a fair run, but the branch ending at 3 defeats
+liveness. Only reachability enables delta iteration here. The two ν plans
+also admit dual evaluation. Fairness may run an entire inner μ per outer step.
+
+```rust
+use persist_collections::logical::typed::{modal::Model, nu};
+let m = Model::new((0u8..4).collect(), [(0,1), (1,1), (0,2), (2,3)]).unwrap();
+assert_eq!(m.diamond().apply(&[1].into()), [0,1].into());
+assert_eq!(m.box_all().apply(&[1].into()), [1,3].into());
+assert_eq!(m.reachable([1].into()).unwrap().execute(), vec![0,1]);
+assert_eq!(m.safe([0,1,2].into()).unwrap().execute(), vec![1]);
+assert_eq!(m.live([1].into()).unwrap().execute(), vec![1]);
+let body = m.diamond().restrict(|&x| x == 1).least(m.states().clone(), m.diamond());
+let q = nu(m.states().clone(), body);
+assert_eq!(q.execute(), vec![0,1]);
+assert_eq!(q.execute(), m.fair([1].into()).unwrap().execute());
+```
+
 #### Greatest fixed point ν
 
 `nu(U, F)` starts with the entire finite universe and removes rows until

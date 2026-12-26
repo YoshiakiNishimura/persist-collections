@@ -1161,3 +1161,15 @@ The model assumes lawful ordering and pure terminating callbacks, and
 does not extract Rust's containers, action interpreter or cost arithmetic.
 Rust tests cross-check all three-vertex directed graphs against independent
 transitive closure, including safe sinks, tails and loops.
+
+### Modal μ-calculus
+
+[Modal.lean](lean/Modal.lean) interprets a closed finite predecessor relation.
+`existsSem` and `forallSem` justify the inverse image and its relative dual.
+`efSem` and `agSem` characterize finite paths. `afSem` uses inductive eventuality
+(now, or enabled with every successor eventually successful). `fairSem` uses
+an infinite sequence of finite blocks, each ending with an edge from an accepting
+state. `efOptimized` proves delta equivalence and `agOptimized` and `fairOptimized`
+prove dual equivalence. AF retains its single full-iteration plan because □
+is not additive. Finset equality preserves the ordered output. This models
+the operators, assuming correct Rust predecessor indexing and set primitives.

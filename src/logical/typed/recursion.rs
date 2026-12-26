@@ -22,6 +22,25 @@ pub fn variable<A: Ord + Clone>() -> Rule<A, A, impl Fn(&Set<A>) -> Set<A>> {
     rule(|s: &Set<A>| s.clone(), true)
 }
 impl<A: Ord, B: Ord, F: Fn(&Set<A>) -> Set<B>> Rule<A, B, F> {
+    /// Evaluate a composed positive expression on a concrete input.
+    pub fn apply(&self, input: &Set<A>) -> Set<B> {
+        (self.eval)(input)
+    }
+    /// Conjunction is monotone but may mix witnesses from different inputs.
+    pub fn intersection<G: Fn(&Set<A>) -> Set<B>>(
+        self,
+        other: Rule<A, B, G>,
+    ) -> Rule<A, B, impl Fn(&Set<A>) -> Set<B>> {
+        rule(
+            move |x| {
+                let y = (other.eval)(x);
+                let mut out = (self.eval)(x);
+                out.retain(|v| y.contains(v));
+                out
+            },
+            false,
+        )
+    }
     pub fn then<C: Ord, G: Fn(&Set<B>) -> Set<C>>(
         self,
         g: Rule<B, C, G>,
