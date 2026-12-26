@@ -1288,6 +1288,38 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Fixed points and recursive reachability
+
+`Catalog::reachable(table, from, to, seed, policy)` computes reflexive
+transitive closure on a finite edge snapshot. A visited set breaks cycles.
+Output includes the seed once and is sorted by value. Planning scans edges
+to approximate one vertex at a time. Only the resulting range transfers
+to the full output. The concrete traversal has no analysis cutoff.
+
+`fixed::solve` accepts a reduced seed and a pure, total, sound abstract step
+over the same schema. It joins successive images, then widens expanding
+intervals to unknown after `delay` rounds. An invariant must cover both the
+seed and its own image. Narrowing intersects it with the joined seed and
+image, rechecking both obligations before accepting a refinement. This
+can overapproximate the least fixed point. The default budgets are 64
+ascending rounds and 4 narrowing attempts with a delay of 2. Exhaustion
+before certification or an unsafe growth proposal returns top with
+`fallback` set. Untrusted custom transfers cannot supply optimizer facts.
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::attributes::{Catalog, fixed::Policy}};
+let edges = [vec![1, 2], vec![2, 3], vec![3, 1], vec![2, 2]];
+let c = Catalog::new(vec![(2, &edges)], []).unwrap();
+let (flow, report) = c.reachable(0, 0, 1, 1,
+    Policy { delay: 0, ..Policy::default() }).unwrap();
+assert!(!report.fallback);
+assert_eq!(flow.inferred().bounds(0).unwrap(), Some(&(1, 3)));
+let q = flow.restrict_range(0, 1, 3).unwrap().distinct().plan();
+let g = Auto.saturate_typed(&q, 3, Limits::default()).unwrap();
+g.visit(|p| assert_eq!(p.execute(), vec![vec![1], vec![2], vec![3]]));
+```
+
 #### Reduced product of six domains
 
 `attributes::domain::Lattice` provides meet, join and precision comparison
@@ -1338,7 +1370,7 @@ execution. The abstract product also tracks keys, dependencies, origins
 and bounds. A constant key implies at most one row and vice versa at most
 one row makes every projection unique. The general state has semantic
 precision in Lean. Rust exposes component and product lattices in the domain module.
-Analysis is feed-forward over finite plans, with no recursive query loops.
+Use fixed::solve for feedback within a fixed schema.
 
 ```rust
 use persist_collections::logical::typed::attributes::{

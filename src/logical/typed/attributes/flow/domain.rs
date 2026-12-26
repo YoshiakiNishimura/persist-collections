@@ -251,3 +251,17 @@ impl<T: Ord + Clone> Lattice for Reduced<T> {
         self.0.join(&b.0).reduce()
     }
 }
+
+impl<T: Ord + Clone> Reduced<T> {
+    /// Drop unstable intervals. The finite must-fact components and
+    /// cardinalities use ordinary join. Check coverage after reduction.
+    pub fn widen(&self, next: &Self) -> Self {
+        let mut p = self.0.join(&next.0);
+        p.ranges.0.retain(|i, r| self.0.ranges.0.get(i) == Some(r));
+        p.reduce()
+    }
+    /// A proposal only. The solver checks seed and step closure separately.
+    pub fn narrow(&self, image: &Self) -> Self {
+        self.meet(image)
+    }
+}

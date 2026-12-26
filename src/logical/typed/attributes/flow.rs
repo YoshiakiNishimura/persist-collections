@@ -4,6 +4,7 @@ use super::super::laws::Properties;
 use super::*;
 pub mod analysis;
 pub mod domain;
+pub mod fixed;
 use analysis::{Cardinality, Transfer};
 use domain::{Inclusion, Interval, Product, Reads, Reduced};
 
@@ -178,6 +179,7 @@ pub struct Flow<'a, T> {
 }
 enum Op<'a, T> {
     Scan(usize, &'a [Vec<T>]),
+    Reach(fixed::Reach<'a, T>),
     Filter(Box<Flow<'a, T>>, Predicate<'a, T>),
     Range(Box<Flow<'a, T>>, usize, T, T, bool),
     Map(Box<Flow<'a, T>>, Vec<Scalar<'a, T>>, bool),
@@ -322,7 +324,7 @@ impl<T: Clone + Ord> Expression for Flow<'_, T> {
     }
     fn describe(&self, b: &mut Builder) -> usize {
         let (kind, children) = match &self.op {
-            Op::Scan(..) => (Kind::Source, vec![]),
+            Op::Scan(..) | Op::Reach(_) => (Kind::Source, vec![]),
             Op::Filter(x, _) => (Kind::AttributeFilter(0), vec![x.describe(b)]),
             Op::Range(x, _, _, _, all) => (
                 Kind::Range(*all, self.facts.known_empty()),
@@ -345,13 +347,14 @@ impl<T: Clone + Ord> Expression for Flow<'_, T> {
     }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
         use super::super::collect;
-        let action = if matches!(self.op, Op::Scan(..)) {
+        let action = if matches!(self.op, Op::Scan(..) | Op::Reach(_)) {
             None
         } else {
             run.action()
         };
         match &self.op {
             Op::Scan(_, xs) => xs.iter().cloned().for_each(emit),
+            Op::Reach(q) => q.execute().into_iter().map(|x| vec![x]).for_each(emit),
             Op::Filter(x, p) => collect(x.as_ref(), run)
                 .into_iter()
                 .filter(|r| p.read(r))

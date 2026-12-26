@@ -6,6 +6,7 @@ use std::{collections::BTreeSet, rc::Rc};
 mod flow;
 pub use flow::analysis;
 pub use flow::domain;
+pub use flow::fixed;
 mod functional;
 pub use flow::{Flow, Inferred};
 pub use functional::{Catalog, CheckedRows, Columns, Constraint, FunctionalDependency};

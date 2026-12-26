@@ -769,3 +769,164 @@ fn repeated_equality_reaches_fixed_point() {
         assert_eq!(check(&q.plan()), 2);
     }
 }
+
+#[test]
+fn inductive_solver() {
+    use persist_collections::logical::typed::attributes::{domain::*, fixed::*};
+    let point = |n: i32| {
+        let mut p = Product::top();
+        p.ranges.constrain(0, Interval::closed(0, n));
+        p.reduce()
+    };
+    let policy = Policy {
+        delay: 0,
+        ascending: 4,
+        narrowing: 5,
+    };
+    let unbounded = solve(
+        point(0),
+        |a| match a.facts().ranges.get(0).endpoints() {
+            Some((_, n)) => point(n.saturating_add(1)),
+            None => Product::top().reduce(),
+        },
+        policy,
+    );
+    assert_eq!(unbounded.invariant.facts().ranges.get(0), Interval::any());
+    assert_eq!(unbounded.report.widenings, 1);
+    assert!(!unbounded.report.fallback);
+    // A non-monotone callback suggests [0,1] from top but escapes on recheck.
+    let rejected = solve(
+        point(0),
+        |a| {
+            if a.facts().ranges.get(0) == Interval::any() {
+                point(1)
+            } else {
+                point(2)
+            }
+        },
+        policy,
+    );
+    assert_eq!(rejected.report.narrowings, 0);
+    assert_eq!(rejected.invariant.facts().ranges.get(0), Interval::any());
+    let fallback = solve(
+        point(0),
+        |_| point(1),
+        Policy {
+            ascending: 1,
+            ..policy
+        },
+    );
+    assert!(fallback.report.fallback);
+    assert_eq!(fallback.invariant, Product::top().reduce());
+}
+
+#[test]
+fn recursive_reachability() {
+    use persist_collections::logical::typed::attributes::{Catalog, fixed::Policy};
+    let edges = [vec![0, 1], vec![1, 2], vec![2, 0], vec![0, 1], vec![2, 2]];
+    let c = Catalog::new(vec![(2, &edges)], []).unwrap();
+    let p = Policy {
+        delay: 0,
+        ..Policy::default()
+    };
+    let (flow, report) = c.reachable(0, 0, 1, 0, p).unwrap();
+    assert_eq!(report.widenings, 1);
+    assert_eq!(report.narrowings, 1);
+    assert_eq!(flow.inferred().bounds(0).unwrap(), Some(&(0, 2)));
+    let q = flow.restrict_range(0, 0, 2).unwrap().distinct().plan();
+    assert_eq!(q.execute(), vec![vec![0], vec![1], vec![2]]);
+    assert_eq!(check(&q), 4);
+    let (flow, report) = c
+        .reachable(0, 0, 1, 0, Policy { ascending: 0, ..p })
+        .unwrap();
+    assert!(report.fallback);
+    let q = flow.restrict_range(0, 2, 4).unwrap().plan();
+    assert_eq!(check(&q), 1);
+    assert_eq!(q.execute(), vec![vec![2]]);
+    let empty = Catalog::<i32>::new(vec![(2, &[])], []).unwrap();
+    assert_eq!(
+        empty.reachable(0, 0, 1, 42, p).unwrap().0.plan().execute(),
+        vec![vec![42]]
+    );
+}
+
+#[test]
+fn all_three_vertex_graphs() {
+    use persist_collections::logical::typed::attributes::{Catalog, fixed::Policy};
+    for bits in 0..512 {
+        let edges: Vec<_> = (0..9)
+            .filter(|i| bits & (1 << i) != 0)
+            .map(|i| vec![i / 3, i % 3])
+            .collect();
+        let c = Catalog::new(vec![(2, &edges)], []).unwrap();
+        for seed in 0..3 {
+            let mut vertices = vec![seed];
+            for _ in 0..3 {
+                for edge in &edges {
+                    if vertices.contains(&edge[0]) && !vertices.contains(&edge[1]) {
+                        vertices.push(edge[1])
+                    }
+                }
+            }
+            vertices.sort();
+            let expected: Vec<_> = vertices.into_iter().map(|v| vec![v]).collect();
+            for delay in [0, 3] {
+                let (flow, r) = c
+                    .reachable(
+                        0,
+                        0,
+                        1,
+                        seed,
+                        Policy {
+                            delay,
+                            ..Policy::default()
+                        },
+                    )
+                    .unwrap();
+                assert!(!r.fallback);
+                let &(l, h) = flow.inferred().bounds(0).unwrap().unwrap();
+                assert!(expected.iter().all(|v| (l..=h).contains(&v[0])));
+                let q = flow.restrict_range(0, l, h).unwrap().plan();
+                assert_eq!(q.execute(), expected);
+                Auto.saturate_typed(&q, 3, Limits::default())
+                    .unwrap()
+                    .visit(|e| assert_eq!(e.execute(), expected));
+            }
+        }
+    }
+}
+
+#[test]
+fn feedback_through_cyclic_inclusions() {
+    use persist_collections::logical::typed::attributes::{domain::*, fixed::*};
+    let bounds = |hi| {
+        let mut p = Product::top();
+        p.inclusions.0.insert(Inclusion(vec![(0, 1)]));
+        p.inclusions.0.insert(Inclusion(vec![(1, 0)]));
+        if let Some(h) = hi {
+            p.ranges.constrain(0, Interval::closed(0u32, h));
+        }
+        p.reduce()
+    };
+    let solution = solve(
+        bounds(Some(0)),
+        |a| {
+            let upper = a
+                .facts()
+                .ranges
+                .get(1)
+                .endpoints()
+                .map_or(50, |(_, v)| v.saturating_add(1).min(50));
+            bounds(Some(upper))
+        },
+        Policy::default(),
+    );
+    assert!(!solution.report.fallback);
+    assert!(solution.report.widenings > 0 && solution.report.narrowings > 0);
+    for i in [0, 1] {
+        assert_eq!(
+            solution.invariant.facts().ranges.get(i),
+            Interval::closed(0, 50)
+        );
+    }
+}

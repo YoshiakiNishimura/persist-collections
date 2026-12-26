@@ -1116,3 +1116,19 @@ The proof assumes valid input facts and matching attribute IDs. It does
 not extract Rust's fixed-point loops or establish completeness of the
 rule set. Tests check lattice identities, reduction idempotence and
 order-independent propagation across repeated equijoin positions.
+
+### Recursive evaluation and fixed points
+
+[FixedPoint.lean](lean/FixedPoint.lean) defines structurally terminating
+ascending and narrowing phases. checked proves the post-fixpoint test for
+all budgets, including fallback. invariant covers every finite unfolding
+given sound coverage and transfer. widenSound and narrowSound use reduced
+product traces. vertexWidenStable proves stabilization of single-vertex
+widening after an escaping successor, independently of the iteration budget.
+The concrete finite-set saturation decreases the count of unseen vertices;
+exactSet proves membership iff reachable. resultSound connects this set
+to the interval solver. optimizedReach and disjointReach build typed
+alternatives for ordered distinct and range elimination. Rust uses a stack
+and BTreeSet; the semantic model does not extract these containers, callback
+termination or machine instructions. Tests enumerate all three-vertex
+directed graphs under two widening schedules.

@@ -1088,6 +1088,34 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 固定点計算と再帰的な到達可能性検索
+
+`Catalog::reachable(集合番号, 始点列, 終点列, 開始値, 設定)` は有限の辺集合で反射推移閉包を
+計算します。訪問済みの頂点を記録して循環を処理し、開始値を含めて各頂点を昇順に1回ずつ返します。
+計画時には辺を走査し、1頂点が取り得る値域を推論します。結果全体に移すのは値域のみです。
+推論の反復回数は実際の探索を制限しません。
+
+`fixed::solve` は同じスキーマ上の縮約済み初期状態と、純粋・全域・健全な抽象変換を受け取ります。
+最初は合流を繰り返し、既定では2回後から拡大する区間を未知に広げます（Widening）。
+初期状態と次の変換結果を含むことを確認し、両者の合流との交差で精度を戻す際にも
+この2条件を再検査します（Narrowing）。最小固定点より広い結果になることがあります。
+既定の上限は上昇64回、精度回復4回です。上限までに確認できない場合や拡大が安全でない場合は
+`fallback` を立てて未知の状態を返します。独自の変換結果を実行計画に注入することはできません。
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::attributes::{Catalog, fixed::Policy}};
+let edges = [vec![1, 2], vec![2, 3], vec![3, 1], vec![2, 2]];
+let c = Catalog::new(vec![(2, &edges)], []).unwrap();
+let (flow, report) = c.reachable(0, 0, 1, 1,
+    Policy { delay: 0, ..Policy::default() }).unwrap();
+assert!(!report.fallback);
+assert_eq!(flow.inferred().bounds(0).unwrap(), Some(&(1, 3)));
+let q = flow.restrict_range(0, 1, 3).unwrap().distinct().plan();
+let g = Auto.saturate_typed(&q, 3, Limits::default()).unwrap();
+g.visit(|p| assert_eq!(p.execute(), vec![vec![1], vec![2], vec![3]]));
+```
+
 #### 6領域の縮約直積
 
 同じ論理スキーマ上で `attributes::domain::Lattice` の `meet`、`join`、`refines` を使えます。
@@ -1129,7 +1157,7 @@ Flowと同じ変換関数を、行データやコールバックを評価せず�
 `meet` は共通部分、`join` は和集合です。EMPTYは0行の結果、BOTTOMは実現可能な
 結果がない状態です。キー・従属性・出典・値域と組み合わせ、キーが定数なら最大1行、
 最大1行なら任意の射影が一意と推論します。全体の精度順序はLeanで意味論的に定義し、
-Rustでは各領域と直積の束演算を公開しています。有限の計画を入力から出力へ解析します。
+Rustでは各領域と直積の束演算を公開しています。同じスキーマ内の反復には `fixed::solve` を使います。
 
 ```rust
 use persist_collections::logical::typed::attributes::{
