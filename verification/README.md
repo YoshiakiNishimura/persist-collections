@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Function laws | [FunctionLaws.lean](lean/FunctionLaws.lean) proves finite map certification, property propagation, elimination and reduction schedules. |
 | Typed algebra | [TypedPlan.lean](lean/TypedPlan.lean) proves type-indexed ordered consumer fusion and costed binary join equivalence. |
 | Logical plans | [LogicalPlan.lean](lean/LogicalPlan.lean) proves recursive filter pushdown, projection fusion and ordered equivalence under cost-based binary execution. |
 | Join graphs | [JoinGraph.lean](lean/JoinGraph.lean) proves occurrence-level equivalence across legal binary trees and leaf permutations. |
@@ -875,3 +876,9 @@ The model represents validated rows as column functions and projections as sourc
 `Plan A` indexes a query by the type of one output occurrence. A map can change that type, a join produces a pair, grouping produces a key and a stable list, and a left fold can return an unrelated accumulator type. `Key` carries decidable equality or a linear order with an optional hash and arbitrary scores. `physical_correct` uses the extracted cost selector and the live sortedness condition for ordered keys.
 
 `fusion` quantifies over every consumer and initial value. Combining restrictions and mappings with their consumer preserves the left fold without requiring an associative operation. `optimized_eq` instantiates that theorem with list materialization. The denotation assumes pure total functions and immutable input sequences. Rust trait dispatch, allocation, cloning, callback effects and concrete container implementations are outside the theorem. Rust tests include an integer-frontend differential check, non-Clone records and compile-fail examples for invalid key types.
+
+### Law-directed optimization
+
+`checked` derives map laws from exhaustive finite image sizes and sorted table values. `compose` combines evidence. Given sound source properties, `start` uses the typed plan theorem, and each `Certified` constructor retains both sound facts and equality of ordered lists. Stable distinct keeps the first occurrence. `coverage_correct` requires full image coverage. `plan_reduce_correct` permits ordered block reduction for monoids and alternating lanes only with commutativity. The String and UInt64 instances discharge the concrete reduction laws.
+
+These are semantic proofs. The correspondence between Rust sources and the assumed input facts, table construction, type dispatch, and library containers is tested separately. A false property flag carries no negative evidence.

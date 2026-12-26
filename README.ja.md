@@ -698,6 +698,34 @@ assert_eq!(report.joins.len(), 1);
 
 副作用がなく、同じ入力で常に同じ値を返す関数と、比較・ハッシュが整合するキーを使ってください。最適化時は restrict・map・左畳み込みを連続処理するため、関数の呼び出し順が変わり得ます。結合とグループ化では中間結果を保持します。型付きAPIは指定した結合木を保ち、任意のクロージャを解析する条件移動や結合木の組み替えは行いません。[型付きのLean証明](verification/lean/TypedPlan.lean)は順序を保つ処理の合成とコストに基づく二項結合を扱います。
 
+#### 関数の性質と集合の性質
+
+```rust
+use persist_collections::{Auto, logical::typed::laws::{Checked, Rewrite, domain}};
+
+type Threshold = Checked<u8, bool, false, true, true>;
+let threshold = Threshold::verify(|x| x >= 128).unwrap();
+let q = domain::<u8>().map_with(threshold).sort().distinct();
+let (values, trace) = Auto.optimize(&q).execute_with_trace();
+assert_eq!(values, [false, true]);
+assert_eq!(values, q.execute());
+assert_eq!(trace.rewrites, [Rewrite::SkipSort]);
+let coverage = q.covers_domain();
+assert_eq!(Auto.optimize(&coverage).execute(), [true]);
+```
+
+性質が分かる写像には `map_with` を使います。`Checked<A, B, I, S, M>` の末尾3つは順に単射・全射・単調非減少の検査を要求します。false は未確認を意味します。入出力が bool または u8 の場合、`verify` は各入力の出力を一度だけ取得し、要求した性質を満たさなければエラーを返します。両実行方式とも固定した対応表を使います。例のしきい値関数は単調で全射です。整列は省けますが、重複する真偽値を取り除く処理は必要です。
+
+| 根拠 | 最適化 |
+|---|---|
+| 入力が一意で写像が単射 | 初出順の重複除去を省略 |
+| 入力が昇順で写像が単調非減少 | 安定整列を省略 |
+| 入力が定義域全体を含み写像が全射 | covers_domain の走査を省略 |
+| 結合則と両側単位元 | 連続する2区間を元の順に集約（Concat） |
+| さらに交換則 | 偶数・奇数位置を別々に集約（u64 の WrappingSum） |
+
+`addresses` は OrderedAddresses のアドレスを、`ordered_set` は BTreeSet のスナップショットを、`domain` は有限型の全値を使います。`Then(f, g)` は両方が保証する性質を引き継ぎます。Identity は3性質をすべて保ち、Widen は u32 を u64 に変換します。restrict 後は全域を含む保証を外し、通常の map 後は3つとも未確認に戻します。法則を備えた演算には `reduce_with` を使います。通常の fold は左から順に実行します。処理の分割による高速化は入力に依存します。
+
 ### 論理クエリ計画
 
 ```rust

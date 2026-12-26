@@ -872,6 +872,34 @@ The output type of each expression determines the next operator's input. `rows` 
 
 Select the strongest applicable join interface explicitly. The compiler checks the bounds and Auto chooses among eligible physical paths. Joined items must be cloneable because one occurrence can participate in several pairs. Borrowed rows work even for non-Clone records. Use pure, deterministic, total callbacks and consistent key comparisons. The optimizer streams restriction, map and left fold into their consumers, which can interleave callbacks. It buffers joins and groups and preserves the written typed join tree. Opaque closures are not inspected for column pushdown or graph reordering. The [typed Lean proof](verification/lean/TypedPlan.lean) covers ordered fusion and costed binary joins.
 
+#### Function laws and collection properties
+
+```rust
+use persist_collections::{Auto, logical::typed::laws::{Checked, Rewrite, domain}};
+
+type Threshold = Checked<u8, bool, false, true, true>;
+let threshold = Threshold::verify(|x| x >= 128).unwrap();
+let q = domain::<u8>().map_with(threshold).sort().distinct();
+let (values, trace) = Auto.optimize(&q).execute_with_trace();
+assert_eq!(values, [false, true]);
+assert_eq!(values, q.execute());
+assert_eq!(trace.rewrites, [Rewrite::SkipSort]);
+let coverage = q.covers_domain();
+assert_eq!(Auto.optimize(&coverage).execute(), [true]);
+```
+
+Use `map_with` for a sealed mapping. `Checked<A, B, I, S, M>` requests injectivity, surjectivity and nondecreasing order, in that order. False leaves a property unknown. For bool and u8 domains and codomains, `verify` freezes one result per input and rejects any failed request. The table is the function used by both interpreters. In the example the threshold is monotone and onto. Sorting can be skipped, while distinct must still remove repeated booleans.
+
+| Evidence | Rewrite |
+|---|---|
+| Unique input and injective map | Skip stable first-occurrence distinct |
+| Ascending input and nondecreasing map | Skip stable ascending sort |
+| Complete domain and surjective map | Answer covers_domain without enumeration |
+| Associativity and two-sided identity | Combine two contiguous blocks in order (Concat) |
+| Also commutative | Combine alternating lanes (WrappingSum on u64) |
+
+`addresses` uses OrderedAddresses, `ordered_set` snapshots a BTreeSet, and `domain` enumerates the entire finite type. `Then(f, g)` composes evidence conservatively. Identity preserves all three properties and Widen maps u32 into u64. Restriction drops coverage. An ordinary map forgets all three. Use `reduce_with` for the sealed monoids. Ordinary fold stays left-to-right. These schedules preserve results without guaranteeing faster execution.
+
 ### Logical query plans
 
 ```rust

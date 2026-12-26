@@ -2,6 +2,7 @@
 //! collections. Use deterministic, total callbacks with no observable effects:
 //! optimized pipelines interleave operators instead of buffering each stage.
 //! Keys must obey the ordinary equality, ordering and hashing laws.
+pub mod laws;
 use super::Optimizable;
 use crate::{Collection, JoinCosts, JoinStrategy, JoinTable, OrderedAddresses};
 use std::{hash::Hash, ops::RangeBounds};
@@ -11,6 +12,7 @@ use std::{hash::Hash, ops::RangeBounds};
 pub struct Report {
     pub joins: Vec<(JoinStrategy, Option<JoinCosts>)>,
     pub fused_stages: usize,
+    pub rewrites: Vec<laws::Rewrite>,
 }
 
 #[doc(hidden)]
@@ -22,6 +24,9 @@ pub struct Execution {
 /// Each node has a concrete output type. Operators are statically dispatched.
 pub trait Expression {
     type Item;
+    fn properties(&self) -> laws::Properties {
+        laws::Properties::default()
+    }
     #[doc(hidden)]
     fn visit(&self, run: &mut Execution, emit: impl FnMut(Self::Item));
 }
@@ -94,9 +99,12 @@ pub fn rows<T>(xs: &[T]) -> Plan<impl Expression<Item = &T>> {
     Plan(Source(move || xs.iter()))
 }
 
-struct Transform<E, F>(E, F);
+struct Transform<E, F>(E, F, laws::Properties);
 impl<E: Expression, T, F: Fn(E::Item) -> Option<T>> Expression for Transform<E, F> {
     type Item = T;
+    fn properties(&self) -> laws::Properties {
+        self.2
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(T)) {
         stage(&self.0, run, |x| {
             if let Some(v) = (self.1)(x) {
@@ -150,10 +158,12 @@ impl<E: Expression> Plan<E> {
         )
     }
     pub fn map<T>(self, f: impl Fn(E::Item) -> T) -> Plan<impl Expression<Item = T>> {
-        Plan(Transform(self.0, move |x| Some(f(x))))
+        Plan(Transform(self.0, move |x| Some(f(x)), Default::default()))
     }
     pub fn restrict(self, p: impl Fn(&E::Item) -> bool) -> Plan<impl Expression<Item = E::Item>> {
-        Plan(Transform(self.0, move |x| p(&x).then_some(x)))
+        let mut props = self.0.properties();
+        props.complete = false;
+        Plan(Transform(self.0, move |x| p(&x).then_some(x), props))
     }
     /// Ordered left fold, with exactly one output even on an empty input.
     pub fn fold<A: Clone>(
