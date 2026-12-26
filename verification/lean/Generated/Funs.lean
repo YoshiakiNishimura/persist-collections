@@ -1025,6 +1025,101 @@ def range_visit
     | some link => visit_page RangeReadInst pages link
   else ok (core.result.Result.Ok (), pages)
 
+/-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
+    Source: 'src/mapping.rs', lines 17:4-22:5
+    Visibility: public -/
+def
+  mapping.Mapped.Insts.Persist_collections_proof_kernelFoldingSource.next_item
+  {S : Type _} {F : Type _} {Clause0_Item : Type _} {Clause1_Output : Type _}
+  (foldingSourceInst : folding.Source S Clause0_Item) (ProjectInst :
+  mapping.Project F Clause0_Item Clause1_Output) (self : mapping.Mapped S F) :
+  Result ((Option Clause1_Output) × (mapping.Mapped S F))
+  := do
+  let (o, t) ← foldingSourceInst.next_item self.input
+  match o with
+  | none => ok (none, { self with input := t })
+  | some item =>
+    let t1 ← ProjectInst.project self.function item
+    ok (some t1, { self with input := t })
+
+/-- Trait implementation: [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}]
+    Source: 'src/mapping.rs', lines 14:0-23:1 -/
+@[reducible]
+def mapping.Mapped.Insts.Persist_collections_proof_kernelFoldingSource {S :
+  Type _} {F : Type _} {Clause0_Item : Type _} {Clause1_Output : Type _}
+  (foldingSourceInst : folding.Source S Clause0_Item) (ProjectInst :
+  mapping.Project F Clause0_Item Clause1_Output) : folding.Source
+  (mapping.Mapped S F) Clause1_Output := {
+  next_item :=
+    mapping.Mapped.Insts.Persist_collections_proof_kernelFoldingSource.next_item
+    foldingSourceInst ProjectInst
+}
+
+/-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause0_Item> for persist_collections_proof_kernel::mapping::Restricted<S, P>}::next_item]: loop body 0:
+    Source: 'src/mapping.rs', lines 38:8-44:5
+    Visibility: public -/
+@[rust_loop_body]
+def
+  mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource.next_item_loop.body
+  {S : Type _} {P : Type _} {Clause0_Item : Type _} (foldingSourceInst :
+  folding.Source S Clause0_Item) (TestInst : mapping.Test P Clause0_Item)
+  (self : mapping.Restricted S P) :
+  Result (ControlFlow (mapping.Restricted S P) ((Option Clause0_Item) × S ×
+    P))
+  := do
+  let (o, t) ← foldingSourceInst.next_item self.input
+  match o with
+  | none => ok (done (none, t, self.predicate))
+  | some item =>
+    let (b, t1) ← TestInst.accepts self.predicate item
+    if b
+    then ok (done (o, t, t1))
+    else ok (cont { input := t, predicate := t1 })
+
+/-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause0_Item> for persist_collections_proof_kernel::mapping::Restricted<S, P>}::next_item]: loop 0:
+    Source: 'src/mapping.rs', lines 38:8-44:5
+    Visibility: public -/
+@[rust_loop]
+def
+  mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource.next_item_loop
+  {S : Type _} {P : Type _} {Clause0_Item : Type _} (foldingSourceInst :
+  folding.Source S Clause0_Item) (TestInst : mapping.Test P Clause0_Item)
+  (self : mapping.Restricted S P) :
+  Result ((Option Clause0_Item) × S × P)
+  := do
+  loop
+    (fun self1 =>
+      mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource.next_item_loop.body
+      foldingSourceInst TestInst self1)
+    self
+
+/-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause0_Item> for persist_collections_proof_kernel::mapping::Restricted<S, P>}::next_item]:
+    Source: 'src/mapping.rs', lines 37:4-44:5
+    Visibility: public -/
+def
+  mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource.next_item
+  {S : Type _} {P : Type _} {Clause0_Item : Type _} (foldingSourceInst :
+  folding.Source S Clause0_Item) (TestInst : mapping.Test P Clause0_Item)
+  (self : mapping.Restricted S P) :
+  Result ((Option Clause0_Item) × (mapping.Restricted S P))
+  := do
+  let (o, t, t1) ←
+    mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource.next_item_loop
+      foldingSourceInst TestInst self
+  ok (o, { input := t, predicate := t1 })
+
+/-- Trait implementation: [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause0_Item> for persist_collections_proof_kernel::mapping::Restricted<S, P>}]
+    Source: 'src/mapping.rs', lines 34:0-45:1 -/
+@[reducible]
+def mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource {S :
+  Type _} {P : Type _} {Clause0_Item : Type _} (foldingSourceInst :
+  folding.Source S Clause0_Item) (TestInst : mapping.Test P Clause0_Item) :
+  folding.Source (mapping.Restricted S P) Clause0_Item := {
+  next_item :=
+    mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource.next_item
+    foldingSourceInst TestInst
+}
+
 /-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::Persistence}::clone]:
     Source: 'src/planner.rs', lines 3:9-3:14
     Visibility: public -/

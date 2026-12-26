@@ -96,13 +96,13 @@ pub fn group_by<V, K: Ord>(
     values: impl IntoIterator<Item = V>,
     key: impl Fn(&V) -> K,
 ) -> Grouped<K, V> {
-    partition(values.into_iter().map(|v| (key(&v), v)).collect())
+    partition(crate::map(values, |v| (key(&v), v)).collect())
 }
 
 /// Group by identity, retaining only keys and multiplicities. The unit payload
 /// takes no storage, even for keys that cannot be cloned.
 pub fn frequencies<T: Ord>(values: impl IntoIterator<Item = T>) -> Vec<(T, u64)> {
-    partition(values.into_iter().map(|x| (x, ())).collect()).counts
+    partition(crate::map(values, |x| (x, ())).collect()).counts
 }
 
 struct Cursor<'a, T> {

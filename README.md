@@ -836,6 +836,22 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` borrows slices of a single flat buffer. `into_values()` consumes the partition in group order. `frequencies` uses the same operation with identity keys and a zero-sized payload. [Lean proves the partition and multiplicity laws](verification/lean/Grouping.lean).
 
+### Compose restrict, map and fold
+
+`map` transforms each selected occurrence on demand. The two copies of 2 below both contribute to the total. Include the original address in the returned tuple if later steps need it.
+
+```rust
+use persist_collections::{Matching, fold, map, restrict};
+
+let xs = [2_u64, 3, 2, 4];
+let even = restrict(&xs, Matching(|_, x: &u64| x % 2 == 0));
+let squares = map(even, |(_, x)| x * x);
+let total = fold(squares, 0, |acc, x| acc + x);
+assert_eq!(total, 24);
+```
+
+The adapters pass one element at a time without collecting an intermediate vector. The selected search strategy may do its own buffering. [Lean proves](verification/lean/Mapping.lean) that pure projections compose and that the pipeline equals one left fold applying the predicate before the transformation. For checked addition of u64 values, use `sum` in place of the final fold.
+
 ### Left folds and per-class aggregation
 
 `fold` visits each occurrence in iteration order and returns the initial value on empty input. `Grouped::fold_groups` creates a fresh accumulator per key. Within each class it preserves the original order.

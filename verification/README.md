@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Projection and composition | [Mapping.lean](lean/Mapping.lean) proves pull-based restriction, mapping and aggregation, including non-injective maps and fusion. |
 | Left fold | [Folding.lean](lean/Folding.lean) verifies the common loop, four aggregates, grouped folds and retained histogram mass. |
 | Equivalence classes | [Grouping.lean](lean/Grouping.lean) proves the stable partition and its count-only specialization. |
 | Stable sort | [Sorting.lean](lean/Sorting.lean) proves the extracted merge sort preserves multiplicities and tie order, and supplies sorted input for grouping. |
@@ -777,3 +778,31 @@ pure step. `append` permits continuing a fold across contiguous chunks.
 Iterator adapters, closure behavior, group traversal and Rust comparison
 are modeled by their list and function contracts. The Rust type Fn alone
 does not guarantee purity. See [fold tests](../tests/folding.rs).
+
+
+### Projection and composition
+
+[Mapping.lean](lean/Mapping.lean) interprets the extracted [Rust adapters](../proof-kernel/src/mapping.rs)
+using `Yields`, a finite sequence of successful pulls ending at the first
+None. The list is a mathematical observation of the stream.
+
+- `Yields.restrict` checks the actual Matching loop, including skipped
+  elements. `Yields.map` produces one output per input in order.
+  `collisions` counts all preimages of a value, preserving duplicates.
+- `identity` and `compose` give the map laws. `pullback` moves a filter
+  on outputs before a projection f by replacing its predicate q with q ∘ f.
+- `pipeline_spec` and `fused` identify the extracted restrict, map and fold
+  pipeline with filter followed by List.map and List.foldl, or a single
+  conditional fold. `checked_sum` and `count` include overflow behavior.
+- `query` uses Composition.query_correct for a valid state and reachable
+  cache. `recovered` relates post-processing of a successful native read
+  to the same pipeline over the recovered state. `decorate` checks the
+  grouping projection. `retained` connects mapped posting frequencies
+  to the existing checked histogram total.
+
+The Rust wrapper forwards Iterator::next to the kernel source. The model
+assumes faithful iteration, pure total predicates, projections and steps,
+and represents each borrowed address-value pair by its logical entry.
+The Fn and FnMut bounds do not enforce purity. The proof does not verify
+arbitrary closure bodies or physical I/O. [Rust tests](../tests/mapping.rs)
+also exercise early stopping and actual search strategies.

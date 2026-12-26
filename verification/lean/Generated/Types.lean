@@ -223,6 +223,33 @@ structure RangeRead (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
   emit : Self → Self_Rows → Std.Usize → Result ((core.result.Result Unit
     Self_Error) × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::mapping::Project]
+    Source: 'src/mapping.rs', lines 4:0-7:1
+    Visibility: public -/
+structure mapping.Project (Self : Type _) (T : Type _) (Self_Output : Type _)
+  where
+  project : Self → T → Result Self_Output
+
+/-- [persist_collections_proof_kernel::mapping::Mapped]
+    Source: 'src/mapping.rs', lines 9:0-12:1
+    Visibility: public -/
+structure mapping.Mapped (S : Type _) (F : Type _) where
+  input : S
+  function : F
+
+/-- Trait declaration: [persist_collections_proof_kernel::mapping::Test]
+    Source: 'src/mapping.rs', lines 25:0-27:1
+    Visibility: public -/
+structure mapping.Test (Self : Type _) (T : Type _) where
+  accepts : Self → T → Result (Bool × Self)
+
+/-- [persist_collections_proof_kernel::mapping::Restricted]
+    Source: 'src/mapping.rs', lines 29:0-32:1
+    Visibility: public -/
+structure mapping.Restricted (S : Type _) (P : Type _) where
+  input : S
+  predicate : P
+
 /-- [persist_collections_proof_kernel::planner::Persistence]
     Source: 'src/planner.rs', lines 4:0-8:1
     Visibility: public -/

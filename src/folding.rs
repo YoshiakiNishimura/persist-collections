@@ -2,7 +2,7 @@
 use crate::Grouped;
 use persist_collections_proof_kernel::folding as kernel;
 
-struct Input<I>(I);
+pub(crate) struct Input<I>(pub(crate) I);
 impl<I: Iterator> kernel::Source for Input<I> {
     type Item = I::Item;
     fn next_item(&mut self) -> Option<Self::Item> {

@@ -660,6 +660,22 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` は1本の配列から各グループのスライスを返します。`into_values()` はグループ順に並んだ全要素を取り出します。`frequencies` は要素自身をキーにし、サイズ0の値を使う特殊形です。[Leanで分割と重複度の保存を証明しています](verification/lean/Grouping.lean)。
 
+### restrict・map・fold の合成
+
+`map` は次の要素が必要になった時点で変換します。この例では2が2回現れ、どちらも合計に含まれます。後続の処理で元のアドレスを使う場合は、変換結果の組に含めます。
+
+```rust
+use persist_collections::{Matching, fold, map, restrict};
+
+let xs = [2_u64, 3, 2, 4];
+let even = restrict(&xs, Matching(|_, x: &u64| x % 2 == 0));
+let squares = map(even, |(_, x)| x * x);
+let total = fold(squares, 0, |acc, x| acc + x);
+assert_eq!(total, 24);
+```
+
+変換と集計の間に中間配列は作りません。検索戦略自体がバッファを使う場合はあります。[Leanの証明](verification/lean/Mapping.lean)では、純粋な写像を合成できることと、条件判定を先に行う1回の左畳み込みにまとめても結果が一致することを示しています。u64 の加算でオーバーフローを検出するには、最後を `sum(squares)` に変更します。
+
 ### 左畳み込みとグループ別集計
 
 `fold` は入力順に重複も含めて各要素を処理し、空入力では初期値を返します。`Grouped::fold_groups` はキーごとに初期値を作り、各グループ内の入力順を保ちます。

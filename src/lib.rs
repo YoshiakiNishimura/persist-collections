@@ -25,6 +25,7 @@ mod durable_bplus_tree;
 mod folding;
 mod hash_index;
 mod maintenance;
+mod mapping;
 mod operations;
 mod optimizer;
 mod ordered_map;
@@ -68,6 +69,7 @@ pub use durable_bplus_tree::{
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;
 pub use maintenance::{Maintained, Maintenance};
+pub use mapping::map;
 pub use operations::{
     All, AppendPosition, ApplyBatch, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,

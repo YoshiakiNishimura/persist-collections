@@ -67,9 +67,9 @@ where
     P: FnMut(C::Address, &C::Item) -> bool,
 {
     fn select(mut self, collection: &C) -> impl Iterator<Item = (C::Address, &C::Item)> {
-        collection
-            .entries()
-            .filter(move |entry| (self.0)(entry.0.clone(), entry.1))
+        crate::mapping::matching(collection.entries(), move |entry| {
+            (self.0)(entry.0.clone(), entry.1)
+        })
     }
 }
 
