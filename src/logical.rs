@@ -1,4 +1,5 @@
 //! Ordered relational expressions. See [typed] for generic rows and typed operators.
+pub mod relational;
 pub mod typed;
 use crate::{Auto, JoinCosts, JoinGraph, JoinStrategy, JoinTable, JoinTree, fold, group_by, map};
 use std::sync::Arc;

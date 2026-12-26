@@ -1212,6 +1212,39 @@ let answer = plan.expression.execute(&[1, 2, 2, 3, 4],
 assert_eq!(answer, 16);
 ```
 
+#### Relational equality saturation
+
+`Auto.saturate_relational` accepts the validated integer `LogicalPlan` API.
+`JoinCommute` and `JoinAssociate` close each contiguous inner equijoin region
+under child swaps and rotations. Each subset class is scoped to one region.
+The executor restores column order and sorts original position tuples before
+returning rows, preserving duplicate occurrences. `PushDown` moves single-column
+tests through projections and joins. Only group key tests can cross grouping.
+`FuseProject` composes wrapping affine projections. `GroupFold` adds ordered
+keyed accumulation as an alternative to materializing groups. `FuseMapFold`
+can evaluate projected keys and values directly for count and wrapping sum.
+
+Use `expression.joins()` and `expression.operators()` to inspect plans.
+The shared extractor scores complete candidates, using heuristic cardinalities
+and join costs by default. Provide custom estimates with `extract_with`.
+Each join region is limited to 10 inputs and the expression budget is checked
+before enumeration. The API is explicit and separate from generic typed plans.
+
+```rust
+use persist_collections::{Auto, Constraints, Objective, egraph::{all_rules, Limits},
+    logical::{Aggregate, Compare, LogicalPlan}};
+
+let sales = LogicalPlan::source(2, [vec![1, 4], vec![2, 8], vec![1, 5]]).unwrap();
+let tags = LogicalPlan::source(1, [vec![1], vec![1], vec![2]]).unwrap();
+let q = sales.join(tags, 0, 0).unwrap()
+    .restrict(1, Compare::Gt, 4).unwrap()
+    .group_by(0).unwrap().fold(Aggregate::Sum(1)).unwrap();
+let graph = Auto.saturate_relational(&q, &all_rules(), Limits::default()).unwrap();
+let plan = graph.extract(Objective::Cpu, Constraints::default()).unwrap();
+assert_eq!(plan.expression.execute(), [vec![1, 10], vec![2, 8]]);
+assert_eq!(plan.expression.execute(), q.execute());
+```
+
 ### Logical query plans
 
 ```rust

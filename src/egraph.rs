@@ -1,4 +1,4 @@
-//! A interned e-graph specialized to ordered unary pipelines.
+//! Interned e-graphs. See logical::relational for multi-input plans.
 //! Predicate occurrence IDs are positions in the original query. Every
 //! Rows class is canonical by subset, so congruence needs no union-find.
 use crate::{
@@ -9,13 +9,28 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rule {
+    JoinCommute,
+    JoinAssociate,
+    PushDown,
+    GroupFold,
+    FuseProject,
     Exchange,
     FuseRestrict,
     FuseMapFold,
 }
 pub type RuleSet = BTreeSet<Rule>;
 pub fn all_rules() -> RuleSet {
-    [Rule::Exchange, Rule::FuseRestrict, Rule::FuseMapFold].into()
+    [
+        Rule::Exchange,
+        Rule::FuseRestrict,
+        Rule::FuseMapFold,
+        Rule::JoinCommute,
+        Rule::JoinAssociate,
+        Rule::PushDown,
+        Rule::GroupFold,
+        Rule::FuseProject,
+    ]
+    .into()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +66,7 @@ impl Default for Limits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     TooManyTests,
+    TooManyInputs,
     NodeLimit,
     RoundLimit,
     ExpressionLimit,
@@ -240,25 +256,7 @@ impl EGraph {
         limits: Constraints,
         estimate: impl Fn(&Expression) -> CostEstimate,
     ) -> Result<Plan, Error> {
-        let mut best: Option<Plan> = None;
-        let evaluated = self.visit(|expr| {
-            let cost = estimate(expr);
-            if !limits.allows(cost) {
-                return;
-            }
-            let score = objective.score(cost);
-            if best.as_ref().is_none_or(|p| score < p.score) {
-                best = Some(Plan {
-                    expression: expr.clone(),
-                    cost,
-                    score,
-                    evaluated: 0,
-                });
-            }
-        })?;
-        let mut plan = best.ok_or(Error::Infeasible)?;
-        plan.evaluated = evaluated;
-        Ok(plan)
+        extract_plans(objective, limits, estimate, self)
     }
     fn estimate(&self, expr: &Expression, rows: u64) -> CostEstimate {
         let mut n = rows;
@@ -318,9 +316,46 @@ impl Expression {
 }
 
 #[derive(Debug, Clone)]
-pub struct Plan {
-    pub expression: Expression,
+pub struct Plan<E = Expression> {
+    pub expression: E,
     pub cost: CostEstimate,
     pub score: u64,
     pub evaluated: usize,
+}
+
+pub(crate) trait Candidates<E> {
+    fn enumerate(&self, emit: impl FnMut(&E)) -> Result<usize, Error>;
+}
+impl Candidates<Expression> for EGraph {
+    fn enumerate(&self, emit: impl FnMut(&Expression)) -> Result<usize, Error> {
+        self.visit(emit)
+    }
+}
+
+/// Stable whole-expression extraction shared by both e-graph languages.
+pub(crate) fn extract_plans<E: Clone>(
+    objective: Objective,
+    limits: Constraints,
+    estimate: impl Fn(&E) -> CostEstimate,
+    graph: &impl Candidates<E>,
+) -> Result<Plan<E>, Error> {
+    let mut best: Option<Plan<E>> = None;
+    let evaluated = graph.enumerate(|expr| {
+        let cost = estimate(expr);
+        if !limits.allows(cost) {
+            return;
+        }
+        let score = objective.score(cost);
+        if best.as_ref().is_none_or(|p| score < p.score) {
+            best = Some(Plan {
+                expression: expr.clone(),
+                cost,
+                score,
+                evaluated: 0,
+            });
+        }
+    })?;
+    let mut plan = best.ok_or(Error::Infeasible)?;
+    plan.evaluated = evaluated;
+    Ok(plan)
 }

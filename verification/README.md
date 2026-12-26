@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Relational equality saturation | [Relational.lean](lean/Relational.lean) proves ordered join substitution, key-only pushdown, grouped accumulation and extraction. |
 | Equality saturation | [EGraph.lean](lean/EGraph.lean) proves class semantics, interchangeability and minimum feasible extraction. |
 | Local rewrites | [Rewrite.lean](lean/Rewrite.lean) proves restriction fusion, reordering and map/fold fusion, including optimizer decisions. |
 | Optimizer composition | [Optimization.lean](lean/Optimization.lean) connects the kernel pipeline to stable frontier selection and incumbent membership. |
@@ -1008,3 +1009,18 @@ Predicates, projection and reducer are total and pure. The proof does not
 establish extraction of Rust graph construction, completeness of enumeration,
 or accuracy of cost estimates. [Rust tests](../tests/egraph.rs) check all
 eight rule subsets on three filters, barriers, custom costs and limits.
+
+### Relational equality saturation
+
+[Relational.lean](lean/Relational.lean) proves legal tree swaps and rotations
+preserve the slot mask. The JoinGraph result then gives identical ordered
+occurrence tuples under a common edge relation and decoder. `pointwise` and
+`group_fold` relate a functional keyed accumulator to stable classes over
+a common ascending key enumeration. Missing keys remain distinct from zero.
+`projected` and `key_push` handle projection and group-key restriction.
+`Same` closes these equations and LogicalPlan rules under parent substitution
+and transitivity. `interchangeable` proves pairwise equality and `extracted`
+uses the shared minimum theorem conditional on candidate derivations.
+The model assumes the graph encoding and decoder, key enumeration and valid
+columns. It does not extract Rust graph generation, prove exhaustive enumeration
+or certify cost estimates. See [relational tests](../tests/relational.rs).

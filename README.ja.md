@@ -1018,6 +1018,36 @@ let answer = plan.expression.execute(&[1, 2, 2, 3, 4],
 assert_eq!(answer, 16);
 ```
 
+#### 関係代数の等式飽和
+
+`Auto.saturate_relational` は整数行の `LogicalPlan` を受け取ります。
+`JoinCommute` と `JoinAssociate` で、連続する内部等値結合ごとに左右の交換と木の回転を繰り返します。
+その領域内で入力集合が同じ部分木を共有します。元の列配置と行位置の順序を復元するため、
+同じ値を持つ行も出現回数どおりに残ります。`PushDown` は単一列の条件を射影や結合の手前に移します。
+グループ化を越えられる条件はキーに対するものだけです。`FuseProject` はアフィン射影を合成します。
+`GroupFold` はグループを作ってから集計する方法に加えて、キー別の直接集計を候補にします。
+`FuseMapFold` は件数とラップ加算の集計に必要な列を直接評価できます。
+
+`expression.joins()` と `expression.operators()` で計画を確認できます。
+共通の抽出器は既定で推定件数と結合コストを使い、完成した式全体を比較します。
+`extract_with` で推定方法を差し替えられます。1結合領域は最大10入力で、
+式数の上限は列挙前に確認します。汎用の型付き計画とは別に明示的に呼び出します。
+
+```rust
+use persist_collections::{Auto, Constraints, Objective, egraph::{all_rules, Limits},
+    logical::{Aggregate, Compare, LogicalPlan}};
+
+let sales = LogicalPlan::source(2, [vec![1, 4], vec![2, 8], vec![1, 5]]).unwrap();
+let tags = LogicalPlan::source(1, [vec![1], vec![1], vec![2]]).unwrap();
+let q = sales.join(tags, 0, 0).unwrap()
+    .restrict(1, Compare::Gt, 4).unwrap()
+    .group_by(0).unwrap().fold(Aggregate::Sum(1)).unwrap();
+let graph = Auto.saturate_relational(&q, &all_rules(), Limits::default()).unwrap();
+let plan = graph.extract(Objective::Cpu, Constraints::default()).unwrap();
+assert_eq!(plan.expression.execute(), [vec![1, 10], vec![2, 8]]);
+assert_eq!(plan.expression.execute(), q.execute());
+```
+
 ### 論理クエリ計画
 
 ```rust
