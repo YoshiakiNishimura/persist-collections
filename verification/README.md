@@ -942,3 +942,15 @@ joins with the current order witness. Each request supplies its logical snapshot
 The theorem abstracts observation and prediction as arbitrary eligible choices.
 It does not verify Rust cost arithmetic, physical migration, allocation failures
 or the continuity of external snapshots. See `tests/adaptive.rs`.
+
+### Cost objectives
+
+In [Adaptive.lean](lean/Adaptive.lean), `least` proves minimum score over a
+nonempty candidate list. `rescore` folds only over eligible paths and retains
+the incumbent on equal scores when offered. `objectives_equal` compares two
+arbitrary sequences of scoring functions, starting from possibly different
+controllers, on the same logical requests. Each step may reset a pending
+vote. Scores may already include saturation or stale estimates. Correctness
+uses the domain contracts above, independent of the accuracy of resource
+predictions. The theorem does not verify Rust arithmetic, memory accounting
+or actual response times. See `tests/objective.rs` for implementation checks.

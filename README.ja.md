@@ -882,6 +882,34 @@ for _ in 0..4 {
 # Ok::<(), std::io::Error>(())
 ```
 
+#### 最適化の目的を選ぶ
+
+集計・検索・索引・Join の各適応型APIで `set_objective` を呼びます。
+目的を変更すると保留中の候補と過去のスコアを破棄し、現方式と観測回数は維持します。
+索引では内部の検索にも同じ目的を適用します。既定は CPU の推定作業量です。
+
+メモリは1枠8バイトで追加の作業領域を概算します。共通の入力、結果、移行時の一時コピーは除きます。
+レイテンシーは集計では観測した操作種別の最大コストと移行費用の按分、索引では維持と同期、
+検索では処理量とアクセスの追加負担、Joinでは初回照合までの負担を見積もります。実測時間ではありません。
+
+`DiskIo` は読み書きの合計バイト数です。組み込みの4領域はメモリ上で動くため全候補がゼロとなり、
+現方式が有効なら維持します。ストレージを使う場合は `StrategyCostModel::evaluate` などの
+見積もりに遅延の推定値を加え、利用可能な候補の `CostEstimate` を `Controller::step_costs` に渡せます。
+`Weighted` は同期回数にも独立した重みを指定できます。各単位を共通尺度に換算する整数を指定し、
+計算が上限を超える場合は最大値に固定します。
+
+```rust
+use persist_collections::{Auto, Objective, Weights, MappedSum, logical::typed::laws::Scale};
+let mut v = Auto.adaptive_aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    8.try_into().unwrap());
+v.set_objective(Objective::Memory);
+for _ in 0..16 { assert_eq!(v.total(), 256); }
+v.set_objective(Objective::Weighted(Weights {
+    cpu: 1, latency: 8, memory: 2, ..Default::default()
+}));
+for _ in 0..16 { assert_eq!(v.total(), 256); }
+```
+
 ### 論理クエリ計画
 
 ```rust

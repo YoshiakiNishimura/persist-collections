@@ -97,4 +97,74 @@ def join {K L R : Type} [LinearOrder K] (l : L → K) (r : R → K)
   reference := Joining.pairs xs ys (fun x y => decide (l x = r y))
   correct := fun _ chosen => equivalent l r xs ys _ hash chosen (fun _ => rfl) order
 
+
+/-- Scores may be saturated, smoothed, or completely stale. Only the
+    independently validated candidate list constrains the decision. -/
+structure Estimate where
+  cpu : Nat
+  memory : Nat
+  disk : Nat
+  latency : Nat
+  sync : Nat
+
+abbrev Objective := Estimate → Nat
+
+def weighted (w x : Estimate) : Nat :=
+  w.cpu*x.cpu + w.memory*x.memory + w.disk*x.disk + w.latency*x.latency + w.sync*x.sync
+
+structure Decision (P Y : Type) where
+  request : Request P Y
+  alternatives : List {p // request.valid p}
+  estimate : P → Estimate
+  reset : Bool
+
+noncomputable def prefer (score : P → Nat) (old a b : P) : P :=
+  if score b < score a ∨ (score b = score a ∧ b = old) then b else a
+
+theorem least (score : P → Nat) (old a : P) (xs : List P) :
+    ∀ x ∈ a::xs, score (xs.foldl (prefer score old) a) ≤ score x := by
+  induction xs generalizing a with
+  | nil => simp
+  | cons b bs ih =>
+    intro x hx
+    simp only [List.foldl_cons]
+    have h := ih (prefer score old a b)
+    have hb := h _ (List.mem_cons_self)
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | rfl | hx
+    · apply Nat.le_trans hb
+      unfold prefer
+      split <;> omega
+    · apply Nat.le_trans hb
+      unfold prefer
+      split <;> omega
+    · exact h x (List.mem_cons_of_mem _ hx)
+
+noncomputable def rescore (c : Control P) (d : Decision P Y) (model : Objective) : Request P Y :=
+  let base : {p // d.request.valid p} := ⟨d.request.best,d.request.eligible⟩
+  let old := if h : d.request.valid c.active then (⟨c.active,h⟩ : {p // d.request.valid p}) else base
+  let winner := d.alternatives.foldl (prefer (fun p => model (d.estimate p.val)) old) base
+  { d.request with best := winner.val, eligible := winner.property }
+
+noncomputable def optimize (model : Nat → Objective) (c : Control P) :
+    List (Decision P Y) → List Y
+  | [] => []
+  | d::ds =>
+    let q := rescore c d (model 0)
+    let next := step (if d.reset then {c with pending := none} else c) q
+    q.execute next.active :: optimize (fun i => model (i+1)) next ds
+
+theorem optimize_eq (model : Nat → Objective) (c : Control P) (ds : List (Decision P Y)) :
+    optimize model c ds = ds.map (fun d => d.request.reference) := by
+  induction ds generalizing c model with
+  | nil => rfl
+  | cons d ds ih =>
+    simp only [optimize,List.map,ih]
+    exact congrArg (fun y => y :: ds.map (fun e => e.request.reference))
+      ((rescore c d (model 0)).correct _ (safe _ _))
+
+theorem objectives_equal (m n : Nat → Objective) (a b : Control P) (ds : List (Decision P Y)) :
+    optimize m a ds = optimize n b ds := by
+  rw [optimize_eq, optimize_eq]
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive

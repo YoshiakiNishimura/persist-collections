@@ -144,6 +144,7 @@ fn estimate(
     delta: bool,
     w: AggregateWorkload,
     current: Option<AggregateStrategy>,
+    objective: crate::Objective,
 ) -> AggregatePlan {
     use AggregateStrategy::*;
     let work = |work_units| CostVector {
@@ -160,12 +161,12 @@ fn estimate(
         Some(_) => count.saturating_add(build),
         None => build,
     };
-    let full = work(
+    let mut full = work(
         setup(Full, 0)
             .saturating_add(edits)
             .saturating_add(w.reads.saturating_mul(count.max(1))),
     );
-    let delta = delta.then(|| {
+    let mut delta = delta.then(|| {
         work(
             setup(Delta, count)
                 .saturating_add(edits)
@@ -173,17 +174,45 @@ fn estimate(
                 .saturating_add(w.reads),
         )
     });
-    let tree = work(
+    let mut tree = work(
         setup(Tree, count.saturating_mul(2))
             .saturating_add(w.updates.saturating_mul(1 + seek_cost(count)))
             .saturating_add(w.reads),
     );
-    let strategy = [(Full, Some(full)), (Delta, delta), (Tree, Some(tree))]
-        .into_iter()
-        .filter_map(|(s, c)| c.map(|cost| (s, cost.work_units)))
-        .min_by_key(|p| (p.1, current != Some(p.0)))
-        .unwrap()
-        .0;
+    let events = w.reads.saturating_add(w.updates).max(1);
+    let score = |path, c: &mut CostVector, slots: u64, read: u64, update: u64, build: u64| {
+        c.peak_memory_bytes = slots.saturating_mul(8);
+        let critical =
+            if w.reads > 0 { read } else { 0 }.max(if w.updates > 0 { update } else { 0 });
+        let latency_units = critical.saturating_add(setup(path, build).div_ceil(events));
+        (
+            path,
+            objective.score(crate::CostEstimate {
+                resources: *c,
+                latency_units,
+            }),
+        )
+    };
+    let shift = if shifts > 0 { count / 2 } else { 0 }.saturating_add(1);
+    let strategy = [
+        Some(score(Full, &mut full, 0, count.max(1), shift, 0)),
+        delta
+            .as_mut()
+            .map(|c| score(Delta, c, 1, 1, shift.saturating_add(2), count)),
+        Some(score(
+            Tree,
+            &mut tree,
+            count.saturating_mul(4),
+            1,
+            1 + seek_cost(count),
+            count.saturating_mul(2),
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by_key(|p| (p.1, current != Some(p.0)))
+    .unwrap()
+    .0;
     AggregatePlan {
         entries: n,
         workload: w,
@@ -221,6 +250,7 @@ impl Auto {
             op.delta_allowed(),
             w,
             None,
+            crate::Objective::Cpu,
         )
     }
     pub fn aggregate<C: AggregateInput<Item: Clone>, O: AggregateSpec<C::Item>>(
@@ -326,7 +356,14 @@ impl<T: Clone, O: AggregateSpec<T>> AggregateView<T, O> {
     /// Reconsider a changed workload at the current cardinality. Rebuild
     /// only on a strategy change, before replacing the old representation.
     pub fn replan(&mut self, w: AggregateWorkload) {
-        let next = estimate(self.len(), self.fixed, self.op.delta_allowed(), w, None);
+        let next = estimate(
+            self.len(),
+            self.fixed,
+            self.op.delta_allowed(),
+            w,
+            None,
+            crate::Objective::Cpu,
+        );
         self.install(next);
     }
     fn install(&mut self, next: AggregatePlan) {
@@ -367,6 +404,12 @@ impl Auto {
 }
 
 impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
+    pub fn set_objective(&mut self, o: crate::Objective) {
+        self.control.set_objective(o);
+    }
+    pub fn objective(&self) -> crate::Objective {
+        self.control.objective()
+    }
     /// Last completed window's scores (including migration) and active strategy.
     /// Before the first window this is the initial plan.
     pub fn plan(&self) -> &AggregatePlan {
@@ -412,6 +455,7 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
         Ok(())
     }
     fn review(&mut self, edit: Option<bool>) {
+        let objective = self.control.objective();
         let view = &mut self.view;
         let args = (view.len(), view.fixed, view.op.delta_allowed());
         self.control
@@ -419,7 +463,7 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
                 || self.window.observe(edit),
                 std::convert::identity,
                 |w, old| {
-                    let plan = estimate(args.0, args.1, args.2, w, Some(old));
+                    let plan = estimate(args.0, args.1, args.2, w, Some(old), objective);
                     crate::adaptive::Choice {
                         best: plan.strategy,
                         incumbent_valid: true,

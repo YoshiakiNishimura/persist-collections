@@ -1,8 +1,8 @@
 //! Shared adaptive control. Each phase is a separately replaceable Rust
 //! function. Plans and observations stay typed; no dynamic dispatch.
 use crate::{
-    AccessPath, AggregateWorkload, Auto, IdRecord, IdRecords, JoinCosts, JoinStrategy, Maintained,
-    Maintenance, QueryStats, RecordPredicate,
+    AccessPath, AggregateWorkload, Auto, CostEstimate, IdRecord, IdRecords, JoinCosts,
+    JoinStrategy, Maintained, Maintenance, Objective, QueryStats, RecordPredicate,
 };
 use std::{io, num::NonZeroU64};
 
@@ -19,6 +19,7 @@ pub struct Controller<P> {
     active: P,
     pending: Option<P>,
     switches: u64,
+    objective: Objective,
 }
 impl<P: Copy + Eq> Controller<P> {
     pub fn new(active: P) -> Self {
@@ -26,7 +27,49 @@ impl<P: Copy + Eq> Controller<P> {
             active,
             pending: None,
             switches: 0,
+            objective: Objective::Cpu,
         }
+    }
+    pub fn objective(&self) -> Objective {
+        self.objective
+    }
+    pub fn set_objective(&mut self, objective: Objective) {
+        if self.objective != objective {
+            self.pending = None;
+            self.objective = objective;
+        }
+    }
+    /// Supply eligible resource estimates including any migration costs.
+    /// The fallback must always be eligible. The installer also runs on retention.
+    pub fn step_costs<E>(
+        &mut self,
+        fallback: (P, CostEstimate),
+        alternatives: impl IntoIterator<Item = (P, CostEstimate)>,
+        migrate: impl FnOnce(P) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let objective = self.objective;
+        self.step(
+            || Some(alternatives),
+            std::convert::identity,
+            |others, old| {
+                let mut valid = false;
+                let best = std::iter::once(fallback)
+                    .chain(others)
+                    .map(|(p, c)| {
+                        valid |= p == old;
+                        (p, objective.score(c))
+                    })
+                    .min_by_key(|(p, c)| (*c, *p != old))
+                    .unwrap()
+                    .0;
+                Choice {
+                    best,
+                    incumbent_valid: valid,
+                    payload: (),
+                }
+            },
+            |p, ()| migrate(p),
+        )
     }
     pub fn active(&self) -> P {
         self.active
@@ -118,7 +161,14 @@ impl<P: Copy + Eq, const N: usize> Paths<P, N> {
             previous: [None; N],
         }
     }
-    fn decide(&mut self, now: [(P, Option<u64>); N]) -> P {
+    fn set_objective(&mut self, objective: Objective) {
+        if objective != self.control.objective() {
+            self.previous = [None; N];
+        }
+        self.control.set_objective(objective);
+    }
+    fn decide(&mut self, estimates: [(P, Option<CostEstimate>); N]) -> P {
+        let now = estimates.map(|(p, c)| (p, c.map(|v| self.control.objective().score(v))));
         let previous = &mut self.previous;
         self.control
             .step(
@@ -160,6 +210,9 @@ impl Auto {
     }
 }
 impl AdaptiveSearch {
+    pub fn set_objective(&mut self, o: Objective) {
+        self.0.set_objective(o);
+    }
     pub fn controller(&self) -> &Controller<AccessPath> {
         &self.0.control
     }
@@ -170,10 +223,27 @@ impl AdaptiveSearch {
     ) -> AccessPath {
         use AccessPath::*;
         let q = Auto.explain(c, p);
+        let seek = persist_collections_proof_kernel::planner::seek_cost(q.entries);
+        let buffer = if C::BUFFERS_RANGE {
+            q.estimated_candidates.saturating_mul(2)
+        } else {
+            0
+        };
         self.0.decide([
-            (FullScan, Some(q.scan_work)),
-            (OrderedRange, q.range_work),
-            (HashLookup, q.hash_work),
+            (
+                FullScan,
+                Some(CostEstimate::memory(q.scan_work, 0, q.scan_work)),
+            ),
+            (
+                OrderedRange,
+                q.range_work
+                    .map(|w| CostEstimate::memory(w, buffer, w.saturating_add(seek))),
+            ),
+            (
+                HashLookup,
+                q.hash_work
+                    .map(|w| CostEstimate::memory(w, 0, w.saturating_add(1))),
+            ),
         ])
     }
 }
@@ -187,16 +257,56 @@ impl<'s, C: QueryStats, T: AsRef<str>> crate::SearchStrategy<C, T> for &'s mut A
     }
 }
 impl AdaptiveJoin {
+    pub fn set_objective(&mut self, o: Objective) {
+        self.0.set_objective(o);
+    }
     pub fn controller(&self) -> &Controller<JoinStrategy> {
         &self.0.control
     }
     pub(crate) fn decide(&mut self, q: &JoinCosts) -> JoinStrategy {
         use JoinStrategy::*;
+        // Startup plus the first left-row probe, including eager buffers.
+        let pair = q.left.saturating_mul(2);
+        let estimate = |resources: crate::CostVector, slots: u64, delay: u64| {
+            let mut c = CostEstimate::memory(resources.work_units, slots, delay);
+            c.resources = c.resources.saturating_add(crate::CostVector {
+                work_units: 0,
+                ..resources
+            });
+            c
+        };
         self.0.decide([
-            (NestedLoop, Some(q.nested.work_units)),
-            (Merge, q.merge.map(|x| x.work_units)),
-            (Index, q.index.map(|x| x.work_units)),
-            (Hash, q.hash.map(|x| x.work_units)),
+            (
+                NestedLoop,
+                Some(estimate(q.nested, 0, q.right.min(q.nested.work_units))),
+            ),
+            (
+                Merge,
+                q.merge
+                    .map(|x| estimate(x, pair, q.left.saturating_add(q.right))),
+            ),
+            (
+                Index,
+                q.index.map(|x| {
+                    estimate(
+                        x,
+                        pair,
+                        q.left.saturating_mul(
+                            1 + persist_collections_proof_kernel::planner::seek_cost(q.right),
+                        ),
+                    )
+                }),
+            ),
+            (
+                Hash,
+                q.hash.map(|x| {
+                    estimate(
+                        x,
+                        pair.saturating_add(q.right.saturating_mul(3)),
+                        q.left.saturating_add(q.right),
+                    )
+                }),
+            ),
         ])
     }
 }
@@ -209,6 +319,11 @@ pub struct AdaptiveIndex {
     search: AdaptiveSearch,
 }
 impl AdaptiveIndex {
+    /// Apply the objective to both maintenance and the embedded search stream.
+    pub fn set_objective(&mut self, o: Objective) {
+        self.control.set_objective(o);
+        self.search.set_objective(o);
+    }
     pub fn controller(&self) -> &Controller<Maintenance> {
         &self.control
     }
@@ -237,6 +352,7 @@ impl AdaptiveIndex {
         let data = &mut self.data;
         let n = data.entry_count() as u64;
         let dirty = data.pending_count() as u64;
+        let objective = self.control.objective();
         self.control
             .step(
                 || self.window.observe(write.then_some(false)),
@@ -245,8 +361,26 @@ impl AdaptiveIndex {
                     let u = w.updates;
                     let seek = 1 + persist_collections_proof_kernel::planner::seek_cost(n);
                     let flush = dirty.saturating_mul(seek);
-                    let cost =
-                        |p, work: u64| Some(work.saturating_add(if old == p { 0 } else { flush }));
+                    let cost = |p, work: u64| {
+                        let migration = if old == p { 0 } else { flush };
+                        let (slots, delay) = match p {
+                            Immediate => (0, seek.saturating_add(1)),
+                            Deferred => (
+                                dirty.saturating_add(u).saturating_mul(2),
+                                if w.reads > 0 && (dirty > 0 || u > 0) {
+                                    n
+                                } else {
+                                    1
+                                },
+                            ),
+                            Rebuild => (n.saturating_mul(2), n.max(1)),
+                        };
+                        Some(objective.score(CostEstimate::memory(
+                            work.saturating_add(migration),
+                            slots,
+                            delay.min(work).saturating_add(migration),
+                        )))
+                    };
                     let deferred = u.saturating_add(if dirty > 0 || u > 0 {
                         w.reads.saturating_mul(n)
                     } else {

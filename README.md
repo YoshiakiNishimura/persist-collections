@@ -1062,6 +1062,37 @@ for _ in 0..4 {
 # Ok::<(), std::io::Error>(())
 ```
 
+#### Choosing the optimization objective
+
+Call `set_objective` on adaptive aggregate, search, index or join streams.
+Changing the objective clears the pending vote and smoothed scores, keeping
+the active strategy and raw observations. The index also updates its search stream.
+CPU work is the default. Memory estimates extra working storage in bytes using
+eight-byte slots, excluding shared inputs, output and transient migration copies.
+Latency estimates the slowest observed operation type plus amortized setup
+for aggregates, maintenance delay plus flush for indexes, query work plus
+access penalties for search, and startup through the first probe for joins.
+These are planning units, not measured times.
+
+`DiskIo` adds bytes read and written. All built-in streams are in memory,
+so they tie at zero and retain an eligible incumbent. For storage-backed
+decisions, use `Controller::step_costs` with eligible `CostEstimate` values
+from your storage model, e.g. `StrategyCostModel::evaluate` plus a latency
+estimate. `Weighted` uses saturating integer weights, including a separate
+sync penalty. Choose weights to convert units to a common scale.
+
+```rust
+use persist_collections::{Auto, Objective, Weights, MappedSum, logical::typed::laws::Scale};
+let mut v = Auto.adaptive_aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    8.try_into().unwrap());
+v.set_objective(Objective::Memory);
+for _ in 0..16 { assert_eq!(v.total(), 256); }
+v.set_objective(Objective::Weighted(Weights {
+    cpu: 1, latency: 8, memory: 2, ..Default::default()
+}));
+for _ in 0..16 { assert_eq!(v.total(), 256); }
+```
+
 ### Logical query plans
 
 ```rust

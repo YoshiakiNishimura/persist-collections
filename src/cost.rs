@@ -284,6 +284,70 @@ pub fn cow_bplus_tree_cost_model() -> StrategyCostModel {
     }
 }
 
+/// Resource totals plus a critical-path estimate. Latency units are
+/// comparable within a decision, not elapsed nanoseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CostEstimate {
+    pub resources: CostVector,
+    pub latency_units: u64,
+}
+impl CostEstimate {
+    pub(crate) fn memory(work_units: u64, slots: u64, latency_units: u64) -> Self {
+        Self {
+            resources: CostVector {
+                work_units,
+                peak_memory_bytes: slots.saturating_mul(8),
+                ..Default::default()
+            },
+            latency_units,
+        }
+    }
+}
+
+/// Integer conversion factors into a common penalty unit. All zeros tie.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Weights {
+    pub cpu: u64,
+    pub memory: u64,
+    pub disk_io: u64,
+    pub latency: u64,
+    pub sync: u64,
+}
+
+/// Choose the resource to minimize independently of candidate eligibility.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Objective {
+    #[default]
+    Cpu,
+    Memory,
+    DiskIo,
+    Latency,
+    Weighted(Weights),
+}
+impl Objective {
+    pub fn score(self, estimate: CostEstimate) -> u64 {
+        let c = estimate.resources;
+        let io = c.read_bytes.saturating_add(c.written_bytes);
+        match self {
+            Self::Cpu => c.work_units,
+            Self::Memory => c.peak_memory_bytes,
+            Self::DiskIo => io,
+            Self::Latency => estimate.latency_units,
+            Self::Weighted(w) => [
+                (w.cpu, c.work_units),
+                (w.memory, c.peak_memory_bytes),
+                (w.disk_io, io),
+                (w.latency, estimate.latency_units),
+                (w.sync, c.sync_operations),
+            ]
+            .into_iter()
+            .fold(0u64, |sum, (weight, value)| {
+                sum.saturating_add(weight.saturating_mul(value))
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
