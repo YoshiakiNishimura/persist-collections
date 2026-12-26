@@ -917,3 +917,15 @@ With e = u + s floor(n/2), Full costs e + r max(n,1), Delta n + e + 2u + r,
 and Tree 2n + u (1 + seek_cost(n)) + r. These estimates omit payload sizes and
 migration overhead. The proof covers the mathematical strategies. Rust cost
 arithmetic, physical state migration and error handling are tested separately.
+
+### Adaptive aggregation
+
+For live views, replace the startup terms above by zero for the incumbent
+and by n plus destination startup for challengers. Pass final saturated
+scores into Lean as natural numbers. `review_safe` proves eligibility and
+strict savings on every switch. `adaptive_eq` proves equality of all sampled
+answers by induction, including intermediate reads without a review and
+arbitrary sequences of decisions with two-window confirmation. Samples
+contain committed edits and assume ordered snapshots at migration. Rust
+counter collection, score arithmetic and physical migration are outside
+the proof. See `tests/aggregate_plan.rs` for differential and boundary tests.

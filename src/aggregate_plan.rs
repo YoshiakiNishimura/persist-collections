@@ -138,7 +138,13 @@ impl<T: Clone, F: Mapping<T, Output = u64> + Clone> AggregateSpec<T> for MappedS
     }
 }
 
-fn estimate(n: usize, fixed: bool, delta: bool, w: AggregateWorkload) -> AggregatePlan {
+fn estimate(
+    n: usize,
+    fixed: bool,
+    delta: bool,
+    w: AggregateWorkload,
+    current: Option<AggregateStrategy>,
+) -> AggregatePlan {
     use AggregateStrategy::*;
     let work = |work_units| CostVector {
         work_units,
@@ -147,25 +153,35 @@ fn estimate(n: usize, fixed: bool, delta: bool, w: AggregateWorkload) -> Aggrega
     let count = n as u64;
     let shifts = if fixed { 0 } else { w.shifts.min(w.updates) };
     let edits = w.updates.saturating_add(shifts.saturating_mul(count / 2));
-    let full = work(edits.saturating_add(w.reads.saturating_mul(count.max(1))));
+    // Keeping a live representation pays no startup. Changing one copies
+    // the ordered rows once, then builds the destination summary.
+    let setup = |target, build: u64| match current {
+        Some(old) if old == target => 0,
+        Some(_) => count.saturating_add(build),
+        None => build,
+    };
+    let full = work(
+        setup(Full, 0)
+            .saturating_add(edits)
+            .saturating_add(w.reads.saturating_mul(count.max(1))),
+    );
     let delta = delta.then(|| {
         work(
-            count
+            setup(Delta, count)
                 .saturating_add(edits)
                 .saturating_add(w.updates.saturating_mul(2))
                 .saturating_add(w.reads),
         )
     });
     let tree = work(
-        count
-            .saturating_mul(2)
+        setup(Tree, count.saturating_mul(2))
             .saturating_add(w.updates.saturating_mul(1 + seek_cost(count)))
             .saturating_add(w.reads),
     );
     let strategy = [(Full, Some(full)), (Delta, delta), (Tree, Some(tree))]
         .into_iter()
         .filter_map(|(s, c)| c.map(|cost| (s, cost.work_units)))
-        .min_by_key(|p| p.1)
+        .min_by_key(|p| (p.1, current != Some(p.0)))
         .unwrap()
         .0;
     AggregatePlan {
@@ -204,6 +220,7 @@ impl Auto {
             matches!(C::SHAPE.length, Length::Fixed(_)),
             op.delta_allowed(),
             w,
+            None,
         )
     }
     pub fn aggregate<C: AggregateInput<Item: Clone>, O: AggregateSpec<C::Item>>(
@@ -309,7 +326,10 @@ impl<T: Clone, O: AggregateSpec<T>> AggregateView<T, O> {
     /// Reconsider a changed workload at the current cardinality. Rebuild
     /// only on a strategy change, before replacing the old representation.
     pub fn replan(&mut self, w: AggregateWorkload) {
-        let next = estimate(self.len(), self.fixed, self.op.delta_allowed(), w);
+        let next = estimate(self.len(), self.fixed, self.op.delta_allowed(), w, None);
+        self.install(next);
+    }
+    fn install(&mut self, next: AggregatePlan) {
         if next.strategy == self.plan.strategy {
             self.plan = next;
             return;
@@ -319,5 +339,106 @@ impl<T: Clone, O: AggregateSpec<T>> AggregateView<T, O> {
             Storage::Tree(t) => t.entries().map(|(_, x)| x.clone()).collect(),
         };
         *self = Self::build(rows, self.op.clone(), self.fixed, next);
+    }
+}
+
+/// Counts successful operations in disjoint windows. A read may migrate
+/// the view after computing its answer, so it requires exclusive access.
+pub struct AdaptiveAggregate<T, O: AggregateSpec<T>> {
+    view: AggregateView<T, O>,
+    window: std::num::NonZeroU64,
+    observed: AggregateWorkload,
+    pending: Option<AggregateStrategy>,
+    switches: u64,
+}
+
+impl Auto {
+    /// Start with Full and use the last window to forecast the next.
+    pub fn adaptive_aggregate<C: AggregateInput<Item: Clone>, O: AggregateSpec<C::Item>>(
+        self,
+        source: C,
+        op: O,
+        window: std::num::NonZeroU64,
+    ) -> AdaptiveAggregate<C::Item, O> {
+        AdaptiveAggregate {
+            view: self.aggregate(source, op, AggregateWorkload::default()),
+            window,
+            observed: AggregateWorkload::default(),
+            pending: None,
+            switches: 0,
+        }
+    }
+}
+
+impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
+    /// Last completed window's scores (including migration) and active strategy.
+    /// Before the first window this is the initial plan.
+    pub fn plan(&self) -> &AggregatePlan {
+        self.view.plan()
+    }
+    pub fn observed(&self) -> AggregateWorkload {
+        self.observed
+    }
+    pub fn pending(&self) -> Option<AggregateStrategy> {
+        self.pending
+    }
+    pub fn switches(&self) -> u64 {
+        self.switches
+    }
+    pub fn len(&self) -> usize {
+        self.view.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.view.is_empty()
+    }
+    pub fn total(&mut self) -> O::Summary {
+        let result = self.view.total();
+        self.observed.reads += 1;
+        self.review();
+        result
+    }
+    pub fn insert(&mut self, at: usize, value: T) -> io::Result<()> {
+        self.apply(VecChange::Insert { at, value })
+    }
+    pub fn delete(&mut self, at: usize) -> io::Result<()> {
+        self.apply(VecChange::Remove { at })
+    }
+    pub fn replace(&mut self, at: usize, value: T) -> io::Result<()> {
+        self.apply(VecChange::Replace { at, value })
+    }
+    pub fn apply(&mut self, c: VecChange<T>) -> io::Result<()> {
+        let shift = match &c {
+            VecChange::Insert { at, .. } => *at < self.len(),
+            VecChange::Remove { at } => *at < self.len().saturating_sub(1),
+            _ => false,
+        };
+        self.view.apply(c)?;
+        self.observed.updates += 1;
+        self.observed.shifts += u64::from(shift);
+        self.review();
+        Ok(())
+    }
+    fn review(&mut self) {
+        if self.observed.reads + self.observed.updates < self.window.get() {
+            return;
+        }
+        let old = self.plan().strategy;
+        let mut next = estimate(
+            self.len(),
+            self.view.fixed,
+            self.view.op.delta_allowed(),
+            std::mem::take(&mut self.observed),
+            Some(old),
+        );
+        if next.strategy == old {
+            self.pending = None;
+        } else if self.pending == Some(next.strategy) {
+            self.pending = None;
+            self.switches = self.switches.saturating_add(1);
+        } else {
+            self.pending = Some(next.strategy);
+            next.strategy = old;
+        }
+        self.view.install(next);
     }
 }

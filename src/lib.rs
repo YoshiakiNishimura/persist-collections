@@ -22,8 +22,8 @@ pub use record_store::{Persistence, RecordStore, SearchMode, StatisticsMode, Sto
 mod aggregate_plan;
 mod aggregation;
 pub use aggregate_plan::{
-    AggregateInput, AggregatePlan, AggregateSpec, AggregateStrategy, AggregateView,
-    AggregateWorkload, MappedSum,
+    AdaptiveAggregate, AggregateInput, AggregatePlan, AggregateSpec, AggregateStrategy,
+    AggregateView, AggregateWorkload, MappedSum,
 };
 pub use aggregation::{Aggregation, AggregationTree, Maximum, Minimum, Rope, ViaMonoid};
 mod cost;

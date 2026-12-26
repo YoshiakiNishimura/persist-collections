@@ -142,4 +142,57 @@ theorem all_three (turn : Aggregation.Tree A UInt64 → Aggregation.Tree A UInt6
   have ok (p : Path) : allowed (some (inverse h)).isSome p := by cases p <;> simp [allowed]
   rw [equivalent _ _ _ _ _ _ a (ok a),equivalent _ _ _ _ _ _ b (ok b)]
 
+
+structure Controller where
+  active : Path
+  pending : Option Path
+
+/-- Scores already include migration and saturation. Keep the incumbent
+    on ties and require a second consecutive win before switching. -/
+def review (b : Bool) (c : Controller) (w : Costs) : Controller :=
+  let p := choose b w
+  if work w p < work w c.active then
+    if c.pending = some p then ⟨p,none⟩ else ⟨c.active,some p⟩
+  else ⟨c.active,none⟩
+
+theorem review_safe (b : Bool) (c : Controller) (w : Costs) (ok : allowed b c.active) :
+    allowed b (review b c w).active ∧
+    ((review b c w).active ≠ c.active →
+      work w (review b c w).active < work w c.active) := by
+  have best := (minimum b w).1
+  unfold review
+  dsimp
+  split_ifs <;> simp_all
+
+/-- Each step is a window or a read checkpoint inside a window.
+    No decision is made at intermediate checkpoints. -/
+abbrev Sample (A : Type) := Option Costs × List (Aggregation.Change A)
+
+def adaptive (fixed : Bool) (xs : List A) (c : Controller) : List (Sample A) → List (Option S)
+  | [] => []
+  | (scores,cs)::rest =>
+    let edits := cs.filter (accept fixed)
+    let next := scores.elim c (review d.isSome c)
+    execute op f pick d xs edits c.active ::
+      adaptive fixed (Aggregation.replay xs edits) next rest
+
+def reference (fixed : Bool) (xs : List A) : List (Sample A) → List (Option S)
+  | [] => []
+  | (_,cs)::rest =>
+    let next := Aggregation.replay xs (cs.filter (accept fixed))
+    some (Aggregation.full op f next) :: reference fixed next rest
+
+theorem adaptive_eq (fixed : Bool) (xs : List A) (c : Controller)
+    (ok : allowed d.isSome c.active) (ws : List (Sample A)) :
+    adaptive op f pick d fixed xs c ws = reference op f fixed xs ws := by
+  induction ws generalizing xs c with
+  | nil => rfl
+  | cons w ws ih =>
+    obtain ⟨scores, cs⟩ := w
+    have safe : allowed d.isSome (scores.elim c (review d.isSome c)).active := by
+      cases scores with
+      | none => exact ok
+      | some cost => exact (review_safe _ _ cost ok).1
+    simp only [adaptive, reference, equivalent op f pick d _ _ _ ok, ih _ _ safe]
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Planner.AggregatePlan

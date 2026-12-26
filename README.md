@@ -1007,6 +1007,26 @@ assert_eq!(v.total(), 262);
 # Ok::<(), std::io::Error>(())
 ```
 
+#### Runtime adaptation
+
+Start in Full with a nonzero window of N operations. Each total read and
+successful edit counts once. Only interior inserts and non-tail removals
+count as shifts. The last window predicts the next. Staying pays no setup,
+while switching pays for copying n rows plus building the target. Only two
+consecutive strict wins by the same challenger trigger synchronous migration.
+A read may migrate and therefore takes mutable access. Check `observed()`
+for the partial window, `pending()` for the challenger and `plan()` for
+the previous scores and active strategy. Short windows can miss long-term gains.
+
+```rust
+use persist_collections::{Auto, AggregateStrategy, MappedSum, logical::typed::laws::Scale};
+let mut v = Auto.adaptive_aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    std::num::NonZeroU64::new(32).unwrap());
+for _ in 0..64 { assert_eq!(v.total(), 256); }
+assert_eq!(v.plan().strategy, AggregateStrategy::Delta);
+assert_eq!(v.switches(), 1);
+```
+
 ### Logical query plans
 
 ```rust

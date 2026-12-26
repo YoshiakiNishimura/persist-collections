@@ -143,3 +143,67 @@ fn empty_unicode_noncommutative_and_duplicate_values() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn adaptive_cycles() -> io::Result<()> {
+    let mut rows = vec![1u64; 128];
+    let mut v = Auto.adaptive_aggregate(rows.clone(), MappedSum(Scale(1)), 128.try_into().unwrap());
+    let sum = |r: &[u64]| r.iter().copied().fold(0u64, u64::wrapping_add);
+    for round in 1..=10 {
+        for _ in 0..128 {
+            assert_eq!(v.total(), sum(&rows));
+        }
+        assert_eq!(v.pending(), Some(Delta));
+        assert_eq!(v.plan().strategy, Full);
+        for _ in 0..128 {
+            assert_eq!(v.total(), sum(&rows));
+        }
+        assert_eq!(v.plan().strategy, Delta);
+        for i in 0..128 {
+            v.insert(0, i)?;
+            rows.insert(0, i);
+            v.delete(100)?;
+            rows.remove(100);
+        }
+        assert_eq!(v.plan().strategy, Tree);
+        assert_eq!(v.plan().workload.shifts, 128);
+        assert_eq!(v.total(), sum(&rows));
+        for i in 0..255 {
+            v.replace(i % 128, u64::MAX - i as u64)?;
+            rows[i % 128] = u64::MAX - i as u64;
+        }
+        assert_eq!(v.plan().strategy, Full);
+        assert_eq!(v.switches(), round * 3);
+        assert_eq!(v.observed(), AggregateWorkload::default());
+    }
+    assert_eq!(v.total(), sum(&rows));
+    Ok(())
+}
+
+#[test]
+fn migration_and_observation() -> io::Result<()> {
+    let mut v = Auto.adaptive_aggregate([1u64; 128], MappedSum(Scale(1)), 2.try_into().unwrap());
+    for _ in 0..10 {
+        assert_eq!(v.total(), 128);
+        assert!(v.delete(0).is_err());
+        assert!(v.replace(128, 9).is_err());
+        assert_eq!(v.observed(), forecast(1, 0, 0));
+        assert_eq!(v.total(), 128);
+        assert_eq!(v.plan().delta.unwrap().work_units, 258);
+        assert_eq!(v.plan().full.work_units, 256);
+        assert_eq!(v.pending(), None);
+    }
+    let mut c =
+        Auto.adaptive_aggregate(vec![String::from("あ"); 32], Concat, 8.try_into().unwrap());
+    c.apply(VecChange::Push("x".into()))?;
+    c.delete(32)?;
+    assert_eq!(c.observed(), forecast(0, 2, 0));
+    for _ in 0..14 {
+        assert_eq!(c.total().to_string(), "あ".repeat(32));
+    }
+    assert_eq!(c.plan().strategy, Tree);
+    assert!(c.plan().delta.is_none());
+    c.insert(0, "abc".into())?;
+    assert_eq!(c.total().to_string(), format!("abc{}", "あ".repeat(32)));
+    Ok(())
+}

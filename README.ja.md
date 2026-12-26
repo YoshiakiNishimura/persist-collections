@@ -832,6 +832,25 @@ assert_eq!(v.total(), 262);
 # Ok::<(), std::io::Error>(())
 ```
 
+#### 実行時統計による自動切り替え
+
+全件再計算から始め、集計値の読み取りと成功した更新を合わせて N 回ごとに評価します。
+末尾以外の挿入・削除を要素移動として数え、直近の実績から次の期間を予測します。
+現方式の構築費用は除き、移行先には全要素のコピーと再構築の費用を加えます。
+同じ候補が2期間連続で現方式より低コストなら、その場で移行します。
+読み取りでも移行が起きるので `total()` は可変参照を取ります。
+`observed()` は集計中の実績、`pending()` は次の候補、`plan()` は前回の推定値と稼働中の方式を返します。
+期間が短すぎると長期的には有利な移行を見送る場合があります。
+
+```rust
+use persist_collections::{Auto, AggregateStrategy, MappedSum, logical::typed::laws::Scale};
+let mut v = Auto.adaptive_aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    std::num::NonZeroU64::new(32).unwrap());
+for _ in 0..64 { assert_eq!(v.total(), 256); }
+assert_eq!(v.plan().strategy, AggregateStrategy::Delta);
+assert_eq!(v.switches(), 1);
+```
+
 ### 論理クエリ計画
 
 ```rust
