@@ -899,6 +899,30 @@ assert_eq!(plan.costs().unwrap().matches, 0);
 assert_eq!(plan.iter().count(), 13);
 ```
 
+#### Ordering multiple joins
+
+Use 2–12 immutable JoinTables of the same key and row types, joined by equality on one shared projected key. Each step adds one base table on the right. Subset dynamic programming minimizes the sum of estimated binary work over all such orders. It examines O(n·2ⁿ) transitions. Guaranteed merge eligibility requires sorted inputs across the subset. The model excludes planning, copying intermediate tuples and final sorting.
+
+For each subset, multiply the sampled frequencies of each shared key and sum across keys. Missing keys contribute zero. For text keys, `Auto.with_statistics(&histograms).plan_joins(&inputs)` accepts parallel arrays of summaries and tables. Estimates never prune execution. In this example joining the two large tables first produces 5,000 pairs. Including the third table first avoids that intermediate.
+
+Inspect `order()` for zero-based table indices and `steps()` for estimates and strategies. Execution materializes intermediates and sorts original row-position tuples lexicographically. `positions()` returns these tuples and `execute()` returns corresponding borrowed rows in declaration order. Repeated rows remain distinct. Actual memory use can grow with the full join output.
+
+```rust
+use persist_collections::{Auto, JoinTable};
+
+let inputs = [
+    JoinTable::new(0..100, |i| i % 2),
+    JoinTable::new(0..100, |i| i % 2),
+    JoinTable::new([2], |i| *i),
+];
+let fixed = Auto.joins_in_order(&inputs, &[0, 1, 2]).unwrap();
+let plan = Auto.plan_joins(&inputs).unwrap();
+assert_eq!(fixed.steps()[0].costs.matches, 5000);
+assert_eq!(plan.steps()[0].costs.matches, 0);
+assert!(plan.estimated_work() < fixed.estimated_work());
+assert!(plan.execute().is_empty());
+```
+
 ### Compose restrict, map and fold
 
 `map` transforms each selected occurrence on demand. The two copies of 2 below both contribute to the total. Include the original address in the returned tuple if later steps need it.

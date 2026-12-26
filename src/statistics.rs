@@ -145,7 +145,7 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
 
 // Equal-width strata. Weight each sampled key by its stratum size so
 // the estimated frequencies always sum to the live cardinality.
-fn join_sample<K: Ord, V>(rows: &[(K, V)]) -> std::collections::BTreeMap<&K, u64> {
+pub(crate) fn join_sample<K: Ord, V>(rows: &[(K, V)]) -> std::collections::BTreeMap<&K, u64> {
     let mut counts = std::collections::BTreeMap::new();
     let n = rows.len().min(128);
     let mut start = 0;

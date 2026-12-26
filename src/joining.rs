@@ -1,5 +1,7 @@
 //! A relation on two occurrence streams, evaluated in left-major order.
+mod order;
 use crate::{folding::Input, mapping::Test};
+pub use order::{JoinOrder, JoinOrderError, JoinStep};
 use persist_collections_proof_kernel::{
     folding::Source,
     joining::{Product, Replay},
@@ -319,6 +321,11 @@ impl<K: Eq, L, R> JoinPlan<'_, K, L, R> {
 
     /// Emit borrowed pairs in left-major order, retaining every occurrence.
     pub fn iter(&self) -> impl Iterator<Item = (&L, &R)> {
+        self.iter_positions()
+            .map(move |(l, j)| (l, &self.right[j].1))
+    }
+
+    fn iter_positions(&self) -> impl Iterator<Item = (&L, usize)> {
         self.left.iter().enumerate().flat_map(move |(i, (key, l))| {
             let positions = match &self.access {
                 Access::Index(postings) => Some(postings[i]),
@@ -332,8 +339,9 @@ impl<K: Eq, L, R> JoinPlan<'_, K, L, R> {
                 _ => 0..positions.map_or(self.right.len(), <[usize]>::len),
             };
             range.filter_map(move |j| {
-                let (other, r) = &self.right[positions.map_or(j, |ids| ids[j])];
-                (key == other).then_some((l, r))
+                let pos = positions.map_or(j, |ids| ids[j]);
+                let other = &self.right[pos].0;
+                (key == other).then_some((l, pos))
             })
         })
     }

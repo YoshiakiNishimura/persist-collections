@@ -723,6 +723,30 @@ assert_eq!(plan.costs().unwrap().matches, 0);
 assert_eq!(plan.iter().count(), 13);
 ```
 
+#### 複数の結合順序を選ぶ
+
+キー型と行型がそれぞれ共通の JoinTable を2〜12個渡します。全入力で同じキーを使う等値内部結合が対象です。右に1表ずつ加える全順序の中から、二項結合の推定作業量の合計が最小のものを部分集合の動的計画法で選びます。比較する遷移数は O(n·2ⁿ) です。Merge は部分集合内の全入力が整列済みの場合に候補にします。計画作成・中間行の複製・最終整列はコストに含みません。
+
+部分集合ごとに同じキーの推定頻度を掛け、全キーで合計します。標本にないキーの寄与は0です。テキストキーなら `Auto.with_statistics(&histograms).plan_joins(&inputs)` に同じ順の統計配列と入力配列を渡せます。推定値で行を除外することはありません。次の例では大きい2表を先に結ぶと5,000組になりますが、3表目を先に含めればこの中間結果を作らずに済みます。
+
+`order()` で0始まりの表番号、`steps()` で各段階の推定と戦略を確認できます。実行時は中間結果をメモリに保持し、元の入力順に並べた行位置の組を辞書順に整列します。`positions()` は位置の組を、`execute()` は対応する行への参照を返します。同じ値の行も区別します。結果が大きいとメモリ消費も増えます。
+
+```rust
+use persist_collections::{Auto, JoinTable};
+
+let inputs = [
+    JoinTable::new(0..100, |i| i % 2),
+    JoinTable::new(0..100, |i| i % 2),
+    JoinTable::new([2], |i| *i),
+];
+let fixed = Auto.joins_in_order(&inputs, &[0, 1, 2]).unwrap();
+let plan = Auto.plan_joins(&inputs).unwrap();
+assert_eq!(fixed.steps()[0].costs.matches, 5000);
+assert_eq!(plan.steps()[0].costs.matches, 0);
+assert!(plan.estimated_work() < fixed.estimated_work());
+assert!(plan.execute().is_empty());
+```
+
 ### restrict・map・fold の合成
 
 `map` は次の要素が必要になった時点で変換します。この例では2が2回現れ、どちらも合計に含まれます。後続の処理で元のアドレスを使う場合は、変換結果の組に含めます。

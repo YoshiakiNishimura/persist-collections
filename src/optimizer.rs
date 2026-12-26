@@ -89,7 +89,7 @@ impl Auto {
 }
 
 /// Automatic planning with a borrowed distribution summary.
-pub struct WithStatistics<'s, S>(&'s S);
+pub struct WithStatistics<'s, S>(pub(crate) &'s S);
 
 impl<S> WithStatistics<'_, S> {
     pub fn explain<C: QueryStats, T: AsRef<str>>(
