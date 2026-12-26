@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Stable sort | [Sorting.lean](lean/Sorting.lean) proves the extracted merge sort preserves multiplicities and tie order, and supplies sorted input for grouping. |
 | Frequencies and Top-K | [Ranking.lean](lean/Ranking.lean) proves exact run counts and bounded ranking for every emitted bucket. |
 | Histogram generation | [Histogram.lean](lean/Histogram.lean) connects both extracted bucket loops and clipping to candidate estimation, planning and recovery. |
 | Cost and cardinality | [CostProof.lean](lean/CostProof.lean) derives planner inputs from observations and connects the extracted arithmetic to recovery. |
@@ -691,9 +692,33 @@ the extracted run counter and ranking operations with `Histogram.average`.
 
 The earlier pointwise tally remains a reference specification. The new
 implementation replaces the counting HashMap and selection partition with
-sorted runs and bounded insertion. The standard sort must return a sorted
-permutation. Key comparison, iterator and Vec cursor adapters, caller fold
+sorted runs and bounded insertion. The next proof supplies the sorted permutation. Key comparison, iterator and Vec cursor adapters, caller fold
 and retained-score summation are modeled in Lean, without extracting their
 standard-library internals. [Tests](../tests/ranking.rs) compare against
 a BTreeMap and full sorting. The histogram reference test also checks
 the cutoff and discarded average.
+
+
+### Stable sort
+
+[Sorting.lean](lean/Sorting.lean) models the [Rust adapter](../src/sorting.rs)
+as lists for the input Vec, remaining iterator slices and output buffer.
+Charon and Aeneas extract the [recursive sort and merge loop](../proof-kernel/src/sorting.rs).
+
+- `drain` uses the sum of the remaining lengths to prove termination.
+  `extracted` proves the recursive split and merge agree with Lean's
+  `List.mergeSort` for the exact input length, including zero and one.
+- `permutation` and `multiplicity` preserve all entries for any fixed
+  boolean comparator. `ordered` and `stable` require totality and transitivity.
+  Filtering to any class of tied elements recovers their original sequence.
+- `sort_counts` supplies both premises of the run counter. `top_prefix`
+  equates bounded selection with a prefix of the extracted full sort under
+  descending score and ascending key. `sort_bucket` composes these results
+  with `Blocks` and the discarded-frequency average. The full ranking sort
+  serves as a reference in the proof. Production keeps only K winners.
+
+The adapter assumes Rust's length, split, iterator and buffer operations
+implement their list semantics, and that comparison returns true for
+Less or Equal. Allocation failure and stack exhaustion are outside the model.
+[Tests](../tests/sorting.rs) compare short inputs against a stable reference
+and exercise non-Clone values and the Top-K connection.

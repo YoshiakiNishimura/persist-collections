@@ -628,6 +628,21 @@ assert_eq!(restrict(&tree, p.using(Auto.with_statistics(&stats))).count(), 3);
 
 現在の件数は `QueryStats` が提供します。別の推定方法は `Statistics<T>` で追加できます。ID索引は本文の照合前に範囲内の候補をすべて読むため、戦略の比較には現在の上限で抑えた候補件数を使います。統計が空、または推定不能なら従来の `Auto` に戻ります。[古い統計](verification/lean/Statistics.lean)で処理量や一時メモリが増える場合があります。推定0件でも検索範囲、条件、参照する版を変えません。
 
+### 安定ソート
+
+`sort` は有限の入力を昇順に並べます。`sort_by` には一貫した全前順序を定める比較関数を渡します。どちらも入力を消費して Vec を返し、重複を残したまま同順位の要素の入力順を保ちます。
+
+```rust
+use persist_collections::{sort, sort_by};
+
+assert_eq!(sort([3, 1, 3, 2]), [1, 2, 3, 3]);
+let rows = [("b", 2), ("a", 2), ("c", 3)];
+let ranked = sort_by(rows, |a, b| b.1.cmp(&a.1));
+assert_eq!(ranked, [("c", 3), ("b", 2), ("a", 2)]);
+```
+
+[Leanの証明](verification/lean/Sorting.lean)では、このマージソートを頻度集計とTop-Kに接続しています。比較回数は O(n log n)、追加領域は O(n) です。要素を複製せずに移動し、分割と併合の際にバッファを確保します。
+
 ### 頻度集計と上位K件の選択
 
 `frequencies` は等しいキーをまとめて数えます。`top_k` は各組をスコア降順、同点ならキー昇順で選びます。同じ組が複数あれば重複を保ちます。どちらも順序を持つキーのイテレータで使えます。[Leanで全件整列の先頭K件と一致することを証明しています](verification/lean/Ranking.lean)。

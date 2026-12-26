@@ -292,4 +292,15 @@ structure ranking.Ranking (Self : Type _) where
   insert : Self → Result Self
   remove_last : Self → Result Self
 
+/-- Trait declaration: [persist_collections_proof_kernel::sorting::Sequence]
+    Source: 'src/sorting.rs', lines 2:0-10:1
+    Visibility: public -/
+structure sorting.Sequence (Self : Type _) (Self_Cursor : Type _) where
+  split : Self → Std.Usize → Result (Self × Self)
+  begin : Self → Self → Result Self_Cursor
+  compare_heads : Self_Cursor → Result (Option Bool)
+  move_left : Self_Cursor → Result Self_Cursor
+  move_right : Self_Cursor → Result Self_Cursor
+  finish : Self_Cursor → Result Self
+
 end PersistCollectionsProofKernel

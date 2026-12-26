@@ -29,8 +29,7 @@ impl<T: Ord> ranking::Runs for Groups<T> {
 /// Count occurrences of each key, returning distinct keys in ascending order.
 /// Consumes the input and sorts it in O(n log n) time.
 pub fn frequencies<T: Ord>(values: impl IntoIterator<Item = T>) -> Vec<(T, u64)> {
-    let mut values: Vec<_> = values.into_iter().collect();
-    values.sort_unstable();
+    let values = crate::sort(values);
     let mut groups = Groups {
         input: values.into_iter().peekable(),
         current: None,

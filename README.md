@@ -804,6 +804,21 @@ Call `Histogram::analyze` explicitly to collect or refresh a summary in one orde
 
 `QueryStats` supplies live cardinality. Implement `Statistics<T>` for other estimators. The planner caps estimated range candidates at the live width bound. Only this count affects seek versus scan cost because the ID index still reads all candidates before filtering text. An empty summary or missing estimate falls back to plain `Auto`. [Stale statistics](verification/lean/Statistics.lean) may increase work or buffering, even when estimating zero. They never change the bounds, predicate or version read.
 
+### Stable sorting
+
+`sort` orders a finite input by ascending key. `sort_by` accepts a consistent comparator defining a total preorder. Both consume the input and return a Vec, preserving duplicates and the input order of ties.
+
+```rust
+use persist_collections::{sort, sort_by};
+
+assert_eq!(sort([3, 1, 3, 2]), [1, 2, 3, 3]);
+let rows = [("b", 2), ("a", 2), ("c", 3)];
+let ranked = sort_by(rows, |a, b| b.1.cmp(&a.1));
+assert_eq!(ranked, [("c", 3), ("b", 2), ("a", 2)]);
+```
+
+[The Lean proof](verification/lean/Sorting.lean) connects this merge sort to frequency grouping and Top-K. Sorting takes O(n log n) comparisons and O(n) auxiliary space. It moves elements without cloning them and allocates buffers during splitting and merging.
+
 ### Grouping and Top-K
 
 `frequencies` counts equal keys. `top_k` ranks individual (key, score) pairs by descending score, then ascending key. Duplicate pairs are preserved. Both accept iterators over ordered keys. [Lean proves](verification/lean/Ranking.lean) that the bounded result equals the first K entries of a fully sorted permutation.

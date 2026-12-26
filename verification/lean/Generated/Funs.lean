@@ -2096,4 +2096,64 @@ def ranking.offer
   then RankingInst.remove_last r2
   else ok r2
 
+/-- [persist_collections_proof_kernel::sorting::merge]: loop body 0:
+    Source: 'src/sorting.rs', lines 14:4-20:5 -/
+@[rust_loop_body]
+def sorting.merge_loop.body
+  {S : Type _} {Clause0_Cursor : Type _} (SequenceInst : sorting.Sequence S
+  Clause0_Cursor) (cursor : Clause0_Cursor) :
+  Result (ControlFlow Clause0_Cursor Clause0_Cursor)
+  := do
+  let o ← SequenceInst.compare_heads cursor
+  match o with
+  | none => ok (done cursor)
+  | some left_first =>
+    if left_first
+    then let cursor1 ← SequenceInst.move_left cursor
+         ok (cont cursor1)
+    else let cursor1 ← SequenceInst.move_right cursor
+         ok (cont cursor1)
+
+/-- [persist_collections_proof_kernel::sorting::merge]: loop 0:
+    Source: 'src/sorting.rs', lines 14:4-20:5 -/
+@[rust_loop]
+def sorting.merge_loop
+  {S : Type _} {Clause0_Cursor : Type _} (SequenceInst : sorting.Sequence S
+  Clause0_Cursor) (cursor : Clause0_Cursor) :
+  Result Clause0_Cursor
+  := do
+  loop
+    (fun cursor1 => sorting.merge_loop.body SequenceInst cursor1)
+    cursor
+
+/-- [persist_collections_proof_kernel::sorting::merge]:
+    Source: 'src/sorting.rs', lines 12:0-22:1 -/
+def sorting.merge
+  {S : Type _} {Clause0_Cursor : Type _} (SequenceInst : sorting.Sequence S
+  Clause0_Cursor) (left : S) (right : S) :
+  Result S
+  := do
+  let cursor ← SequenceInst.begin left right
+  let cursor1 ← sorting.merge_loop SequenceInst cursor
+  SequenceInst.finish cursor1
+
+/-- [persist_collections_proof_kernel::sorting::sort]:
+    Source: 'src/sorting.rs', lines 25:0-33:1
+    Visibility: public -/
+def sorting.sort
+  {S : Type _} {Clause0_Cursor : Type _} (SequenceInst : sorting.Sequence S
+  Clause0_Cursor) (input : S) (len : Std.Usize) :
+  Result S
+  := do
+  if len < 2#usize
+  then ok input
+  else
+    let right_len ← len / 2#usize
+    let left_len ← len - right_len
+    let (left, right) ← SequenceInst.split input left_len
+    let t ← sorting.sort SequenceInst left left_len
+    let t1 ← sorting.sort SequenceInst right right_len
+    sorting.merge SequenceInst t t1
+partial_fixpoint
+
 end PersistCollectionsProofKernel

@@ -38,6 +38,7 @@ mod ranking;
 mod records;
 mod restricted_apply;
 mod shape;
+mod sorting;
 mod statistics;
 #[cfg(all(feature = "json", feature = "checksum"))]
 mod wal;
@@ -88,6 +89,7 @@ pub use predicate::{FullScan, OrderedRange, RecordPredicate, Search, SearchStrat
 pub use ranking::{frequencies, top_k};
 pub use records::{IdChange, IdRecord, IdRecords};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};
+pub use sorting::{sort, sort_by};
 pub use statistics::{Estimate, Histogram, NoStatistics, Statistics};
 
 /// A standard collection paired with a storage backend.
