@@ -1146,3 +1146,18 @@ identifies indexed expansion with the earlier finite saturation model.
 Rust tests include a nonlinear path join, out-of-domain feedback and
 all directed three-vertex graphs. The proof models finite sets and total
 functions. It does not extract Rust callbacks, containers or action dispatch.
+
+### Greatest fixed point
+
+[GreatestFixedPoint.lean](lean/GreatestFixedPoint.lean) uses strict cardinality
+decrease for descending iteration. correct proves fixedness and containment
+of every post-fixed set. duality identifies ν with the relative complement
+of μ of the dual, using the existing leastness proof. nuLimit and muSeed
+validate nested positive rule composition. optimized and extracted preserve
+the ordered result under deterministic parents. cycleMembers proves the
+positive-length diagonal criterion via a nested pair μ. largestSafe
+characterizes the maximal successor-closed safe subset relative to U.
+The model assumes lawful ordering and pure terminating callbacks, and
+does not extract Rust's containers, action interpreter or cost arithmetic.
+Rust tests cross-check all three-vertex directed graphs against independent
+transitive closure, including safe sinks, tails and loops.

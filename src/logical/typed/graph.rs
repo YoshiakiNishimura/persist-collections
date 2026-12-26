@@ -13,6 +13,7 @@ use std::any::TypeId;
 pub enum Action {
     Written,
     DeltaMu,
+    DualNu,
     SkipSort,
     SkipDistinct,
     KnownCoverage,
@@ -39,6 +40,7 @@ pub enum Action {
 pub(super) enum Kind {
     Source,
     Mu(bool),
+    Nu,
     Filter(Option<PredicateCost>),
     Map,
     Fold,
@@ -122,6 +124,11 @@ impl Builder {
             };
             let (work, slots) = match class.kind {
                 Source => (0, 0),
+                Nu => {
+                    let work = n.saturating_mul(n);
+                    alt(DualNu, vec![], work.saturating_add(n), n.saturating_mul(3));
+                    (work, n.saturating_mul(2))
+                }
                 Mu(linear) => {
                     if linear {
                         alt(DeltaMu, vec![], n, n.saturating_mul(2));

@@ -4,7 +4,7 @@
 //! Keys must obey the ordinary equality, ordering and hashing laws.
 pub mod attributes;
 pub mod recursion;
-pub use recursion::mu;
+pub use recursion::{mu, nu};
 mod dependency;
 pub mod graph;
 pub use dependency::{Combine, JoinOps};

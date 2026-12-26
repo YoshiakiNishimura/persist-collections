@@ -969,3 +969,82 @@ fn nonlinear_mu_keeps_old_new_pairs() {
             .any(|x| x == DeltaMu)
     );
 }
+
+#[test]
+fn nu_cycles_and_invariants() {
+    use persist_collections::logical::typed::{nu, recursion::variable};
+    use std::collections::BTreeSet;
+    let u: BTreeSet<usize> = (0..3).collect();
+    let pairs: BTreeSet<_> = (0..3).flat_map(|a| (0..3).map(move |b| (a, b))).collect();
+    for bits in 0..512 {
+        let edge = |a: usize, b: usize| bits & (1 << (3 * a + b)) != 0;
+        let mut paths = [[false; 3]; 3];
+        for (i, row) in paths.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = edge(i, j)
+            }
+        }
+        for k in 0..3 {
+            for i in 0..3 {
+                for j in 0..3 {
+                    paths[i][j] |= paths[i][k] && paths[k][j];
+                }
+            }
+        }
+        let next = |i| {
+            (0..3)
+                .filter(|&j| edge(i, j))
+                .map(|j| (i, j))
+                .collect::<Vec<_>>()
+        };
+        let start = variable::<usize>().expand(next);
+        let extend = variable::<(usize, usize)>()
+            .expand(|(i, j)| next(j).into_iter().map(|(_, k)| (i, k)).collect());
+        let cycles = nu(
+            u.clone(),
+            start
+                .least(pairs.clone(), extend)
+                .restrict(|(a, b)| a == b)
+                .map(|(a, _)| a),
+        );
+        let expected: Vec<_> = (0..3).filter(|&i| paths[i][i]).collect();
+        assert_eq!(cycles.execute(), expected);
+        assert_eq!(check(&cycles), 2);
+        let pre = || variable::<usize>().expand(|v| (0..3).filter(|&x| edge(x, v)).collect());
+        let live = nu(u.clone(), pre());
+        let reaches: Vec<_> = (0..3)
+            .filter(|&i| expected.iter().any(|&j| paths[i][j]))
+            .collect();
+        assert_eq!(live.execute(), reaches);
+        assert_eq!(check(&live), 2);
+        // All successors stay safe. A safe sink satisfies this vacuously.
+        let safe = nu(u.clone(), pre().dual(u.clone()).restrict(|&x| x != 2));
+        let invariant: Vec<_> = (0..2).filter(|&i| !paths[i][2]).collect();
+        assert_eq!(safe.execute(), invariant);
+        assert_eq!(check(&safe), 2);
+    }
+}
+
+#[test]
+fn nested_greatest_in_mu() {
+    use persist_collections::logical::typed::{mu, nu, recursion::variable};
+    let step = variable::<u8>()
+        .greatest([1, 2, 3].into(), variable().restrict(|&v| v < 3))
+        .map(|v| v + 1);
+    let q = mu([1, 2, 3, 4].into(), [1].into(), step).unwrap();
+    assert_eq!(q.execute(), vec![1, 2, 3]);
+    assert_eq!(check(&q), 1);
+    let q = nu([1u8, 2].into(), variable().map(|x| x + 1));
+    assert!(q.execute().is_empty());
+    assert!(
+        Auto.saturate_typed(&q, 2, Limits::default())
+            .unwrap()
+            .rules()
+            .any(|x| x == DualNu)
+    );
+    assert_eq!(check(&q), 2);
+    assert_eq!(check(&nu([].into(), variable::<u8>())), 2);
+    let q = nu([3, 2, 1].into(), variable::<u8>()).distinct().sort();
+    assert_eq!(q.execute(), vec![1, 2, 3]);
+    assert_eq!(check(&q), 8);
+}

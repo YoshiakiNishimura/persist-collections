@@ -1288,6 +1288,47 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Greatest fixed point ν
+
+`nu(U, F)` starts with the entire finite universe and removes rows until
+`X = U ∩ F(X)`. At most |U| rounds can remove elements. The E-Graph also
+offers `DualNu`, evaluating the complement of μ with empty seed and
+`F*(X) = U ∖ F(U ∖ X)`. The default estimate favors direct descent.
+Both return the same ascending, duplicate-free list.
+
+Inside a Rule, `.least(U, body)` uses the preceding result intersected
+with U as a seed. `.greatest(U, body)` uses that intersection as a cap.
+Neither nested form nor `.dual(U)` enables delta evaluation.
+Keep callbacks pure, total and equality-respecting.
+
+The first query finds vertices that can reach a cycle. The second uses
+positive-length paths to find exactly the vertices on cycles. Its pair
+universe uses quadratic space. The last query excludes 2 and retains
+the largest set closed under every successor in U. Include every edge
+endpoint in U. A safe sink satisfies the universal condition vacuously.
+
+```rust
+use std::collections::BTreeSet;
+use persist_collections::logical::typed::{nu, recursion::variable};
+let u: BTreeSet<u8> = (0..4).collect();
+let edges = [(0, 1), (1, 2), (2, 1)]; // 0 → 1 ⇄ 2, isolated 3
+let pred = || variable::<u8>().expand(|v| {
+    edges.iter().filter(|&&(_, y)| y == v).map(|&(x, _)| x).collect()
+});
+assert_eq!(nu(u.clone(), pred()).execute(), vec![0, 1, 2]);
+
+let pairs = u.iter().flat_map(|&x| u.iter().map(move |&y| (x,y))).collect();
+let step = |(start, v)| edges.iter()
+    .filter(|&&(x, _)| x == v).map(|&(_, y)| (start, y)).collect();
+let paths = variable::<u8>().expand(|x| step((x,x)))
+    .least(pairs, variable::<(u8,u8)>().expand(step));
+let cyclic = nu(u.clone(), paths.restrict(|(x,y)| x == y).map(|(x,_)| x));
+assert_eq!(cyclic.execute(), vec![1, 2]);
+
+let invariant = nu(u.clone(), pred().dual(u).restrict(|&x| x != 2));
+assert_eq!(invariant.execute(), vec![3]);
+```
+
 #### Least fixed point μ
 
 `typed::mu(U, S, rule)` computes the least solution of

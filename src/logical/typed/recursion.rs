@@ -116,19 +116,28 @@ pub fn mu<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>>(
 }
 impl<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>> Mu<A, F> {
     fn evaluate(&self, delta: bool) -> Set<A> {
-        let mut seen = self.seed.clone();
-        let mut frontier = self.seed.clone();
-        while seen.len() < self.domain.len() {
-            let mut fresh = (self.body.eval)(if delta { &frontier } else { &seen });
-            fresh.retain(|v| self.domain.contains(v) && !seen.contains(v));
-            if fresh.is_empty() {
-                break;
-            }
-            seen.extend(fresh.iter().cloned());
-            frontier = fresh;
-        }
-        seen
+        least(&self.domain, &self.seed, &self.body.eval, delta)
     }
+}
+
+fn least<A: Ord + Clone>(
+    domain: &Set<A>,
+    seed: &Set<A>,
+    eval: &impl Fn(&Set<A>) -> Set<A>,
+    delta: bool,
+) -> Set<A> {
+    let mut seen = seed.clone();
+    let mut frontier = seed.clone();
+    while seen.len() < domain.len() {
+        let mut fresh = eval(if delta { &frontier } else { &seen });
+        fresh.retain(|v| domain.contains(v) && !seen.contains(v));
+        if fresh.is_empty() {
+            break;
+        }
+        seen.extend(fresh.iter().cloned());
+        frontier = fresh;
+    }
+    seen
 }
 impl<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>> Expression for Mu<A, F> {
     type Item = A;
@@ -163,4 +172,96 @@ pub(super) fn closure<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>>(
         body,
     };
     m.evaluate(delta && m.body.additive)
+}
+
+fn greatest<A: Ord + Clone>(mut current: Set<A>, eval: &impl Fn(&Set<A>) -> Set<A>) -> Set<A> {
+    // Starting at the cap, monotonicity makes each image a subset
+    // of the previous one. A strict change removes at least one row.
+    loop {
+        let next = eval(&current);
+        let n = current.len();
+        current.retain(|x| next.contains(x));
+        if current.len() == n {
+            return current;
+        }
+    }
+}
+fn complement<A: Ord + Clone>(u: &Set<A>, x: &Set<A>) -> Set<A> {
+    u.difference(x).cloned().collect()
+}
+fn dual_step<A: Ord + Clone>(u: &Set<A>, x: &Set<A>, eval: &impl Fn(&Set<A>) -> Set<A>) -> Set<A> {
+    complement(u, &eval(&complement(u, x)))
+}
+impl<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>> Rule<A, A, F> {
+    /// Relative dual X ↦ U ∖ F(U ∖ X). Complement occurs twice,
+    /// preserving monotonicity but not necessarily additivity.
+    pub fn dual(self, domain: Set<A>) -> Rule<A, A, impl Fn(&Set<A>) -> Set<A>> {
+        rule(move |x| dual_step(&domain, x, &self.eval), false)
+    }
+}
+impl<A: Ord, B: Ord + Clone, F: Fn(&Set<A>) -> Set<B>> Rule<A, B, F> {
+    /// Use the preceding result, clipped to U, as the seed of an inner μ.
+    pub fn least<G: Fn(&Set<B>) -> Set<B>>(
+        self,
+        domain: Set<B>,
+        body: Rule<B, B, G>,
+    ) -> Rule<A, B, impl Fn(&Set<A>) -> Set<B>> {
+        rule(
+            move |x| {
+                let mut seed = (self.eval)(x);
+                seed.retain(|v| domain.contains(v));
+                least(&domain, &seed, &body.eval, false)
+            },
+            false,
+        )
+    }
+    /// Use the preceding result, clipped to U, as the cap of an inner ν.
+    pub fn greatest<G: Fn(&Set<B>) -> Set<B>>(
+        self,
+        domain: Set<B>,
+        body: Rule<B, B, G>,
+    ) -> Rule<A, B, impl Fn(&Set<A>) -> Set<B>> {
+        rule(
+            move |x| {
+                let mut cap = (self.eval)(x);
+                cap.retain(|v| domain.contains(v));
+                greatest(cap, &body.eval)
+            },
+            false,
+        )
+    }
+}
+struct Nu<A, F> {
+    domain: Set<A>,
+    body: Rule<A, A, F>,
+}
+/// Greatest X = U ∩ body(X). Output is ascending and duplicate-free.
+pub fn nu<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>>(
+    domain: Set<A>,
+    body: Rule<A, A, F>,
+) -> Plan<impl Expression<Item = A>> {
+    Plan(Nu { domain, body })
+}
+impl<A: Ord + Clone, F: Fn(&Set<A>) -> Set<A>> Expression for Nu<A, F> {
+    type Item = A;
+    fn properties(&self) -> Properties {
+        Properties {
+            unique: true,
+            ascending: true,
+            complete: false,
+        }
+    }
+    fn describe(&self, b: &mut Builder) -> usize {
+        b.add(Kind::Nu, self.properties(), vec![])
+    }
+    fn visit(&self, run: &mut Execution, emit: impl FnMut(A)) {
+        let u = &self.domain;
+        let result = if run.action() == Some(Action::DualNu) {
+            let excluded = least(u, &Set::new(), &|x| dual_step(u, x, &self.body.eval), false);
+            complement(u, &excluded)
+        } else {
+            greatest(u.clone(), &self.body.eval)
+        };
+        result.into_iter().for_each(emit)
+    }
 }

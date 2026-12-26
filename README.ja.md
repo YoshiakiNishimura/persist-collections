@@ -1088,6 +1088,44 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 最大固定点 ν
+
+`nu(U, F)` は有限な全体集合Uから始め、`X = U ∩ F(X)` になるまで要素を取り除きます。
+要素が減る反復は最大 |U| 回です。E-Graphには直接評価と、双対関数
+`F*(X) = U ∖ F(U ∖ X)` を空の初期集合からμで評価して補集合を取る `DualNu` があります。
+既定コストでは直接評価を優先します。結果はいずれも昇順で重複がありません。
+
+Rule内の `.least(U, body)` は直前の結果とUの共通部分を初期集合に、
+`.greatest(U, body)` は同じ共通部分を上限集合にします。入れ子の固定点と
+`.dual(U)` には差分評価を適用しません。関数は純粋かつ全域で、等しい入力を同じように扱います。
+
+最初の例は循環に到達できる頂点、次の例は1本以上の辺で自分に戻れる頂点を求めます。
+後者は頂点の組を列挙するため、必要な領域は頂点数の2乗に比例します。最後は頂点2を除外し、
+すべての遷移先が集合内に残る最大の安全集合を求めます。Uには全辺の端点を含めてください。
+遷移先のない安全な頂点も残ります。
+
+```rust
+use std::collections::BTreeSet;
+use persist_collections::logical::typed::{nu, recursion::variable};
+let u: BTreeSet<u8> = (0..4).collect();
+let edges = [(0, 1), (1, 2), (2, 1)]; // 0 → 1 ⇄ 2, isolated 3
+let pred = || variable::<u8>().expand(|v| {
+    edges.iter().filter(|&&(_, y)| y == v).map(|&(x, _)| x).collect()
+});
+assert_eq!(nu(u.clone(), pred()).execute(), vec![0, 1, 2]);
+
+let pairs = u.iter().flat_map(|&x| u.iter().map(move |&y| (x,y))).collect();
+let step = |(start, v)| edges.iter()
+    .filter(|&&(x, _)| x == v).map(|&(_, y)| (start, y)).collect();
+let paths = variable::<u8>().expand(|x| step((x,x)))
+    .least(pairs, variable::<(u8,u8)>().expand(step));
+let cyclic = nu(u.clone(), paths.restrict(|(x,y)| x == y).map(|(x,_)| x));
+assert_eq!(cyclic.execute(), vec![1, 2]);
+
+let invariant = nu(u.clone(), pred().dual(u).restrict(|&x| x != 2));
+assert_eq!(invariant.execute(), vec![3]);
+```
+
 #### 最小固定点 μ
 
 `typed::mu(U, S, rule)` は有限集合上で `X = S ∪ (U ∩ rule(X))` の最小解を計算します。
