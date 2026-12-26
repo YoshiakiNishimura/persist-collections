@@ -2,6 +2,8 @@
 //! projection; a new join occurrence always receives disjoint IDs.
 use super::super::laws::Properties;
 use super::*;
+pub mod analysis;
+use analysis::{Cardinality, Transfer};
 
 #[derive(Clone)]
 pub struct Inferred<T> {
@@ -11,14 +13,31 @@ pub struct Inferred<T> {
     keys: Vec<Support>,
     // One entry per source occurrence, including self joins.
     origins: Vec<(usize, Vec<usize>)>,
-    empty: bool,
+    card: Cardinality,
 }
 impl<T: Ord + Clone> Inferred<T> {
+    pub fn unknown(width: usize) -> Self {
+        Self {
+            cols: (0..width).collect(),
+            ranges: vec![None; width],
+            fds: vec![],
+            keys: vec![],
+            origins: vec![],
+            card: Cardinality::TOP,
+        }
+    }
+    pub fn cardinality(&self) -> Cardinality {
+        if self.unique(&[]) {
+            self.card.meet(Cardinality::AT_MOST_ONE)
+        } else {
+            self.card
+        }
+    }
     pub fn width(&self) -> usize {
         self.cols.len()
     }
     pub fn known_empty(&self) -> bool {
-        self.empty
+        self.cardinality().refines(Cardinality::EMPTY)
     }
     fn id(&self, i: usize) -> Result<usize, SchemaError> {
         self.cols.get(i).copied().ok_or(SchemaError::Column(i))
@@ -54,7 +73,7 @@ impl<T: Ord + Clone> Inferred<T> {
     }
     fn unique(&self, ids: &[usize]) -> bool {
         let known = self.close(ids.iter().copied().collect());
-        self.empty || self.keys.iter().any(|k| k.is_subset(&known))
+        self.card.refines(Cardinality::AT_MOST_ONE) || self.keys.iter().any(|k| k.is_subset(&known))
     }
     pub fn is_unique(&self, cols: &[usize]) -> Result<bool, SchemaError> {
         Ok(self.unique(&self.ids(cols)?))
@@ -64,7 +83,9 @@ impl<T: Ord + Clone> Inferred<T> {
             Some((a, b)) => (a.max(lo), b.min(hi)),
             None => (lo, hi),
         };
-        self.empty |= l > h;
+        if l > h {
+            self.card = self.card.meet(Cardinality::EMPTY)
+        }
         if l == h {
             self.determine(Support::new(), [id].into())
         }
@@ -96,7 +117,6 @@ impl<T: Ord + Clone> Inferred<T> {
                 self.keys.push(a.union(&shift(b)).copied().collect())
             }
         }
-        self.empty |= other.empty;
     }
 }
 
@@ -132,7 +152,7 @@ impl<'a, T: Clone + Ord> Catalog<'a, T> {
             fds: t.dependencies.clone(),
             keys: vec![],
             origins: vec![(table, cols)],
-            empty: t.rows.is_empty(),
+            card: Cardinality::of(t.rows.len()),
         };
         for k in &t.keys {
             facts.add_key(k.clone())
@@ -163,39 +183,21 @@ impl<'a, T: Clone + Ord> Flow<'a, T> {
     }
     pub fn restrict(self, p: Predicate<'a, T>) -> Result<Self, SchemaError> {
         p.validate(self.facts.width())?;
-        Ok(self.unchanged(|x| Op::Filter(x, p)))
-    }
-    fn unchanged(self, op: impl FnOnce(Box<Self>) -> Op<'a, T>) -> Self {
-        let facts = self.facts.clone();
-        self.wrap(facts, op)
+        let facts = analysis::restrict().run(self.facts.clone())?;
+        Ok(self.wrap(facts, |x| Op::Filter(x, p)))
     }
     pub fn restrict_range(self, i: usize, l: T, h: T) -> Result<Self, SchemaError> {
-        let mut facts = self.facts.clone();
-        let id = facts.id(i)?;
-        let all = facts.ranges[id]
-            .as_ref()
+        let all = self
+            .facts
+            .bounds(i)?
             .is_some_and(|(a, b)| l <= *a && *b <= h);
-        facts.tighten(id, l.clone(), h.clone());
+        let facts = analysis::range(i, l.clone(), h.clone()).run(self.facts.clone())?;
         Ok(self.wrap(facts, |x| Op::Range(x, i, l, h, all)))
     }
     pub fn map(self, fs: Vec<Scalar<'a, T>>) -> Result<Self, SchemaError> {
-        let mut facts = self.facts.clone();
-        let mut cols = vec![];
-        for f in &fs {
-            f.validate(self.facts.width())?;
-            cols.push(if let Some(i) = f.direct {
-                self.facts.cols[i]
-            } else {
-                let id = facts.fresh();
-                facts.determine(
-                    f.support.iter().map(|&i| self.facts.cols[i]).collect(),
-                    [id].into(),
-                );
-                id
-            })
-        }
-        facts.cols = cols;
-        let skip = matches!(&self.op,Op::Join(x,_,_,_,true) if fs.iter().all(|f|f.support.iter().all(|&i|i<x.facts.width())));
+        let facts = analysis::map(&fs).run(self.facts.clone())?;
+        let skip = matches!(&self.op, Op::Join(x, _, _, _, true)
+            if fs.iter().all(|f| f.support.iter().all(|&i| i < x.facts.width())));
         Ok(self.wrap(facts, |x| Op::Map(x, fs, skip)))
     }
     pub fn join(self, r: Self, lcols: &[usize], rcols: &[usize]) -> Result<Self, SchemaError> {
@@ -223,29 +225,15 @@ impl<'a, T: Clone + Ord> Flow<'a, T> {
                 }
             }
         }
-        let mut facts = self.facts.clone();
-        let n = facts.ranges.len();
-        facts.merge(&r.facts);
-        for (&a, b) in l.iter().zip(right) {
-            let b = b + n;
-            facts.determine([a].into(), [b].into());
-            facts.determine([b].into(), [a].into());
-            if let Some((lo, hi)) = facts.ranges[a].clone() {
-                facts.tighten(b, lo, hi)
-            }
-            if let Some((lo, hi)) = facts.ranges[b].clone() {
-                facts.tighten(a, lo, hi)
-            }
-        }
+        let facts = analysis::join(lcols, rcols).run((self.facts.clone(), r.facts.clone()))?;
         Ok(self.wrap(facts, |x| {
             Op::Join(x, Box::new(r), lcols.to_vec(), rcols.to_vec(), exact)
         }))
     }
     pub fn distinct(self) -> Self {
-        let mut facts = self.facts.clone();
-        // Hidden attributes need not agree across equal visible rows. Keep
-        // just the first occurrence and its witnesses.
-        facts.add_key(facts.cols.iter().copied().collect());
+        let facts = analysis::distinct()
+            .run(self.facts.clone())
+            .expect("infallible distinct");
         self.wrap(facts, Op::Distinct)
     }
     /// Ordered group keys followed by one folded value per nonempty group.
@@ -255,29 +243,17 @@ impl<'a, T: Clone + Ord> Flow<'a, T> {
         init: T,
         step: impl Fn(T, &[T]) -> T + 'a,
     ) -> Result<Self, SchemaError> {
-        let mut facts = self.facts.clone();
-        let keys = facts.ids(cols)?;
-        let unique = facts.unique(&keys);
-        facts.cols = keys.clone();
-        let id = facts.fresh();
-        facts.cols.push(id);
-        facts.keys.clear();
-        facts.add_key(keys.into_iter().collect());
+        let unique = self.facts.is_unique(cols)?;
+        let facts = analysis::group_by(cols).run(self.facts.clone())?;
         Ok(self.wrap(facts, |x| {
             Op::Groups(x, cols.to_vec(), init, Box::new(step), unique)
         }))
     }
     /// A global fold emits one row, including on empty input.
     pub fn fold(self, init: T, step: impl Fn(T, &[T]) -> T + 'a) -> Self {
-        let mut facts = Inferred {
-            cols: vec![0],
-            ranges: vec![None],
-            keys: vec![],
-            fds: vec![],
-            origins: vec![],
-            empty: false,
-        };
-        facts.add_key(Support::new());
+        let facts = analysis::fold()
+            .run(self.facts.clone())
+            .expect("infallible fold");
         self.wrap(facts, |x| Op::Fold(x, init, Box::new(step)))
     }
 }
@@ -296,9 +272,10 @@ impl<T: Clone + Ord> Expression for Flow<'_, T> {
         let (kind, children) = match &self.op {
             Op::Scan(..) => (Kind::Source, vec![]),
             Op::Filter(x, _) => (Kind::AttributeFilter(0), vec![x.describe(b)]),
-            Op::Range(x, _, _, _, all) => {
-                (Kind::Range(*all, self.facts.empty), vec![x.describe(b)])
-            }
+            Op::Range(x, _, _, _, all) => (
+                Kind::Range(*all, self.facts.known_empty()),
+                vec![x.describe(b)],
+            ),
             Op::Map(x, _, skip) => (
                 if *skip {
                     Kind::ProjectLookup

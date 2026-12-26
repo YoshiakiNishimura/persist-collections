@@ -1086,3 +1086,17 @@ and recursiveFold lift child alternatives through aggregation and distinct.
 These proofs are semantic and assume lawful keys, total functions and correct
 witnesses. They do not extract the Rust attribute-ID allocator, metadata
 storage, traversal or candidate scripts.
+
+### Abstract interpretation
+
+[AbstractInterpretation.lean](lean/AbstractInterpretation.lean) defines a
+domain by concretization, precision by implication and a transfer by a
+concrete operator, abstract operator and soundness witness. thenDo, pair
+and combine preserve soundness. The cardinality powerset has meet and join
+laws, monotone transfers and list semantics for filter, map, join, groups,
+distinct and fold. combinedGroup combines key and size reasoning.
+optimized transports inferred facts across typed alternatives; skipGroups,
+skipDistinct and skipEmpty justify cardinality guards. This model uses
+logical size predicates. It does not extract the Rust masks, hidden column
+identifiers, catalog checks or scripts. Rust tests enumerate all eight masks
+and compare composed analysis with Flow on a join and grouped projection.

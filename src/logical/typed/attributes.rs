@@ -4,6 +4,7 @@ use super::{Action, Builder, Execution, Expression, Kind, Plan};
 use std::{collections::BTreeSet, rc::Rc};
 
 mod flow;
+pub use flow::analysis;
 mod functional;
 pub use flow::{Flow, Inferred};
 pub use functional::{Catalog, CheckedRows, Columns, Constraint, FunctionalDependency};

@@ -599,3 +599,85 @@ fn self_join_occurrences_and_empty_fold() {
     assert_eq!(q.execute(), vec![vec![8]]);
     assert_eq!(check(&q), 4);
 }
+
+#[test]
+fn abstract_composition() {
+    use persist_collections::logical::typed::attributes::{
+        Catalog, Inferred, SchemaError,
+        analysis::{self as ai, Cardinality as C, Transfer},
+        column,
+    };
+    let program = ai::range(1, 7, 7)
+        .then(ai::map(&[column(1), column(0)]))
+        .pair(ai::identity())
+        .then(ai::join(&[0], &[0]))
+        .then(ai::group_by(&[2]));
+    let out = program
+        .run((Inferred::unknown(2), Inferred::unknown(1)))
+        .unwrap();
+    assert_eq!(out.bounds(0).unwrap(), Some(&(7, 7)));
+    assert_eq!(out.cardinality(), C::AT_MOST_ONE);
+    assert!(out.is_unique(&[]).unwrap());
+    assert!(matches!(
+        program.run((Inferred::unknown(1), Inferred::unknown(1))),
+        Err(SchemaError::Column(1))
+    ));
+    let empty = ai::range(0, 1, 2)
+        .then(ai::range(0, 3, 4))
+        .run(Inferred::unknown(1))
+        .unwrap();
+    assert_eq!(empty.cardinality(), C::EMPTY);
+    assert_eq!(ai::fold().run(empty).unwrap().cardinality(), C::ONE);
+    let data = [vec![1, 7], vec![2, 8]];
+    let right = [vec![7]];
+    let c = Catalog::new(vec![(2, &data), (1, &right)], []).unwrap();
+    let l = c.query(0).unwrap();
+    let r = c.query(1).unwrap();
+    let expected = program
+        .run((l.inferred().clone(), r.inferred().clone()))
+        .unwrap();
+    let q = l
+        .restrict_range(1, 7, 7)
+        .unwrap()
+        .map(vec![column(1), column(0)])
+        .unwrap()
+        .join(r, &[0], &[0])
+        .unwrap()
+        .group_by(&[2], 0, |a, _| a + 1)
+        .unwrap();
+    assert_eq!(q.inferred().cardinality(), expected.cardinality());
+    assert_eq!(q.inferred().bounds(0), expected.bounds(0));
+    check(&q.distinct().plan());
+    let q = c
+        .query(1)
+        .unwrap()
+        .map(vec![column(0).map(|_| 0)])
+        .unwrap()
+        .distinct()
+        .plan();
+    assert_eq!(check(&q), 2);
+}
+
+#[test]
+fn cardinality_lattice() {
+    use persist_collections::logical::typed::attributes::analysis::Cardinality as C;
+    let mut states = vec![C::BOTTOM];
+    for v in [C::EMPTY, C::ONE, C::MANY] {
+        states.extend(states.clone().into_iter().map(|x| x.join(v)))
+    }
+    for &a in &states {
+        for &b in &states {
+            assert_eq!(a.refines(b), a.join(b) == b);
+            for &c in &states {
+                assert_eq!(a.join(b).refines(c), a.refines(c) && b.refines(c));
+                assert_eq!(c.refines(a.meet(b)), c.refines(a) && c.refines(b));
+                if a.refines(b) {
+                    assert!(a.filtered().refines(b.filtered()));
+                    assert!(a.grouped().refines(b.grouped()));
+                    assert!(a.folded().refines(b.folded()));
+                    assert!(a.paired(c).refines(b.paired(c)));
+                }
+            }
+        }
+    }
+}

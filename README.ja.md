@@ -1088,6 +1088,33 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 抽象解釈
+
+Flowと同じ変換関数を、行データやコールバックを評価せずに実行できます。列数だけが
+分かる初期状態か、同じカタログのクエリから複製した性質を与えます。`then` で直列に、
+`pair` で左右の入力を別々に解析します。下の例では右の結合キーが7に限定されるので、
+その列でグループ化した結果は0件または1件です。
+
+件数の抽象領域は「0件・1件・複数件」のべき集合です。`refines` は包含関係、
+`meet` は共通部分、`join` は和集合です。EMPTYは0行の結果、BOTTOMは実現可能な
+結果がない状態です。キー・従属性・出典・値域と組み合わせ、キーが定数なら最大1行、
+最大1行なら任意の射影が一意と推論します。全体の精度順序はLeanで意味論的に定義し、
+Rustで束演算を公開しているのは件数領域です。有限の計画を入力から出力へ解析します。
+
+```rust
+use persist_collections::logical::typed::attributes::{
+    Inferred, column, analysis::{self as ai, Cardinality, Transfer},
+};
+let infer = ai::range(1, 7, 7)
+    .then(ai::map(&[column(1), column(0)]))
+    .pair(ai::identity())
+    .then(ai::join(&[0], &[0]))
+    .then(ai::group_by(&[2]));
+let facts = infer.run((Inferred::unknown(2), Inferred::unknown(1))).unwrap();
+assert_eq!(facts.bounds(0).unwrap(), Some(&(7, 7)));
+assert_eq!(facts.cardinality(), Cardinality::AT_MOST_ONE);
+```
+
 #### 中間集合への制約伝播
 
 `Catalog::query` から演算を連結し、最後に `plan()` を呼びます。各段階で

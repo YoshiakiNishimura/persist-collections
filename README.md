@@ -1288,6 +1288,37 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Abstract interpretation
+
+The same transfers used by Flow can run on facts alone, without rows or
+callbacks. Start with an unknown schema of a given width or clone facts
+from a query in the same catalog. Compose stages with `then` and analyze
+two inputs with `pair`. Here the right join key is forced to 7. Grouping
+on it produces zero or one group.
+
+Cardinality is the powerset of zero, one and many. `refines` compares
+possibility sets by inclusion, `meet` intersects them and `join` unions
+them. EMPTY is a possible zero-row execution. BOTTOM represents no
+execution. The abstract product also tracks keys, dependencies, origins
+and bounds. A constant key implies at most one row and vice versa at most
+one row makes every projection unique. The general state has semantic
+precision in Lean. Rust exposes lattice operations on cardinality only.
+Analysis is feed-forward over finite plans, with no recursive query loops.
+
+```rust
+use persist_collections::logical::typed::attributes::{
+    Inferred, column, analysis::{self as ai, Cardinality, Transfer},
+};
+let infer = ai::range(1, 7, 7)
+    .then(ai::map(&[column(1), column(0)]))
+    .pair(ai::identity())
+    .then(ai::join(&[0], &[0]))
+    .then(ai::group_by(&[2]));
+let facts = infer.run((Inferred::unknown(2), Inferred::unknown(1))).unwrap();
+assert_eq!(facts.bounds(0).unwrap(), Some(&(7, 7)));
+assert_eq!(facts.cardinality(), Cardinality::AT_MOST_ONE);
+```
+
 #### Constraints on intermediate rows
 
 Start with `Catalog::query` and call `plan()` after the final stage.
