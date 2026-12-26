@@ -851,6 +851,37 @@ assert_eq!(v.plan().strategy, AggregateStrategy::Delta);
 assert_eq!(v.switches(), 1);
 ```
 
+#### 4領域で共通の適応的最適化
+
+`adaptive::Controller::step` は観測・予測・選択・移行の4関数を合成します。
+同じ候補が2回続けて勝つと切り替えます。現方式が使えなくなった場合は即座に切り替えます。
+移行が失敗すると現方式と保留中の候補を維持します。移行関数は失敗時に対象を変更しない契約です。
+
+集計とメモリ上の IdRecords の索引は直近の操作回数から予測します。
+索引の維持方式を変えるときは未反映IDの同期費用も見積もります。
+`db.restrict` は維持管理用の読み取り回数に含まれますが、`data()` 経由の直接参照は含まれません。
+検索と等値Joinは現在の条件・件数・キー順序などを確認し、利用できる各経路の直近2回の
+推定コストを平均します。実行時間は計測しません。同種のクエリごとに制御器を使い回してください。
+実行経路は毎回作り直します。Joinの索引作成は `with_index()` で明示します。
+
+```rust
+use persist_collections::{Auto, IdRecords, JoinTable, RecordPredicate, restrict};
+let mut db = Auto.adaptive_index(IdRecords::empty(), 8.try_into().unwrap());
+db.insert("blue".into())?;
+assert_eq!(db.restrict(RecordPredicate::TextEq("blue")).len(), 1);
+
+let mut search = Auto.adaptive_search();
+let mut joins = Auto.adaptive_join();
+let right = JoinTable::new([1, 1, 2], |x| *x).with_index();
+for _ in 0..4 {
+    let p = RecordPredicate::TextEq("blue").using(&mut search);
+    assert_eq!(restrict(db.data(), p).count(), 1);
+    let plan = right.plan_adaptive([1, 2], |x| *x, &mut joins);
+    assert_eq!(plan.iter().count(), 3);
+}
+# Ok::<(), std::io::Error>(())
+```
+
 ### 論理クエリ計画
 
 ```rust

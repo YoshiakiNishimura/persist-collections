@@ -1027,6 +1027,41 @@ assert_eq!(v.plan().strategy, AggregateStrategy::Delta);
 assert_eq!(v.switches(), 1);
 ```
 
+#### Shared adaptive controller
+
+`adaptive::Controller::step` composes four typed functions. Observe a sample,
+predict work, select an eligible path, then install it before publishing.
+A valid current path stays until the same challenger wins twice. Losing
+eligibility forces immediate replacement. A failed installer must preserve
+its target. The controller leaves its active path and pending vote unchanged.
+
+Aggregates and the in-memory IdRecords index use the last operation window.
+Index costs include flushing pending IDs before a policy change. Use
+`db.restrict` to count reads for maintenance. Direct reads through `data()`
+bypass that counter. Search and equality joins average the last two optimizer
+scores per available path, using current predicates, cardinalities and projected
+key order. Keep one stream per recurring query. Each call builds fresh access
+paths. Join index creation remains explicit with `with_index()`. No timing
+instrumentation or background worker is required.
+
+```rust
+use persist_collections::{Auto, IdRecords, JoinTable, RecordPredicate, restrict};
+let mut db = Auto.adaptive_index(IdRecords::empty(), 8.try_into().unwrap());
+db.insert("blue".into())?;
+assert_eq!(db.restrict(RecordPredicate::TextEq("blue")).len(), 1);
+
+let mut search = Auto.adaptive_search();
+let mut joins = Auto.adaptive_join();
+let right = JoinTable::new([1, 1, 2], |x| *x).with_index();
+for _ in 0..4 {
+    let p = RecordPredicate::TextEq("blue").using(&mut search);
+    assert_eq!(restrict(db.data(), p).count(), 1);
+    let plan = right.plan_adaptive([1, 2], |x| *x, &mut joins);
+    assert_eq!(plan.iter().count(), 3);
+}
+# Ok::<(), std::io::Error>(())
+```
+
 ### Logical query plans
 
 ```rust

@@ -187,7 +187,7 @@ impl<K: Ord, R> JoinTable<K, R> {
     where
         K: Hash,
     {
-        self.prepare(left, key, requested, Some(hash_access), |_, _| None)
+        self.prepare(left, key, requested, Some(hash_access), |_, _| None, None)
     }
 
     /// Also works for ordered keys without Hash. Excludes temporary hash lookup.
@@ -197,7 +197,7 @@ impl<K: Ord, R> JoinTable<K, R> {
         key: impl Fn(&L) -> K,
         requested: JoinStrategy,
     ) -> Result<JoinPlan<'_, K, L, R>, UnsupportedJoin> {
-        self.prepare(left, key, requested, None, |_, _| None)
+        self.prepare(left, key, requested, None, |_, _| None, None)
     }
 
     pub(crate) fn optimized<L>(
@@ -209,8 +209,29 @@ impl<K: Ord, R> JoinTable<K, R> {
     where
         K: Hash,
     {
-        self.prepare(left, key, JoinStrategy::Auto, Some(hash_access), hint)
+        self.prepare(left, key, JoinStrategy::Auto, Some(hash_access), hint, None)
             .expect("nested loop is always available")
+    }
+
+    /// Check current projected key order and index availability on every call.
+    pub fn plan_adaptive<L>(
+        &self,
+        left: impl IntoIterator<Item = L>,
+        key: impl Fn(&L) -> K,
+        stream: &mut crate::adaptive::AdaptiveJoin,
+    ) -> JoinPlan<'_, K, L, R>
+    where
+        K: Hash,
+    {
+        self.prepare(
+            left,
+            key,
+            JoinStrategy::Auto,
+            Some(hash_access),
+            |_, _| None,
+            Some(stream),
+        )
+        .expect("nested loop is always available")
     }
 
     fn prepare<L>(
@@ -220,6 +241,7 @@ impl<K: Ord, R> JoinTable<K, R> {
         requested: JoinStrategy,
         hash: Option<HashBuilder<K, L, R>>,
         hint: impl Fn(&K, u64) -> Option<u64>,
+        stream: Option<&mut crate::adaptive::AdaptiveJoin>,
     ) -> Result<JoinPlan<'_, K, L, R>, UnsupportedJoin> {
         let left: Vec<_> = left.into_iter().map(|l| (key(&l), l)).collect();
         let properties = JoinProperties {
@@ -237,7 +259,11 @@ impl<K: Ord, R> JoinTable<K, R> {
                 matches,
             )
         });
-        let path = costs.as_ref().map_or(requested, crate::JoinCosts::cheapest);
+        let path = match (stream, costs.as_ref()) {
+            (Some(s), Some(q)) => s.decide(q),
+            (_, Some(q)) => q.cheapest(),
+            _ => requested,
+        };
         let strategy = choose_join(path, properties).ok_or(UnsupportedJoin {
             requested,
             properties,

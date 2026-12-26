@@ -346,10 +346,8 @@ impl<T: Clone, O: AggregateSpec<T>> AggregateView<T, O> {
 /// the view after computing its answer, so it requires exclusive access.
 pub struct AdaptiveAggregate<T, O: AggregateSpec<T>> {
     view: AggregateView<T, O>,
-    window: std::num::NonZeroU64,
-    observed: AggregateWorkload,
-    pending: Option<AggregateStrategy>,
-    switches: u64,
+    window: crate::adaptive::Window,
+    control: crate::adaptive::Controller<AggregateStrategy>,
 }
 
 impl Auto {
@@ -362,10 +360,8 @@ impl Auto {
     ) -> AdaptiveAggregate<C::Item, O> {
         AdaptiveAggregate {
             view: self.aggregate(source, op, AggregateWorkload::default()),
-            window,
-            observed: AggregateWorkload::default(),
-            pending: None,
-            switches: 0,
+            window: crate::adaptive::Window::new(window),
+            control: crate::adaptive::Controller::new(AggregateStrategy::Full),
         }
     }
 }
@@ -377,13 +373,13 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
         self.view.plan()
     }
     pub fn observed(&self) -> AggregateWorkload {
-        self.observed
+        self.window.counts
     }
     pub fn pending(&self) -> Option<AggregateStrategy> {
-        self.pending
+        self.control.pending()
     }
     pub fn switches(&self) -> u64 {
-        self.switches
+        self.control.switches()
     }
     pub fn len(&self) -> usize {
         self.view.len()
@@ -393,8 +389,7 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
     }
     pub fn total(&mut self) -> O::Summary {
         let result = self.view.total();
-        self.observed.reads += 1;
-        self.review();
+        self.review(None);
         result
     }
     pub fn insert(&mut self, at: usize, value: T) -> io::Result<()> {
@@ -413,32 +408,30 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
             _ => false,
         };
         self.view.apply(c)?;
-        self.observed.updates += 1;
-        self.observed.shifts += u64::from(shift);
-        self.review();
+        self.review(Some(shift));
         Ok(())
     }
-    fn review(&mut self) {
-        if self.observed.reads + self.observed.updates < self.window.get() {
-            return;
-        }
-        let old = self.plan().strategy;
-        let mut next = estimate(
-            self.len(),
-            self.view.fixed,
-            self.view.op.delta_allowed(),
-            std::mem::take(&mut self.observed),
-            Some(old),
-        );
-        if next.strategy == old {
-            self.pending = None;
-        } else if self.pending == Some(next.strategy) {
-            self.pending = None;
-            self.switches = self.switches.saturating_add(1);
-        } else {
-            self.pending = Some(next.strategy);
-            next.strategy = old;
-        }
-        self.view.install(next);
+    fn review(&mut self, edit: Option<bool>) {
+        let view = &mut self.view;
+        let args = (view.len(), view.fixed, view.op.delta_allowed());
+        self.control
+            .step(
+                || self.window.observe(edit),
+                std::convert::identity,
+                |w, old| {
+                    let plan = estimate(args.0, args.1, args.2, w, Some(old));
+                    crate::adaptive::Choice {
+                        best: plan.strategy,
+                        incumbent_valid: true,
+                        payload: plan,
+                    }
+                },
+                |active, mut plan| {
+                    plan.strategy = active;
+                    view.install(plan);
+                    Ok::<_, std::convert::Infallible>(())
+                },
+            )
+            .unwrap();
     }
 }

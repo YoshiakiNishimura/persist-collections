@@ -1,0 +1,274 @@
+//! Shared adaptive control. Each phase is a separately replaceable Rust
+//! function. Plans and observations stay typed; no dynamic dispatch.
+use crate::{
+    AccessPath, AggregateWorkload, Auto, IdRecord, IdRecords, JoinCosts, JoinStrategy, Maintained,
+    Maintenance, QueryStats, RecordPredicate,
+};
+use std::{io, num::NonZeroU64};
+
+/// The selector must offer an eligible best path and prefer the incumbent
+/// on ties. Payload carries any domain-specific plan to the installer.
+pub struct Choice<P, D> {
+    pub best: P,
+    pub incumbent_valid: bool,
+    pub payload: D,
+}
+
+#[derive(Clone, Debug)]
+pub struct Controller<P> {
+    active: P,
+    pending: Option<P>,
+    switches: u64,
+}
+impl<P: Copy + Eq> Controller<P> {
+    pub fn new(active: P) -> Self {
+        Self {
+            active,
+            pending: None,
+            switches: 0,
+        }
+    }
+    pub fn active(&self) -> P {
+        self.active
+    }
+    pub fn pending(&self) -> Option<P> {
+        self.pending
+    }
+    pub fn switches(&self) -> u64 {
+        self.switches
+    }
+    /// None means the observation window is incomplete. An invalid incumbent
+    /// must be replaced immediately. Publish only after installation succeeds.
+    /// Fallible installers must leave their target unchanged on error.
+    pub fn step<W, F, D, E>(
+        &mut self,
+        observe: impl FnOnce() -> Option<W>,
+        predict: impl FnOnce(W) -> F,
+        select: impl FnOnce(F, P) -> Choice<P, D>,
+        migrate: impl FnOnce(P, D) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let Some(w) = observe() else { return Ok(()) };
+        let Choice {
+            best,
+            incumbent_valid,
+            payload,
+        } = select(predict(w), self.active);
+        let wait = incumbent_valid && best != self.active && self.pending != Some(best);
+        let next = if wait { self.active } else { best };
+        migrate(next, payload)?;
+        self.pending = wait.then_some(best);
+        if next != self.active {
+            self.active = next;
+            self.switches = self.switches.saturating_add(1);
+        }
+        Ok(())
+    }
+}
+
+/// Non-overlapping windows shared by aggregate and index maintenance.
+pub(crate) struct Window {
+    size: NonZeroU64,
+    pub(crate) counts: AggregateWorkload,
+}
+impl Window {
+    pub(crate) fn new(size: NonZeroU64) -> Self {
+        Self {
+            size,
+            counts: AggregateWorkload::default(),
+        }
+    }
+    pub(crate) fn observe(&mut self, shift: Option<bool>) -> Option<AggregateWorkload> {
+        match shift {
+            None => self.counts.reads += 1,
+            Some(moved) => {
+                self.counts.updates += 1;
+                self.counts.shifts += u64::from(moved);
+            }
+        }
+        (self.counts.reads + self.counts.updates == self.size.get())
+            .then(|| std::mem::take(&mut self.counts))
+    }
+}
+
+fn cheapest<P: Copy + Eq, const N: usize>(scores: [(P, Option<u64>); N], old: P) -> Choice<P, ()> {
+    let incumbent_valid = scores.iter().any(|(p, c)| *p == old && c.is_some());
+    let best = scores
+        .into_iter()
+        .filter_map(|(p, c)| Some((p, c?)))
+        .min_by_key(|(p, c)| (*c, *p != old))
+        .expect("unconditional fallback")
+        .0;
+    Choice {
+        best,
+        incumbent_valid,
+        payload: (),
+    }
+}
+
+/// One stream per recurring query shape. Smooth work estimates, never
+/// capabilities. Query-local access structures are built by the executor.
+struct Paths<P, const N: usize> {
+    control: Controller<P>,
+    previous: [Option<u64>; N],
+}
+impl<P: Copy + Eq, const N: usize> Paths<P, N> {
+    fn new(p: P) -> Self {
+        Self {
+            control: Controller::new(p),
+            previous: [None; N],
+        }
+    }
+    fn decide(&mut self, now: [(P, Option<u64>); N]) -> P {
+        let previous = &mut self.previous;
+        self.control
+            .step(
+                || Some(now),
+                |mut scores| {
+                    for ((_, score), last) in scores.iter_mut().zip(previous) {
+                        let fresh = *score;
+                        if let (Some(a), Some(b)) = (fresh, *last) {
+                            *score = Some(a.midpoint(b));
+                        }
+                        *last = fresh;
+                    }
+                    scores
+                },
+                cheapest,
+                |_, ()| Ok::<_, std::convert::Infallible>(()),
+            )
+            .unwrap();
+        self.control.active()
+    }
+}
+
+pub struct AdaptiveSearch(Paths<AccessPath, 3>);
+pub struct AdaptiveJoin(Paths<JoinStrategy, 4>);
+impl Auto {
+    pub fn adaptive_search(self) -> AdaptiveSearch {
+        AdaptiveSearch(Paths::new(AccessPath::FullScan))
+    }
+    pub fn adaptive_join(self) -> AdaptiveJoin {
+        AdaptiveJoin(Paths::new(JoinStrategy::NestedLoop))
+    }
+    pub fn adaptive_index(self, rows: IdRecords, size: NonZeroU64) -> AdaptiveIndex {
+        AdaptiveIndex {
+            data: Maintained::new(rows, Maintenance::Immediate),
+            window: Window::new(size),
+            control: Controller::new(Maintenance::Immediate),
+            search: self.adaptive_search(),
+        }
+    }
+}
+impl AdaptiveSearch {
+    pub fn controller(&self) -> &Controller<AccessPath> {
+        &self.0.control
+    }
+    pub fn plan<C: QueryStats, T: AsRef<str>>(
+        &mut self,
+        c: &C,
+        p: &RecordPredicate<T>,
+    ) -> AccessPath {
+        use AccessPath::*;
+        let q = Auto.explain(c, p);
+        self.0.decide([
+            (FullScan, Some(q.scan_work)),
+            (OrderedRange, q.range_work),
+            (HashLookup, q.hash_work),
+        ])
+    }
+}
+impl<'s, C: QueryStats, T: AsRef<str>> crate::SearchStrategy<C, T> for &'s mut AdaptiveSearch {
+    fn candidates<'a>(
+        self,
+        c: &'a C,
+        p: &RecordPredicate<T>,
+    ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'s, 'a, C, T> {
+        self.plan(c, p).candidates(c, p)
+    }
+}
+impl AdaptiveJoin {
+    pub fn controller(&self) -> &Controller<JoinStrategy> {
+        &self.0.control
+    }
+    pub(crate) fn decide(&mut self, q: &JoinCosts) -> JoinStrategy {
+        use JoinStrategy::*;
+        self.0.decide([
+            (NestedLoop, Some(q.nested.work_units)),
+            (Merge, q.merge.map(|x| x.work_units)),
+            (Index, q.index.map(|x| x.work_units)),
+            (Hash, q.hash.map(|x| x.work_units)),
+        ])
+    }
+}
+
+/// Owns the source so no edit can bypass observation or index maintenance.
+pub struct AdaptiveIndex {
+    data: Maintained<IdRecords>,
+    window: Window,
+    control: Controller<Maintenance>,
+    search: AdaptiveSearch,
+}
+impl AdaptiveIndex {
+    pub fn controller(&self) -> &Controller<Maintenance> {
+        &self.control
+    }
+    pub fn search(&self) -> &Controller<AccessPath> {
+        self.search.controller()
+    }
+    pub fn data(&self) -> &Maintained<IdRecords> {
+        &self.data
+    }
+    pub fn insert(&mut self, text: String) -> io::Result<u64> {
+        let id = self.data.insert(text)?;
+        self.review(true);
+        Ok(id)
+    }
+    pub fn delete(&mut self, id: u64) -> io::Result<()> {
+        self.data.delete(id)?;
+        self.review(true);
+        Ok(())
+    }
+    pub fn restrict<T: AsRef<str>>(&mut self, p: RecordPredicate<T>) -> Vec<(u64, &IdRecord)> {
+        self.review(false);
+        crate::restrict(&self.data, p.using(&mut self.search)).collect()
+    }
+    fn review(&mut self, write: bool) {
+        use Maintenance::*;
+        let data = &mut self.data;
+        let n = data.entry_count() as u64;
+        let dirty = data.pending_count() as u64;
+        self.control
+            .step(
+                || self.window.observe(write.then_some(false)),
+                std::convert::identity,
+                |w, old| {
+                    let u = w.updates;
+                    let seek = 1 + persist_collections_proof_kernel::planner::seek_cost(n);
+                    let flush = dirty.saturating_mul(seek);
+                    let cost =
+                        |p, work: u64| Some(work.saturating_add(if old == p { 0 } else { flush }));
+                    let deferred = u.saturating_add(if dirty > 0 || u > 0 {
+                        w.reads.saturating_mul(n)
+                    } else {
+                        0
+                    });
+                    cheapest(
+                        [
+                            (
+                                Immediate,
+                                cost(Immediate, u.saturating_mul(seek.saturating_add(1))),
+                            ),
+                            (Deferred, cost(Deferred, deferred)),
+                            (Rebuild, cost(Rebuild, u.saturating_mul(n.max(1)))),
+                        ],
+                        old,
+                    )
+                },
+                |next, ()| {
+                    data.set_policy(next);
+                    Ok::<_, std::convert::Infallible>(())
+                },
+            )
+            .unwrap();
+    }
+}

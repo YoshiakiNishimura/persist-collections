@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Shared adaptive controller | [Adaptive.lean](lean/Adaptive.lean) proves decision safety and ordered answer traces across changing capabilities. |
 | Aggregate planning | [AggregatePlan.lean](lean/AggregatePlan.lean) relates eligible strategies and replanning to full reduction. |
 | Aggregation tree | [AggregationTree.lean](lean/AggregationTree.lean) proves midpoint construction, cached counts, ordered rotations and full-fold equivalence across positional edit histories. |
 | Incremental computation | [Incremental.lean](lean/Incremental.lean) proves equality with rebuilding a wrapping sum after arbitrary insert, delete, replacement and rejected edits. |
@@ -929,3 +930,15 @@ arbitrary sequences of decisions with two-window confirmation. Samples
 contain committed edits and assume ordered snapshots at migration. Rust
 counter collection, score arithmetic and physical migration are outside
 the proof. See `tests/aggregate_plan.rs` for differential and boundary tests.
+
+### Shared adaptive controller
+
+`Adaptive.safe` checks the incumbent against the current request, even when a
+previous vote is pending. `trace_eq` proves equality to the ordered list of
+reference answers for arbitrary successful requests. The constructors use
+aggregate replay, search through reachable postings (including dirty fallback),
+a local index edit under any policy with optional flush, and eligible equality
+joins with the current order witness. Each request supplies its logical snapshot.
+The theorem abstracts observation and prediction as arbitrary eligible choices.
+It does not verify Rust cost arithmetic, physical migration, allocation failures
+or the continuity of external snapshots. See `tests/adaptive.rs`.
