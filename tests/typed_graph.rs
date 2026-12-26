@@ -1123,3 +1123,102 @@ fn modal_boundaries() {
     assert!(m.live([0].into()).unwrap().execute() == vec![0]);
     assert_eq!(check(&m.fair([1].into()).unwrap()), 2);
 }
+
+#[test]
+fn ctl_maximal_paths() {
+    use persist_collections::logical::typed::modal::{Model, ctl::Formula::*};
+    use std::collections::BTreeSet;
+    let u: BTreeSet<usize> = (0..3).collect();
+    let set = |mask: usize| {
+        (0..3)
+            .filter(|i| mask & (1 << i) != 0)
+            .collect::<BTreeSet<usize>>()
+    };
+    let atom = |s: &BTreeSet<usize>| Box::new(Atom(s.clone()));
+    for bits in 0usize..512 {
+        let edges = (0..9)
+            .filter(|k| bits & (1 << k) != 0)
+            .map(|k| (k / 3, k % 3));
+        let m = Model::new(u.clone(), edges).unwrap();
+        let successors = |i: usize| set(bits >> (3 * i));
+        for pm in 0..8 {
+            let p = set(pm);
+            let eval = |f| m.ctl(&f).unwrap();
+            assert_eq!(eval(EX(atom(&p))), m.diamond().apply(&p));
+            assert_eq!(
+                eval(AX(atom(&p))),
+                eval(Not(Box::new(EX(atom(&(&u - &p))))))
+            );
+            assert_eq!(
+                eval(EG(atom(&p))),
+                eval(Not(Box::new(AF(atom(&(&u - &p))))))
+            );
+            assert_eq!(
+                eval(AG(atom(&p))),
+                eval(Not(Box::new(EF(atom(&(&u - &p))))))
+            );
+            assert_eq!(eval(EF(atom(&p))), eval(EU(atom(&u), atom(&p))));
+            assert_eq!(eval(AF(atom(&p))), eval(AU(atom(&u), atom(&p))));
+            for qm in 0..8 {
+                let q = set(qm);
+                // Enumerate paths until success, dead end, or a repeated state.
+                fn witness(
+                    i: usize,
+                    seen: usize,
+                    p: usize,
+                    q: usize,
+                    all: bool,
+                    succ: &impl Fn(usize) -> BTreeSet<usize>,
+                ) -> bool {
+                    let bit = 1 << i;
+                    if q & bit != 0 {
+                        return true;
+                    }
+                    if p & bit == 0 || seen & bit != 0 {
+                        return false;
+                    }
+                    let next = succ(i);
+                    let visit = |j| witness(j, seen | bit, p, q, all, succ);
+                    if all {
+                        !next.is_empty() && next.into_iter().all(visit)
+                    } else {
+                        next.into_iter().any(visit)
+                    }
+                }
+                for (all, f) in [
+                    (true, AU(atom(&p), atom(&q))),
+                    (false, EU(atom(&p), atom(&q))),
+                ] {
+                    assert_eq!(
+                        eval(f),
+                        (0..3)
+                            .filter(|&i| witness(i, 0, pm, qm, all, &successors))
+                            .collect()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ctl_nested_and_plans() {
+    use persist_collections::logical::typed::modal::{Model, ctl::Formula::*};
+    let m = Model::new([0, 1, 2].into(), [(0, 1), (0, 2), (1, 1)]).unwrap();
+    let p = || Box::new(Atom([1].into()));
+    assert_eq!(m.ctl(&AG(Box::new(EF(p())))).unwrap(), [1].into());
+    assert_eq!(
+        m.ctl(&And(
+            Box::new(Or(p(), Box::new(Not(p())))),
+            Box::new(AX(p()))
+        ))
+        .unwrap(),
+        [1, 2].into()
+    );
+    assert!(m.ctl(&Not(Box::new(Atom([3].into())))).is_err());
+    assert!(m.eu([3].into(), [].into()).is_err());
+    assert!(m.au([0].into(), [3].into()).is_err());
+    assert_eq!(check(&m.eg([0, 2].into()).unwrap()), 2);
+    assert_eq!(check(&m.eu([0].into(), [1].into()).unwrap()), 2);
+    assert_eq!(check(&m.au([0].into(), [1].into()).unwrap()), 1);
+}

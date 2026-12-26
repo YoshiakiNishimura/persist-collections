@@ -1173,3 +1173,14 @@ state. `efOptimized` proves delta equivalence and `agOptimized` and `fairOptimiz
 prove dual equivalence. AF retains its single full-iteration plan because □
 is not additive. Finset equality preserves the ordered output. This models
 the operators, assuming correct Rust predecessor indexing and set primitives.
+
+### Computation tree logic
+
+[CTL.lean](lean/CTL.lean) proves `correct` by structural induction on formulas.
+`somePath` gives a finite guarded prefix for EU. `allPaths` equates inductive
+AU with strong until on every maximal path. `afUntil` connects AF to AU.
+`egSem` allows a finite maximal witness. Terminal repetition only encodes
+maximal paths as streams for EG and AU, never adding edges for EX or AX.
+Rust rejects invalid atoms, so the model's intersection at leaves is the
+identity on accepted inputs. The proof concerns mathematical sets and
+translations, assuming the Rust set operations and predecessor index.

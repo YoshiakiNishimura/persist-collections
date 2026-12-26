@@ -1288,6 +1288,36 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Computation tree logic (CTL)
+
+`Model::ctl` evaluates nested state formulas inside out and returns a set.
+Use `Atom`, `And`, `Or` and `Not` for state predicates. E means some path,
+A every path. Until requires Q eventually and P strictly before the first Q.
+Paths are maximal, including finite paths ending at a sink (dead).
+Next quantifies over actual edges, so at a sink EX is false and AX true.
+EG permits a finite maximal path. In the example the branch to 2 defeats AU
+but witnesses EG. On total graphs every state is enabled.
+For individual optimizer plans use `eu`, `au`, `eg`, `reachable`, `live`, or `safe`.
+
+| CTL | μ-calculus |
+|---|---|
+| EX P / AX P | ◇P / □P |
+| EF P / AF P | μX. P ∪ ◇X / μX. P ∪ (enabled ∩ □X) |
+| EG P / AG P | νX. P ∩ (dead ∪ ◇X) / νX. P ∩ □X |
+| E[P U Q] | μX. Q ∪ (P ∩ ◇X) |
+| A[P U Q] | μX. Q ∪ (P ∩ enabled ∩ □X) |
+
+```rust
+use persist_collections::logical::typed::modal::{Model, ctl::Formula::*};
+let m = Model::new([0u8,1,2].into(), [(0,1),(0,2),(1,1)]).unwrap();
+let p = || Box::new(Atom([1].into()));
+let guard = || Box::new(Atom([0].into()));
+assert_eq!(m.ctl(&AG(Box::new(EF(p())))).unwrap(), [1].into());
+assert_eq!(m.ctl(&EU(guard(),p())).unwrap(), [0,1].into());
+assert_eq!(m.ctl(&AU(guard(),p())).unwrap(), [1].into());
+assert_eq!(m.ctl(&EG(Box::new(Atom([0,2].into())))).unwrap(), [0,2].into());
+```
+
 #### Modal μ-calculus
 
 A finite model rejects edges and proposition sets outside its universe.

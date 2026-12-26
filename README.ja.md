@@ -1088,6 +1088,36 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 計算木論理（CTL）
+
+`Model::ctl` は入れ子の式を内側から評価し、条件を満たす開始状態の集合を返します。
+状態の条件には `Atom`、`And`、`Or`、`Not` を使えます。E はある経路、A はすべての経路を表します。
+Until はいつか Q が成立し、それより前の全状態で P が成立することを要求します。
+経路には行き止まり（dead）で終わる有限の極大経路も含めます。
+EX と AX は実際の辺だけを調べるため、行き止まりでは EX は偽、AX は真です。
+下の例では 0 から 2 への分岐が AU の反例になり、同時に EG を満たす経路になります。
+全状態に遷移先がある場合、enabled は全状態の集合です。
+個々の実行計画は `eu`、`au`、`eg`、`reachable`、`live`、`safe` から取得できます。
+
+| CTL | μ-calculus |
+|---|---|
+| EX P / AX P | ◇P / □P |
+| EF P / AF P | μX. P ∪ ◇X / μX. P ∪ (enabled ∩ □X) |
+| EG P / AG P | νX. P ∩ (dead ∪ ◇X) / νX. P ∩ □X |
+| E[P U Q] | μX. Q ∪ (P ∩ ◇X) |
+| A[P U Q] | μX. Q ∪ (P ∩ enabled ∩ □X) |
+
+```rust
+use persist_collections::logical::typed::modal::{Model, ctl::Formula::*};
+let m = Model::new([0u8,1,2].into(), [(0,1),(0,2),(1,1)]).unwrap();
+let p = || Box::new(Atom([1].into()));
+let guard = || Box::new(Atom([0].into()));
+assert_eq!(m.ctl(&AG(Box::new(EF(p())))).unwrap(), [1].into());
+assert_eq!(m.ctl(&EU(guard(),p())).unwrap(), [0,1].into());
+assert_eq!(m.ctl(&AU(guard(),p())).unwrap(), [1].into());
+assert_eq!(m.ctl(&EG(Box::new(Atom([0,2].into())))).unwrap(), [0,2].into());
+```
+
 #### 様相μ計算
 
 有限の状態集合の外にある辺の端点や命題の要素はエラーになります。
