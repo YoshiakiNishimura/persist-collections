@@ -162,3 +162,70 @@ pub fn choose_path(
         }
     }
 }
+
+/// Binary seek cost, including empty and singleton collections.
+pub fn seek_cost(mut n: u64) -> u64 {
+    let mut steps = 0u64;
+    while n > 1 {
+        n = (n - 1) / 2 + 1;
+        steps = steps.saturating_add(1);
+    }
+    steps
+}
+
+pub fn range_cost(seek: u64, k: u64, streaming: bool, buffered: bool) -> u64 {
+    let base = seek.saturating_add(k);
+    if streaming {
+        base
+    } else if buffered {
+        base.saturating_add(k)
+    } else {
+        base.saturating_add(seek)
+    }
+}
+
+pub fn hash_cost(seek: u64, k: u64, owned: bool) -> u64 {
+    let unit = if owned { seek.saturating_add(2) } else { 2 };
+    let work = (unit as u128) * (k as u128);
+    if work >= u64::MAX as u128 {
+        u64::MAX
+    } else {
+        (work as u64).saturating_add(1)
+    }
+}
+
+pub fn upper_count(n: u64, first: u64, last: u64) -> u64 {
+    if first > last {
+        return 0;
+    }
+    let width = (last - first).saturating_add(1);
+    if n < width {
+        n
+    } else {
+        width
+    }
+}
+
+/// ceil(a*b/d), for d > 0 and at least one factor <= d.
+pub fn scale_count(a: u64, b: u64, d: u64) -> u64 {
+    ((a as u128) * (b as u128)).div_ceil(d as u128) as u64
+}
+
+/// Intersection of a nonempty histogram bucket with an inclusive interval.
+/// The caller supplies the clipped endpoints and distinct-key count.
+pub fn bucket_count(first: u64, last: u64, count: u64, lo: u64, hi: u64) -> u64 {
+    if lo > hi {
+        return 0;
+    }
+    let left = if lo == first { 1u64 } else { 0 };
+    let ends = if count > 1 && hi == last {
+        left + 1
+    } else {
+        left
+    };
+    if count <= 2 {
+        return ends;
+    }
+    let interior = ((hi as u128) + 1 - (lo as u128) - (ends as u128)) as u64;
+    ends + scale_count(count - 2, interior, last - first - 1)
+}

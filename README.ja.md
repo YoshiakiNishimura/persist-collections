@@ -35,7 +35,7 @@ persist-collections = { git = "https://github.com/YoshiakiNishimura/persist-coll
 
 ## ID付きレコードの共通API
 
-[戦略選択のLean証明](verification/lean/Planner.lean)では、コストなどの入力が対応するとき、Rustから抽出した判定と統合モデルの選択が一致することを示しています。同点の場合は全件走査、順序付き範囲検索、ハッシュ検索の順に優先します。
+[戦略選択のLean証明](verification/lean/Planner.lean)では、コストなどの入力が対応するとき、Rustから抽出した判定と統合モデルの選択が一致することを示しています。[コスト計算の証明](verification/lean/CostProof.lean)では、件数・区間の両端・統計・索引の該当件数からこの入力を導出します。同点の場合は全件走査、順序付き範囲検索、ハッシュ検索の順に優先します。
 
 `RecordStore<F>` は既定の機能構成で利用できます。最小構成では `json` と `checksum` に加え、使用する形式の機能を有効にしてください。CLIとファイル形式・ロック先を共有します。使用中は別のオープンが `WouldBlock` になるので、再起動前にセッションを閉じます。保存方式の指定変更はファイルの変換を行いません。
 
@@ -597,7 +597,7 @@ assert_eq!(Auto.explain(&tree, &RecordPredicate::TextEq("note")).path,
 
 `using(Auto)` を指定すると、アドレスの一意性と昇順の保証を確認し、その版の件数 n を走査せずに取得します。候補の上限 k は、両端を含むID範囲の幅と n の小さい方です。欠番が多いと過大評価することがあります。本文条件だけなら k = n です。
 
-既存の `CostFormula` で探索の仕事量 h = ceil(log₂ n) を計算します。n ≤ 1 では h = 0 です。全件走査の n に対し、`PersistentBPlusTree<u64, _>` は探索・候補の一時保存・判定で h + 2k、`IdRecords` は両端の探索と判定で 2h + k と見積もります。上の例では全件走査が64、B+木の範囲走査が8です。同点や見積もり不能の場合は全件走査を選びます。全結果を読む場合の目安で、実測時間は保証しません。[Leanで任意の見積もりに対する結果の同値性を証明しています](verification/lean/Optimizer.lean)。
+[Leanで検証した計算処理](verification/lean/CostProof.lean)で探索の仕事量 h = ceil(log₂ n) を計算します。n ≤ 1 では h = 0 です。全件走査の n に対し、`PersistentBPlusTree<u64, _>` は探索・候補の一時保存・判定で h + 2k、`IdRecords` は両端の探索と判定で 2h + k と見積もります。上の例では全件走査が64、B+木の範囲走査が8です。同点や見積もり不能の場合は全件走査を選びます。COWのストリーミング走査は h + k です。仕事量は u64 の最大値で飽和します。全結果を読む場合の目安で、実測時間は保証しません。[Leanで任意の見積もりに対する結果の同値性を証明しています](verification/lean/Optimizer.lean)。
 
 ### 分布統計を使う
 

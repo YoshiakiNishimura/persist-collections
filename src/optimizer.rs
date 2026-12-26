@@ -1,10 +1,9 @@
 //! Read-only planning for ordered, unique u64 addresses.
 use crate::{
-    CostFormula, CostVariable, Estimate, FullScan, IdRecords, OrderedAddresses, OrderedRange,
-    PersistentBPlusTree, RecordPredicate, SearchStrategy, Statistics, WorkloadScale,
+    Estimate, FullScan, IdRecords, OrderedAddresses, OrderedRange, PersistentBPlusTree,
+    RecordPredicate, SearchStrategy, Statistics,
 };
 use persist_collections_proof_kernel::planner::{self, SearchMode};
-use std::sync::LazyLock;
 
 /// A range-capable collection with constant-time cardinality.
 pub trait QueryStats: OrderedAddresses<Address = u64> {
@@ -67,10 +66,6 @@ pub struct QueryPlan {
 #[derive(Clone, Copy, Debug)]
 pub struct Auto;
 
-static SEEK: LazyLock<CostFormula> = LazyLock::new(|| {
-    CostFormula::constant(2).ceil_log(CostFormula::variable(CostVariable::EntryCount))
-});
-
 pub(crate) fn lookup_key<T: AsRef<str>>(p: &RecordPredicate<T>) -> Option<&str> {
     match p {
         RecordPredicate::TextEq(t) => Some(t.as_ref()),
@@ -127,12 +122,7 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
 ) -> QueryPlan {
     let entries = collection.entry_count() as u64;
     let bounds = predicate.id_bounds();
-    let width = if bounds.is_empty() {
-        0
-    } else {
-        (bounds.end() - bounds.start()).saturating_add(1)
-    };
-    let candidate_upper_bound = entries.min(width);
+    let candidate_upper_bound = planner::upper_count(entries, *bounds.start(), *bounds.end());
     // Estimates never become bounds. A full-domain range always reads all entries.
     let estimated_candidates = planner::candidate_count(
         candidate_upper_bound,
@@ -141,29 +131,10 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
     );
     let estimated_matches = estimate.map(|e| e.matches.min(estimated_candidates));
     let eligible = planner::ordered_allowed(C::SHAPE.addressing, C::SHAPE.order);
-    let scale = WorkloadScale {
-        entry_count: entries,
-        collection_count: 1,
-        data_bytes: 0,
-        change_bytes: 0,
-        page_bytes: 0,
-        fanout: 0,
-    };
     let scan_work = entries;
-    let range_work = if eligible {
-        SEEK.evaluate(scale).ok().map(|seek| {
-            // Tree: one descent, buffer then filter. Slice: two binary searches.
-            if streaming_tree {
-                seek.saturating_add(estimated_candidates)
-            } else if C::BUFFERS_RANGE {
-                seek.saturating_add(estimated_candidates.saturating_mul(2))
-            } else {
-                seek.saturating_mul(2).saturating_add(estimated_candidates)
-            }
-        })
-    } else {
-        None
-    };
+    let seek = planner::seek_cost(entries);
+    let range_work = eligible
+        .then(|| planner::range_cost(seek, estimated_candidates, streaming_tree, C::BUFFERS_RANGE));
     // Read the live posting length, including IDs outside the residual range.
     let key = lookup_key(predicate);
     let pending = collection.pending_index_edits();
@@ -174,12 +145,7 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
         .map(|v| v.len() as u64)
         .or_else(|| ids.map(|v| v.len() as u64));
     // Owned postings require an additional primary lookup per candidate.
-    let unit = if posting.is_none() && ids.is_some() {
-        SEEK.evaluate(scale).unwrap_or(u64::MAX).saturating_add(2)
-    } else {
-        2
-    };
-    let hash_work = hash_candidates.map(|n| n.saturating_mul(unit).saturating_add(1));
+    let hash_work = hash_candidates.map(|n| planner::hash_cost(seek, n, posting.is_none()));
     let path = planner::choose_path(
         mode,
         scan_work,

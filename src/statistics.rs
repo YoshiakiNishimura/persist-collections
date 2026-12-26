@@ -1,5 +1,6 @@
 //! Optional distribution estimates, separate from the live counts in QueryStats.
 use crate::{QueryStats, RecordPredicate};
+use persist_collections_proof_kernel::planner::{bucket_count, scale_count};
 use std::collections::HashMap;
 
 /// Estimated rows read by an ID range and rows surviving the full predicate.
@@ -113,15 +114,9 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
         for b in &self.buckets {
             let lo = b.first.max(*bounds.start());
             let hi = b.last.min(*bounds.end());
-            if lo > hi || bounds.is_empty() {
+            let k = bucket_count(b.first, b.last, b.count, lo, hi);
+            if k == 0 {
                 continue;
-            }
-            // The two boundary keys are known. Only interpolate across the interior.
-            let mut k = u64::from(lo == b.first) + u64::from(b.count > 1 && hi == b.last);
-            if b.count > 2 {
-                let interior = u128::from(hi - lo) + 1 - u128::from(k);
-                let width = u128::from(b.last - b.first - 1);
-                k += (u128::from(b.count - 2) * interior).div_ceil(width) as u64;
             }
             candidates += k;
             let frequency = match text {
@@ -129,11 +124,9 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
                 Ok(Some(t)) => b.frequent.get(t).copied().unwrap_or(b.other_average),
                 Err(()) => 0,
             };
-            matches += (u128::from(frequency) * u128::from(k)).div_ceil(u128::from(b.count)) as u64;
+            matches += scale_count(frequency, k, b.count);
         }
-        let scale = |n: u64| {
-            (u128::from(n) * u128::from(live_entries)).div_ceil(u128::from(self.entries)) as u64
-        };
+        let scale = |n| scale_count(n, live_entries, self.entries);
         Some(Estimate {
             candidates: scale(candidates),
             matches: scale(matches),

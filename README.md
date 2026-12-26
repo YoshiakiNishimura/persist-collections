@@ -35,7 +35,7 @@ Pin the `rev` field to a tested commit when you need reproducible dependency ver
 
 ## One API for persistent ID records
 
-[Lean proof of strategy selection](verification/lean/Planner.lean) compares the extracted Rust decisions with the integrated model given matching cost inputs. Ties favor a full scan, then an ordered range, then a hash lookup.
+[Lean proof of strategy selection](verification/lean/Planner.lean) compares the extracted Rust decisions with the integrated model given matching cost inputs. The [cost proof](verification/lean/CostProof.lean) derives these inputs from collection sizes, interval bounds, statistics and posting lengths. Ties favor a full scan, then an ordered range, then a hash lookup.
 
 Use `RecordStore<F>` with the default features, or enable `json` and `checksum` plus the desired codec. The session uses the CLI file formats and lock paths. A competing open returns `WouldBlock`. Close the session before reopening. Changing the storage type does not convert files.
 
@@ -773,7 +773,7 @@ assert_eq!(Auto.explain(&tree, &RecordPredicate::TextEq("note")).path,
 
 Opt in with `using(Auto)`. The planner checks unique ascending addresses and reads the version’s count n without scanning. For an inclusive ID interval, k is the smaller of n and the interval width. This upper bound can overestimate sparse ranges. Text equality alone gives k = n.
 
-The existing `CostFormula` estimates seek work h = ceil(log₂ n), zero for n ≤ 1. Compare n scan units against h + 2k for a `PersistentBPlusTree<u64, _>` (seek, buffer, filter) or 2h + k for `IdRecords` (two slice boundaries, filter). For the example, the tree costs 8 units versus 64. Ties and unavailable estimates select a full scan. These are heuristics for consuming all results, not measured timings. [Lean proves result equivalence for arbitrary estimates](verification/lean/Optimizer.lean).
+The [verified planner arithmetic](verification/lean/CostProof.lean) computes seek work h = ceil(log₂ n), zero for n ≤ 1. Compare n scan units against h + 2k for a `PersistentBPlusTree<u64, _>` (seek, buffer, filter) or 2h + k for `IdRecords` (two slice boundaries, filter). For the example, the tree costs 8 units versus 64. Ties and unavailable estimates select a full scan. Streaming COW uses h + k. Work saturates at the u64 maximum. These estimates describe work to consume all results. Actual timings vary. [Lean proves result equivalence for arbitrary estimates](verification/lean/Optimizer.lean).
 
 ### Optional distribution statistics
 

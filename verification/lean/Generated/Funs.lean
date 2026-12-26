@@ -1741,4 +1741,134 @@ def planner.choose_path
     | none => ok planner.AccessPath.FullScan
     | some _ => ok planner.AccessPath.HashLookup
 
+/-- [persist_collections_proof_kernel::planner::seek_cost]: loop body 0:
+    Source: 'src/planner.rs', lines 169:4-172:5
+    Visibility: public -/
+@[rust_loop_body]
+def planner.seek_cost_loop.body
+  (n : Std.U64) (steps : Std.U64) :
+  Result (ControlFlow (Std.U64 × Std.U64) Std.U64)
+  := do
+  if n > 1#u64
+  then
+    let i ← n - 1#u64
+    let i1 ← i / 2#u64
+    let n1 ← i1 + 1#u64
+    let steps1 ← lift (core.num.U64.saturating_add steps 1#u64)
+    ok (cont (n1, steps1))
+  else ok (done steps)
+
+/-- [persist_collections_proof_kernel::planner::seek_cost]: loop 0:
+    Source: 'src/planner.rs', lines 169:4-172:5
+    Visibility: public -/
+@[rust_loop]
+def planner.seek_cost_loop
+  (n : Std.U64) (steps : Std.U64) : Result Std.U64 := do
+  loop
+    (fun (n1, steps1) => planner.seek_cost_loop.body n1 steps1)
+    (n, steps)
+
+/-- [persist_collections_proof_kernel::planner::seek_cost]:
+    Source: 'src/planner.rs', lines 167:0-174:1
+    Visibility: public -/
+@[reducible]
+def planner.seek_cost (n : Std.U64) : Result Std.U64 := do
+  planner.seek_cost_loop n 0#u64
+
+/-- [persist_collections_proof_kernel::planner::range_cost]:
+    Source: 'src/planner.rs', lines 176:0-185:1
+    Visibility: public -/
+def planner.range_cost
+  (seek : Std.U64) (k : Std.U64) (streaming : Bool) (buffered : Bool) :
+  Result Std.U64
+  := do
+  let base ← lift (core.num.U64.saturating_add seek k)
+  if streaming
+  then ok base
+  else
+    if buffered
+    then ok (core.num.U64.saturating_add base k)
+    else ok (core.num.U64.saturating_add base seek)
+
+/-- [persist_collections_proof_kernel::planner::hash_cost]:
+    Source: 'src/planner.rs', lines 187:0-195:1
+    Visibility: public -/
+def planner.hash_cost
+  (seek : Std.U64) (k : Std.U64) (owned : Bool) : Result Std.U64 := do
+  let unit ←
+    if owned
+    then ok (core.num.U64.saturating_add seek 2#u64)
+    else ok 2#u64
+  let i ← lift (UScalar.cast .U128 unit)
+  let i1 ← lift (UScalar.cast .U128 k)
+  let work ← i * i1
+  let i2 ← lift (UScalar.cast .U128 core.num.U64.MAX)
+  if work >= i2
+  then ok core.num.U64.MAX
+  else
+    let i3 ← lift (UScalar.cast .U64 work)
+    ok (core.num.U64.saturating_add i3 1#u64)
+
+/-- [persist_collections_proof_kernel::planner::upper_count]:
+    Source: 'src/planner.rs', lines 197:0-207:1
+    Visibility: public -/
+def planner.upper_count
+  (n : Std.U64) (first : Std.U64) (last : Std.U64) : Result Std.U64 := do
+  if first > last
+  then ok 0#u64
+  else
+    let i ← last - first
+    let width ← lift (core.num.U64.saturating_add i 1#u64)
+    if n < width
+    then ok n
+    else ok width
+
+/-- [persist_collections_proof_kernel::planner::scale_count]:
+    Source: 'src/planner.rs', lines 210:0-212:1
+    Visibility: public -/
+def planner.scale_count
+  (a : Std.U64) (b : Std.U64) (d : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U128 a)
+  let i1 ← lift (UScalar.cast .U128 b)
+  let i2 ← i * i1
+  let i3 ← lift (UScalar.cast .U128 d)
+  let i4 ← core.num.U128.div_ceil i2 i3
+  ok (UScalar.cast .U64 i4)
+
+/-- [persist_collections_proof_kernel::planner::bucket_count]:
+    Source: 'src/planner.rs', lines 216:0-231:1
+    Visibility: public -/
+def planner.bucket_count
+  (first : Std.U64) (last : Std.U64) (count : Std.U64) (lo : Std.U64)
+  (hi : Std.U64) :
+  Result Std.U64
+  := do
+  if lo > hi
+  then ok 0#u64
+  else
+    let left ← if lo = first
+                 then ok 1#u64
+                 else ok 0#u64
+    let ends ←
+      if count > 1#u64
+      then if hi = last
+           then left + 1#u64
+           else ok left
+      else ok left
+    if count <= 2#u64
+    then ok ends
+    else
+      let i ← lift (UScalar.cast .U128 hi)
+      let i1 ← i + 1#u128
+      let i2 ← lift (UScalar.cast .U128 lo)
+      let i3 ← i1 - i2
+      let i4 ← lift (UScalar.cast .U128 ends)
+      let i5 ← i3 - i4
+      let interior ← lift (UScalar.cast .U64 i5)
+      let i6 ← count - 2#u64
+      let i7 ← last - first
+      let i8 ← i7 - 1#u64
+      let i9 ← planner.scale_count i6 interior i8
+      ends + i9
+
 end PersistCollectionsProofKernel
