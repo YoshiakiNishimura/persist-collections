@@ -1093,6 +1093,35 @@ v.set_objective(Objective::Weighted(Weights {
 for _ in 0..16 { assert_eq!(v.total(), 256); }
 ```
 
+#### Pareto and constrained selection
+
+At each review, filter physically eligible estimates by inclusive limits.
+Remove paths for which another feasible path is no worse on every axis
+and better on at least one. The axes are CPU work, extra memory, combined
+disk bytes, latency and sync count. Equal estimates survive together.
+Rank this frontier by the selected objective. A path outside the frontier
+is replaced immediately. Otherwise the normal two-vote rule applies.
+Search and join smooth scores only after filtering current estimates.
+
+All four adaptive streams accept `PlanningMode::Pareto`. Set memory to
+`None` for an unbounded frontier or return to `PlanningMode::Scalar`
+for the default behavior. The 100 MiB budget below applies to estimated
+auxiliary storage at review time. It does not cap process memory or migration peaks.
+For simultaneous bounds use `Constraints::frontier` and
+`Controller::step_constrained` with one estimate per eligible strategy.
+Empty frontiers return `SelectionError::Infeasible` without running the
+installer. Duplicate identifiers are rejected. The caller must preserve
+the old representation if installation fails.
+
+```rust
+use persist_collections::{Auto, Objective, PlanningMode, MappedSum, logical::typed::laws::Scale};
+let mut v = Auto.adaptive_aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    8.try_into().unwrap());
+v.set_mode(PlanningMode::Pareto { memory_bytes: Some(100 * 1024 * 1024) });
+v.set_objective(Objective::Latency);
+for _ in 0..16 { assert_eq!(v.total(), 256); }
+```
+
 ### Logical query plans
 
 ```rust

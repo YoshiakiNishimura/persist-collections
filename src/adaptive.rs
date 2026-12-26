@@ -14,12 +14,21 @@ pub struct Choice<P, D> {
     pub payload: D,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SelectionError<E> {
+    Infeasible,
+    DuplicatePath,
+    Migration(E),
+}
+
 #[derive(Clone, Debug)]
 pub struct Controller<P> {
     active: P,
     pending: Option<P>,
     switches: u64,
     objective: Objective,
+    last_limits: Option<crate::Constraints>,
+    pub(crate) mode: crate::PlanningMode,
 }
 impl<P: Copy + Eq> Controller<P> {
     pub fn new(active: P) -> Self {
@@ -28,6 +37,8 @@ impl<P: Copy + Eq> Controller<P> {
             pending: None,
             switches: 0,
             objective: Objective::Cpu,
+            last_limits: None,
+            mode: Default::default(),
         }
     }
     pub fn objective(&self) -> Objective {
@@ -48,7 +59,11 @@ impl<P: Copy + Eq> Controller<P> {
         migrate: impl FnOnce(P) -> Result<(), E>,
     ) -> Result<(), E> {
         let objective = self.objective;
-        self.step(
+        let mut next = self.clone();
+        if next.last_limits.take().is_some() {
+            next.pending = None;
+        }
+        next.step(
             || Some(alternatives),
             std::convert::identity,
             |others, old| {
@@ -69,7 +84,59 @@ impl<P: Copy + Eq> Controller<P> {
                 }
             },
             |p, ()| migrate(p),
+        )?;
+        *self = next;
+        Ok(())
+    }
+    /// Restrict to the feasible frontier before ranking. No migration or
+    /// publication on infeasibility. Pass only physically eligible paths.
+    pub fn step_constrained<E>(
+        &mut self,
+        limits: crate::Constraints,
+        paths: &[(P, CostEstimate)],
+        migrate: impl FnOnce(P) -> Result<(), E>,
+    ) -> Result<(), SelectionError<E>> {
+        if paths
+            .iter()
+            .enumerate()
+            .any(|(i, (p, _))| paths[..i].iter().any(|(q, _)| p == q))
+        {
+            return Err(SelectionError::DuplicatePath);
+        }
+        let frontier = limits.frontier(paths);
+        if frontier.is_empty() {
+            return Err(SelectionError::Infeasible);
+        }
+        let mut next = self.clone();
+        if next.last_limits != Some(limits) {
+            next.pending = None;
+        }
+        let best = frontier
+            .iter()
+            .min_by_key(|(p, c)| (self.objective.score(*c), *p != self.active))
+            .unwrap()
+            .0;
+        let incumbent_valid = frontier.iter().any(|(p, _)| *p == self.active);
+        next.step(
+            || Some(()),
+            std::convert::identity,
+            |_, _| Choice {
+                best,
+                incumbent_valid,
+                payload: (),
+            },
+            |p, ()| migrate(p),
         )
+        .map_err(SelectionError::Migration)?;
+        next.last_limits = Some(limits);
+        *self = next;
+        Ok(())
+    }
+    pub(crate) fn set_mode(&mut self, mode: crate::PlanningMode) {
+        if self.mode != mode {
+            self.pending = None;
+            self.mode = mode;
+        }
     }
     pub fn active(&self) -> P {
         self.active
@@ -168,6 +235,7 @@ impl<P: Copy + Eq, const N: usize> Paths<P, N> {
         self.control.set_objective(objective);
     }
     fn decide(&mut self, estimates: [(P, Option<CostEstimate>); N]) -> P {
+        let estimates = self.control.mode.filter(estimates);
         let now = estimates.map(|(p, c)| (p, c.map(|v| self.control.objective().score(v))));
         let previous = &mut self.previous;
         self.control
@@ -210,6 +278,12 @@ impl Auto {
     }
 }
 impl AdaptiveSearch {
+    pub fn set_mode(&mut self, mode: crate::PlanningMode) {
+        if self.0.control.mode != mode {
+            self.0.previous.fill(None);
+        }
+        self.0.control.set_mode(mode);
+    }
     pub fn set_objective(&mut self, o: Objective) {
         self.0.set_objective(o);
     }
@@ -257,6 +331,12 @@ impl<'s, C: QueryStats, T: AsRef<str>> crate::SearchStrategy<C, T> for &'s mut A
     }
 }
 impl AdaptiveJoin {
+    pub fn set_mode(&mut self, mode: crate::PlanningMode) {
+        if self.0.control.mode != mode {
+            self.0.previous.fill(None);
+        }
+        self.0.control.set_mode(mode);
+    }
     pub fn set_objective(&mut self, o: Objective) {
         self.0.set_objective(o);
     }
@@ -319,6 +399,10 @@ pub struct AdaptiveIndex {
     search: AdaptiveSearch,
 }
 impl AdaptiveIndex {
+    pub fn set_mode(&mut self, mode: crate::PlanningMode) {
+        self.control.set_mode(mode);
+        self.search.set_mode(mode);
+    }
     /// Apply the objective to both maintenance and the embedded search stream.
     pub fn set_objective(&mut self, o: Objective) {
         self.control.set_objective(o);
@@ -352,6 +436,7 @@ impl AdaptiveIndex {
         let data = &mut self.data;
         let n = data.entry_count() as u64;
         let dirty = data.pending_count() as u64;
+        let mode = self.control.mode;
         let objective = self.control.objective();
         self.control
             .step(
@@ -375,11 +460,11 @@ impl AdaptiveIndex {
                             ),
                             Rebuild => (n.saturating_mul(2), n.max(1)),
                         };
-                        Some(objective.score(CostEstimate::memory(
+                        Some(CostEstimate::memory(
                             work.saturating_add(migration),
                             slots,
                             delay.min(work).saturating_add(migration),
-                        )))
+                        ))
                     };
                     let deferred = u.saturating_add(if dirty > 0 || u > 0 {
                         w.reads.saturating_mul(n)
@@ -387,14 +472,15 @@ impl AdaptiveIndex {
                         0
                     });
                     cheapest(
-                        [
+                        mode.filter([
                             (
                                 Immediate,
                                 cost(Immediate, u.saturating_mul(seek.saturating_add(1))),
                             ),
                             (Deferred, cost(Deferred, deferred)),
                             (Rebuild, cost(Rebuild, u.saturating_mul(n.max(1)))),
-                        ],
+                        ])
+                        .map(|(p, c)| (p, c.map(|x| objective.score(x)))),
                         old,
                     )
                 },

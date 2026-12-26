@@ -167,4 +167,87 @@ theorem objectives_equal (m n : Nat → Objective) (a b : Control P) (ds : List 
     optimize m a ds = optimize n b ds := by
   rw [optimize_eq, optimize_eq]
 
+
+/-- Five resource axes. Equal vectors do not dominate one another. -/
+def Dominates (x y : Estimate) : Prop :=
+  x.cpu ≤ y.cpu ∧ x.memory ≤ y.memory ∧ x.disk ≤ y.disk ∧ x.latency ≤ y.latency ∧
+  x.sync ≤ y.sync ∧ (x.cpu < y.cpu ∨ x.memory < y.memory ∨ x.disk < y.disk ∨
+    x.latency < y.latency ∨ x.sync < y.sync)
+
+abbrev Budget := Estimate → Prop
+
+def feasible (d : Decision P Y) (b : Budget) (p : P) : Prop :=
+  (p = d.request.best ∨ p ∈ d.alternatives.map Subtype.val) ∧ d.request.valid p ∧ b (d.estimate p)
+
+def frontier (d : Decision P Y) (b : Budget) (p : P) : Prop :=
+  feasible d b p ∧ ∀ q, feasible d b q → ¬ Dominates (d.estimate q) (d.estimate p)
+
+def mass (x : Estimate) := x.cpu + x.memory + x.disk + x.latency + x.sync
+
+theorem frontier_exists (d : Decision P Y) (b : Budget) :
+    (∃ p, frontier d b p) ↔ ∃ p, feasible d b p := by
+  constructor
+  · rintro ⟨p,h⟩; exact ⟨p,h.1⟩
+  · rintro ⟨p,h⟩
+    generalize he : mass (d.estimate p) = n
+    induction n using Nat.strong_induction_on generalizing p with
+    | ind n ih =>
+      by_cases good : ∀ q, feasible d b q → ¬ Dominates (d.estimate q) (d.estimate p)
+      · exact ⟨p,h,good⟩
+      push Not at good
+      obtain ⟨q,hq,lt⟩ := good
+      exact ih (mass (d.estimate q)) (by unfold mass at *; unfold Dominates at lt; omega) q hq rfl
+
+noncomputable def narrow (d : Decision P Y) (b : Budget)
+    (h : ∃ p, frontier d b p) : Decision P Y where
+  request := {
+    valid := frontier d b
+    best := h.choose
+    eligible := h.choose_spec
+    execute := d.request.execute
+    reference := d.request.reference
+    correct := fun p hp => d.request.correct p hp.1.2.1 }
+  alternatives := (d.request.best :: d.alternatives.map Subtype.val).filterMap
+    (fun p => if ok : frontier d b p then some ⟨p,ok⟩ else none)
+  estimate := d.estimate
+  reset := d.reset
+
+theorem constrained_safe (d : Decision P Y) (b : Budget) (c : Control P) (m : Objective)
+    (h : ∃ p, frontier d b p) :
+    frontier d b (step c (rescore c (narrow d b h) m)).active :=
+  safe c (rescore c (narrow d b h) m)
+
+noncomputable def constrained (m : Nat → Objective) (b : Nat → Budget)
+    (c : Control P) : List (Decision P Y) → Option (List Y)
+  | [] => some []
+  | d::ds =>
+    if h : ∃ p, frontier d (b 0) p then
+      let q := rescore c (narrow d (b 0) h) (m 0)
+      let next := step (if d.reset then {c with pending := none} else c) q
+      (constrained (fun i => m (i+1)) (fun i => b (i+1)) next ds).map
+        (fun ys => q.execute next.active :: ys)
+    else none
+
+theorem constrained_correct (m : Nat → Objective) (b : Nat → Budget)
+    (c : Control P) (ds : List (Decision P Y)) (ys : List Y)
+    (ok : constrained m b c ds = some ys) :
+    ys = ds.map (fun d => d.request.reference) := by
+  induction ds generalizing c m b ys with
+  | nil => simpa [constrained] using ok.symm
+  | cons d ds ih =>
+    rw [constrained] at ok
+    split at ok
+    · rename_i h
+      obtain ⟨tail,ht,rfl⟩ := Option.map_eq_some_iff.mp ok
+      have ans := (rescore c (narrow d (b 0) h) (m 0)).correct
+        _ (safe (if d.reset then {c with pending := none} else c) _)
+      rw [ih _ _ _ _ ht,ans]
+      rfl
+    · contradiction
+
+theorem constraints_equal (m n : Nat → Objective) (b k : Nat → Budget)
+    (c e : Control P) (ds : List (Decision P Y)) (xs ys : List Y)
+    (x : constrained m b c ds = some xs) (y : constrained n k e ds = some ys) : xs = ys :=
+  (constrained_correct _ _ _ _ _ x).trans (constrained_correct _ _ _ _ _ y).symm
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive

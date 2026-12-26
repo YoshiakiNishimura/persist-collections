@@ -954,3 +954,16 @@ vote. Scores may already include saturation or stale estimates. Correctness
 uses the domain contracts above, independent of the accuracy of resource
 predictions. The theorem does not verify Rust arithmetic, memory accounting
 or actual response times. See `tests/objective.rs` for implementation checks.
+
+### Pareto and constrained selection
+
+[Adaptive.lean](lean/Adaptive.lean) defines strict five-axis dominance and
+accepts arbitrary budget predicates. `frontier_exists` uses descent on the
+sum of resource values to prove nonemptiness exactly when some eligible
+candidate meets the budget. `constrained_safe` puts the installed path on
+the frontier, including when the controller delays a change.
+`constraints_equal` compares two successful traces on the same decisions
+under arbitrary changing objectives and budgets. An infeasible step yields
+no answer, not a fabricated reference result. The model abstracts tie order,
+resource estimates and installation, and does not prove actual resource bounds.
+See `tests/objective.rs` for Rust boundary and failure tests.

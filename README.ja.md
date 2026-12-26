@@ -910,6 +910,31 @@ v.set_objective(Objective::Weighted(Weights {
 for _ in 0..16 { assert_eq!(v.total(), 256); }
 ```
 
+#### Pareto最適化と制約付き選択
+
+評価時に利用可能な候補から、上限を超えたものを除きます。次に CPU 作業量、追加メモリ、
+ディスク読み書き合計、遅延、同期回数のすべてで同等以下のコストを持ち、少なくとも一つで
+より低コストな別の候補がある場合、その候補に劣る方式を除きます。全指標が同じ候補は両方残ります。
+この Pareto 前線から目的関数で選びます。現方式が前線から外れたらその場で移行し、
+前線に残れば通常の2回確認を行います。検索と Join は現在の候補を絞ってからスコアを平均します。
+
+4領域とも `PlanningMode::Pareto` を選べます。上限なしなら `memory_bytes: None`、
+既定動作に戻す場合は `PlanningMode::Scalar` を指定します。下の例の100 MiBは評価時の
+推定追加メモリの上限です。プロセス全体や移行中の実メモリを制限する機能ではありません。
+複数資源に同時に上限を設ける場合は、方式ごとに一つの推定値を用意し、
+`Constraints::frontier` と `Controller::step_constrained` を使います。候補がなければ
+移行処理を呼ばずに `SelectionError::Infeasible` を返します。方式の重複はエラーです。
+移行関数は失敗時に元の状態を保つ必要があります。
+
+```rust
+use persist_collections::{Auto, Objective, PlanningMode, MappedSum, logical::typed::laws::Scale};
+let mut v = Auto.adaptive_aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    8.try_into().unwrap());
+v.set_mode(PlanningMode::Pareto { memory_bytes: Some(100 * 1024 * 1024) });
+v.set_objective(Objective::Latency);
+for _ in 0..16 { assert_eq!(v.total(), 256); }
+```
+
 ### 論理クエリ計画
 
 ```rust

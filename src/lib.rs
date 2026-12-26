@@ -63,9 +63,9 @@ pub use wal::Wal as CliWal;
 pub use wal::{IndexRecovery, IndexedWal, RecoveryReport, WalFormat};
 
 pub use cost::{
-    CostEstimate, CostFormula, CostModelError, CostRatio, CostSample, CostVariable, CostVector,
-    Objective, ParetoComparison, StrategyCostModel, Weights, WorkloadScale,
-    cow_bplus_tree_cost_model, full_serialization_cost_model,
+    Constraints, CostEstimate, CostFormula, CostModelError, CostRatio, CostSample, CostVariable,
+    CostVector, Objective, ParetoComparison, PlanningMode, StrategyCostModel, Weights,
+    WorkloadScale, cow_bplus_tree_cost_model, full_serialization_cost_model,
 };
 pub use database::{
     CollectionFamily, CollectionInstance, CollectionSchema, CompleteConstraintRule,

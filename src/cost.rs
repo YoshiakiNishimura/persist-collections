@@ -348,6 +348,92 @@ impl Objective {
     }
 }
 
+/// Inclusive upper bounds on estimates, in the units used by Objective.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Constraints {
+    pub cpu: Option<u64>,
+    pub memory_bytes: Option<u64>,
+    pub disk_bytes: Option<u64>,
+    pub latency: Option<u64>,
+    pub sync: Option<u64>,
+}
+
+impl CostEstimate {
+    fn dimensions(self) -> [u64; 5] {
+        [
+            self.resources.work_units,
+            self.resources.peak_memory_bytes,
+            Objective::DiskIo.score(self),
+            self.latency_units,
+            self.resources.sync_operations,
+        ]
+    }
+    /// No worse on every axis and strictly better on at least one.
+    pub fn dominates(self, other: Self) -> bool {
+        let a = self.dimensions();
+        let b = other.dimensions();
+        a != b && a.into_iter().zip(b).all(|(x, y)| x <= y)
+    }
+}
+
+impl Constraints {
+    pub fn allows(self, c: CostEstimate) -> bool {
+        c.dimensions()
+            .into_iter()
+            .zip([
+                self.cpu,
+                self.memory_bytes,
+                self.disk_bytes,
+                self.latency,
+                self.sync,
+            ])
+            .all(|(x, limit)| limit.is_none_or(|max| x <= max))
+    }
+    fn survives(self, c: CostEstimate, others: impl Iterator<Item = CostEstimate>) -> bool {
+        self.allows(c) && !others.into_iter().any(|x| self.allows(x) && x.dominates(c))
+    }
+    /// Stable Pareto frontier. Supply one estimate per eligible path.
+    /// Equal cost vectors survive together. Empty means infeasible.
+    pub fn frontier<P: Copy>(self, paths: &[(P, CostEstimate)]) -> Vec<(P, CostEstimate)> {
+        paths
+            .iter()
+            .copied()
+            .filter(|(_, c)| self.survives(*c, paths.iter().map(|x| x.1)))
+            .collect()
+    }
+}
+
+/// In-memory adapters always have an eligible zero-extra-slot path.
+/// Use Controller::step_constrained for arbitrary, possibly infeasible bounds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlanningMode {
+    #[default]
+    Scalar,
+    Pareto {
+        memory_bytes: Option<u64>,
+    },
+}
+impl PlanningMode {
+    pub(crate) fn filter<P: Copy, const N: usize>(
+        self,
+        paths: [(P, Option<CostEstimate>); N],
+    ) -> [(P, Option<CostEstimate>); N] {
+        let Self::Pareto { memory_bytes } = self else {
+            return paths;
+        };
+        let limits = Constraints {
+            memory_bytes,
+            ..Default::default()
+        };
+        paths.map(|(p, c)| {
+            (
+                p,
+                c.filter(|x| limits.survives(*x, paths.iter().filter_map(|v| v.1))),
+            )
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

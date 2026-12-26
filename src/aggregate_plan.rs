@@ -145,7 +145,8 @@ fn estimate(
     w: AggregateWorkload,
     current: Option<AggregateStrategy>,
     objective: crate::Objective,
-) -> AggregatePlan {
+    mode: crate::PlanningMode,
+) -> (AggregatePlan, bool) {
     use AggregateStrategy::*;
     let work = |work_units| CostVector {
         work_units,
@@ -187,40 +188,48 @@ fn estimate(
         let latency_units = critical.saturating_add(setup(path, build).div_ceil(events));
         (
             path,
-            objective.score(crate::CostEstimate {
+            Some(crate::CostEstimate {
                 resources: *c,
                 latency_units,
             }),
         )
     };
     let shift = if shifts > 0 { count / 2 } else { 0 }.saturating_add(1);
-    let strategy = [
-        Some(score(Full, &mut full, 0, count.max(1), shift, 0)),
+    let paths = mode.filter([
+        score(Full, &mut full, 0, count.max(1), shift, 0),
         delta
             .as_mut()
-            .map(|c| score(Delta, c, 1, 1, shift.saturating_add(2), count)),
-        Some(score(
+            .map(|c| score(Delta, c, 1, 1, shift.saturating_add(2), count))
+            .unwrap_or((Delta, None)),
+        score(
             Tree,
             &mut tree,
             count.saturating_mul(4),
             1,
             1 + seek_cost(count),
             count.saturating_mul(2),
-        )),
-    ]
-    .into_iter()
-    .flatten()
-    .min_by_key(|p| (p.1, current != Some(p.0)))
-    .unwrap()
-    .0;
-    AggregatePlan {
-        entries: n,
-        workload: w,
-        full,
-        delta,
-        tree,
-        strategy,
-    }
+        ),
+    ]);
+    let valid = paths
+        .iter()
+        .any(|(p, c)| Some(*p) == current && c.is_some());
+    let strategy = paths
+        .into_iter()
+        .filter_map(|(p, c)| Some((p, objective.score(c?))))
+        .min_by_key(|p| (p.1, current != Some(p.0)))
+        .unwrap()
+        .0;
+    (
+        AggregatePlan {
+            entries: n,
+            workload: w,
+            full,
+            delta,
+            tree,
+            strategy,
+        },
+        valid,
+    )
 }
 
 enum Storage<T, O: Aggregation<T>> {
@@ -251,7 +260,9 @@ impl Auto {
             w,
             None,
             crate::Objective::Cpu,
+            crate::PlanningMode::Scalar,
         )
+        .0
     }
     pub fn aggregate<C: AggregateInput<Item: Clone>, O: AggregateSpec<C::Item>>(
         self,
@@ -363,7 +374,9 @@ impl<T: Clone, O: AggregateSpec<T>> AggregateView<T, O> {
             w,
             None,
             crate::Objective::Cpu,
-        );
+            crate::PlanningMode::Scalar,
+        )
+        .0;
         self.install(next);
     }
     fn install(&mut self, next: AggregatePlan) {
@@ -404,6 +417,9 @@ impl Auto {
 }
 
 impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
+    pub fn set_mode(&mut self, mode: crate::PlanningMode) {
+        self.control.set_mode(mode);
+    }
     pub fn set_objective(&mut self, o: crate::Objective) {
         self.control.set_objective(o);
     }
@@ -456,6 +472,7 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
     }
     fn review(&mut self, edit: Option<bool>) {
         let objective = self.control.objective();
+        let mode = self.control.mode;
         let view = &mut self.view;
         let args = (view.len(), view.fixed, view.op.delta_allowed());
         self.control
@@ -463,10 +480,11 @@ impl<T: Clone, O: AggregateSpec<T>> AdaptiveAggregate<T, O> {
                 || self.window.observe(edit),
                 std::convert::identity,
                 |w, old| {
-                    let plan = estimate(args.0, args.1, args.2, w, Some(old), objective);
+                    let (plan, incumbent_valid) =
+                        estimate(args.0, args.1, args.2, w, Some(old), objective, mode);
                     crate::adaptive::Choice {
                         best: plan.strategy,
-                        incumbent_valid: true,
+                        incumbent_valid,
                         payload: plan,
                     }
                 },
