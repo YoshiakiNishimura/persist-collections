@@ -592,6 +592,38 @@ B+木または `IdRecords` の一つの版を借りて読み取り専用の索�
 
 `Auto` と `Auto.with_statistics(&stats)` は全件走査・範囲走査の費用と 1 + 2f を比較します。f は最初の本文一致条件に対応する索引の正確な件数です。初回構築費は含みません。候補 f 件にID範囲を含む元の条件を適用します。ヒストグラムは範囲走査の見積もりに使います。同点では全件走査、範囲走査、ハッシュ検索の順に優先します。索引か本文条件がなければ、明示指定の `HashLookup` は全件走査に戻り、自動選択ではハッシュを候補から外します。索引に該当する本文がない場合は候補0件です。[Leanで順序を含む同値性を証明しています](verification/lean/HashLookup.lean)。
 
+### 更新に合わせて索引と統計を維持する
+
+```rust
+use persist_collections::{apply, restrict, Auto, IdChange, IdRecords,
+                          Maintained, Maintenance, RecordPredicate};
+
+let mut rows = Maintained::new(IdRecords::empty(), Maintenance::Deferred);
+let id = rows.insert("note".into())?;
+let p = RecordPredicate::TextEq("note");
+assert_eq!(restrict(&rows, p.clone().using(Auto)).count(), 1);
+assert_eq!(Auto.explain(&rows, &p).hash_candidates, None);
+rows.flush();
+assert_eq!(Auto.explain(&rows, &p).hash_candidates, Some(1));
+rows.set_policy(Maintenance::Immediate);
+apply(&mut rows, IdChange::Delete { id })?;
+rows.set_policy(Maintenance::Rebuild);
+let next = rows.insert("note".into())?;
+rows.delete(next)?;
+assert_eq!(restrict(&rows, p.using(Auto)).count(), 0);
+# Ok::<(), std::io::Error>(())
+```
+
+本文の値が安定している `IdRecords` または `PersistentBPlusTree<u64, V>` を包んで使います。木の `insert(key, value)` は既存キーも上書きできます。`delete` と `apply`（`MapChange` を含む）も同じ方式で処理します。元の集合は `source()` で参照し、`into_inner()` で取り出せます。
+
+| 方式 | 更新成功後の処理 |
+|---|---|
+| `Immediate` | キーと本文別のID列で変更対象だけを更新します。配列内の移動は最大で件数に比例します。 |
+| `Deferred` | 変更前の本文をIDごとに一度だけ記録します。`flush()` までは古い索引・統計を使わず、現在の集合を検索します。 |
+| `Rebuild` | 更新のたびに現在の集合を全件走査して作り直します。 |
+
+方式の変更時には保留分を反映します。`rebuild()` で随時再構築もできます。維持するのはメモリ上のデータで、`flush()` は永続化を行いません。件数に比例する追加メモリを使い、昇順のID列を二分探索して範囲件数と本文頻度を正確に数えます。`Auto` はこの統計を使い、ハッシュ候補ごとに元の集合から行を取得する費用も加味します。別途作成したヒストグラムは独立したスナップショットです。[維持方式の同値性証明](verification/lean/IndexMaintenance.lean)も参照してください。
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。

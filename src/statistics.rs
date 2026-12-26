@@ -80,7 +80,7 @@ impl Histogram {
 }
 
 // Equalities on the same field are redundant or contradictory, never independent.
-fn equality<T: AsRef<str>>(p: &RecordPredicate<T>) -> Result<Option<&str>, ()> {
+pub(crate) fn equality<T: AsRef<str>>(p: &RecordPredicate<T>) -> Result<Option<&str>, ()> {
     match p {
         RecordPredicate::IdBetween(_) => Ok(None),
         RecordPredicate::TextEq(t) => Ok(Some(t.as_ref())),

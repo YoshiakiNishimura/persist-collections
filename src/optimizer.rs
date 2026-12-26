@@ -11,6 +11,13 @@ pub trait QueryStats: OrderedAddresses<Address = u64> {
     fn entry_count(&self) -> usize;
     /// Does the range iterator buffer candidates before filtering?
     const BUFFERS_RANGE: bool;
+    /// Sorted IDs for owned indexes. None disables this access path.
+    fn posting_ids(&self, _text: &str) -> Option<&[u64]> {
+        None
+    }
+    fn live_estimate<T: AsRef<str>>(&self, _p: &RecordPredicate<T>) -> Option<Estimate> {
+        None
+    }
     /// None means unavailable. Some(empty) means a verified miss on this version.
     fn postings(&self, _text: &str) -> Option<&[(u64, &Self::Item)]> {
         None
@@ -79,7 +86,7 @@ impl Auto {
         collection: &C,
         predicate: &RecordPredicate<T>,
     ) -> QueryPlan {
-        plan(collection, predicate, None)
+        plan(collection, predicate, collection.live_estimate(predicate))
     }
 
     pub fn with_statistics<S>(self, stats: &S) -> WithStatistics<'_, S> {
@@ -150,10 +157,19 @@ fn plan<C: QueryStats, T: AsRef<str>>(
         None
     };
     // Read the live posting length, including IDs outside the residual range.
-    let hash_candidates = lookup_key(predicate)
-        .and_then(|t| collection.postings(t))
-        .map(|v| v.len() as u64);
-    let hash_work = hash_candidates.map(|n| n.saturating_mul(2).saturating_add(1));
+    let key = lookup_key(predicate);
+    let posting = key.and_then(|t| collection.postings(t));
+    let ids = key.and_then(|t| collection.posting_ids(t));
+    let hash_candidates = posting
+        .map(|v| v.len() as u64)
+        .or_else(|| ids.map(|v| v.len() as u64));
+    // Owned postings require an additional primary lookup per candidate.
+    let unit = if posting.is_none() && ids.is_some() {
+        SEEK.evaluate(scale).unwrap_or(u64::MAX).saturating_add(2)
+    } else {
+        2
+    };
+    let hash_work = hash_candidates.map(|n| n.saturating_mul(unit).saturating_add(1));
     let path = match (hash_work, range_work) {
         (Some(h), r) if h < scan_work && r.is_none_or(|w| h < w) => AccessPath::HashLookup,
         (_, Some(cost)) if cost < scan_work => AccessPath::OrderedRange,
@@ -201,13 +217,19 @@ impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for AccessPath {
         p: &RecordPredicate<T>,
     ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
         // Construct only the chosen iterator, without boxing either path.
-        let hash = if self == AccessPath::HashLookup {
-            lookup_key(p).and_then(|text| c.postings(text))
+        let key = if self == AccessPath::HashLookup {
+            lookup_key(p)
+        } else {
+            None
+        };
+        let hash = key.and_then(|text| c.postings(text));
+        let ids = if hash.is_none() {
+            key.and_then(|text| c.posting_ids(text))
         } else {
             None
         };
         let (scan, range) = match self {
-            AccessPath::HashLookup if hash.is_some() => (None, None),
+            AccessPath::HashLookup if hash.is_some() || ids.is_some() => (None, None),
             AccessPath::HashLookup | AccessPath::FullScan => {
                 (Some(FullScan.candidates(c, p)), None)
             }
@@ -217,6 +239,11 @@ impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for AccessPath {
             .flatten()
             .chain(range.into_iter().flatten())
             .chain(hash.into_iter().flatten().copied())
+            .chain(
+                ids.into_iter()
+                    .flatten()
+                    .filter_map(move |&id| c.at(id).map(|v| (id, v))),
+            )
     }
 }
 

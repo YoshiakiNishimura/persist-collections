@@ -12,6 +12,7 @@ mod cost;
 mod database;
 mod durable_bplus_tree;
 mod hash_index;
+mod maintenance;
 mod operations;
 mod optimizer;
 mod ordered_map;
@@ -44,6 +45,7 @@ pub use durable_bplus_tree::{
     StoredCollectionRoot, WholeValueDurableDatabaseSystem,
 };
 pub use hash_index::HashIndex;
+pub use maintenance::{Maintained, Maintenance};
 pub use operations::{
     All, AppendPosition, ApplyBatch, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,

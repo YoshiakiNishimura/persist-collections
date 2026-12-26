@@ -768,6 +768,38 @@ Build a read-only view over one version of a tree or `IdRecords`. Construction v
 
 `Auto` and `Auto.with_statistics(&stats)` compare scan and range costs with 1 + 2f, where f is the exact posting length for the first text equality. The one-time build cost is excluded. All f entries are checked against the original predicate, including ID bounds. Histogram estimates can change the range cost. Ties prefer scan, then range, then hash. Without an index or text equality, explicit `HashLookup` scans and automatic planning skips hash. An indexed miss yields no candidates. [Lean proves ordered equivalence](verification/lean/HashLookup.lean).
 
+### Maintaining a mutable index and statistics
+
+```rust
+use persist_collections::{apply, restrict, Auto, IdChange, IdRecords,
+                          Maintained, Maintenance, RecordPredicate};
+
+let mut rows = Maintained::new(IdRecords::empty(), Maintenance::Deferred);
+let id = rows.insert("note".into())?;
+let p = RecordPredicate::TextEq("note");
+assert_eq!(restrict(&rows, p.clone().using(Auto)).count(), 1);
+assert_eq!(Auto.explain(&rows, &p).hash_candidates, None);
+rows.flush();
+assert_eq!(Auto.explain(&rows, &p).hash_candidates, Some(1));
+rows.set_policy(Maintenance::Immediate);
+apply(&mut rows, IdChange::Delete { id })?;
+rows.set_policy(Maintenance::Rebuild);
+let next = rows.insert("note".into())?;
+rows.delete(next)?;
+assert_eq!(restrict(&rows, p.using(Auto)).count(), 0);
+# Ok::<(), std::io::Error>(())
+```
+
+Wrap `IdRecords` or `PersistentBPlusTree<u64, V>` with stable text values. Tree `insert(key, value)` also replaces a value. The same policy covers `delete` and `apply` (including `MapChange`). The wrapper owns the source. Use `source()` to read it or `into_inner()` to recover it.
+
+| Policy | After a successful change |
+|---|---|
+| `Immediate` | Update the affected ID in the key and text lists. Sorted vector shifts may be linear. |
+| `Deferred` | Remember the original text once per touched ID. Until `flush()`, queries read current rows without using dirty postings or statistics. |
+| `Rebuild` | Rescan the whole current collection after every write. |
+
+Switching policies flushes pending IDs. `rebuild()` refreshes everything on demand. This is in-memory maintenance. Flush does not persist data. Ordered IDs take linear extra space and provide exact range and text counts via binary search. `Auto` uses them by default and charges an extra primary lookup per hash candidate. Explicit histograms remain independent snapshots. See the [maintenance proof](verification/lean/IndexMaintenance.lean).
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:
