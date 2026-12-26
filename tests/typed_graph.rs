@@ -356,3 +356,126 @@ fn fd_closure_and_elimination() {
         Err(SchemaError::InvalidDependency)
     ));
 }
+
+#[test]
+fn catalog_inference() {
+    use persist_collections::logical::typed::attributes::{
+        Catalog, Columns, Constraint::*, SchemaError, column,
+    };
+    let x = [vec![2, 7, 22], vec![1, 7, 21]];
+    let y = [vec![1, 7], vec![2, 7]];
+    let z = [vec![1, 7, 11], vec![2, 7, 12]];
+    let k = |i| Columns(i, vec![0, 1]);
+    let c = Catalog::new(
+        vec![(3, &x), (2, &y), (3, &z)],
+        [
+            Included(k(0), k(1)),
+            Included(k(1), k(0)),
+            Included(k(1), k(2)),
+            Range {
+                table: 2,
+                column: 1,
+                low: 6,
+                high: 7,
+            },
+            Range {
+                table: 1,
+                column: 1,
+                low: 7,
+                high: 9,
+            },
+            Functional {
+                table: 0,
+                from: vec![0, 1],
+                to: vec![2],
+            },
+            Unique(Columns(0, vec![2])),
+            Unique(Columns(2, vec![2])),
+            Functional {
+                table: 2,
+                from: vec![0, 1],
+                to: vec![2],
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(c.bounds(0, 1).unwrap(), Some(&(7, 7)));
+    assert!(c.table(0).unwrap().is_unique(&[0]).unwrap());
+    assert_eq!(
+        check(&c.table(0).unwrap().project(&[0]).unwrap().distinct()),
+        2
+    );
+    assert_eq!(check(&c.table(0).unwrap().group_by(&[0]).unwrap()), 2);
+    assert!(c.included(&k(0), &k(2)).unwrap());
+    assert!(!c.included(&k(0), &Columns(2, vec![1, 0])).unwrap());
+    assert_eq!(
+        check(&c.join_project(&k(0), &k(2), vec![column(0)]).unwrap()),
+        2
+    );
+    assert_eq!(
+        check(&c.join_project(&k(0), &k(2), vec![column(4)]).unwrap()),
+        1
+    );
+    assert_eq!(check(&c.restrict_range(0, 1, 7, 7).unwrap()), 2);
+    assert_eq!(check(&c.restrict_range(0, 1, 8, 9).unwrap()), 2);
+    assert_eq!(check(&c.restrict_range(2, 1, 7, 9).unwrap()), 1);
+    assert_eq!(check(&c.restrict_range(0, 0, 2, 1).unwrap()), 2);
+    assert!(matches!(
+        Catalog::new(vec![(3, &x)], [Included(k(0), Columns(0, vec![1, 0]))]),
+        Err(SchemaError::InvalidInclusion)
+    ));
+    assert!(matches!(
+        Catalog::new(
+            vec![(3, &x)],
+            [Range {
+                table: 0,
+                column: 1,
+                low: 8,
+                high: 10
+            }]
+        ),
+        Err(SchemaError::InvalidRange)
+    ));
+}
+
+#[test]
+fn independent_columns_do_not_prove_tuple_coverage() {
+    use persist_collections::logical::typed::attributes::{
+        Catalog, Columns, Constraint::*, column,
+    };
+    let x = [vec![1, 2], vec![2, 1]];
+    let y = [vec![1, 1], vec![2, 2]];
+    let pair = |i| Columns(i, vec![0, 1]);
+    let c = Catalog::new(
+        vec![(2, &x), (2, &y)],
+        [
+            Included(Columns(0, vec![0]), Columns(1, vec![0])),
+            Included(Columns(0, vec![1]), Columns(1, vec![1])),
+            Unique(pair(1)),
+        ],
+    )
+    .unwrap();
+    assert!(!c.included(&pair(0), &pair(1)).unwrap());
+    let q = c.join_project(&pair(0), &pair(1), vec![column(0)]).unwrap();
+    assert!(q.execute().is_empty());
+    assert_eq!(check(&q), 1);
+    let empty = Catalog::<i32>::new(
+        vec![(1, &[])],
+        [
+            Range {
+                table: 0,
+                column: 0,
+                low: 1,
+                high: 2,
+            },
+            Range {
+                table: 0,
+                column: 0,
+                low: 3,
+                high: 4,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(check(&empty.restrict_range(0, 0, 1, 4).unwrap()), 3);
+}

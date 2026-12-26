@@ -275,6 +275,91 @@ theorem localProjection (w : Nat) {s : Finset Nat} {f : Row A → B}
 
 end Functional
 
+namespace Constraint
+theorem keyDetermines {rows : List (Row A)} {s : Finset Nat}
+    {key : Row A → B} (nd : (rows.map key).Nodup) (support : Supported s key)
+    (t : Finset Nat) : Functional.Determines rows s t := by
+  intro x hx y hy agree i _
+  have inj := List.inj_on_of_nodup_map nd
+  exact congrArg (fun r : Row A => r i) (inj hx hy (support x y agree))
+
+
+/-- K may be an ordered tuple. The intermediate projection must agree. -/
+def Included (xs : List A) (ys : List B) (f : A → K) (g : B → K) :=
+  ∀ x ∈ xs, f x ∈ ys.map g
+
+variable {xs : List A} {ys : List B} {zs : List C}
+  {f : A → K} {g : B → K} {h : C → K}
+
+theorem refl : Included xs xs f f :=
+  fun x hx => List.mem_map.mpr ⟨x,hx,rfl⟩
+
+theorem trans (a : Included xs ys f g) (b : Included ys zs g h) :
+    Included xs zs f h := by
+  intro x hx
+  obtain ⟨y,hy,e⟩ := List.mem_map.mp (a x hx)
+  rw [← e]
+  exact b y hy
+
+theorem coordinate (a : Included xs ys f g) (p : K → S) :
+    Included xs ys (p ∘ f) (p ∘ g) := by
+  intro x hx
+  obtain ⟨y,hy,e⟩ := List.mem_map.mp (a x hx)
+  exact List.mem_map.mpr ⟨y,hy,congrArg p e⟩
+
+variable [LinearOrder K] {l u i j : K}
+
+def Bounded (rows : List A) (k : A → K) (lo hi : K) :=
+  ∀ x ∈ rows, lo ≤ k x ∧ k x ≤ hi
+
+theorem inheritRange (a : Included xs ys f g) (b : Bounded ys g l u) :
+    Bounded xs f l u := by
+  intro x hx
+  obtain ⟨y,hy,e⟩ := List.mem_map.mp (a x hx)
+  rw [← e]
+  exact b y hy
+
+theorem intersect (a : Bounded xs f l u) (b : Bounded xs f i j) :
+    Bounded xs f (max l i) (min u j) := fun x hx =>
+  ⟨max_le (a x hx).1 (b x hx).1,le_min (a x hx).2 (b x hx).2⟩
+
+theorem constantFD {rows : List (Row K)} {col : Nat}
+    (a : Bounded rows (fun r => r col) l l) :
+    Functional.Determines rows ∅ {col} := by
+  intro x hx y hy _ m hm
+  obtain rfl := Finset.mem_singleton.mp hm
+  exact (le_antisymm (a x hx).2 (a x hx).1).trans
+    (le_antisymm (a y hy).1 (a y hy).2)
+
+def within (k : A → K) (lo hi : K) (x : A) := decide (lo ≤ k x ∧ k x ≤ hi)
+
+theorem keep (a : Bounded xs f l u) (lo : i ≤ l) (hi : u ≤ j) :
+    xs.filter (within f i j) = xs := by
+  apply List.filter_eq_self.mpr
+  intro x hx
+  exact decide_eq_true ⟨lo.trans (a x hx).1,(a x hx).2.trans hi⟩
+
+theorem reject (a : Bounded xs f l u)
+    (disjoint : u < l ∨ u < i ∨ j < l) :
+    xs.filter (within f i j) = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro x hx e
+  obtain ⟨p,q⟩ := a x hx
+  obtain ⟨r,s⟩ := of_decide_eq_true (p := i ≤ f x ∧ f x ≤ j) e
+  rcases disjoint with d | d | d
+  · exact (not_lt_of_ge (p.trans q)) d
+  · exact (not_lt_of_ge (r.trans q)) d
+  · exact (not_lt_of_ge (p.trans s)) d
+
+theorem inverted (xs : List A) (f : A → K) (bad : j < i) :
+    xs.filter (within f i j) = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro x _ e
+  obtain ⟨r,s⟩ := of_decide_eq_true (p := i ≤ f x ∧ f x ≤ j) e
+  exact (not_lt_of_ge (r.trans s)) bad
+
+end Constraint
+
 /-- Each class preserves the exact output type, even with heterogeneous children. -/
 inductive Alternative : {X : Type} → List X → List X → Prop where
   | written {A : Type} (xs : List A) : Alternative xs xs
@@ -335,8 +420,20 @@ inductive Alternative : {X : Type} → List X → List X → Prop where
       (f : A × B → C) (g : A → C) (locality : ∀ x y, f (x,y) = g x) :
       Alternative ((Joining.pairs xs ys (fun a b => decide (l a = r b))).map f) (xs.map g)
 
+  | skipRange {A K : Type} [LinearOrder K] {xs : List A} {f : A → K} {l u i j : K}
+      (a : Constraint.Bounded xs f l u) (lo : i ≤ l) (hi : u ≤ j) :
+      Alternative (xs.filter (Constraint.within f i j)) xs
+  | emptyRange {A K : Type} [LinearOrder K] {xs : List A} {f : A → K} {l u i j : K}
+      (a : Constraint.Bounded xs f l u) (d : u < l ∨ u < i ∨ j < l) :
+      Alternative (xs.filter (Constraint.within f i j)) []
+  | invertedRange {A K : Type} [LinearOrder K] (xs : List A) (f : A → K) {i j : K}
+      (bad : j < i) : Alternative (xs.filter (Constraint.within f i j)) []
+
 theorem sound {x y : List A} (h : Alternative x y) : x = y := by
   induction h with
+  | skipRange a lo hi => exact Constraint.keep a lo hi
+  | emptyRange a d => exact Constraint.reject a d
+  | invertedRange xs f bad => exact Constraint.inverted xs f bad
   | singletonKeys xs k nd => exact Functional.groups xs k nd
   | skipLookup xs ys l r nd cov f g loc => exact Functional.lookup xs ys l r nd cov f g loc
   | written => rfl
@@ -399,6 +496,26 @@ theorem deriveLookup [DecidableEq B] {xs ys : List (Row A)} {s t d : Finset Nat}
   rw [List.map_map]
   exact Alternative.skipLookup xs ys l r (Functional.unique h key r nd reads reflects)
     covered _ f (Functional.localProjection w support side)
+
+/-- An inherited singleton supplies the missing component of a composite
+    determinant. The FD then reaches an occurrence key. -/
+theorem deriveConstantKey [LinearOrder A] [LinearOrder B]
+    {xs ys : List (Row A)} {s t : Finset Nat} {i j : Nat} {v : A}
+    (inc : Constraint.Included xs ys (fun x => x i) (fun y => y j))
+    (bound : Constraint.Bounded ys (fun y => y j) v v)
+    (fd : Functional.Determines xs (s ∪ {i}) t)
+    (key : Row A → K) (q : Row A → B) (nd : (xs.map key).Nodup)
+    (reads : Supported t key)
+    (reflects : ∀ x y, q x = q y → ∀ k ∈ s, x k = y k) :
+    Alternative (stableDistinct (xs.map q)) (xs.map q) ∧
+    Alternative (Typed.groups q xs) (Functional.singletonGroups xs q) := by
+  have const := Constraint.constantFD (Constraint.inheritRange inc bound)
+  have first : Functional.Closure xs s (s ∪ {i}) :=
+    .step .start (Finset.empty_subset _) const
+  have second : Functional.Closure xs s ((s ∪ {i}) ∪ t) :=
+    .step first (Finset.Subset.refl _) fd
+  exact deriveKeys second key q nd
+    (fun x y e => reads x y (fun k hk => e k (Finset.mem_union_right _ hk))) reflects
 
 theorem interchangeable {root x y : List A} (a : Alternative root x)
     (b : Alternative root y) : x = y := (sound a).symm.trans (sound b)

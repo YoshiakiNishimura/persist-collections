@@ -1288,6 +1288,40 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Constraint inference
+
+`Catalog` validates facts against borrowed snapshots indexed from zero.
+`Columns(table, positions)` preserves tuple order. Inclusion composes through
+identical intermediate projections. Separate column inclusions do not certify
+a tuple. Closed intervals propagate from target to source and intersect
+until stable. A singleton implies a constant column, so a composite determinant
+may require fewer inputs. Below, column 1 is constant and column 0 therefore
+determines the unique column 2.
+
+Use `table` for checked projection/grouping and `Catalog::join_project` for
+inferred coverage. A range filter may become an identity or an empty result.
+Partial overlap keeps the filter. Catalog construction scans the snapshots
+and is outside candidate cost. Rebuild after updates.
+
+```rust
+use persist_collections::{Auto, egraph::Limits, logical::typed::{
+    attributes::{Catalog, Columns, Constraint::*}, graph::Action,
+}};
+let rows = [vec![10, 7, 101], vec![20, 7, 102]];
+let regions = [vec![7]];
+let c = Catalog::new(vec![(3, &rows), (1, &regions)], [
+    Included(Columns(0, vec![1]), Columns(1, vec![0])),
+    Range { table: 1, column: 0, low: 7, high: 7 },
+    Functional { table: 0, from: vec![0, 1], to: vec![2] },
+    Unique(Columns(0, vec![2])),
+]).unwrap();
+assert!(c.table(0).unwrap().is_unique(&[0]).unwrap());
+let q = c.restrict_range(0, 1, 6, 8).unwrap();
+let g = Auto.saturate_typed(&q, 2, Limits::default()).unwrap();
+assert!(g.rules().any(|a| a == Action::SkipRange));
+g.visit(|p| assert_eq!(p.execute(), rows));
+```
+
 #### Functional dependencies
 
 On an immutable snapshot, `CheckedRows::with_fd(X,Y)` verifies that equal X

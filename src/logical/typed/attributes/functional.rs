@@ -1,7 +1,9 @@
 //! Snapshot-local constraints. A dependency determines values, a key
 //! identifies occurrences. Only the latter can rule out duplicate rows.
 use super::*;
+mod constraints;
 use crate::logical::typed::laws::Properties;
+pub use constraints::{Catalog, Columns, Constraint};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +129,16 @@ impl<'a, T: Ord + Clone> CheckedRows<'a, T> {
         right_cols: &[usize],
         fields: Vec<Scalar<'a, T>>,
     ) -> Result<Plan<impl Expression<Item = Vec<T>> + use<'a, T>>, SchemaError> {
+        self.lookup(right, left_cols, right_cols, fields, None)
+    }
+    fn lookup(
+        &self,
+        right: &Self,
+        left_cols: &[usize],
+        right_cols: &[usize],
+        fields: Vec<Scalar<'a, T>>,
+        coverage: Option<bool>,
+    ) -> Result<Plan<impl Expression<Item = Vec<T>> + use<'a, T>>, SchemaError> {
         if left_cols.len() != right_cols.len() {
             return Err(SchemaError::KeyArity);
         }
@@ -142,10 +154,12 @@ impl<'a, T: Ord + Clone> CheckedRows<'a, T> {
         let local = fields
             .iter()
             .all(|f| f.dependencies().iter().all(|&i| i < self.width));
-        let removable = unique && local && {
-            let keys: BTreeSet<_> = right.rows.iter().map(|r| key(r, right_cols)).collect();
-            self.rows.iter().all(|x| keys.contains(&key(x, left_cols)))
-        };
+        let removable = unique
+            && local
+            && coverage.unwrap_or_else(|| {
+                let keys: BTreeSet<_> = right.rows.iter().map(|r| key(r, right_cols)).collect();
+                self.rows.iter().all(|x| keys.contains(&key(x, left_cols)))
+            });
         Ok(Plan(Lookup {
             left: self.rows,
             right: right.rows,

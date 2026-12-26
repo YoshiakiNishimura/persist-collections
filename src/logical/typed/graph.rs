@@ -30,6 +30,8 @@ pub enum Action {
     Reassociate,
     PushThrough(usize),
     SkipJoin,
+    SkipRange,
+    EmptyRange,
     SingletonGroups,
 }
 #[derive(Clone, Copy)]
@@ -46,6 +48,7 @@ pub(super) enum Kind {
     AttributeJoin,
     AttributeMap,
     Lookup(bool),
+    Range(bool, bool),
     KeyGroups(bool),
     Sort,
     Distinct,
@@ -158,6 +161,15 @@ impl Builder {
                         n.saturating_mul(2),
                     );
                     (n.saturating_mul(log + 1), n.saturating_mul(3))
+                }
+                Range(all, none) => {
+                    if all {
+                        alt(SkipRange, input.clone(), 0, n);
+                    }
+                    if none {
+                        alt(EmptyRange, input.clone(), 0, 0);
+                    }
+                    (n, n)
                 }
                 Lookup(exact) => {
                     if exact {

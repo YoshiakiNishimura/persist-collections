@@ -1066,3 +1066,13 @@ and finite left-only support. Both feed `Alternative` and `interchangeable`.
 Theorems assume verified input facts, correct column projections and lawful
 ordering. Rust's snapshot validators, fixed-point loop and action dispatch
 are tested separately, not extracted into Lean.
+
+TypedGraph.Constraint proves inclusion reflexivity, transitivity and
+projection, backward interval propagation, intersection, singleton FDs
+and key determination. Included has exactly the coverage proposition of
+deriveLookup. deriveConstantKey combines inherited bounds, FD closure and
+a key to license distinct and grouping rewrites. The skipRange, emptyRange
+and invertedRange constructors extend Alternative and its soundness proof.
+These are semantic inference rules under validated facts. Catalog validation,
+worklist traversal, fixed-point termination and Rust execution are not
+mechanically extracted.

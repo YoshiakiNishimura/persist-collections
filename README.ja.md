@@ -1088,6 +1088,37 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 制約の推論
+
+`Catalog` は借用した各集合に0から番号を付け、宣言された制約を実データで検証します。
+`Columns(集合番号, 列番号の列)` は順序を保持します。包含関係は中間の射影が一致する場合に
+連鎖します。別々の列の包含から列の組の包含は導きません。閉区間は包含先から包含元へ伝え、
+変化がなくなるまで共通部分を取ります。下の例では列1が定数なので、列0だけで一意キーの
+列2が決まります。
+
+射影とグループ化には `table`、包含推論を使う結合には `Catalog::join_project` を使います。
+範囲条件は全件一致なら省略、交わりがなければ空結果に置換でき、部分一致では残ります。
+構築時の検証走査は候補コストに含みません。更新後は再構築してください。
+
+```rust
+use persist_collections::{Auto, egraph::Limits, logical::typed::{
+    attributes::{Catalog, Columns, Constraint::*}, graph::Action,
+}};
+let rows = [vec![10, 7, 101], vec![20, 7, 102]];
+let regions = [vec![7]];
+let c = Catalog::new(vec![(3, &rows), (1, &regions)], [
+    Included(Columns(0, vec![1]), Columns(1, vec![0])),
+    Range { table: 1, column: 0, low: 7, high: 7 },
+    Functional { table: 0, from: vec![0, 1], to: vec![2] },
+    Unique(Columns(0, vec![2])),
+]).unwrap();
+assert!(c.table(0).unwrap().is_unique(&[0]).unwrap());
+let q = c.restrict_range(0, 1, 6, 8).unwrap();
+let g = Auto.saturate_typed(&q, 2, Limits::default()).unwrap();
+assert!(g.rules().any(|a| a == Action::SkipRange));
+g.visit(|p| assert_eq!(p.execute(), rows));
+```
+
 #### 関数従属性
 
 `CheckedRows::with_fd(X,Y)` は借用した集合でXが等しい行のYが等しいことを検証します。
