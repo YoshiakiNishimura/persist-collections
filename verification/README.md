@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Search strategies | [SearchStrategy.lean](lean/SearchStrategy.lean) proves ordered list equality for any two complete candidate masks on one version. `scan_eq_visit` connects the filtered output of the extracted COW visitor to a full scan under the existing layout and exact-tree assumptions and a u64 key bound. Rust trait implementations, including the in-memory iterator, are tested separately and must uphold the contract. |
 | `range_visit` | [RangeVisit.lean](lean/RangeVisit.lean) connects the extracted recursive traversal and streaming callback order to inclusive restriction and predicate pushdown. |
 | `point_get` | [PointGet.lean](lean/PointGet.lean) checks the complete extracted point lookup against the logical rows of a readable version. |
 | `leaf_search` | [LeafSearch.lean](lean/LeafSearch.lean) verifies the returned match or insertion position and connects positional updates to `editRows`. |

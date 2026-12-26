@@ -98,7 +98,7 @@ def Predicate.eval : Predicate → Row → Bool
 
 def Predicate.bounds : Predicate → Interval
   | .idBetween range => range
-  | .textEq _ => ⟨1, maxId⟩
+  | .textEq _ => ⟨0, maxId⟩
   | .and left right => left.bounds.intersect right.bounds
 
 def restrict (rows : List Row) (predicate : Predicate) : List Row :=
@@ -114,12 +114,12 @@ theorem restrict_and (rows : List Row) (left right : Predicate) :
 
 /-- The extracted interval contains every matching valid ID. -/
 theorem bounds_sound (predicate : Predicate) (row : Row)
-    (validId : 1 ≤ row.id ∧ row.id ≤ maxId)
+    (validId : row.id ≤ maxId)
     (hit : predicate.eval row = true) :
     predicate.bounds.contains row.id = true := by
   induction predicate with
   | idBetween interval => exact hit
-  | textEq expected => exact decide_eq_true validId
+  | textEq expected => exact decide_eq_true ⟨Nat.zero_le _, validId⟩
   | and left right ihLeft ihRight =>
     have both : left.eval row = true ∧ right.eval row = true := by
       simpa [Predicate.eval] using hit
@@ -130,7 +130,7 @@ theorem bounds_sound (predicate : Predicate) (row : Row)
     simp only [Predicate.bounds, Interval.intersect]
     exact ⟨Nat.max_le.mpr ⟨hl.1, hr.1⟩, Nat.le_min.mpr ⟨hl.2, hr.2⟩⟩
 
-private theorem filter_pushdown (rows : List Row) (test candidate : Row → Bool)
+theorem filter_pushdown (rows : List Row) (test candidate : Row → Bool)
     (sound : ∀ row ∈ rows, test row = true → candidate row = true) :
     (rows.filter candidate).filter test = rows.filter test := by
   induction rows with
@@ -151,7 +151,7 @@ theorem range_pushdown (state : State) (valid : state.Valid) (predicate : Predic
   apply filter_pushdown
   intro row member hit
   have idBound := valid.2.2.2 row member
-  exact bounds_sound predicate row ⟨idBound.1, Nat.le_trans (Nat.le_of_lt idBound.2) valid.2.1⟩ hit
+  exact bounds_sound predicate row (Nat.le_trans (Nat.le_of_lt idBound.2) valid.2.1) hit
 
 /-- A B+ tree route can be substituted for the reference range scan when it
     returns exactly the rows in range, in ID order, from the same view. -/

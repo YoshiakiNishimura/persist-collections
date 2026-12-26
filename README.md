@@ -673,6 +673,27 @@ The CLI `query <text> [<first-id> <last-id>]` matches exact text. The optional i
 
 The [Lean 4 model](lean/README.md) proves ordered result equivalence for predicate composition and ID range pruning.
 
+### Choosing a search strategy
+
+```rust
+use persist_collections::{AssociateKey, FullScan, OrderedRange, PersistentBPlusTree,
+                          RecordPredicate, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+tree.associate_key(2, "note")?;
+tree.associate_key(5, "other")?;
+tree.associate_key(9, "note")?;
+let p = RecordPredicate::IdBetween(1..=6).and(RecordPredicate::TextEq("note"));
+let scan = restrict(&tree, p.clone().using(FullScan));
+let indexed = restrict(&tree, p.using(OrderedRange));
+assert!(scan.eq(indexed));
+# Ok::<(), std::io::Error>(())
+```
+
+Both return only key 2. `FullScan` walks every entry. `OrderedRange` uses the collection’s ordered access path. On `PersistentBPlusTree` it seeks the lower bound and buffers the candidate references before filtering. A text-only predicate covers all keys, including zero. Both strategies also work with `IdRecords`, where the default remains ordered range search.
+
+Implement `SearchStrategy` for a new candidate source. A hash index must supply every match from the same version once in entry order, for example by keeping sorted ID lists and falling back to a scan for unsupported conditions. The shared filter checks the original predicate. See the [Lean equivalence proof](verification/lean/SearchStrategy.lean).
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

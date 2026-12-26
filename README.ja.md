@@ -497,6 +497,27 @@ CLIの `query <本文> [<最初のID> <最後のID>]` は本文の完全一致�
 
 条件の合成とIDによる範囲絞り込みで結果が一致することを、[Lean 4モデル](lean/README.md)で証明しています。
 
+### 検索戦略を選ぶ
+
+```rust
+use persist_collections::{AssociateKey, FullScan, OrderedRange, PersistentBPlusTree,
+                          RecordPredicate, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+tree.associate_key(2, "note")?;
+tree.associate_key(5, "other")?;
+tree.associate_key(9, "note")?;
+let p = RecordPredicate::IdBetween(1..=6).and(RecordPredicate::TextEq("note"));
+let scan = restrict(&tree, p.clone().using(FullScan));
+let indexed = restrict(&tree, p.using(OrderedRange));
+assert!(scan.eq(indexed));
+# Ok::<(), std::io::Error>(())
+```
+
+両方ともキー2だけを返します。`FullScan` は全件を順に調べます。`OrderedRange` はコレクションの範囲走査を使います。`PersistentBPlusTree` では下限まで移動し、範囲内の候補への参照を一時的にまとめてから条件を判定します。本文だけの条件ではキー0を含む全域が候補です。`IdRecords` も両方に対応し、既定は従来どおり範囲走査です。
+
+新しい候補列挙方式は `SearchStrategy` を実装して追加できます。たとえばハッシュ索引では同じ版のIDを昇順に保持し、対応できない条件では全件走査に戻します。すべての一致行を元の順序で一度ずつ候補に含めれば、共通の判定処理が元の条件を適用します。[Leanの同値性証明](verification/lean/SearchStrategy.lean)も参照してください。
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。
