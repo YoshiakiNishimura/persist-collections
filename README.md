@@ -800,6 +800,55 @@ Wrap `IdRecords` or `PersistentBPlusTree<u64, V>` with stable text values. Tree 
 
 Switching policies flushes pending IDs. `rebuild()` refreshes everything on demand. This is in-memory maintenance. Flush does not persist data. Ordered IDs take linear extra space and provide exact range and text counts via binary search. `Auto` uses them by default and charges an extra primary lookup per hash candidate. Explicit histograms remain independent snapshots. See the [maintenance proof](verification/lean/IndexMaintenance.lean).
 
+### Recovering an ID index after a crash
+
+Use an existing directory with the JSON and checksum features enabled. The session holds the same exclusive lock as the WAL CLI. Drop it before reopening. The CLI still uses the original WAL path when the flag is omitted.
+
+| IndexRecovery / CLI | Publication and restart |
+|---|---|
+| `Saved` / `saved` | Save `secondary.saved` after each durable write or checkpoint. Validate against the final recovered records. |
+| `Rebuild` / `rebuild` | Ignore index files. Rebuild once after primary replay. |
+| `WalDelta` / `wal-delta` | Save `secondary.base` at checkpoint. Validate or rebuild the base, then apply only complete newer WAL entries to records and index together. |
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{Auto, IndexRecovery, IndexedWal, Json, RecordPredicate, restrict};
+
+let dir = tempfile::tempdir()?;
+let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::WalDelta)?;
+db.insert("first".into())?;
+db.checkpoint()?;
+assert!(db.index_save_error().is_none());
+db.insert("second".into())?;
+drop(db);
+
+let db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::WalDelta)?;
+assert!(db.recovery().loaded_index);
+assert_eq!(db.recovery().index_deltas, 1);
+let p = RecordPredicate::TextEq("second");
+assert_eq!(restrict(db.records()?, p.using(Auto)).next().unwrap().0, 2);
+# Ok(())
+# }
+# fn main() -> std::io::Result<()> {
+# #[cfg(all(feature="json",feature="checksum"))]
+# example()?;
+# Ok(())
+# }
+```
+
+```sh
+mkdir wal-demo
+persist-collections --strategy wal --index-recovery wal-delta wal-demo insert first
+persist-collections --strategy wal --index-recovery wal-delta wal-demo checkpoint
+persist-collections --strategy wal --index-recovery wal-delta wal-demo insert second
+persist-collections --strategy wal --index-recovery wal-delta wal-demo query second
+```
+
+The index includes sorted keys and text postings for exact statistics. Reopening validates version, checksum, sequence, every ID and text association, order and coverage. This can cost O(n log n). Missing or invalid indexes trigger reconstruction. A cache write failure is reported separately by `index_save_error()` and does not undo a committed primary write. Drop and reopen after a primary write failure before deciding whether to retry.
+
+The primary checkpoint and contiguous WAL prefix determine the recovered version. An incomplete tail is ignored. Invalid complete frames and sequence gaps fail recovery. A complete unacknowledged change can be present. [Lean proof](verification/lean/IndexRecovery.lean) assumes decoded frames and a valid published checkpoint. Tests simulate truncated files and publication boundaries. This API covers ID records in WAL stores.
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

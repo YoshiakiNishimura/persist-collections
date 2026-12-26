@@ -27,6 +27,13 @@ mod records;
 mod restricted_apply;
 mod shape;
 mod statistics;
+#[cfg(all(feature = "json", feature = "checksum"))]
+mod wal;
+#[cfg(all(feature = "json", feature = "checksum"))]
+#[doc(hidden)]
+pub use wal::Wal as CliWal;
+#[cfg(all(feature = "json", feature = "checksum"))]
+pub use wal::{IndexRecovery, IndexedWal, RecoveryReport, WalFormat};
 
 pub use cost::{
     CostFormula, CostModelError, CostRatio, CostSample, CostVariable, CostVector, ParetoComparison,

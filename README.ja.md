@@ -624,6 +624,55 @@ assert_eq!(restrict(&rows, p.using(Auto)).count(), 0);
 
 方式の変更時には保留分を反映します。`rebuild()` で随時再構築もできます。維持するのはメモリ上のデータで、`flush()` は永続化を行いません。件数に比例する追加メモリを使い、昇順のID列を二分探索して範囲件数と本文頻度を正確に数えます。`Auto` はこの統計を使い、ハッシュ候補ごとに元の集合から行を取得する費用も加味します。別途作成したヒストグラムは独立したスナップショットです。[維持方式の同値性証明](verification/lean/IndexMaintenance.lean)も参照してください。
 
+### クラッシュ後のID索引の復旧
+
+作成済みのディレクトリを使います。JSONとチェックサムの機能が必要です。WALのCLIと同じ排他ロックを保持するため、再オープン前にセッションを破棄します。CLIでオプションを省略すると従来のWAL処理を使います。
+
+| IndexRecovery / CLI | 保存と再起動時の動作 |
+|---|---|
+| `Saved` / `saved` | 本体の更新・チェックポイントの確定後に `secondary.saved` を保存し、復旧後の本体と照合します。 |
+| `Rebuild` / `rebuild` | 索引ファイルを使わず、本体の復旧後に一度だけ再構築します。 |
+| `WalDelta` / `wal-delta` | チェックポイント時に `secondary.base` を保存します。基点の索引を検証または再構築し、それ以降の完全なWALレコードだけを本体と索引に反映します。 |
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{Auto, IndexRecovery, IndexedWal, Json, RecordPredicate, restrict};
+
+let dir = tempfile::tempdir()?;
+let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::WalDelta)?;
+db.insert("first".into())?;
+db.checkpoint()?;
+assert!(db.index_save_error().is_none());
+db.insert("second".into())?;
+drop(db);
+
+let db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::WalDelta)?;
+assert!(db.recovery().loaded_index);
+assert_eq!(db.recovery().index_deltas, 1);
+let p = RecordPredicate::TextEq("second");
+assert_eq!(restrict(db.records()?, p.using(Auto)).next().unwrap().0, 2);
+# Ok(())
+# }
+# fn main() -> std::io::Result<()> {
+# #[cfg(all(feature="json",feature="checksum"))]
+# example()?;
+# Ok(())
+# }
+```
+
+```sh
+mkdir wal-demo
+persist-collections --strategy wal --index-recovery wal-delta wal-demo insert first
+persist-collections --strategy wal --index-recovery wal-delta wal-demo checkpoint
+persist-collections --strategy wal --index-recovery wal-delta wal-demo insert second
+persist-collections --strategy wal --index-recovery wal-delta wal-demo query second
+```
+
+索引には正確な統計に使う昇順のキー列と本文ごとのID列を含めます。起動時に版、チェックサム、連番、全IDと本文の対応、順序、漏れの有無を検証するため、検証費用は最大 O(n log n) です。索引の欠落・不整合時は再構築します。索引だけの保存エラーは `index_save_error()` で確認できます。本体の確定は取り消されません。本体の書き込みに失敗した場合は再オープンして結果を確認してから再試行を判断してください。
+
+復旧する版は本体のチェックポイントと連続したWALで決まります。書きかけの末尾は無視し、完全なフレームの破損や連番の欠落はエラーにします。応答前にクラッシュした更新が含まれる場合もあります。[Leanの証明](verification/lean/IndexRecovery.lean)では、デコード済みのフレームと有効な公開済みチェックポイントを前提にしています。テストではファイルの切断や公開前後の状態を再現します。対象はWAL方式のID付きレコードです。
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。

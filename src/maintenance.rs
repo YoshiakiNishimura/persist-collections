@@ -20,8 +20,8 @@ pub enum Maintenance {
     Rebuild,
 }
 
-#[derive(Default)]
-struct Secondary {
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Secondary {
     keys: Vec<u64>,
     by_text: HashMap<String, Vec<u64>>,
 }
@@ -282,6 +282,40 @@ impl<C, T: AsRef<str>> Statistics<T> for Maintained<C> {
         Some(Estimate {
             candidates,
             matches,
+        })
+    }
+}
+
+#[cfg(all(feature = "json", feature = "checksum"))]
+impl Maintained<IdRecords> {
+    pub(crate) fn secondary(&self) -> &Secondary {
+        &self.index
+    }
+
+    /// Validate the complete relation, including ordering and negative lookups.
+    /// A sequence number alone cannot identify a store or a replaced WAL tail.
+    pub(crate) fn restore_index(source: IdRecords, index: Secondary) -> Result<Self, IdRecords> {
+        let valid = index
+            .keys
+            .iter()
+            .copied()
+            .eq(source.entries().map(|(id, _)| id))
+            && index.by_text.iter().all(|(text, ids)| {
+                !ids.is_empty()
+                    && ids.windows(2).all(|w| w[0] < w[1])
+                    && ids
+                        .iter()
+                        .all(|&id| source.at(id).is_some_and(|r| r.text() == text))
+            })
+            && index.by_text.values().map(Vec::len).sum::<usize>() == index.keys.len();
+        if !valid {
+            return Err(source);
+        }
+        Ok(Self {
+            source,
+            index,
+            policy: Maintenance::Immediate,
+            pending: HashMap::new(),
         })
     }
 }

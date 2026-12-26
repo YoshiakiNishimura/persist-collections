@@ -149,3 +149,30 @@ fn wal_backup_captures_the_checkpoint_and_later_changes() {
         json!({"records":[{"id":2,"text":"logged"}],"next_id":3})
     );
 }
+
+#[test]
+fn indexed_wal_interoperates_with_plain_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let indexed = |policy: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_persist-collections"))
+            .args(["--strategy", "wal", "--index-recovery", policy])
+            .arg(path)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(indexed("saved", &["insert", "x"]).status.success());
+    assert!(indexed("wal-delta", &["checkpoint"]).status.success());
+    success(path, "json", &["insert", "y"]);
+    assert!(indexed("wal-delta", &["delete", "1"]).status.success());
+    assert_eq!(indexed("rebuild", &["delete", "1"]).status.code(), Some(2));
+    for policy in ["saved", "rebuild", "wal-delta"] {
+        let out = indexed(policy, &["query", "y"]);
+        assert!(out.status.success());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+            list(path, "json")
+        );
+    }
+}

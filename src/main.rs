@@ -2,7 +2,9 @@
 use persist_collections::SnapshotFormat as BackendFormat;
 #[cfg(unix)]
 use persist_collections::daemon::DaemonFormat as BackendFormat;
-use persist_collections::{All, Between, One, RecordPredicate, apply, restrict};
+use persist_collections::{
+    All, Auto, Between, IndexRecovery, IndexedWal, One, RecordPredicate, WalFormat, apply, restrict,
+};
 use persist_collections::{
     Checked, FileSnapshot, Json, MessagePack, Postcard, Save, SaveOutcomeUnknown, SnapshotFormat,
     Stored, backup_once,
@@ -21,11 +23,10 @@ use std::{
 
 mod bptree;
 mod cow_btree;
-mod wal;
 
 const USAGE: &str = "Usage:
   persist-collections [--format <format>] <file> (insert <text> | list | get <id> | range <first> <last> | delete <id> | backup <new-file> | restore <backup-file>)
-  persist-collections --strategy wal [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id> | checkpoint | backup <new-file>)
+  persist-collections --strategy wal [--index-recovery saved|rebuild|wal-delta] [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id> | checkpoint | backup <new-file>)
   persist-collections --strategy cow-btree [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id> | reclaim | compact)
   persist-collections daemon serve <socket>
   persist-collections --backend daemon [--format <format>] <socket> (insert <text> | list | get <id> | range <first> <last> | delete <id> | backup <new-file>)
@@ -104,8 +105,17 @@ fn run() -> io::Result<()> {
     let mut backup_format = None;
     let mut backend = Backend::File;
     let mut strategy = FileStrategy::Snapshot;
+    let mut index_recovery = None;
     while let [flag, value, rest @ ..] = args {
         match flag.to_str() {
+            Some("--index-recovery") => {
+                index_recovery = Some(match value.to_str() {
+                    Some("saved") => IndexRecovery::Saved,
+                    Some("rebuild") => IndexRecovery::Rebuild,
+                    Some("wal-delta") => IndexRecovery::WalDelta,
+                    _ => return Err(usage_error()),
+                })
+            }
             Some("--format") => format = value.to_str().ok_or_else(usage_error)?,
             Some("--backup-format") => {
                 backup_format = Some(value.to_str().ok_or_else(usage_error)?)
@@ -150,6 +160,15 @@ fn run() -> io::Result<()> {
         || (matches!(command, Command::Checkpoint) && !matches!(strategy, FileStrategy::Wal))
     {
         return Err(usage_error());
+    }
+    if let Some(policy) = index_recovery {
+        if !matches!(strategy, FileStrategy::Wal) {
+            return Err(usage_error());
+        }
+        // Backups contain only primary records, never derived files.
+        if !matches!(command, Command::Backup(_) | Command::Restore(_)) {
+            return with_format!(format, run_indexed(Path::new(path), command, policy));
+        }
     }
     with_format!(
         format,
@@ -225,6 +244,49 @@ fn run_on<F: BackendFormat>(
     )
 }
 
+fn delete_result(id: u64, result: io::Result<bool>) -> io::Result<()> {
+    match result {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            DeleteProblem::NotFound(id),
+        )),
+        Err(cause) if save_outcome_unknown(&cause) => {
+            Err(io::Error::other(DeleteProblem::OutcomeUnknown {
+                id,
+                cause,
+            }))
+        }
+        Err(cause) => Err(cause),
+    }
+}
+
+fn run_indexed<F: WalFormat>(
+    directory: &Path,
+    command: Command,
+    policy: IndexRecovery,
+) -> io::Result<()> {
+    let mut db = IndexedWal::<F>::open(directory, policy)?;
+    match command {
+        Command::Checkpoint => db.checkpoint()?,
+        Command::Insert(text) => writeln!(io::stdout().lock(), "{}", db.insert(text)?)?,
+        Command::Delete(id) => delete_result(id, db.delete(id))?,
+        Command::Query(p) => {
+            write_record_rows(restrict(db.records()?, p.using(Auto)).map(|(_, r)| r))?
+        }
+        Command::List => write_record_rows(restrict(db.records()?, All).map(|(_, r)| r))?,
+        Command::Get(id) => write_json(&restrict(db.records()?, One(id)).next().map(|(_, r)| r))?,
+        Command::Range(first, last) => {
+            write_record_rows(restrict(db.records()?, Between(first..=last)).map(|(_, r)| r))?
+        }
+        _ => unreachable!(),
+    }
+    if let Some(error) = db.index_save_error() {
+        eprintln!("primary saved, optional index write failed: {error}");
+    }
+    Ok(())
+}
+
 fn run_on_bptree<F: SnapshotFormat>(
     directory: &Path,
     command: Command,
@@ -245,20 +307,7 @@ fn run_on_bptree<F: SnapshotFormat>(
         Command::Query(predicate) => write_tree_range(&tree, predicate.id_bounds(), |id, text| {
             predicate.matches(id, text)
         }),
-        Command::Delete(id) => match tree.delete(id) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                DeleteProblem::NotFound(id),
-            )),
-            Err(cause) if save_outcome_unknown(&cause) => {
-                Err(io::Error::other(DeleteProblem::OutcomeUnknown {
-                    id,
-                    cause,
-                }))
-            }
-            Err(cause) => Err(cause),
-        },
+        Command::Delete(id) => delete_result(id, tree.delete(id)),
         Command::Backup(_) | Command::Restore(_) | Command::Checkpoint => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "this operation is unavailable for the B+ tree strategy",
@@ -314,8 +363,7 @@ fn run_on_wal<F: SnapshotFormat>(
             "restore requires the snapshot strategy",
         ));
     }
-    let lock = lock_snapshot(&directory.join("store"))?;
-    let (wal, records) = wal::Wal::<F>::open(directory, format)?;
+    let (wal, records) = persist_collections::CliWal::<F>::open(directory, format)?;
     match command {
         Command::Checkpoint => wal.checkpoint(&records),
         Command::Backup(destination) => {
@@ -334,7 +382,7 @@ fn run_on_wal<F: SnapshotFormat>(
                     "write the backup outside the WAL store directory",
                 ));
             }
-            drop(lock);
+            drop(wal);
             with_format!(backup_format, copy_records(|| Ok(records), &destination))
         }
         command => run_records(Stored::memory(records), command, |change, _| {

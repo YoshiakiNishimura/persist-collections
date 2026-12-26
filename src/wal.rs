@@ -1,13 +1,14 @@
-use super::{Change, Records};
-use persist_collections::{
-    Checked, FileSnapshot, JsonSnapshot, SaveOutcomeUnknown, SnapshotFormat,
+use crate::{Checked, FileSnapshot, JsonSnapshot, SaveOutcomeUnknown, SnapshotFormat};
+use crate::{
+    Collection, IdChange as Change, IdRecords as Records, Maintained, Maintenance,
+    maintenance::Secondary,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
     io::{self, BufReader, Read, Seek, SeekFrom, Write},
     marker::PhantomData,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 const FRAME_MAGIC: &[u8; 4] = b"PCW\x01";
@@ -38,22 +39,39 @@ struct Entry<T> {
     change: Change<T>,
 }
 
-/// The caller holds the store's sidecar lock throughout open and mutation.
-pub(super) struct Wal<'a, F> {
-    directory: &'a Path,
-    codec: &'a str,
+/// Low-level CLI adapter. The sidecar lock covers replay and publication.
+pub struct Wal<F> {
+    _lock: File,
+    directory: PathBuf,
+    codec: String,
     initialized: bool,
     sequence: u64,
     log_bytes: u64,
     format: PhantomData<fn() -> F>,
 }
 
-impl<'a, F: SnapshotFormat> Wal<'a, F> {
-    pub(super) fn has_saved_state(&self) -> bool {
+impl<F: SnapshotFormat> Wal<F> {
+    pub fn has_saved_state(&self) -> bool {
         self.sequence != 0 || self.directory.join(CHECKPOINT).is_file()
     }
 
-    pub(super) fn open(directory: &'a Path, codec: &'a str) -> io::Result<(Self, Records)> {
+    pub fn open(directory: &Path, codec: &str) -> io::Result<(Self, Records)> {
+        Self::open_with(directory, codec, |_, _, rows| rows)
+    }
+
+    fn open_with<C: Collection<Change = Change<String>>>(
+        directory: &Path,
+        codec: &str,
+        base: impl FnOnce(&Path, u64, Records) -> C,
+    ) -> io::Result<(Self, C)> {
+        let directory = std::path::absolute(directory)?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(directory.join("store.lock"))?;
+        lock.lock()?;
         if directory.join("root").try_exists()? {
             return Err(invalid("directory belongs to a B+ tree store"));
         }
@@ -79,16 +97,16 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
         };
 
         let checkpoint = FileSnapshot::<Checked<F>>::new(directory.join(CHECKPOINT))?;
-        let (mut sequence, mut records) =
-            match checkpoint.read_value::<Checkpoint<Records, String>>() {
-                Ok(saved) if saved.version == VERSION && saved.codec == codec => {
-                    (saved.sequence, saved.records)
-                }
-                Ok(_) => return Err(invalid("WAL checkpoint uses a different format or version")),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => (0, Records::empty()),
-                Err(error) => return Err(error),
-            };
+        let (mut sequence, records) = match checkpoint.read_value::<Checkpoint<Records, String>>() {
+            Ok(saved) if saved.version == VERSION && saved.codec == codec => {
+                (saved.sequence, saved.records)
+            }
+            Ok(_) => return Err(invalid("WAL checkpoint uses a different format or version")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (0, Records::empty()),
+            Err(error) => return Err(error),
+        };
 
+        let mut records = base(&directory, sequence, records);
         let log_bytes = match File::open(directory.join(LOG)) {
             Ok(file) => replay::<F>(BufReader::new(file), &mut sequence, &mut records)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
@@ -96,8 +114,9 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
         };
         Ok((
             Self {
+                _lock: lock,
                 directory,
-                codec,
+                codec: codec.into(),
                 initialized,
                 sequence,
                 log_bytes,
@@ -107,7 +126,11 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
         ))
     }
 
-    pub(super) fn commit(self, change: Change<&str>) -> io::Result<()> {
+    pub fn commit(mut self, change: Change<&str>) -> io::Result<()> {
+        self.append(change)
+    }
+
+    fn append(&mut self, change: Change<&str>) -> io::Result<()> {
         let sequence = self
             .sequence
             .checked_add(1)
@@ -141,17 +164,24 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
             file.write_all(&header)?;
             file.write_all(&payload)?;
             file.sync_all()?;
-            sync_directory(self.directory)
+            sync_directory(&self.directory)
         })();
-        result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))
+        result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
+        self.sequence = sequence;
+        self.log_bytes += HEADER_LEN as u64 + u64::from(len);
+        Ok(())
     }
 
-    pub(super) fn checkpoint(self, records: &Records) -> io::Result<()> {
+    pub fn checkpoint(mut self, records: &Records) -> io::Result<()> {
+        self.publish(records)
+    }
+
+    fn publish(&mut self, records: &Records) -> io::Result<()> {
         self.initialize()?;
         FileSnapshot::<Checked<F>>::new(self.directory.join(CHECKPOINT))?.save_value(
             &Checkpoint {
                 version: VERSION,
-                codec: self.codec,
+                codec: self.codec.as_str(),
                 sequence: self.sequence,
                 records,
             },
@@ -167,6 +197,7 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
             Ok(file) => {
                 file.set_len(0)?;
                 file.sync_all()?;
+                self.log_bytes = 0;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -174,13 +205,14 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
         Ok(())
     }
 
-    fn initialize(&self) -> io::Result<()> {
+    fn initialize(&mut self) -> io::Result<()> {
         if !self.initialized {
             JsonSnapshot::new(self.directory.join("format"))?.create_value(&Manifest {
                 strategy: "wal",
                 version: VERSION,
-                codec: self.codec,
+                codec: self.codec.as_str(),
             })?;
+            self.initialized = true;
         }
         Ok(())
     }
@@ -189,7 +221,7 @@ impl<'a, F: SnapshotFormat> Wal<'a, F> {
 fn replay<F: SnapshotFormat>(
     mut reader: impl Read,
     sequence: &mut u64,
-    records: &mut Records,
+    records: &mut impl Collection<Change = Change<String>>,
 ) -> io::Result<u64> {
     let mut previous = None::<u64>;
     let mut bytes = 0;
@@ -215,7 +247,8 @@ fn replay<F: SnapshotFormat>(
             if sequence.checked_add(1) != Some(entry.sequence) {
                 return Err(invalid("WAL sequence gap after checkpoint"));
             }
-            persist_collections::apply(records, entry.change)
+            records
+                .apply(entry.change)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
             *sequence = entry.sequence;
         }
@@ -243,4 +276,203 @@ fn sync_directory(path: &Path) -> io::Result<()> {
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+/// The WAL and primary checkpoint are authoritative under every policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexRecovery {
+    /// Publish a separate checked index after every durable change.
+    Saved,
+    /// Ignore index files and build from the final recovered rows.
+    Rebuild,
+    /// Restore the checkpoint index and replay only newer complete frames.
+    WalDelta,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecoveryReport {
+    pub loaded_index: bool,
+    pub index_deltas: u64,
+    pub sequence: u64,
+}
+
+pub trait WalFormat: SnapshotFormat {
+    const CODEC: &'static str;
+}
+macro_rules! codec {
+    ($ty:ty,$name:literal) => {
+        impl WalFormat for $ty {
+            const CODEC: &'static str = $name;
+        }
+        impl WalFormat for Checked<$ty> {
+            const CODEC: &'static str = concat!($name, "-crc32");
+        }
+    };
+}
+codec!(crate::Json, "json");
+#[cfg(feature = "msgpack")]
+codec!(crate::MessagePack, "msgpack");
+#[cfg(feature = "postcard")]
+codec!(crate::Postcard, "postcard");
+
+#[derive(Serialize, Deserialize)]
+struct Image<I> {
+    version: u8,
+    sequence: u64,
+    index: I,
+}
+
+const INDEX_VERSION: u8 = 1;
+const SAVED: &str = "secondary.saved";
+const BASE: &str = "secondary.base";
+
+fn restore<F: SnapshotFormat>(
+    path: PathBuf,
+    sequence: u64,
+    records: Records,
+    loaded: &mut bool,
+) -> Maintained<Records> {
+    let image = FileSnapshot::<Checked<F>>::new(path)
+        .and_then(|file| file.read_value::<Image<Secondary>>());
+    let rows = match image {
+        Ok(image) if image.version == INDEX_VERSION && image.sequence == sequence => {
+            match Maintained::restore_index(records, image.index) {
+                Ok(m) => {
+                    *loaded = true;
+                    return m;
+                }
+                Err(rows) => rows,
+            }
+        }
+        _ => records,
+    };
+    Maintained::new(rows, Maintenance::Immediate)
+}
+
+/// Exclusive WAL session on an existing directory. Drop before reopening.
+/// After a primary write error reopen to resolve any uncertain outcome.
+pub struct IndexedWal<F: WalFormat = crate::Json> {
+    wal: Wal<F>,
+    rows: Maintained<Records>,
+    policy: IndexRecovery,
+    report: RecoveryReport,
+    failed: bool,
+    index_error: Option<io::Error>,
+}
+
+impl<F: WalFormat> IndexedWal<F> {
+    pub fn open(directory: impl AsRef<Path>, policy: IndexRecovery) -> io::Result<Self> {
+        let mut loaded = false;
+        let mut base = 0;
+        let (wal, rows) = match policy {
+            IndexRecovery::WalDelta => {
+                Wal::<F>::open_with(directory.as_ref(), F::CODEC, |dir, seq, records| {
+                    base = seq;
+                    restore::<F>(dir.join(BASE), seq, records, &mut loaded)
+                })?
+            }
+            _ => {
+                let (wal, records) = Wal::<F>::open(directory.as_ref(), F::CODEC)?;
+                base = wal.sequence;
+                let rows = if policy == IndexRecovery::Saved {
+                    restore::<F>(wal.directory.join(SAVED), base, records, &mut loaded)
+                } else {
+                    Maintained::new(records, Maintenance::Immediate)
+                };
+                (wal, rows)
+            }
+        };
+        let report = RecoveryReport {
+            loaded_index: loaded,
+            index_deltas: wal.sequence - base,
+            sequence: wal.sequence,
+        };
+        Ok(Self {
+            wal,
+            rows,
+            policy,
+            report,
+            failed: false,
+            index_error: None,
+        })
+    }
+
+    /// Report for the initial open, unaffected by subsequent writes.
+    pub fn recovery(&self) -> RecoveryReport {
+        self.report
+    }
+
+    /// A failed optional cache publication never changes a successful commit.
+    pub fn index_save_error(&self) -> Option<&io::Error> {
+        self.index_error.as_ref()
+    }
+
+    pub fn records(&self) -> io::Result<&Maintained<Records>> {
+        if self.failed {
+            return Err(io::Error::other("reopen after WAL write failure"));
+        }
+        Ok(&self.rows)
+    }
+
+    fn cache(&mut self, name: &str) {
+        self.index_error = FileSnapshot::<Checked<F>>::new(self.wal.directory.join(name))
+            .and_then(|f| {
+                f.save_value(&Image {
+                    version: INDEX_VERSION,
+                    sequence: self.wal.sequence,
+                    index: self.rows.secondary(),
+                })
+            })
+            .err();
+    }
+
+    fn commit(&mut self, op: Change<String>) -> io::Result<()> {
+        self.records()?;
+        let borrowed = match &op {
+            Change::Insert { id, text, next_id } => Change::Insert {
+                id: *id,
+                text: text.as_str(),
+                next_id: *next_id,
+            },
+            Change::Delete { id } => Change::Delete { id: *id },
+        };
+        self.failed = true;
+        self.wal.append(borrowed)?;
+        self.rows.apply(op)?;
+        self.failed = false;
+        if self.policy == IndexRecovery::Saved {
+            self.cache(SAVED);
+        }
+        Ok(())
+    }
+
+    pub fn insert(&mut self, text: String) -> io::Result<u64> {
+        let op = self.records()?.source().prepare_insert(text)?;
+        let Change::Insert { id, .. } = op else {
+            unreachable!()
+        };
+        self.commit(op)?;
+        Ok(id)
+    }
+
+    pub fn delete(&mut self, id: u64) -> io::Result<bool> {
+        if self.records()?.at(id).is_none() {
+            return Ok(false);
+        }
+        self.commit(Change::Delete { id })?;
+        Ok(true)
+    }
+
+    pub fn checkpoint(&mut self) -> io::Result<()> {
+        self.records()?;
+        self.failed = true;
+        self.wal.publish(self.rows.source())?;
+        self.failed = false;
+        match self.policy {
+            IndexRecovery::Rebuild => {}
+            IndexRecovery::Saved => self.cache(SAVED),
+            IndexRecovery::WalDelta => self.cache(BASE),
+        }
+        Ok(())
+    }
 }
