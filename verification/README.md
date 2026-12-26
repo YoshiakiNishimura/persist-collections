@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `rewrite` | [Recursive.lean](lean/Recursive.lean) proves exact recursive evaluation and refinement of the physical edit model. |
 | `insert_split`, `promote_child` | [Origins.lean](lean/Origins.lean) connects Rust split and promotion decisions to link provenance. |
 | `allocate` | [Allocator.lean](lean/Allocator.lean) proves termination, first-fit consumption, checked append and recovery for every byte cut. |
 | `reuse_gap` | `reuse_exact` and `first_fit_exact` select the first interval whose start meets the lower bound and whose end accommodates the frame. Arithmetic overflow is a miss. |
@@ -254,9 +255,8 @@ The resulting trace feeds directly into `next_batch` and `recover_updates`.
   constructs it from placement and a disjoint newest-first log when later
   changes are confined to later reservations. `derive` propagates these
   local facts through the output walk, including shared descendants.
-* Recursion, Vec edits, per-write effects and the successful walk are
-  modeled contracts. The two decision functions are extracted. This is
-  not a full extraction of Rust recursion or a proof of key routing.
+* The recursive trace used here follows from the extracted recursion below.
+  Concrete Vec edits, per-write effects and key routing remain separate.
   Missing deletes and failed writes do not publish. Interrupted batches
   retain the separate recovery theorem.
 
@@ -265,6 +265,42 @@ missing delete and 160 successful deletes with periodic reclaim. Each
 reachable interval must match exactly one of the previous walk or the
 current reservation log. The test requires a cascading split, a promoted
 old child, reuse and sharing.
+
+### Extracted recursive edits
+
+The production insert and delete adapters in [bptree.rs](../src/bptree.rs)
+call the same recursive [Rust kernel](../proof-kernel/src/lib.rs). Aeneas
+translates `rewrite` as a partial fixpoint. The recursion itself is in the
+kernel. A callback inspects one page, then either finishes a leaf or saves
+the parent and selects one child. Another callback rebuilds one parent.
+
+[Recursive.lean](lean/Recursive.lean) separates two results.
+
+* `exact_eval` proves an equivalence between the extracted computation and
+  the inductive `Eval` relation, including the returned state and Rust errors.
+  `terminates` uses a decreasing rank. For the COW adapter this is the byte
+  offset of the link. Valid child calls must preserve the adapter invariant
+  and callbacks must return, possibly with an I/O error. An extraction
+  failure is distinct from a Rust error.
+* `rewrite_refines` derives the previous `Rewrite` relation for successful
+  edits. This implication is one-way because that model permits arbitrary
+  slots. `insert_change` and `delete_change` describe the outer result shapes.
+  `commit_recursive` feeds the derived change to `commit_edit`, then the
+  Origins proof and cross-update invariant. Initial insertion into an empty
+  tree still uses `Change.create` without recursion.
+
+The local contracts cover decoded rows, selected slot and sibling lists,
+Vec edits, split output, write effects and root promotion. They have not
+been proved for the concrete Rust adapters. The publication proof also
+requires the physical tree, allocation and walk witnesses. It no longer
+requires a recursive rewrite witness. The rank proof does not bound native
+stack memory.
+
+A deletion returning `Ok(None)` stops at every ancestor. Under read-only
+descent and miss callbacks, `missing_unchanged` preserves the write log.
+In contrast, `Ok(Some(None))` removes the last link and still rebuilds the
+parent. An error returns the state at the failure, which may include partial
+writes. Rust tests check these cases and the bottom-up root flag order.
 
 ## Stack and map operations
 
@@ -315,7 +351,7 @@ frame sequencing. The on-disk format is unchanged.
   children stored before the new branch. Protecting other roots still requires
   the separate free-range condition for every recovery candidate.
 
-Tree recursion and byte callbacks are Lean models. The proof assumes the
+The full-tree snapshot traversal and byte callbacks are Lean models. The proof assumes the
 codec round trip, successful file operations with the modeled byte effects,
 and matching CRC and integer conversions. It does not verify the concrete
 serializers, crc32fast, OS durability or the full Rust

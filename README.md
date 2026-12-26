@@ -624,6 +624,10 @@ candidate scan whenever gaps are rebuilt.
 The [edit proof](verification/lean/Origins.lean) derives that provenance
 for modeled insertions and deletions, including cascading splits and root
 promotion, from local page writes and a successful walk of the result.
+The [recursive edit proof](verification/lean/Recursive.lean) checks the
+Rust function shared by insert and delete. It proves termination under
+backward child links and returning callbacks, and derives the recursive
+edit trace from local page contracts. A missing delete skips parent writes.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

@@ -119,4 +119,23 @@ structure GapCursor (Self : Type _) where
   advance : Self → Result ((Option (Std.U64 × Std.U64)) × Self)
   consume : Self → Option Std.U64 → Result Self
 
+/-- [persist_collections_proof_kernel::Descent]
+    Source: 'src/lib.rs', lines 340:0-344:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Descent (L : Type _) (B : Type _) (R : Type _) where
+| Missing : Descent L B R
+| Leaf : R → Descent L B R
+| Branch : B → L → Descent L B R
+
+/-- Trait declaration: [persist_collections_proof_kernel::TreeEdit]
+    Source: 'src/lib.rs', lines 346:0-362:1
+    Visibility: public -/
+structure TreeEdit (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
+  (Self_Output : Type _) (Self_Error : Type _) where
+  enter : Self → Self_Link → Result ((core.result.Result (Descent Self_Link
+    Self_Branch Self_Output) Self_Error) × Self)
+  rebuild : Self → Self_Branch → Self_Output → Bool → Result
+    ((core.result.Result Self_Output Self_Error) × Self)
+
 end PersistCollectionsProofKernel

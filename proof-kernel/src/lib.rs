@@ -336,9 +336,114 @@ pub fn promote_child(root: bool, len: usize) -> bool {
     root && len == 1
 }
 
+/// One page inspection. A branch retains its siblings and replacement slot.
+pub enum Descent<L, B, R> {
+    Missing,
+    Leaf(R),
+    Branch(B, L),
+}
+
+pub trait TreeEdit {
+    type Link;
+    type Branch;
+    type Output;
+    type Error;
+    #[allow(clippy::type_complexity)]
+    fn enter(
+        &mut self,
+        link: Self::Link,
+    ) -> Result<Descent<Self::Link, Self::Branch, Self::Output>, Self::Error>;
+    fn rebuild(
+        &mut self,
+        branch: Self::Branch,
+        child: Self::Output,
+        root: bool,
+    ) -> Result<Self::Output, Self::Error>;
+}
+
+/// Descend one path and rebuild only successful edits, bottom up.
+/// None is a miss. A successful deletion can itself carry an empty root.
+pub fn rewrite<T: TreeEdit>(
+    tree: &mut T,
+    link: T::Link,
+    root: bool,
+) -> Result<Option<T::Output>, T::Error> {
+    match tree.enter(link) {
+        Err(e) => Err(e),
+        Ok(Descent::Missing) => Ok(None),
+        Ok(Descent::Leaf(out)) => Ok(Some(out)),
+        Ok(Descent::Branch(branch, child)) => match rewrite(tree, child, false) {
+            Err(e) => Err(e),
+            Ok(None) => Ok(None),
+            Ok(Some(out)) => match tree.rebuild(branch, out, root) {
+                Err(e) => Err(e),
+                Ok(result) => Ok(Some(result)),
+            },
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recursive_edit_distinguishes_absence_removal_and_failure() {
+        #[derive(Default)]
+        struct Probe {
+            miss: bool,
+            fail_read: Option<u8>,
+            fail_write: Option<u8>,
+            unwind: Vec<(u8, bool)>,
+        }
+        impl TreeEdit for Probe {
+            type Link = u8;
+            type Branch = u8;
+            type Output = Option<u8>;
+            type Error = u8;
+            fn enter(&mut self, n: u8) -> Result<Descent<u8, u8, Option<u8>>, u8> {
+                if self.fail_read == Some(n) {
+                    return Err(n);
+                }
+                if n > 0 {
+                    return Ok(Descent::Branch(n, n - 1));
+                }
+                if self.miss {
+                    Ok(Descent::Missing)
+                } else {
+                    Ok(Descent::Leaf(None))
+                }
+            }
+            fn rebuild(&mut self, n: u8, out: Option<u8>, root: bool) -> Result<Option<u8>, u8> {
+                self.unwind.push((n, root));
+                assert_eq!(out, if n == 1 { None } else { Some(n - 1) });
+                if self.fail_write == Some(n) {
+                    Err(n)
+                } else {
+                    Ok(Some(n))
+                }
+            }
+        }
+        let mut p = Probe {
+            miss: true,
+            ..Probe::default()
+        };
+        assert_eq!(rewrite(&mut p, 3, true), Ok(None));
+        assert!(p.unwind.is_empty());
+        p.miss = false;
+        p.fail_read = Some(1);
+        assert_eq!(rewrite(&mut p, 3, true), Err(1));
+        assert!(p.unwind.is_empty());
+        p.fail_read = None;
+        assert_eq!(rewrite(&mut p, 0, true), Ok(Some(None)));
+        p.fail_write = Some(2);
+        assert_eq!(rewrite(&mut p, 3, true), Err(2));
+        assert_eq!(p.unwind, [(1, false), (2, false)]);
+        p.fail_write = None;
+        p.unwind.clear();
+        assert_eq!(rewrite(&mut p, 3, true), Ok(Some(Some(3))));
+        assert_eq!(p.unwind, [(1, false), (2, false), (3, true)]);
+    }
 
     #[test]
     fn frame_stops_at_first_error() {

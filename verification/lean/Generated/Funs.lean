@@ -545,4 +545,36 @@ def promote_child (root : Bool) (len : Std.Usize) : Result Bool := do
   then ok (len = 1#usize)
   else ok false
 
+/-- [persist_collections_proof_kernel::rewrite]:
+    Source: 'src/lib.rs', lines 366:0-384:1
+    Visibility: public -/
+def rewrite
+  {T : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _}
+  {Clause0_Output : Type _} {Clause0_Error : Type _} (TreeEditInst : TreeEdit T
+  Clause0_Link Clause0_Branch Clause0_Output Clause0_Error) (tree : T)
+  (link : Clause0_Link) (root : Bool) :
+  Result ((core.result.Result (Option Clause0_Output) Clause0_Error) × T)
+  := do
+  let (r, tree1) ← TreeEditInst.enter tree link
+  match r with
+  | core.result.Result.Ok d =>
+    match d with
+    | Descent.Missing => ok (core.result.Result.Ok none, tree1)
+    | Descent.Leaf out => ok (core.result.Result.Ok (some out), tree1)
+    | Descent.Branch branch child =>
+      let (r1, tree2) ← rewrite TreeEditInst tree1 child false
+      match r1 with
+      | core.result.Result.Ok o =>
+        match o with
+        | none => ok (r1, tree2)
+        | some out =>
+          let (r2, tree3) ← TreeEditInst.rebuild tree2 branch out root
+          match r2 with
+          | core.result.Result.Ok result =>
+            ok (core.result.Result.Ok (some result), tree3)
+          | core.result.Result.Err e => ok (core.result.Result.Err e, tree3)
+      | core.result.Result.Err _ => ok (r1, tree2)
+  | core.result.Result.Err e => ok (core.result.Result.Err e, tree1)
+partial_fixpoint
+
 end PersistCollectionsProofKernel

@@ -1,0 +1,249 @@
+import Origins
+
+namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive
+open Aeneas Aeneas.Std Result
+open PersistCollections PersistCollections.BPlusTree PersistCollections.BPlusTree.Cow
+open PersistCollections.BPlusTree.Cow.Physical
+
+variable {S L B O E : Type}
+abbrev Answer (O E : Type) := core.result.Result (Option O) E
+
+/-- Big-step semantics. A failed or missing child returns its own state
+    immediately. Only the top call receives the caller's root flag. -/
+inductive Eval (ops : TreeEdit S L B O E) :
+    S → L → Bool → Answer O E → S → Prop where
+  | error (h : ops.enter s l = ok (.Err e,t)) : Eval ops s l root (.Err e) t
+  | missing (h : ops.enter s l = ok (.Ok .Missing,t)) : Eval ops s l root (.Ok none) t
+  | leaf (h : ops.enter s l = ok (.Ok (.Leaf out),t)) :
+      Eval ops s l root (.Ok (some out)) t
+  | stop (h : ops.enter s l = ok (.Ok (.Branch b c),m))
+      (sub : Eval ops m c false r t) (halt : ∀ x, r ≠ .Ok (some x)) :
+      Eval ops s l root r t
+  | failed (h : ops.enter s l = ok (.Ok (.Branch b c),m))
+      (sub : Eval ops m c false (.Ok (some x)) u)
+      (up : ops.rebuild u b x root = ok (.Err e,t)) : Eval ops s l root (.Err e) t
+  | branch (h : ops.enter s l = ok (.Ok (.Branch b c),m))
+      (sub : Eval ops m c false (.Ok (some x)) u)
+      (up : ops.rebuild u b x root = ok (.Ok out,t)) :
+      Eval ops s l root (.Ok (some out)) t
+
+variable {ops : TreeEdit S L B O E}
+
+theorem Eval.run (trace : Eval ops s l root r t) :
+    rewrite ops s l root = ok (r,t) := by
+  induction trace with
+  | error h | missing h | leaf h =>
+    rw [rewrite]
+    simp only [h,bind_ok,uncurry]
+  | failed h _ up ih | branch h _ up ih =>
+    rw [rewrite]
+    simp only [h,ih,up,bind_ok,uncurry]
+  | @stop s l b c m r t root h _ halt ih =>
+    rw [rewrite]
+    simp only [h,ih,bind_ok,uncurry]
+    cases r with
+    | Err => rfl
+    | Ok val =>
+      cases val with
+      | none => rfl
+      | some x => exact False.elim (halt x rfl)
+
+structure Total (ops : TreeEdit S L B O E) (rank : L → Nat) where
+  valid : S → L → Prop
+  enter : ∀ s l, valid s l → ∃ r t, ops.enter s l = ok (r,t)
+  down : ∀ s l b c m, valid s l → ops.enter s l = ok (.Ok (.Branch b c),m) → valid m c ∧ rank c < rank l
+  rebuild : ∀ u b x root, ∃ r t, ops.rebuild u b x root = ok (r,t)
+
+theorem terminates (total : Total ops rank) (s : S) (l : L) (root : Bool) (valid : total.valid s l) :
+    ∃ r t, Eval ops s l root r t := by
+  induction n : rank l using Nat.strong_induction_on generalizing s l root with
+  | ind n ih =>
+    obtain ⟨r,m,h⟩ := total.enter s l valid
+    cases r with
+    | Err e => exact ⟨_,_,.error h⟩
+    | Ok d =>
+      cases d with
+      | Missing => exact ⟨_,_,.missing h⟩
+      | Leaf => exact ⟨_,_,.leaf h⟩
+      | Branch b c =>
+        obtain ⟨child,lt⟩ := total.down _ _ _ _ _ valid h
+        obtain ⟨ans,u,sub⟩ := ih (rank c) (by omega) m c false child rfl
+        cases ans with
+        | Err => exact ⟨_,_,.stop h sub (by simp)⟩
+        | Ok val =>
+          cases val with
+          | none => exact ⟨_,_,.stop h sub (by simp)⟩
+          | some x =>
+            obtain ⟨out,t,up⟩ := total.rebuild u b x root
+            cases out with
+            | Err => exact ⟨_,_,.failed h sub up⟩
+            | Ok => exact ⟨_,_,.branch h sub up⟩
+
+theorem exact_eval (total : Total ops rank) (valid : total.valid s l) :
+    rewrite ops s l root = ok (r,t) ↔ Eval ops s l root r t := by
+  refine ⟨fun h => ?_,Eval.run⟩
+  obtain ⟨ans,u,trace⟩ := terminates total s l root valid
+  rw [trace.run] at h
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Result.ok_injective h)
+  exact trace
+
+/-- Local effects at one leaf. No recursive edit hypothesis. -/
+structure LeafEffect (ctx : Context) (edit : Edit) (l : Link) (out : List Link) where
+  rows : List Row
+  updated : List Row
+  parts : List (List Row)
+  old : readFrame ctx.codec ctx.old l.2 = some (.leaf rows)
+  change : editRows edit rows = some updated
+  pieces : Pieces edit updated parts
+  emit : Writes ctx (parts.map DiskPage.leaf) out
+
+/-- A parent splices the returned links into its original slot. Deletion
+    promotes exactly one child at the root instead of writing that branch. -/
+inductive ParentEffect (ctx : Context) (edit : Edit) :
+    Bool → List Link → List Link → Prop where
+  | write (normal : ∀ key, edit = .delete key → root = true → cs.length ≠ 1)
+      (pieces : Pieces edit cs parts)
+      (emit : Writes ctx (parts.map DiskPage.branch) out) :
+      ParentEffect ctx edit root cs out
+  | promote (del : edit = .delete key) (n : Std.Usize) (len : n.val = cs.length)
+      (yes : promote_child true n = ok true) (head : cs.head? = some sole) :
+      ParentEffect ctx edit true cs [sole]
+
+/-- The adapter invariant carries state from a completed child to its
+    parent. The only page facts required are local reads and writes. -/
+structure Adapter (ops : TreeEdit S L B O E) (ctx : Context) (edit : Edit) where
+  link : L → Link
+  output : O → List Link
+  total : Total ops (fun x => (link x).2)
+  done : S → L → O → S → Prop
+  leaf : ∀ s l x t, total.valid s l → ops.enter s l = ok (.Ok (.Leaf x),t) →
+    done s l x t ∧ Nonempty (LeafEffect ctx edit (link l) (output x))
+  parent : ∀ s l b c m, total.valid s l → ops.enter s l = ok (.Ok (.Branch b c),m) →
+    ∃ pre post, readFrame ctx.codec ctx.old (link l).2 =
+        some (.branch (pre ++ link c :: post)) ∧
+      ∀ u x root y t, done m c x u → ops.rebuild u b x root = ok (.Ok y,t) →
+        done s l y t ∧ ParentEffect ctx edit root (pre ++ output x ++ post) (output y)
+
+variable {ctx : Context} {edit : Edit}
+
+theorem ParentEffect.combine {l c : Link} {pre post : List Link}
+    (old : readFrame ctx.codec ctx.old l.2 = some (.branch (pre ++ c :: post)))
+    (sub : Rewrite ctx edit false c replacement)
+    (effect : ParentEffect ctx edit root (pre ++ replacement ++ post) out) :
+    Rewrite ctx edit root l out := by
+  cases effect with
+  | write _ pieces emit => exact .branch old sub pieces emit
+  | promote del n len yes head => exact .collapse del old sub n len yes head
+
+theorem Eval.refines (a : Adapter ops ctx edit) (trace : Eval ops s l root r t)
+    (valid : a.total.valid s l) (success : r = .Ok (some x)) :
+    a.done s l x t ∧ Rewrite ctx edit root (a.link l) (a.output x) := by
+  induction trace generalizing x with
+  | error | missing | failed => cases success
+  | stop _ _ halt => exact False.elim (halt _ success)
+  | leaf h =>
+    cases success
+    obtain ⟨done,⟨leaf⟩⟩ := a.leaf _ _ _ _ valid h
+    exact ⟨done,.leaf leaf.old leaf.change leaf.pieces leaf.emit⟩
+  | branch h _ up ih =>
+    cases success
+    have child := (a.total.down _ _ _ _ _ valid h).1
+    obtain ⟨done,sub⟩ := ih child rfl
+    obtain ⟨pre,post,old,build⟩ := a.parent _ _ _ _ _ valid h
+    obtain ⟨endState,effect⟩ := build _ _ _ _ _ done up
+    exact ⟨endState,ParentEffect.combine old sub effect⟩
+
+theorem rewrite_refines (a : Adapter ops ctx edit) (valid : a.total.valid s l)
+    (run : rewrite ops s l root = ok (.Ok (some x),t)) :
+    Rewrite ctx edit root (a.link l) (a.output x) :=
+  (Eval.refines a ((exact_eval a.total valid).mp run) valid rfl).2
+
+/-- Missing propagates without any parent writes. Reads may change the
+    adapter state (for example a stream cursor), but not its write log. -/
+theorem missing_unchanged (total : Total ops rank) (valid : total.valid s l)
+    (log : S → W)
+    (miss : ∀ s l t, total.valid s l → ops.enter s l = ok (.Ok .Missing,t) → log t = log s)
+    (down : ∀ s l b c m, total.valid s l → ops.enter s l = ok (.Ok (.Branch b c),m) →
+      log m = log s)
+    (run : rewrite ops s l root = ok (.Ok none,t)) : log t = log s := by
+  have trace := (exact_eval total valid).mp run
+  generalize eq : (core.result.Result.Ok none : Answer O E) = r at trace
+  clear run
+  induction trace with
+  | missing h => exact miss _ _ _ valid h
+  | error | leaf | failed | branch => cases eq
+  | stop h _ _ ih =>
+    have child := (total.down _ _ _ _ _ valid h).1
+    exact (ih child eq).trans (down _ _ _ _ _ valid h)
+
+/-- The outer wrapper either adopts one link, promotes a split pair
+    via a new branch, or clears the last leaf. -/
+inductive Finish (ctx : Context) : Edit → List Link → Option Link → Prop where
+  | one {e : Edit} : Finish ctx e [l] (some l)
+  | split (out : Emitted ctx (.branch [a,b]) top) : Finish ctx (.insert row) [a,b] (some top)
+  | empty : Finish ctx (.delete key) [] none
+
+theorem Finish.change (sub : Rewrite ctx edit true l output)
+    (finish : Finish ctx edit output newRoot) : Change ctx edit (some l) newRoot := by
+  cases finish with
+  | one => exact .replace sub
+  | split out => exact .split sub out
+  | empty => exact .clear sub
+
+theorem recursive_change (a : Adapter ops ctx edit) (valid : a.total.valid state l)
+    (run : rewrite ops state l true = ok (.Ok (some x),finalState))
+    (finish : Finish ctx edit (a.output x) newRoot) :
+    Change ctx edit (some (a.link l)) newRoot :=
+  Finish.change (rewrite_refines a valid run) finish
+
+/-- A nonempty old root now needs only one extracted Rust execution and
+    local adapter facts, instead of a supplied recursive Rewrite trace. -/
+theorem commit_recursive (prev : Updates depth name codec s img start init)
+    (batch : Batch start init t gs used)
+    (writes : Torn (reserved used) img.durable after)
+    (op : Operation depth name s (s.afterRename txn view))
+    (written : WrittenTree codec after view.tree file link)
+    (size : file.length = t.val)
+    (a : Adapter ops (context codec s img file used) edit)
+    (old : (img.roots s.visible.number).tree = some (a.link l))
+    (valid : a.total.valid state l)
+    (run : rewrite ops state l true = ok (.Ok (some x),finalState))
+    (finish : Finish (context codec s img file used) edit (a.output x) link)
+    (walk : Walk codec file link.toList pages) :
+    Updates depth name codec (s.afterRename txn view) (publish s img view file link) t gs := by
+  have change := recursive_change a valid run finish
+  rw [← old] at change
+  exact commit_edit prev batch writes op written size change walk
+
+/-- The insert adapter returns the left link and an optional split sibling.
+    A two-link return needs just the write of the new root. -/
+theorem insert_change {ops : TreeEdit S L B (Link × Option Link) E}
+    (a : Adapter ops ctx (.insert row)) (valid : a.total.valid s l)
+    (shape : ∀ pair, a.output pair = pair.1 :: pair.2.toList)
+    (run : rewrite ops s l true = ok (.Ok (some (left,right)),t))
+    (wrap : match right with
+      | none => newRoot = left
+      | some r => Emitted ctx (.branch [left,r]) newRoot) :
+    Change ctx (.insert row) (some (a.link l)) (some newRoot) := by
+  apply recursive_change a valid run
+  rw [shape]
+  cases right with
+  | none =>
+    change newRoot = left at wrap
+    subst newRoot
+    exact .one
+  | some r => exact .split wrap
+
+/-- The outer Some distinguishes a successful empty tree from a miss. -/
+theorem delete_change {ops : TreeEdit S L B (Option Link) E}
+    (a : Adapter ops ctx (.delete key)) (valid : a.total.valid s l)
+    (shape : ∀ result, a.output result = result.toList)
+    (run : rewrite ops s l true = ok (.Ok (some newRoot),t)) :
+    Change ctx (.delete key) (some (a.link l)) newRoot := by
+  apply recursive_change a valid run
+  rw [shape]
+  cases newRoot with
+  | none => exact .empty
+  | some => exact .one
+
+end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive

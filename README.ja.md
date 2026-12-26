@@ -465,6 +465,8 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 [更新ページの由来の証明](verification/lean/Origins.lean)では、挿入・削除・分割・ルート縮退をモデル化し、各ページの書き込み記録と更新後の走査から、この由来の条件を導きます。分割位置と子の昇格判定はRust本体から抽出しています。
 
+[再帰処理の証明](verification/lean/Recursive.lean)では、insertとdeleteが共用するRust関数を抽出しました。子のアドレスが親より小さく、各ページの処理が戻るという条件で終了を証明し、ページ単位の契約から木全体の更新手順を導きます。削除対象がなければ親ページを書き直しません。
+
 標準型とJSON・MessagePack・Postcardの実装はRustテストでも確認しています。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ

@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::io;
 
-use persist_collections_proof_kernel::{FANOUT, insert_split, promote_child};
+use persist_collections_proof_kernel::{
+    Descent, FANOUT, TreeEdit, insert_split, promote_child, rewrite,
+};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub(super) struct Link<K, A> {
@@ -34,11 +36,6 @@ pub(super) trait WritePages<K, V>: ReadPages<K, V> {
 
 pub(super) struct BPlusTree<K, A> {
     root: Option<Link<K, A>>,
-}
-
-enum Deletion<K, A> {
-    Missing,
-    Removed(Option<Link<K, A>>),
 }
 
 type Split<K, A> = (Link<K, A>, Option<Link<K, A>>);
@@ -100,7 +97,13 @@ impl<K: Copy + Ord, A: Copy> BPlusTree<K, A> {
         let root = match self.root {
             None => write(pages, None, Page::Leaf(vec![(key, value)]))?,
             Some(root) => {
-                let (left, right) = insert(pages, root, key, value)?;
+                let mut edit = Insertion {
+                    pages,
+                    key,
+                    value: Some(value),
+                };
+                let (left, right) = rewrite(&mut edit, root, true)?
+                    .ok_or_else(|| io::Error::other("insert returned missing"))?;
                 match right {
                     Some(right) => write(pages, None, Page::Branch(vec![left, right]))?,
                     None => left,
@@ -119,9 +122,14 @@ impl<K: Copy + Ord, A: Copy> BPlusTree<K, A> {
         let Some(root) = self.root else {
             return Ok(false);
         };
-        match delete(pages, root, key, true)? {
-            Deletion::Missing => Ok(false),
-            Deletion::Removed(root) => {
+        let mut edit = Removal {
+            pages,
+            key,
+            marker: std::marker::PhantomData::<V>,
+        };
+        match rewrite(&mut edit, root, true)? {
+            None => Ok(false),
+            Some(root) => {
                 self.root = root;
                 Ok(true)
             }
@@ -177,75 +185,149 @@ fn write<K: Copy, V, A: Copy>(
     })
 }
 
-fn insert<K: Copy + Ord, V, A: Copy>(
-    pages: &mut impl WritePages<K, V, Address = A>,
-    link: Link<K, A>,
-    key: K,
-    value: V,
-) -> io::Result<Split<K, A>> {
-    let (left, right) = match read(pages, link)? {
-        Page::Leaf(mut rows) => {
-            let position = rows
-                .binary_search_by_key(&key, |row| row.0)
-                .err()
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "duplicate B+ tree key")
-                })?;
-            rows.insert(position, (key, value));
-            let right = insert_split(rows.len()).map(|mid| Page::Leaf(rows.split_off(mid)));
-            (Page::Leaf(rows), right)
-        }
-        Page::Branch(mut children) => {
-            let slot = child_index(&children, key);
-            let (left, right) = insert(pages, children[slot], key, value)?;
-            children[slot] = left;
-            if let Some(right) = right {
-                children.insert(slot + 1, right);
-            }
-            let right =
-                insert_split(children.len()).map(|mid| Page::Branch(children.split_off(mid)));
-            (Page::Branch(children), right)
-        }
-    };
-    Ok((
-        write(pages, Some(link.address), left)?,
-        right.map(|page| write(pages, None, page)).transpose()?,
-    ))
+struct Parent<K, A> {
+    address: A,
+    children: Vec<Link<K, A>>,
+    slot: usize,
 }
 
-fn delete<K: Copy + Ord, V, A: Copy>(
-    pages: &mut impl WritePages<K, V, Address = A>,
-    link: Link<K, A>,
+struct Insertion<'a, K, V, P> {
+    pages: &'a mut P,
     key: K,
-    root: bool,
-) -> io::Result<Deletion<K, A>> {
-    let page = match read(pages, link)? {
-        Page::Leaf(mut rows) => {
-            let Ok(position) = rows.binary_search_by_key(&key, |row| row.0) else {
-                return Ok(Deletion::Missing);
-            };
-            rows.remove(position);
-            (!rows.is_empty()).then_some(Page::Leaf(rows))
-        }
-        Page::Branch(mut children) => {
-            let slot = child_index(&children, key);
-            match delete(pages, children[slot], key, false)? {
-                Deletion::Missing => return Ok(Deletion::Missing),
-                Deletion::Removed(Some(child)) => children[slot] = child,
-                Deletion::Removed(None) => {
-                    children.remove(slot);
-                }
+    value: Option<V>,
+}
+
+impl<K: Copy + Ord, V, P: WritePages<K, V>> TreeEdit for Insertion<'_, K, V, P> {
+    type Link = Link<K, P::Address>;
+    type Branch = Parent<K, P::Address>;
+    type Output = Split<K, P::Address>;
+    type Error = io::Error;
+
+    fn enter(
+        &mut self,
+        link: Self::Link,
+    ) -> io::Result<Descent<Self::Link, Self::Branch, Self::Output>> {
+        match read(self.pages, link)? {
+            Page::Branch(children) => {
+                let slot = child_index(&children, self.key);
+                let child = children[slot];
+                Ok(Descent::Branch(
+                    Parent {
+                        address: link.address,
+                        children,
+                        slot,
+                    },
+                    child,
+                ))
             }
-            if promote_child(root, children.len()) {
-                return Ok(Deletion::Removed(Some(children[0])));
+            Page::Leaf(mut rows) => {
+                let position = rows
+                    .binary_search_by_key(&self.key, |row| row.0)
+                    .err()
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidData, "duplicate B+ tree key")
+                    })?;
+                let value = self
+                    .value
+                    .take()
+                    .ok_or_else(|| io::Error::other("insert visited a second leaf"))?;
+                rows.insert(position, (self.key, value));
+                let right = insert_split(rows.len()).map(|mid| Page::Leaf(rows.split_off(mid)));
+                let left = write(self.pages, Some(link.address), Page::Leaf(rows))?;
+                let right = right.map(|p| write(self.pages, None, p)).transpose()?;
+                Ok(Descent::Leaf((left, right)))
             }
-            (!children.is_empty()).then_some(Page::Branch(children))
         }
-    };
-    Ok(Deletion::Removed(
-        page.map(|page| write(pages, Some(link.address), page))
-            .transpose()?,
-    ))
+    }
+
+    fn rebuild(
+        &mut self,
+        parent: Self::Branch,
+        (left, right): Self::Output,
+        _root: bool,
+    ) -> io::Result<Self::Output> {
+        let Parent {
+            address,
+            mut children,
+            slot,
+        } = parent;
+        children[slot] = left;
+        if let Some(right) = right {
+            children.insert(slot + 1, right);
+        }
+        let right = insert_split(children.len()).map(|mid| Page::Branch(children.split_off(mid)));
+        let left = write(self.pages, Some(address), Page::Branch(children))?;
+        Ok((left, right.map(|p| write(self.pages, None, p)).transpose()?))
+    }
+}
+
+struct Removal<'a, K, V, P> {
+    pages: &'a mut P,
+    key: K,
+    marker: std::marker::PhantomData<V>,
+}
+
+impl<K: Copy + Ord, V, P: WritePages<K, V>> TreeEdit for Removal<'_, K, V, P> {
+    type Link = Link<K, P::Address>;
+    type Branch = Parent<K, P::Address>;
+    type Output = Option<Self::Link>;
+    type Error = io::Error;
+
+    fn enter(
+        &mut self,
+        link: Self::Link,
+    ) -> io::Result<Descent<Self::Link, Self::Branch, Self::Output>> {
+        match read(self.pages, link)? {
+            Page::Branch(children) => {
+                let slot = child_index(&children, self.key);
+                let child = children[slot];
+                Ok(Descent::Branch(
+                    Parent {
+                        address: link.address,
+                        children,
+                        slot,
+                    },
+                    child,
+                ))
+            }
+            Page::Leaf(mut rows) => {
+                let Ok(position) = rows.binary_search_by_key(&self.key, |row| row.0) else {
+                    return Ok(Descent::Missing);
+                };
+                rows.remove(position);
+                let result = if rows.is_empty() {
+                    None
+                } else {
+                    Some(write(self.pages, Some(link.address), Page::Leaf(rows))?)
+                };
+                Ok(Descent::Leaf(result))
+            }
+        }
+    }
+    fn rebuild(
+        &mut self,
+        parent: Self::Branch,
+        child: Self::Output,
+        root: bool,
+    ) -> io::Result<Self::Output> {
+        let Parent {
+            address,
+            mut children,
+            slot,
+        } = parent;
+        if let Some(child) = child {
+            children[slot] = child;
+        } else {
+            children.remove(slot);
+        }
+        if promote_child(root, children.len()) {
+            return Ok(Some(children[0]));
+        }
+        if children.is_empty() {
+            return Ok(None);
+        }
+        write(self.pages, Some(address), Page::Branch(children)).map(Some)
+    }
 }
 
 fn visit<K: Copy + Ord, V, A: Copy>(
