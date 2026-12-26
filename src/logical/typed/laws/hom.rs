@@ -59,7 +59,7 @@ impl<A, B> Homomorphism<A, B> {
     pub(super) fn source_is<O: Monoid<A>>(&self) -> bool {
         self.source.id == TypeId::of::<O>()
     }
-    pub(super) fn target_is<O: Monoid<B>>(&self) -> bool {
+    pub(crate) fn target_is<O: Monoid<B>>(&self) -> bool {
         self.target.id == TypeId::of::<O>()
     }
 
@@ -110,6 +110,7 @@ impl Auto {
 }
 
 /// Multiplication by a constant in the ring of integers modulo 2^64.
+#[derive(Clone, Copy)]
 pub struct Scale(pub u64);
 impl sealed::Map<u64> for Scale {}
 impl Mapping<u64> for Scale {
@@ -126,6 +127,7 @@ impl Mapping<u64> for Scale {
 }
 
 /// UTF-8 byte count preserves concatenation, including the empty string.
+#[derive(Clone, Copy)]
 pub struct Utf8Bytes;
 impl sealed::Map<String> for Utf8Bytes {}
 impl Mapping<String> for Utf8Bytes {
@@ -133,6 +135,9 @@ impl Mapping<String> for Utf8Bytes {
     const INJECTIVE: bool = false;
     const SURJECTIVE: bool = false;
     const MONOTONE: bool = false;
+    fn apply_ref(&self, x: &String) -> u64 {
+        x.len() as u64
+    }
     fn apply(&self, x: String) -> u64 {
         x.len() as u64
     }

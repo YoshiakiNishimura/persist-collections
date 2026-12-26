@@ -57,6 +57,12 @@ pub trait Mapping<A>: sealed::Map<A> {
         None
     }
     fn apply(&self, x: A) -> Self::Output;
+    fn apply_ref(&self, x: &A) -> Self::Output
+    where
+        A: Clone,
+    {
+        self.apply(x.clone())
+    }
 }
 
 pub struct Identity;
@@ -82,6 +88,7 @@ impl Mapping<u32> for Widen {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Then<F, G>(pub F, pub G);
 impl<A, F: Mapping<A>, G: Mapping<F::Output>> sealed::Map<A> for Then<F, G> {}
 impl<A, F: Mapping<A>, G: Mapping<F::Output>> Mapping<A> for Then<F, G> {
@@ -91,6 +98,12 @@ impl<A, F: Mapping<A>, G: Mapping<F::Output>> Mapping<A> for Then<F, G> {
     const MONOTONE: bool = F::MONOTONE && G::MONOTONE;
     fn homomorphism() -> Option<Homomorphism<A, Self::Output>> {
         F::homomorphism()?.then(G::homomorphism()?)
+    }
+    fn apply_ref(&self, x: &A) -> Self::Output
+    where
+        A: Clone,
+    {
+        self.1.apply(self.0.apply_ref(x))
     }
     fn apply(&self, x: A) -> Self::Output {
         self.1.apply(self.0.apply(x))
@@ -407,5 +420,42 @@ impl Monoid<u64> for WrappingProduct {
     }
     fn combine(a: u64, b: u64) -> u64 {
         a.wrapping_mul(b)
+    }
+}
+
+#[cfg(test)]
+mod delta_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct CountCalls<'a>(&'a Cell<usize>);
+    impl sealed::Map<u64> for CountCalls<'_> {}
+    impl Mapping<u64> for CountCalls<'_> {
+        type Output = u64;
+        const INJECTIVE: bool = true;
+        const SURJECTIVE: bool = true;
+        const MONOTONE: bool = true;
+        fn apply(&self, x: u64) -> u64 {
+            self.0.set(self.0.get() + 1);
+            x
+        }
+        fn homomorphism() -> Option<Homomorphism<u64, u64>> {
+            Scale::homomorphism()
+        }
+    }
+    #[test]
+    fn aggregate_visits_only_changed_values() -> std::io::Result<()> {
+        let calls = Cell::new(0);
+        let mut data = crate::Incremental::new(vec![1; 4096], CountCalls(&calls))?;
+        assert_eq!(calls.replace(0), 4096);
+        data.insert(0, 7)?;
+        assert_eq!(calls.replace(0), 1);
+        data.apply(crate::VecChange::Replace { at: 0, value: 9 })?;
+        assert_eq!(calls.replace(0), 2);
+        data.delete(0)?;
+        assert_eq!(calls.replace(0), 1);
+        assert_eq!(data.total(), 4096);
+        assert_eq!(calls.get(), 0);
+        Ok(())
     }
 }

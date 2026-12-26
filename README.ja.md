@@ -753,6 +753,34 @@ assert_eq!(trace.map_folds[0].chosen, MapFoldOrder::MapThenFold);
 
 入力をメモリに保持して実件数 n を取得します。写像の作業量を m、入力側の演算を s、出力側を t として、n×(m+t) と n×s+m を比較します。基本の写像と数値演算は各1、文字列連結は4、合成写像は各写像の合計です。推定値は u64 の上限で飽和し、同点なら指定した順序を保ちます。両方の推定値は実行履歴で確認できます。メモリ確保や文字列長を含まないため実時間の最短は保証しません。[Leanでの証明](verification/lean/Homomorphism.lean)も参照してください。
 
+#### 準同型による増分集計
+
+```rust
+use persist_collections::{Incremental, IdRecords, logical::typed::laws::Utf8Bytes};
+
+let mut bytes = Incremental::new(IdRecords::empty(), Utf8Bytes)?;
+let first = bytes.insert("茶".into())?;
+let change = bytes.source().prepare_insert("tea".into())?;
+bytes.apply(change)?;
+assert_eq!(bytes.total(), 6);
+bytes.delete(first)?;
+assert_eq!(bytes.total(), 3);
+# Ok::<(), std::io::Error>(())
+```
+
+コレクションを `Incremental::new` に渡すと初回に全件を読み、メモリ上に合計を保持します。u64 の合計には `Scale(1)`、定数倍には `Scale(k)`、UTF-8 のバイト数には `Utf8Bytes` を使います。`Then(Utf8Bytes, Scale(2))` のような合成も可能です。集計先が WrappingSum と保証された準同型を受け付けます。集計先に加法逆元があるので、入力側で演算を元に戻せない場合も削除できます。
+
+保持しているコレクションから古い値を読み、合計 − 旧値の寄与 ＋ 新値の寄与を 2⁶⁴ を法として計算します。値がなければ寄与は0です。更新に成功したときだけ合計を差し替えます。`total()` は定数時間、集計の更新で調べる値は最大2件です。位置検索・要素の移動・バッチ用の複製には元の操作のコストがかかります。集計は値だけに依存するため、後続要素の位置が変わっても再集計は不要です。
+
+| 対象 | 更新の意味 |
+|---|---|
+| IdRecords | 自動採番の挿入・ID削除・IdChange。存在しないIDの削除はエラー |
+| PersistentBPlusTree | 挿入は既存キーなら置換。存在しないキーの削除は変更なし |
+| Vec | 末尾追加・位置指定の挿入、削除、置換 |
+| 固定長配列 | 置換のみ |
+
+既存の `apply` 関数やコレクションの読み取り操作にも対応します。`source()` は参照を返し、`into_inner()` は所有権を戻します。保存済みのコレクションを再度開いたら初回だけ再集計してください。集計値自体の永続化やクラッシュ復旧は含みません。[任意の更新列に対するLean証明](verification/lean/Incremental.lean)も参照してください。
+
 ### 論理クエリ計画
 
 ```rust

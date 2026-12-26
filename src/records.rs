@@ -31,6 +31,10 @@ impl IdRecord {
         self.id
     }
 
+    pub(crate) fn text_value(&self) -> &String {
+        &self.text
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }

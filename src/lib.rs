@@ -24,6 +24,8 @@ mod database;
 mod durable_bplus_tree;
 mod folding;
 mod hash_index;
+mod incremental;
+pub use incremental::{DeltaSource, Incremental};
 mod joining;
 pub mod logical;
 mod maintenance;

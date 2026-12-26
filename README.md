@@ -927,6 +927,34 @@ A monoid homomorphism preserves both the operation and its identity. For adjacen
 
 The optimizer buffers the input to measure its length n. With map work m, source combine work s and target combine work t, it compares n×(m+t) with n×s+m. Each primitive map and numeric combine costs one unit, concatenation costs four. Composition adds map costs. Estimates saturate at u64::MAX. Ties retain the written order. The trace reports both estimates. These weights omit allocation and byte lengths, so the cheaper estimate need not be faster. See the [Lean proof](verification/lean/Homomorphism.lean).
 
+#### Incremental homomorphic aggregates
+
+```rust
+use persist_collections::{Incremental, IdRecords, logical::typed::laws::Utf8Bytes};
+
+let mut bytes = Incremental::new(IdRecords::empty(), Utf8Bytes)?;
+let first = bytes.insert("茶".into())?;
+let change = bytes.source().prepare_insert("tea".into())?;
+bytes.apply(change)?;
+assert_eq!(bytes.total(), 6);
+bytes.delete(first)?;
+assert_eq!(bytes.total(), 3);
+# Ok::<(), std::io::Error>(())
+```
+
+Wrap an owned collection in `Incremental::new` to build one in-memory total. Use `Scale(1)` for a u64 sum, `Scale(k)` for a scaled sum, or `Utf8Bytes` for byte lengths. Compatible compositions such as `Then(Utf8Bytes, Scale(2))` work too. A certified homomorphism into WrappingSum is required. The additive inverse permits deletion even when the source operation has no inverse.
+
+The wrapper reads the old value directly from its source, computes total − old contribution + new contribution modulo 2⁶⁴, and publishes the candidate only after success. Absent contributions are zero. `total()` is constant time. Updating the aggregate touches at most two values. Lookup, shifting positions and cloning a batch candidate still have their normal costs. Only values contribute, so shifting addresses does not invalidate the sum.
+
+| Source | Change semantics |
+|---|---|
+| IdRecords | Allocated insert, ID delete, IdChange. A missing delete is an error. |
+| PersistentBPlusTree | Insert associates or replaces a key. Removing a missing key is a no-op. |
+| Vec | Push, insert, remove and replace by position |
+| Fixed array | Replace only |
+
+The existing `apply` function and read-only collection operations also work on the wrapper. Use `source()` for inspection or `into_inner()` to recover ownership. Rebuild the aggregate once on reopening a saved source. The aggregate has no separate persistence or crash protocol. See the [Lean proof for arbitrary histories](verification/lean/Incremental.lean).
+
 ### Logical query plans
 
 ```rust

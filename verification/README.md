@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Incremental computation | [Incremental.lean](lean/Incremental.lean) proves equality with rebuilding a wrapping sum after arbitrary insert, delete, replacement and rejected edits. |
 | Homomorphisms | [Homomorphism.lean](lean/Homomorphism.lean) proves map/fold interchange for matching source and target monoids. |
 | Function laws | [FunctionLaws.lean](lean/FunctionLaws.lean) proves finite map certification, property propagation, elimination and reduction schedules. |
 | Typed algebra | [TypedPlan.lean](lean/TypedPlan.lean) proves type-indexed ordered consumer fusion and costed binary join equivalence. |
@@ -889,3 +890,9 @@ These are semantic proofs. The correspondence between Rust sources and the assum
 `Homomorphism m n` requires identity and combination preservation. `accumulator` carries the mapped initial value through a left fold. `interchange` specializes to the identities. `any_schedule` accounts for the optimized reduction on either side, and `optimized_eq` composes with the typed consumer theorem for arbitrary cost estimates. `compose` requires matching middle operations. The examples cover wrapping multiplication by a constant, UTF-8 byte length and a counterexample for the wrong monoid.
 
 Rust uses sealed witnesses, operation type IDs and a local cost comparison. The semantic theorem quantifies over both schedules, without modeling the Rust type checks, buffers or cost arithmetic. Tests exercise both written orders, composition, Unicode, overflow, empty inputs, saturated estimates and rejected rewrites.
+
+### Incremental computation
+
+`splice` uses homomorphic combination and cancellation in the target UInt64 sum. It needs no inverse or commutativity on the source. `edit_ok` obtains the removed occurrence from the current suffix. `history` inducts over edits including rejected changes. `incremental_eq` compares the cached total with a full mapped fold and `agrees_with_optimizer` covers either map/fold order.
+
+The model represents a successful keyed operation as an edit at its traversal position. Key lookup, allocation, concrete Rust collection mutation and failure atomicity are adapter obligations. Rust tests compare repeated edits against full recomputation and count mapping calls. The proof covers in-memory states, with no disk or process-failure assumptions.
