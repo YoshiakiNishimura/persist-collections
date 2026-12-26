@@ -2865,6 +2865,229 @@ def ranking.group_by
   let keys1 ← ranking.count_runs KeyedInst.RunsInst keys
   ok (keys1, values)
 
+/-- [persist_collections_proof_kernel::replica::fits]:
+    Source: 'src/replica.rs', lines 2:0-4:1
+    Visibility: public -/
+def replica.fits (bytes : Std.U64) (budget : Std.U64) : Result Bool := do
+  ok (bytes <= budget)
+
+/-- [persist_collections_proof_kernel::replica::prefer]:
+    Source: 'src/replica.rs', lines 5:0-7:1
+    Visibility: public -/
+def replica.prefer
+  (score : Std.U64) (old : Std.U64) (active : Bool) : Result Bool := do
+  if score < old
+  then ok true
+  else if score = old
+       then ok active
+       else ok false
+
+/-- [persist_collections_proof_kernel::replica::hold]:
+    Source: 'src/replica.rs', lines 8:0-10:1
+    Visibility: public -/
+def replica.hold
+  (valid : Bool) (changed : Bool) (confirmed : Bool) : Result Bool := do
+  if valid
+  then if changed
+       then ok (¬ confirmed)
+       else ok false
+  else ok false
+
+/-- [persist_collections_proof_kernel::replica::scale]:
+    Source: 'src/replica.rs', lines 11:0-18:1
+    Visibility: public -/
+def replica.scale (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U128 a)
+  let i1 ← lift (UScalar.cast .U128 b)
+  let p ← i * i1
+  if p > 18446744073709551615#u128
+  then ok core.num.U64.MAX
+  else ok (UScalar.cast .U64 p)
+
+/-- [persist_collections_proof_kernel::replica::score]:
+    Source: 'src/replica.rs', lines 19:0-22:1
+    Visibility: public -/
+def replica.score
+  (io : Std.U64) (sync : Std.U64) (recovery : Std.U64) (weight : Std.U64) :
+  Result Std.U64
+  := do
+  let i ← replica.scale sync 4096#u64
+  let i1 ← lift (core.num.U64.saturating_add io i)
+  let i2 ← replica.scale recovery weight
+  ok (core.num.U64.saturating_add i1 i2)
+
+/-- [persist_collections_proof_kernel::replica::page]:
+    Source: 'src/replica.rs', lines 32:0-45:1
+    Visibility: public -/
+def replica.page
+  (fresh : Bool) (n : Std.U64) (pages : Std.U64) (touched : Std.U64) :
+  Result replica.Parts
+  := do
+  if fresh
+  then
+    ok
+      {
+        payload := n,
+        created := pages,
+        parts := pages,
+        retained := n,
+        replay := 0#u64
+      }
+  else
+    let payload ← replica.scale touched 4096#u64
+    ok
+      {
+        payload,
+        created := touched,
+        parts := pages,
+        retained := n,
+        replay := 0#u64
+      }
+
+/-- [persist_collections_proof_kernel::replica::base]:
+    Source: 'src/replica.rs', lines 59:0-67:1
+    Visibility: public -/
+def replica.base (n : Std.U64) : Result replica.Parts := do
+  ok
+    {
+      payload := n,
+      created := 1#u64,
+      parts := 1#u64,
+      retained := n,
+      replay := 0#u64
+    }
+
+/-- [persist_collections_proof_kernel::replica::log]:
+    Source: 'src/replica.rs', lines 46:0-58:1
+    Visibility: public -/
+def replica.log
+  (n : Std.U64) (depth : Std.U64) (history : Std.U64) (span : Std.U64) :
+  Result replica.Parts
+  := do
+  if depth = 0#u64
+  then replica.base n
+  else
+    if depth > 32#u64
+    then replica.base n
+    else
+      let i ← lift (core.num.U64.saturating_add depth 1#u64)
+      let i1 ← lift (core.num.U64.saturating_add history span)
+      ok
+        {
+          payload := span,
+          created := 1#u64,
+          parts := i,
+          retained := i1,
+          replay := depth
+        }
+
+/-- [persist_collections_proof_kernel::replica::patch]:
+    Source: 'src/replica.rs', lines 68:0-80:1
+    Visibility: public -/
+def replica.patch
+  (n : Std.U64) (reset : Bool) (base_size : Std.U64) (delta : Std.U64) :
+  Result replica.Parts
+  := do
+  if reset
+  then replica.base n
+  else
+    let i ← lift (core.num.U64.saturating_add base_size delta)
+    ok
+      {
+        payload := delta,
+        created := 1#u64,
+        parts := 2#u64,
+        retained := i,
+        replay := 1#u64
+      }
+
+/-- [persist_collections_proof_kernel::replica::whole]:
+    Source: 'src/replica.rs', lines 81:0-89:1
+    Visibility: public -/
+def replica.whole (n : Std.U64) : Result replica.Parts := do
+  ok
+    {
+      payload := n,
+      created := 0#u64,
+      parts := 0#u64,
+      retained := n,
+      replay := 0#u64
+    }
+
+/-- [persist_collections_proof_kernel::replica::charge]:
+    Source: 'src/replica.rs', lines 90:0-115:1
+    Visibility: public -/
+def replica.charge
+  (p : replica.Parts) (whole : Bool) (n : Std.U64) (w : Std.U64) :
+  Result (Std.U64 × Std.U64 × Std.U64 × Std.U64)
+  := do
+  let (p1, envelope) ←
+    if whole
+    then ok (p, 32#u64)
+    else
+      do
+      let i ← replica.scale p.parts 128#u64
+      let envelope1 ← lift (core.num.U64.saturating_add 128#u64 i)
+      ok (p, envelope1)
+  let i ← replica.scale p1.created 16#u64
+  let i1 ← lift (core.num.U64.saturating_add p1.payload i)
+  let written ← lift (core.num.U64.saturating_add i1 envelope)
+  let i2 ← replica.scale p1.parts 256#u64
+  let i3 ← lift (core.num.U64.saturating_add written i2)
+  let traffic ← replica.scale w i3
+  let i4 ← lift (core.num.U64.saturating_add p1.created 1#u64)
+  let sync ← replica.scale w i4
+  let i5 ← core.num.U64.div_ceil written 4096#u64
+  let blocks ← lift (core.num.U64.saturating_add i5 p1.created)
+  let i6 ← replica.scale blocks 4096#u64
+  let i7 ← lift (core.num.U64.saturating_add i6 i2)
+  let i8 ← replica.scale w i7
+  let space ← lift (core.num.U64.saturating_add 4096#u64 i8)
+  let i9 ← lift (core.num.U64.saturating_add p1.retained envelope)
+  let i10 ← replica.scale p1.parts 1024#u64
+  let i11 ← lift (core.num.U64.saturating_add i9 i10)
+  let i12 ← replica.scale w i11
+  let i13 ← replica.scale n p1.replay
+  let recovery ← lift (core.num.U64.saturating_add i12 i13)
+  ok (traffic, sync, space, recovery)
+
+/-- [persist_collections_proof_kernel::replica::offer]:
+    Source: 'src/replica.rs', lines 118:0-135:1
+    Visibility: public -/
+def replica.offer
+  {T : Type _} (best : Option (T × Std.U64)) (x : T) (score : Std.U64)
+  (active : Bool) (bytes : Std.U64) (budget : Std.U64) :
+  Result (Option (T × Std.U64))
+  := do
+  let b ← replica.fits bytes budget
+  if b
+  then
+    match best with
+    | none => ok (some (x, score))
+    | some p =>
+      let (_, cost) := p
+      let b1 ← replica.prefer score cost active
+      if b1
+      then ok (some (x, score))
+      else ok best
+  else ok best
+
+/-- [persist_collections_proof_kernel::replica::accrue]:
+    Source: 'src/replica.rs', lines 138:0-145:1
+    Visibility: public -/
+def replica.accrue
+  (prior : (Std.U64 × Std.U64 × Std.U64 × Std.U64))
+  (item : (Std.U64 × Std.U64 × Std.U64 × Std.U64)) (first : Bool) :
+  Result (Std.U64 × Std.U64 × Std.U64 × Std.U64)
+  := do
+  let (i, i1, i2, _) := prior
+  let (i3, i4, i5, i6) := item
+  let i7 ← lift (core.num.U64.saturating_add i i3)
+  let i8 ← lift (core.num.U64.saturating_add i1 i4)
+  if first
+  then ok (i7, i8, i5, i6)
+  else ok (i7, i8, i2, i6)
+
 /-- [persist_collections_proof_kernel::writing::complete]: loop body 0:
     Source: 'src/writing.rs', lines 13:4-26:1
     Visibility: public -/

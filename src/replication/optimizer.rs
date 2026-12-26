@@ -4,10 +4,9 @@ use super::{
     ReplicationUnit as Unit,
     units::{MAX_EDITS, PAGE},
 };
-use crate::{
-    Constraints, CostEstimate, CostVector, Objective, Weights,
-    adaptive::{Controller, SelectionError},
-};
+use crate::adaptive::{Choice, Controller};
+use persist_collections_proof_kernel::replica;
+const _: () = assert!(PAGE == 4096 && MAX_EDITS == 32);
 use std::{
     io,
     path::Path,
@@ -78,13 +77,7 @@ pub(super) struct Optimizer {
 
 impl Optimizer {
     pub fn new(active: Unit, tuning: ReplicationTuning) -> Self {
-        let mut control = Controller::new(active);
-        control.set_objective(Objective::Weighted(Weights {
-            disk_io: 1,
-            latency: tuning.recovery_weight,
-            sync: 4096,
-            ..Default::default()
-        }));
+        let control = Controller::new(active);
         Self {
             tuning,
             control,
@@ -118,32 +111,46 @@ impl Optimizer {
             .clamp(1, MAX_EDITS as u64);
         let current = self.control.active();
         let costs = [Unit::Whole, Unit::Page, Unit::Log, Unit::Differential].map(|unit| {
-            let cost = s.estimate(current, unit, copies, count, self.previous);
-            let report = ReplicationCost {
+            let (io, sync, staging_bytes, recovery_units) =
+                s.estimate(current, unit, copies, count, self.previous);
+            ReplicationCost {
                 unit,
-                staging_bytes: cost.resources.allocated_bytes,
-                recovery_units: cost.latency_units,
-                score: self.control.objective().score(cost),
-            };
-            (report, cost)
+                staging_bytes,
+                recovery_units,
+                score: replica::score(io, sync, recovery_units, self.tuning.recovery_weight),
+            }
         });
-        // Filter before the controller: changing free space is not a change to
-        // the objective, and must not clear a pending winner every sample.
-        let paths: Vec<_> = costs
+        let (best, _) = costs
             .iter()
-            .filter(|(r, _)| r.staging_bytes <= space)
-            .map(|(r, c)| (r.unit, *c))
-            .collect();
-        self.control
-            .step_constrained(Constraints::default(), &paths, publish)
-            .map_err(|e| match e {
-                SelectionError::Infeasible => io::Error::new(
+            .fold(None, |best, r| {
+                replica::offer(
+                    best,
+                    r.unit,
+                    r.score,
+                    r.unit == current,
+                    r.staging_bytes,
+                    space,
+                )
+            })
+            .ok_or_else(|| {
+                io::Error::new(
                     io::ErrorKind::StorageFull,
                     "no replication layout fits the staging budget",
-                ),
-                SelectionError::Migration(e) => e,
-                SelectionError::DuplicatePath => io::Error::other("duplicate replication unit"),
+                )
             })?;
+        let incumbent_valid = costs
+            .iter()
+            .any(|r| r.unit == current && replica::fits(r.staging_bytes, space));
+        self.control.step(
+            || Some(()),
+            std::convert::identity,
+            |_, _| Choice {
+                best,
+                incumbent_valid,
+                payload: (),
+            },
+            |p, ()| publish(p),
+        )?;
         self.interval = Some(interval);
         self.last = now;
         self.previous = Some((s.start, s.start + s.span));
@@ -156,7 +163,7 @@ impl Optimizer {
             changed_span: s.span as u64,
             changed_pages: s.touched as u64,
             available_bytes: space,
-            candidates: costs.map(|(report, _)| report),
+            candidates: costs,
         });
         Ok(())
     }
@@ -164,10 +171,6 @@ impl Optimizer {
 fn micros(d: Duration) -> u64 {
     d.as_micros().min(u64::MAX as u128) as u64
 }
-fn clamp(x: u128) -> u64 {
-    x.min(u64::MAX as u128) as u64
-}
-
 impl Sample {
     fn estimate(
         &self,
@@ -176,94 +179,49 @@ impl Sample {
         width: usize,
         count: u64,
         prev: Option<(usize, usize)>,
-    ) -> CostEstimate {
+    ) -> replica::Bill {
         use Unit::*;
-        // The first write includes the rebase when changing layouts. Later
-        // writes forecast the same page locality and edit span.
-        let n = self.size as u128;
-        let w = width as u128;
-        let updates = count as u128;
-        let page = PAGE as u128;
-        let pages = n.div_ceil(page);
-        let touched = self.touched as u128;
-        let span = self.span as u128;
+        let n = self.size as u64;
+        let span = self.span as u64;
         let switch = active != unit;
         let drift = prev
-            .map_or(span, |(start, end)| {
-                (end.max(self.start + self.span) - start.min(self.start)) as u128
+            .map_or(self.span, |(start, end)| {
+                end.max(self.start + self.span) - start.min(self.start)
             })
-            .min(n);
-        let mut traffic = 0u128;
-        let mut syncs = 0u128;
-        let mut staging = 0u128;
-        let mut recovery = 0u128;
-        let mut depth = if switch { 0 } else { self.depth };
-        let mut retained = self.history as u128;
-        for i in 0..updates {
+            .min(self.size) as u64;
+        let mut bill = (0, 0, 0, 0);
+        let mut depth = if switch { 0 } else { self.depth as u64 };
+        let mut retained = self.history as u64;
+        for i in 0..count {
             let fresh = switch && i == 0;
-            // Payload, new part count and total part count. One checked
-            // manifest per slot is added below for every non-whole layout.
-            let (payload, created, parts) = match unit {
-                Whole => {
-                    retained = n;
-                    (n, 0, 0)
-                }
-                Page => {
-                    retained = n;
-                    if fresh {
-                        (n, pages, pages)
-                    } else {
-                        (touched * page, touched, pages)
-                    }
-                }
-                Log => {
-                    if depth == 0 || depth > MAX_EDITS {
-                        depth = 1;
-                        retained = n;
-                        (n, 1, 1)
-                    } else {
-                        depth += 1;
-                        retained += span;
-                        (span, 1, depth as u128)
-                    }
-                }
+            let p = match unit {
+                Whole => replica::whole(n),
+                Page => replica::page(fresh, n, n.div_ceil(PAGE as u64), self.touched as u64),
+                Log => replica::log(n, depth, retained, span),
                 Differential => {
-                    if fresh || (i == 0 && self.delta.is_none()) {
-                        retained = n;
-                        (n, 1, 1)
+                    let (base, delta) = self.delta.unwrap_or((self.size, self.span));
+                    let patch = if i == 0 {
+                        delta as u64
                     } else {
-                        let (base, delta) = self
-                            .delta
-                            .map_or((n, span), |(b, d)| (b as u128, d as u128));
-                        let patch = if i == 0 { delta } else { delta.max(drift) };
-                        retained = base + patch;
-                        (patch, 1, 2)
-                    }
+                        (delta as u64).max(drift)
+                    };
+                    replica::patch(
+                        n,
+                        fresh || (i == 0 && self.delta.is_none()),
+                        base as u64,
+                        patch,
+                    )
                 }
             };
-            let envelope = if unit == Whole { 32 } else { 128 + 128 * parts };
-            let written = payload + created * 16 + envelope;
-            traffic += written + 256 * parts;
-            syncs += created + 1;
-            if i == 0 {
-                // Estimate extra blocks while the incumbent is still pinned.
-                staging = page + w * (written.div_ceil(page) * page + created * page + parts * 256);
-            }
-            let replay = match unit {
-                Log | Differential => n * parts.saturating_sub(1),
-                _ => 0,
-            };
-            recovery = w * (retained + envelope + parts * 1024) + replay;
+            depth = p.parts;
+            retained = p.retained;
+            bill = replica::accrue(
+                bill,
+                replica::charge(&p, unit == Whole, n, width as u64),
+                i == 0,
+            );
         }
-        CostEstimate {
-            resources: CostVector {
-                written_bytes: clamp(traffic * w),
-                sync_operations: clamp(syncs * w),
-                allocated_bytes: clamp(staging),
-                ..Default::default()
-            },
-            latency_units: clamp(recovery),
-        }
+        bill
     }
 }
 

@@ -154,7 +154,11 @@ impl<P: Copy + Eq> Controller<P> {
             incumbent_valid,
             payload,
         } = select(predict(w), self.active);
-        let wait = incumbent_valid && best != self.active && self.pending != Some(best);
+        let wait = persist_collections_proof_kernel::replica::hold(
+            incumbent_valid,
+            best != self.active,
+            self.pending == Some(best),
+        );
         let next = if wait { self.active } else { best };
         migrate(next, payload)?;
         self.pending = wait.then_some(best);

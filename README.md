@@ -1479,6 +1479,12 @@ future writes, sync overhead and weighted recovery work. Scores are relative
 estimates, not elapsed time. The controller waits for two successive wins
 before switching unless the current layout is infeasible.
 
+The planner minimizes `traffic + 4096 × syncs + recovery_weight × recovery`
+with saturating `u64` arithmetic among layouts that fit. Ties favor the
+incumbent, then Whole, Page, Log and Differential in that order. A first
+win may stay pending, so the published layout can temporarily cost more.
+See the [Lean proof](verification/lean/ReplicaCost.lean).
+
 The space filter uses filesystem availability minus the reserve, capped
 by the optional staging limit. This is an estimate, not a reservation.
 If no candidate fits, publication stops with `StorageFull`. After an update

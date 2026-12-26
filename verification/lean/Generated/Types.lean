@@ -462,6 +462,16 @@ structure ranking.Keyed (Self : Type _) (Self_Keys : Type _) (Self_Values :
   RunsInst : ranking.Runs Self_Keys
   separate : Self → Result (Self_Keys × Self_Values)
 
+/-- [persist_collections_proof_kernel::replica::Parts]
+    Source: 'src/replica.rs', lines 25:0-31:1
+    Visibility: public -/
+structure replica.Parts where
+  payload : Std.U64
+  created : Std.U64
+  parts : Std.U64
+  retained : Std.U64
+  replay : Std.U64
+
 /-- [persist_collections_proof_kernel::writing::Attempt]
     Source: 'src/writing.rs', lines 2:0-6:1
     Visibility: public -/

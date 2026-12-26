@@ -1610,3 +1610,24 @@ complete version at or above the last acknowledgement and permit further
 updates and crashes. This uses the existing replica survival, validation
 and atomic publication assumptions. Forecasts may be inaccurate. The proof
 does not certify Rust cost arithmetic, disk space availability or optimality.
+
+### Replication cost and choice
+
+[ReplicaCost.lean](lean/ReplicaCost.lean) refines the forecast boundary using
+[the production Rust kernel](../proof-kernel/src/replica.rs) extracted by Aeneas.
+`partsSpec`, `chargeSpec`, `forecastSpec` and `priced` cover the four layouts,
+including rebasing on a switch, log rollover, first-write space, cumulative
+traffic/syncs, final recovery work and saturating 64-bit scoring.
+`scanSpec` and `optimal` prove minimum estimated score among feasible
+layouts, preferring the incumbent on ties. `rejected` characterizes an empty
+feasible set. `stepSpec` links the extracted hold decision to the controller.
+`confirmed` proves adoption after two matching wins. `fromSample` joins
+feasibility, optimal nomination, immediate replacement of an infeasible
+incumbent and the existing CTL restart guarantee.
+
+The adapter supplies observed inputs, the horizon count, patch drift and
+available space. Lean composes the extracted per-edit and per-candidate
+functions in the order of the Rust loops. The surrounding Rust iteration,
+input collection, callback and filesystem are outside extraction. Optimality
+is local to this bounded forecast. Hysteresis may retain a more expensive
+layout for one round. The replica survival assumptions above still apply.

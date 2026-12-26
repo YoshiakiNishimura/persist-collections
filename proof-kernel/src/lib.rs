@@ -826,5 +826,6 @@ pub mod mapping;
 pub mod migration;
 pub mod planner;
 pub mod ranking;
+pub mod replica;
 pub mod sorting;
 pub mod writing;
