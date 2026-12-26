@@ -171,8 +171,8 @@ a partial append adds an unpublished suffix.
 
 The scan must cover the union of candidate frames and the allocation tail
 must equal the modeled file length. The cursor callbacks model Vec access,
-mutation and removal. The proof does not validate arbitrary persisted
-free lists or maintain the live set across a sequence of new publications.
+mutation and removal. The single-allocation proof assumes a valid starting list. The two
+inductions below extend it to batches and successive publications.
 The Rust adapter test exercises skipped extents, partial and exact fits,
 append and overflow.
 
@@ -198,6 +198,41 @@ and protection of all candidate frames for the union of reservations.
 file prefix and any unpublished suffix. Every candidate still loads its
 original contents. This concerns protection before publication and does
 not assert that a partially written new tree can be opened.
+
+### Across root publications
+
+[Updates.lean](lean/Updates.lean) starts from the empty store. The inductive
+trace admits any finite interleaving of allocation batches with publication,
+interrupted writes, reclaim, confirmation and restart on the same file.
+`Updates.ready` maintains both the allocator budget and a byte-level
+`Free` witness for all listed holes and the region beyond EOF, for every
+confirmed or pending candidate.
+
+* `sources` shows that every reservation and residual gap comes from the
+  starting pool. `consumed` excludes all reservations from the next pool.
+* `overwrite` uses the actual frame bytes to transport candidate coverage
+  across changes confined to reservations in the previous prefix.
+* `published` retains the old candidates and adds the new one. Its walk
+  must establish `Origins`: every frame is one exact reservation or each
+  of its bytes was protected before the batch. The proof derives safety
+  of the **remaining** list without a new reclaim scan.
+* `rescan` replaces the list using the ordered union of candidate walks.
+  After confirmation only the visible root is required. The Rust CLI
+  syncs the directory before reclaiming.
+* `next_batch` excludes overlap with candidate frames and between new
+  reservations. `recover_updates` gives the confirmed floor and complete
+  contents for every permitted restart, including a partial final batch
+  and arbitrary unpublished suffix.
+
+The model uses the extracted allocator with modeled cursor operations.
+Successful commits require a valid logical operation, a completed physical
+tree, matching EOF, and the frame provenance witness. Proving provenance
+from the full Rust tree mutation code remains separate work. Restart in
+this trace retains the conservative gap list and modeled prefix. Loading
+different historical gap metadata after power loss, persisting orphan
+suffixes into the next writer, and switching files during compaction are
+outside this induction. The Rust regression test compares all old reachable
+frame bytes across 48 updates with periodic reclaim and checks new gaps.
 
 ## Stack and map operations
 

@@ -370,6 +370,56 @@ mod tests {
     }
 
     #[test]
+    fn repeated_publications_preserve_previous_root_frames() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let mut expected = BTreeMap::new();
+        for id in 1..=36 {
+            let value = format!("seed {id}");
+            assert_eq!(open(path).insert(value.clone())?, id);
+            expected.insert(id, value);
+        }
+        let mut reused = 0;
+        for step in 0..48 {
+            if step % 4 == 0 {
+                open(path).reclaim()?;
+            }
+            let prior = open(path);
+            let mut reader = prior.reader()?;
+            let live = prior.live(&mut reader)?;
+            let pages = path.join(prior.root.page_name());
+            let before = fs::read(&pages)?;
+            if step % 3 == 0 {
+                let key = expected.pop_first().unwrap().0;
+                assert!(open(path).delete(key)?);
+            } else {
+                let value = format!("update {step}");
+                let id = open(path).insert(value.clone())?;
+                expected.insert(id, value);
+            }
+            let after = fs::read(&pages)?;
+            for (start, end) in live {
+                let span = start as usize..end as usize;
+                assert_eq!(&before[span.clone()], &after[span]);
+            }
+            if before != after[..before.len()] {
+                reused += 1;
+            }
+            let current = open(path);
+            let live = current.live(&mut current.reader()?)?;
+            for gap in &current.root.free {
+                assert!(live.iter().all(|(&a, &b)| b <= gap.start || gap.end <= a));
+            }
+            assert_eq!(
+                rows(path).1,
+                expected.clone().into_iter().collect::<Vec<_>>()
+            );
+        }
+        assert!(reused >= 2);
+        Ok(())
+    }
+
+    #[test]
     fn live_walk_keeps_only_reachable_frames_in_offset_order() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut tree = open(dir.path());

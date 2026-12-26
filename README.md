@@ -617,6 +617,10 @@ frame. Every byte cut preserves recovery at or above the confirmed version.
 The [induction over repeated allocations](verification/lean/Repeated.lean)
 extends this to any finite number of reservations in one update. New pages
 are pairwise disjoint and the remaining gaps exclude them all.
+The [cross-update proof](verification/lean/Updates.lean) carries remaining
+gaps across publications. It protects old and pending roots until confirmation.
+It requires frame provenance for each new root and a complete ordered
+candidate scan whenever gaps are rebuilt.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).
