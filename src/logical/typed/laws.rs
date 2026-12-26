@@ -7,6 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 mod hom;
 pub use hom::{Homomorphism, MapFoldDecision, MapFoldOrder, Scale, Utf8Bytes};
 
+/// A function factors through one tuple projection. Its callback never
+/// receives the other attribute.
+pub struct Dependency<const LEFT: bool, F>(pub(crate) F);
+pub fn left<F>(f: F) -> Dependency<true, F> {
+    Dependency(f)
+}
+pub fn right<F>(f: F) -> Dependency<false, F> {
+    Dependency(f)
+}
+
 mod sealed {
     pub trait Domain {}
     pub trait Map<A> {}

@@ -1261,8 +1261,31 @@ singletons prove order and uniqueness. Homomorphisms must match the exact
 monoids. Only commutative reductions can interleave. Independent predicates
 may exchange. Joins can reverse probing while restoring occurrence order,
 and ordered keys permit the existing physical planner. Grouping can use
-ordered buckets. Arbitrary closures do not reveal column dependencies,
-so the typed graph does not reassociate joins or move predicates across them.
+ordered buckets.
+
+A function depends on a projection π if π(x) = π(y) implies f(x) = f(y).
+On a direct inner join, `laws::left` and `right` restrict a callback's argument
+to one input. The graph derives predicate pushdown for `restrict_on` and
+A ⋈ (B ⋈ C) for `join_on` keyed on B. It restores ((A,B),C), including
+occurrence order. Use pure, total callbacks even on unmatched rows.
+Opaque pair closures remain in place. Pushdown assumes half the rows
+survive. Both nested-loop orders have the same default work estimate.
+
+```rust
+use persist_collections::{Auto, egraph::Limits, logical::typed::{
+    rows, laws::{left, right}, graph::Action,
+}};
+let a = [1u8, 2];
+let b = [(1u8, 8u16), (2, 9)];
+let c = [9u16];
+let ab = || rows(&a).join_eq(rows(&b), |x| **x, |y| y.0);
+let filtered = ab().restrict_on(left(|x: &&u8| **x > 1));
+let chain = ab().join_on(rows(&c), right(|b: &&(u8, u16)| b.1), |c| **c);
+let g = Auto.saturate_typed(&chain, 2, Limits::default()).unwrap();
+assert!(g.rules().any(|a| a == Action::Reassociate));
+g.visit(|e| assert_eq!(e.execute(), chain.execute()));
+assert_eq!(filtered.execute().len(), 1);
+```
 
 The row hint is per stage. Predicate rejects are estimated per 1000 rows.
 Costs are heuristic, with eight-byte slots and no disk traffic. Use

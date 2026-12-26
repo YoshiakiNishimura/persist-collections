@@ -2,7 +2,9 @@
 //! collections. Use deterministic, total callbacks with no observable effects:
 //! optimized pipelines interleave operators instead of buffering each stage.
 //! Keys must obey the ordinary equality, ordering and hashing laws.
+mod dependency;
 pub mod graph;
+pub use dependency::{Combine, JoinOps};
 pub mod laws;
 use super::Optimizable;
 use crate::rewrite::{Order, PredicateCost};
@@ -323,25 +325,6 @@ fn commuted<X: Clone, Y: Clone, K: Eq>(
     }
     buckets.into_iter().flatten().collect()
 }
-struct Combine<L, R, F>(L, R, F, bool);
-impl<L: Expression, R: Expression, F> Expression for Combine<L, R, F>
-where
-    F: Fn(Vec<L::Item>, Vec<R::Item>, &mut Execution, Option<Action>) -> Vec<(L::Item, R::Item)>,
-{
-    type Item = (L::Item, R::Item);
-    fn visit(&self, run: &mut Execution, emit: impl FnMut(Self::Item)) {
-        let action = run.action();
-        let x = collect(&self.0, run);
-        let y = collect(&self.1, run);
-        (self.2)(x, y, run, action).into_iter().for_each(emit)
-    }
-    fn describe(&self, b: &mut Builder) -> usize {
-        let l = self.0.describe(b);
-        let r = self.1.describe(b);
-        b.add(Kind::Join(self.3), self.properties(), vec![l, r])
-    }
-}
-
 impl<E: Expression> Plan<E> {
     pub fn execute(&self) -> Vec<E::Item> {
         collect(
@@ -409,7 +392,19 @@ impl<E: Expression> Plan<E> {
         right: Plan<R>,
         l: impl Fn(&E::Item) -> K,
         r: impl Fn(&R::Item) -> K,
-    ) -> Plan<impl Expression<Item = (E::Item, R::Item)>>
+    ) -> Plan<Combine<E, R, impl JoinOps<E::Item, R::Item>>>
+    where
+        E::Item: Clone,
+        R::Item: Clone,
+    {
+        self.equality(right, l, r)
+    }
+    fn equality<R: Expression, K: Eq, L: Fn(&E::Item) -> K, H: Fn(&R::Item) -> K>(
+        self,
+        right: Plan<R>,
+        l: L,
+        r: H,
+    ) -> Plan<Combine<E, R, impl JoinOps<E::Item, R::Item>>>
     where
         E::Item: Clone,
         R::Item: Clone,
@@ -417,14 +412,23 @@ impl<E: Expression> Plan<E> {
         Plan(Combine(
             self.0,
             right.0,
-            move |x: Vec<E::Item>, y: Vec<R::Item>, run: &mut Execution, action: Option<Action>| {
-                if action == Some(Action::CommuteJoin) {
+            (
+                l,
+                r,
+                move |l: &L,
+                      r: &H,
+                      x: Vec<E::Item>,
+                      y: Vec<R::Item>,
+                      run: &mut Execution,
+                      action: Option<Action>| {
+                    if action == Some(Action::CommuteJoin) {
+                        run.report.joins.push((JoinStrategy::NestedLoop, None));
+                        return commuted(&x, &y, l, r);
+                    }
                     run.report.joins.push((JoinStrategy::NestedLoop, None));
-                    return commuted(&x, &y, &l, &r);
-                }
-                run.report.joins.push((JoinStrategy::NestedLoop, None));
-                crate::join(x, y, |a, b| l(a) == r(b)).collect::<Vec<_>>()
-            },
+                    crate::join(x, y, |a, b| l(a) == r(b)).collect::<Vec<_>>()
+                },
+            ),
             false,
         ))
     }
@@ -435,7 +439,7 @@ impl<E: Expression> Plan<E> {
         right: Plan<R>,
         l: impl Fn(&E::Item) -> K,
         r: impl Fn(&R::Item) -> K,
-    ) -> Plan<impl Expression<Item = (E::Item, R::Item)>>
+    ) -> Plan<Combine<E, R, impl JoinOps<E::Item, R::Item>>>
     where
         E::Item: Clone,
         R::Item: Clone,
@@ -456,7 +460,7 @@ impl<E: Expression> Plan<E> {
         right: Plan<R>,
         l: impl Fn(&E::Item) -> K,
         r: impl Fn(&R::Item) -> K,
-    ) -> Plan<impl Expression<Item = (E::Item, R::Item)>>
+    ) -> Plan<Combine<E, R, impl JoinOps<E::Item, R::Item>>>
     where
         E::Item: Clone,
         R::Item: Clone,
@@ -466,17 +470,17 @@ impl<E: Expression> Plan<E> {
         })
     }
 
-    fn keyed<R: Expression, K: Ord, L: Fn(&E::Item) -> K>(
+    fn keyed<R: Expression, K: Ord, L: Fn(&E::Item) -> K, H: Fn(&R::Item) -> K>(
         self,
         right: Plan<R>,
         l: L,
-        r: impl Fn(&R::Item) -> K,
+        r: H,
         plan: impl for<'a> Fn(
             &'a JoinTable<K, R::Item>,
             Vec<E::Item>,
             &L,
         ) -> crate::JoinPlan<'a, K, E::Item, R::Item>,
-    ) -> Plan<impl Expression<Item = (E::Item, R::Item)>>
+    ) -> Plan<Combine<E, R, impl JoinOps<E::Item, R::Item>>>
     where
         E::Item: Clone,
         R::Item: Clone,
@@ -484,20 +488,29 @@ impl<E: Expression> Plan<E> {
         Plan(Combine(
             self.0,
             right.0,
-            move |x: Vec<E::Item>, y: Vec<R::Item>, run: &mut Execution, action: Option<Action>| {
-                if action == Some(Action::CommuteJoin) {
-                    run.report.joins.push((JoinStrategy::NestedLoop, None));
-                    return commuted(&x, &y, &l, &r);
-                }
-                if !run.optimized && action != Some(Action::PhysicalJoin) {
-                    run.report.joins.push((JoinStrategy::NestedLoop, None));
-                    return crate::join(x, y, |a, b| l(a) == r(b)).collect::<Vec<_>>();
-                }
-                let table = JoinTable::new(y, &r);
-                let p = plan(&table, x, &l);
-                run.report.joins.push((p.strategy(), p.costs().copied()));
-                p.iter().map(|(a, b)| (a.clone(), b.clone())).collect()
-            },
+            (
+                l,
+                r,
+                move |l: &L,
+                      r: &H,
+                      x: Vec<E::Item>,
+                      y: Vec<R::Item>,
+                      run: &mut Execution,
+                      action: Option<Action>| {
+                    if action == Some(Action::CommuteJoin) {
+                        run.report.joins.push((JoinStrategy::NestedLoop, None));
+                        return commuted(&x, &y, l, r);
+                    }
+                    if !run.optimized && action != Some(Action::PhysicalJoin) {
+                        run.report.joins.push((JoinStrategy::NestedLoop, None));
+                        return crate::join(x, y, |a, b| l(a) == r(b)).collect::<Vec<_>>();
+                    }
+                    let table = JoinTable::new(y, r);
+                    let p = plan(&table, x, l);
+                    run.report.joins.push((p.strategy(), p.costs().copied()));
+                    p.iter().map(|(a, b)| (a.clone(), b.clone())).collect()
+                },
+            ),
             true,
         ))
     }

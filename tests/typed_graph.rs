@@ -166,3 +166,40 @@ fn group_keys_and_singletons_prove_order_without_declaring_a_law() {
     let q = rows(&[3, 1, 3, 2, 1]).count().sort().distinct();
     assert_eq!(check(&q), 4);
 }
+
+#[test]
+fn dependency_edges() {
+    let a = [2u8, 1, 2, 4];
+    let b = [(1u8, "a"), (2, "b"), (2, "a"), (2, "b")];
+    let c = ["b", "a", "b"];
+    let ab = || rows(&a).join(rows(&b), |x| **x, |y| y.0);
+    let l = ab().restrict_on(left(|x: &&u8| **x == 2));
+    let r = ab().restrict_on(right(|x: &&(u8, &str)| x.1 == "b"));
+    let chain = ab().join_on(rows(&c), right(|x: &&(u8, &str)| x.1.to_owned()), |z| {
+        (**z).to_owned()
+    });
+    assert!(
+        Auto.saturate_typed(&l, 4, Limits::default())
+            .unwrap()
+            .rules()
+            .any(|x| x == PushLeft)
+    );
+    assert!(
+        Auto.saturate_typed(&r, 4, Limits::default())
+            .unwrap()
+            .rules()
+            .any(|x| x == PushRight)
+    );
+    assert!(
+        Auto.saturate_typed(&chain, 4, Limits::default())
+            .unwrap()
+            .rules()
+            .any(|x| x == Reassociate)
+    );
+    assert_eq!(check(&l), 4);
+    assert_eq!(check(&r), 4);
+    assert_eq!(check(&chain), 4);
+    assert_eq!(chain.execute().len(), 11);
+    let opaque = ab().restrict(|(a, b)| **a == b.0);
+    assert_eq!(check(&opaque), 3);
+}

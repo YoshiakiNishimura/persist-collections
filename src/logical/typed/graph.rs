@@ -25,6 +25,9 @@ pub enum Action {
     GroupBuckets,
     PhysicalJoin,
     CommuteJoin,
+    PushLeft,
+    PushRight,
+    Reassociate,
 }
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -34,6 +37,8 @@ pub(super) enum Kind {
     Fold,
     Group,
     Join(bool),
+    Local(bool),
+    Chain,
     Sort,
     Distinct,
     Coverage,
@@ -145,6 +150,28 @@ impl Builder {
                         n.saturating_mul(2),
                     );
                     (n.saturating_mul(log + 1), n.saturating_mul(3))
+                }
+                Local(left) => {
+                    let pairs = n.saturating_mul(n);
+                    alt(
+                        if left { PushLeft } else { PushRight },
+                        below(),
+                        n.saturating_add(pairs / 2),
+                        n,
+                    );
+                    (pairs, n)
+                }
+                Chain => {
+                    let pairs = n.saturating_mul(n);
+                    let mut abc = below();
+                    abc.push(input[1]);
+                    alt(
+                        Reassociate,
+                        abc,
+                        pairs.saturating_mul(2),
+                        n.saturating_mul(2),
+                    );
+                    (pairs, n)
                 }
                 Join(ordered) => {
                     let pairs = n.saturating_mul(n);

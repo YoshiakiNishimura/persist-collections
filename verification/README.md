@@ -1038,3 +1038,12 @@ minimum feasible selection, assuming every supplied candidate has a valid
 derivation. The Rust builder, type ID checks, action interpreter and cost
 arithmetic are not extracted. Tests in [typed_graph.rs](../tests/typed_graph.rs)
 execute all representatives of small graphs and check negative capability cases.
+
+In the same module, `Depends` is constancy on projection fibers.
+`factor` validates structural callbacks. `deriveChain` constructs a
+middle-only relation from the fiber condition, including empty inputs.
+`pushL`, `pushR` and `reassoc` establish ordered list equality for
+arbitrary pure relations. The corresponding constructors participate
+in `sound` and
+`interchangeable`. These rules cover direct inner joins and a three-input
+chain, without inferring dependencies from arbitrary Rust code.

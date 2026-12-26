@@ -52,6 +52,67 @@ theorem groups_eq [LinearOrder K] (k : A → K) (xs : List A) :
   exact aux _ (by simp)
 
 
+/-- Dependence is constancy on each fiber of a projection. -/
+def Depends {X Y Z : Type} (π : X → Y) (f : X → Z) :=
+  ∀ x y, π x = π y → f x = f y
+
+theorem factor {X Y Z : Type} (π : X → Y) (g : Y → Z) :
+    Depends π (g ∘ π) := fun _ _ h => congrArg g h
+
+variable {C : Type}
+
+theorem expand (xs : List A) (ys : List B) (r : A → B → Bool) :
+    Joining.pairs xs ys r =
+      xs.flatMap fun a => ys.flatMap fun b => if r a b then [(a,b)] else [] := by
+  simp only [Joining.pairs,Joining.cross,List.filter_flatMap]
+  congr 1
+  funext a
+  induction ys with
+  | nil => rfl
+  | cons b bs ih => cases h : r a b <;> simp [h,ih]
+
+theorem pushL (xs : List A) (ys : List B) (r : A → B → Bool) (p : A → Bool) :
+    (Joining.pairs xs ys r).filter (p ∘ Prod.fst) =
+    Joining.pairs (xs.filter p) ys r := by
+  induction xs with
+  | nil => rfl
+  | cons a as ih =>
+    simp only [Joining.pairs,Joining.cross,List.flatMap_cons,List.filter_append] at *
+    have aux : ((ys.map (Prod.mk a)).filter (fun z => r z.1 z.2)).filter
+        (p ∘ Prod.fst) = if p a then (ys.map (Prod.mk a)).filter (fun z => r z.1 z.2) else [] := by
+      clear ih
+      induction ys with
+      | nil => simp
+      | cons b bs h => cases hp : p a <;> cases hr : r a b <;> simp_all
+    rw [aux,ih]
+    cases h : p a <;> simp [h,List.filter_append]
+
+theorem pushR (xs : List A) (ys : List B) (r : A → B → Bool) (p : B → Bool) :
+    (Joining.pairs xs ys r).filter (p ∘ Prod.snd) =
+    Joining.pairs xs (ys.filter p) r := by
+  simp only [expand,List.filter_flatMap]
+  congr 1
+  funext a
+  induction ys with
+  | nil => rfl
+  | cons b bs ih =>
+    cases h : p b <;> cases g : r a b <;> simp [h,g,ih]
+
+theorem reassoc (xs : List A) (ys : List B) (zs : List C)
+    (r : A → B → Bool) (s : B → C → Bool) :
+    Joining.pairs (Joining.pairs xs ys r) zs (fun ab c => s ab.2 c) =
+    (Joining.pairs xs (Joining.pairs ys zs s) (fun a bc => r a bc.1)).map
+      (fun t => ((t.1,t.2.1),t.2.2)) := by
+  simp only [expand,List.flatMap_assoc,List.map_flatMap]
+  congr 1
+  funext a
+  congr 1
+  funext b
+  cases h : r a b <;> simp [h]
+  induction zs with
+  | nil => rfl
+  | cons c cs ih => cases g : s b c <;> simp [h,g,ih]
+
 /-- Heterogeneous child types are allowed, but both representatives
     of a class have the exact same output type. -/
 inductive Alternative : {X : Type} → List X → List X → Prop where
@@ -81,6 +142,16 @@ inductive Alternative : {X : Type} → List X → List X → Prop where
   | exchange {A B : Type} (rel : A → B → Bool) (xs : List A) (ys : List B) :
       Alternative (Joining.pairs xs ys rel) (xs.flatMap (probe rel ys))
 
+  | localLeft {A B : Type} (xs : List A) (ys : List B) (r : A → B → Bool) (p : A → Bool) :
+      Alternative ((Joining.pairs xs ys r).filter (p ∘ Prod.fst)) (Joining.pairs (xs.filter p) ys r)
+  | localRight {A B : Type} (xs : List A) (ys : List B) (r : A → B → Bool) (p : B → Bool) :
+      Alternative ((Joining.pairs xs ys r).filter (p ∘ Prod.snd)) (Joining.pairs xs (ys.filter p) r)
+  | chain {A B C : Type} (xs : List A) (ys : List B) (zs : List C)
+      (r : A → B → Bool) (s : B → C → Bool) :
+      Alternative (Joining.pairs (Joining.pairs xs ys r) zs (fun ab c => s ab.2 c))
+        ((Joining.pairs xs (Joining.pairs ys zs s) (fun a bc => r a bc.1)).map
+          (fun t => ((t.1,t.2.1),t.2.2)))
+
 theorem sound {x y : List A} (h : Alternative x y) : x = y := by
   induction h with
   | written => rfl
@@ -95,7 +166,26 @@ theorem sound {x y : List A} (h : Alternative x y) : x = y := by
   | hom h xs x y => cases x <;> cases y <;> simp [Hom.reference,Hom.interchange h]
   | group => rw [groups_eq]
   | join => rw [Typed.physical_correct]
+  | localLeft => exact pushL _ _ _ _
+  | localRight => exact pushR _ _ _ _
+  | chain => exact reassoc _ _ _ _ _
   | exchange => rw [commute]
+
+/-- Any edge invariant under changes to A factors through B on the
+    active domain. An empty first input needs no default A. -/
+theorem deriveChain (xs : List A) (ys : List B) (zs : List C)
+    (r : A → B → Bool) (edge : A × B → C → Bool)
+    (h : Depends Prod.snd edge) :
+    ∃ s : B → C → Bool,
+      Alternative (Joining.pairs (Joining.pairs xs ys r) zs edge)
+        ((Joining.pairs xs (Joining.pairs ys zs s) (fun a bc => r a bc.1)).map
+          (fun t => ((t.1,t.2.1),t.2.2))) := by
+  cases xs with
+  | nil => exact ⟨fun _ _ => false, Alternative.written []⟩
+  | cons a as =>
+    let s := fun b => edge (a,b)
+    have e : edge = fun ab c => s ab.2 c := funext fun ab => h ab (a,ab.2) rfl
+    exact ⟨s, by rw [e]; exact Alternative.chain _ _ _ _ _⟩
 
 theorem interchangeable {root x y : List A} (a : Alternative root x)
     (b : Alternative root y) : x = y := (sound a).symm.trans (sound b)

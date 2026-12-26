@@ -1061,7 +1061,31 @@ assert_eq!(plan.expression.execute(), q.execute());
 準同型は演算の型まで照合し、可換な場合だけ要素を交互に振り分けて集計します。
 独立した条件は順序を交換できます。Joinは照合順序を逆にして元の出現順を復元でき、
 順序付きキーなら既存の実行戦略も選べます。GroupByでは順序付きマップも候補になります。
-任意のクロージャから参照列は分からないため、型付き版ではJoinの再結合やJoinを越える条件移動は行いません。
+
+
+射影 π に対して π(x) = π(y) ならば f(x) = f(y) となるとき、f は π のみに依存します。
+内部結合の直後に `laws::left` または `right` で引数を片側に限定すると、
+`restrict_on` はその側への条件押し下げ、B をキーの入力とする `join_on` は
+A ⋈ (B ⋈ C) への再結合が候補になります。結果は元の ((A,B),C) の形と出現順に戻します。
+関数は未結合の行でも定義され、副作用がないことが前提です。両側を受け取る任意の
+クロージャは移動しません。押し下げ後の件数は半分と仮定し、二重ループの
+結合順序だけが異なる候補の既定の作業量は同じです。
+
+```rust
+use persist_collections::{Auto, egraph::Limits, logical::typed::{
+    rows, laws::{left, right}, graph::Action,
+}};
+let a = [1u8, 2];
+let b = [(1u8, 8u16), (2, 9)];
+let c = [9u16];
+let ab = || rows(&a).join_eq(rows(&b), |x| **x, |y| y.0);
+let filtered = ab().restrict_on(left(|x: &&u8| **x > 1));
+let chain = ab().join_on(rows(&c), right(|b: &&(u8, u16)| b.1), |c| **c);
+let g = Auto.saturate_typed(&chain, 2, Limits::default()).unwrap();
+assert!(g.rules().any(|a| a == Action::Reassociate));
+g.visit(|e| assert_eq!(e.execute(), chain.execute()));
+assert_eq!(filtered.execute().len(), 1);
+```
 
 件数は各段階の推定値、条件の除外件数は1000行当たりです。メモリは1枠8バイトで概算し、
 ディスクI/Oはゼロとします。式全体のコストは `extract_with` で変更できます。
