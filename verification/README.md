@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `insert_split`, `promote_child` | [Origins.lean](lean/Origins.lean) connects Rust split and promotion decisions to link provenance. |
 | `allocate` | [Allocator.lean](lean/Allocator.lean) proves termination, first-fit consumption, checked append and recovery for every byte cut. |
 | `reuse_gap` | `reuse_exact` and `first_fit_exact` select the first interval whose start meets the lower bound and whose end accommodates the frame. Arithmetic overflow is a miss. |
 | `relocate_link` | `relocation_exact` rejects missing or non-backward destinations. `copy_exact` preserves leaves and applies the relocation map to every branch link without changing fence keys. |
@@ -226,13 +227,44 @@ confirmed or pending candidate.
 
 The model uses the extracted allocator with modeled cursor operations.
 Successful commits require a valid logical operation, a completed physical
-tree, matching EOF, and the frame provenance witness. Proving provenance
-from the full Rust tree mutation code remains separate work. Restart in
+tree, matching EOF, and the frame provenance witness. The edit model below
+derives that witness from local write contracts. Restart in
 this trace retains the conservative gap list and modeled prefix. Loading
 different historical gap metadata after power loss, persisting orphan
 suffixes into the next writer, and switching files during compaction are
 outside this induction. The Rust regression test compares all old reachable
 frame bytes across 48 updates with periodic reclaim and checks new gaps.
+
+### Frame origins after insert and delete
+
+[Origins.lean](lean/Origins.lean) provides `Mutation.commit_edit`, a way to
+construct an `Updates.commit` without supplying its global `Origins` premise.
+The resulting trace feeds directly into `next_batch` and `recover_updates`.
+
+* `root_shared` starts at the visible candidate. `child_shared` descends
+  through its decoded branches. `old_step` uses the reservation exclusion
+  and the write footprint to recover the same frame in the final file.
+* `Rewrite.known` replaces one child by zero, one or two links and retains
+  the untouched siblings. The proof works for any selected slot. It uses
+  the extracted midpoint decision through `Pieces.exact` and the extracted
+  single-child test for root promotion. The model also covers initial
+  insertion, a new two-child root and removal of the last leaf.
+* Each write supplies an `Emitted` witness for its own frame, including
+  exact reservation, stored bytes and first key. `emitted_from_batch`
+  constructs it from placement and a disjoint newest-first log when later
+  changes are confined to later reservations. `derive` propagates these
+  local facts through the output walk, including shared descendants.
+* Recursion, Vec edits, per-write effects and the successful walk are
+  modeled contracts. The two decision functions are extracted. This is
+  not a full extraction of Rust recursion or a proof of key routing.
+  Missing deletes and failed writes do not publish. Interrupted batches
+  retain the separate recovery theorem.
+
+The Unix Rust regression records actual allocations for 160 inserts, one
+missing delete and 160 successful deletes with periodic reclaim. Each
+reachable interval must match exactly one of the previous walk or the
+current reservation log. The test requires a cascading split, a promoted
+old child, reuse and sharing.
 
 ## Stack and map operations
 

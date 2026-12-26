@@ -523,4 +523,26 @@ def allocate
   := do
   allocate_loop GapCursorInst cursor tail lower size
 
+/-- [persist_collections_proof_kernel::FANOUT]
+    Source: 'src/lib.rs', lines 324:0-324:29
+    Visibility: public -/
+@[global_simps, irreducible] def FANOUT : Std.Usize := 16#usize
+
+/-- [persist_collections_proof_kernel::insert_split]:
+    Source: 'src/lib.rs', lines 327:0-333:1
+    Visibility: public -/
+def insert_split (len : Std.Usize) : Result (Option Std.Usize) := do
+  if len > FANOUT
+  then let i ← len / 2#usize
+       ok (some i)
+  else ok none
+
+/-- [persist_collections_proof_kernel::promote_child]:
+    Source: 'src/lib.rs', lines 335:0-337:1
+    Visibility: public -/
+def promote_child (root : Bool) (len : Std.Usize) : Result Bool := do
+  if root
+  then ok (len = 1#usize)
+  else ok false
+
 end PersistCollectionsProofKernel

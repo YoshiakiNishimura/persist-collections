@@ -321,6 +321,21 @@ pub fn allocate<C: GapCursor>(
     }
 }
 
+pub const FANOUT: usize = 16;
+
+/// Shared by leaf and branch insertion.
+pub fn insert_split(len: usize) -> Option<usize> {
+    if len > FANOUT {
+        Some(len / 2)
+    } else {
+        None
+    }
+}
+
+pub fn promote_child(root: bool, len: usize) -> bool {
+    root && len == 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

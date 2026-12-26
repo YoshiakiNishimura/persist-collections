@@ -7,6 +7,11 @@ use std::{collections::BTreeMap, fs};
 
 const MAX_GAPS: usize = 4096;
 
+#[cfg(all(test, unix))]
+thread_local! {
+    static RESERVATIONS: std::cell::RefCell<Option<Vec<(u64,u64)>>> = const { std::cell::RefCell::new(None) };
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Extent {
     start: u64,
@@ -43,6 +48,12 @@ impl<F> Pages<F> {
         };
         let (offset, tail) = allocate(&mut cursor, self.tail, lower, size)
             .ok_or_else(|| invalid("page offset overflow"))?;
+        #[cfg(all(test, unix))]
+        RESERVATIONS.with_borrow_mut(|log| {
+            if let Some(entries) = log {
+                entries.push((offset, offset + size));
+            }
+        });
         self.tail = tail;
         Ok(offset)
     }
@@ -367,6 +378,54 @@ mod tests {
         })
         .unwrap();
         (tree.root.next_id, rows)
+    }
+
+    #[test]
+    fn reachable_frames_are_shared_or_reserved_by_this_edit() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let mut old = BTreeMap::new();
+        let mut split = false;
+        let mut promoted = false;
+        let mut reused = false;
+        let mut shared = false;
+        for step in 0..=320 {
+            if step > 0 && step % 40 == 0 {
+                open(path).reclaim()?;
+            }
+            let tree = open(path);
+            let end = tree.root.end;
+            RESERVATIONS.set(Some(Vec::new()));
+            match step {
+                0..160 => assert_eq!(tree.insert(format!("row {step}"))?, step + 1),
+                160 => assert!(!tree.delete(999)?),
+                _ => assert!(tree.delete(step - 160)?),
+            }
+            let allocated = RESERVATIONS.take().unwrap();
+            if step == 160 {
+                assert!(allocated.is_empty());
+            }
+            // Two leaves, two branches and a new root.
+            split |= allocated.len() == 5;
+            for &(a, b) in &allocated {
+                reused |= a < end;
+                assert!(old.iter().all(|(&x, &y)| y <= a || b <= x));
+            }
+            let current = open(path);
+            let live = current.live(&mut current.reader()?)?;
+            for (&a, &b) in &live {
+                let inherited = old.get(&a) == Some(&b);
+                assert_ne!(inherited, allocated.contains(&(a, b)));
+                shared |= inherited && !allocated.is_empty();
+            }
+            if let Some(root) = current.root.tree {
+                promoted |= step > 160 && old.contains_key(&root.address);
+            }
+            old = live;
+        }
+        assert!(old.is_empty());
+        assert!(split && promoted && reused && shared);
+        Ok(())
     }
 
     #[test]

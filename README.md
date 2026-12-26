@@ -621,6 +621,9 @@ The [cross-update proof](verification/lean/Updates.lean) carries remaining
 gaps across publications. It protects old and pending roots until confirmation.
 It requires frame provenance for each new root and a complete ordered
 candidate scan whenever gaps are rebuilt.
+The [edit proof](verification/lean/Origins.lean) derives that provenance
+for modeled insertions and deletions, including cascading splits and root
+promotion, from local page writes and a successful walk of the result.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

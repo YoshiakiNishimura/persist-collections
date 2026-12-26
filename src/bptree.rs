@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::io;
 
-const FANOUT: usize = 16;
+use persist_collections_proof_kernel::{FANOUT, insert_split, promote_child};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub(super) struct Link<K, A> {
@@ -192,7 +192,7 @@ fn insert<K: Copy + Ord, V, A: Copy>(
                     io::Error::new(io::ErrorKind::InvalidData, "duplicate B+ tree key")
                 })?;
             rows.insert(position, (key, value));
-            let right = (rows.len() > FANOUT).then(|| Page::Leaf(rows.split_off(rows.len() / 2)));
+            let right = insert_split(rows.len()).map(|mid| Page::Leaf(rows.split_off(mid)));
             (Page::Leaf(rows), right)
         }
         Page::Branch(mut children) => {
@@ -202,8 +202,8 @@ fn insert<K: Copy + Ord, V, A: Copy>(
             if let Some(right) = right {
                 children.insert(slot + 1, right);
             }
-            let right = (children.len() > FANOUT)
-                .then(|| Page::Branch(children.split_off(children.len() / 2)));
+            let right =
+                insert_split(children.len()).map(|mid| Page::Branch(children.split_off(mid)));
             (Page::Branch(children), right)
         }
     };
@@ -236,7 +236,7 @@ fn delete<K: Copy + Ord, V, A: Copy>(
                     children.remove(slot);
                 }
             }
-            if root && children.len() == 1 {
+            if promote_child(root, children.len()) {
                 return Ok(Deletion::Removed(Some(children[0])));
             }
             (!children.is_empty()).then_some(Page::Branch(children))
