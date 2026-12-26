@@ -303,4 +303,13 @@ structure sorting.Sequence (Self : Type _) (Self_Cursor : Type _) where
   move_right : Self_Cursor → Result Self_Cursor
   finish : Self_Cursor → Result Self
 
+/-- Trait declaration: [persist_collections_proof_kernel::ranking::Keyed]
+    Source: 'src/ranking.rs', lines 47:0-51:1
+    Visibility: public -/
+structure ranking.Keyed (Self : Type _) (Self_Keys : Type _) (Self_Values :
+  Type _) (Self_Clause0_Cursor : Type _) where
+  sortingSequenceInst : sorting.Sequence Self Self_Clause0_Cursor
+  RunsInst : ranking.Runs Self_Keys
+  separate : Self → Result (Self_Keys × Self_Values)
+
 end PersistCollectionsProofKernel

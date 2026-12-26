@@ -197,14 +197,14 @@ theorem member {xs : List α} {items : List (Item α)} (exactCounts : Exact xs i
 
 theorem group_loop (xs : List α) (out : List (Item α))
     (fit : xs.length ≤ limit) (sorted : xs.Pairwise (· ≤ ·)) :
-    ∃ items, ranking.frequencies_loop groups ⟨xs,none,out⟩ = ok ⟨[],none,out ++ items⟩ ∧
+    ∃ items, ranking.count_runs_loop groups ⟨xs,none,out⟩ = ok ⟨[],none,out ++ items⟩ ∧
       Exact xs items := by
   induction len : xs.length using Nat.strong_induction_on generalizing xs out with
   | ind len ih =>
-    unfold ranking.frequencies_loop
+    unfold ranking.count_runs_loop
     rw [loop]
     cases xs with
-    | nil => exact ⟨[],by simp [ranking.frequencies_loop.body,groups],⟨by simp,by simp,rfl⟩⟩
+    | nil => exact ⟨[],by simp [ranking.count_runs_loop.body,groups],⟨by simp,by simp,rfl⟩⟩
     | cons a xs =>
       rw [List.length_cons] at fit len
       obtain ⟨ys,m,h,rep,le,sy,gt⟩ := run a xs out 1#u64 (by simp; omega) sorted
@@ -214,9 +214,9 @@ theorem group_loop (xs : List α) (out : List (Item α))
       simp only [List.length_append,List.length_replicate] at l
       obtain ⟨items,rec,ex⟩ := ih ys.length (by omega) ys (out ++ [(a,m)]) (by omega) sy rfl
       refine ⟨(a,m)::items,?_,⟨?_,?_,?_⟩⟩
-      · have step : ranking.frequencies_loop.body groups ⟨a::xs,none,out⟩ =
+      · have step : ranking.count_runs_loop.body groups ⟨a::xs,none,out⟩ =
             ok (ControlFlow.cont ⟨ys,none,out ++ [(a,m)]⟩) := by
-          simp only [ranking.frequencies_loop.body,groups,bind_ok,uncurry,↓reduceIte,ranking.count_run]
+          simp only [ranking.count_runs_loop.body,groups,bind_ok,uncurry,↓reduceIte,ranking.count_run]
           simp only [groups] at h
           simp only [h,bind_ok,uncurry]
         rw [step,bind_ok]
@@ -233,7 +233,7 @@ theorem group_loop (xs : List α) (out : List (Item α))
         rfl
 
 theorem counts (xs : List α) (fit : xs.length ≤ limit) :
-    ∃ items, ranking.frequencies groups ⟨xs.insertionSort (· ≤ ·),none,[]⟩ = ok ⟨[],none,items⟩ ∧
+    ∃ items, ranking.count_runs groups ⟨xs.insertionSort (· ≤ ·),none,[]⟩ = ok ⟨[],none,items⟩ ∧
       Exact (xs.insertionSort (· ≤ ·)) items := by
   obtain ⟨items,r,e⟩ := group_loop (xs.insertionSort (· ≤ ·)) [] (by simpa) (List.pairwise_insertionSort _ _)
   exact ⟨items,r,e⟩
@@ -271,7 +271,7 @@ theorem mass (items : List (Item α)) : weight items = (expand items).length := 
 theorem summary (values sorted : List α) (fit : values.length ≤ limit)
     (perm : sorted.Perm values) (asc : sorted.Pairwise (· ≤ ·)) (k : Std.Usize) :
     ∃ (items ordered : List (Item α)),
-      ranking.frequencies groups ⟨sorted,none,[]⟩ = ok ⟨[],none,items⟩ ∧
+      ranking.count_runs groups ⟨sorted,none,[]⟩ = ok ⟨[],none,items⟩ ∧
       Exact sorted items ∧
       (∀ p ∈ items, values.count p.1 = p.2.val) ∧
       ordered.Perm items ∧ ordered.Pairwise ahead ∧
@@ -321,7 +321,7 @@ theorem bucket_top_k {d : Nat} {rows : List Entry} {bs : List Bucket}
     (sorted : List String) (perm : sorted.Perm (texts b)) (asc : sorted.Pairwise (· ≤ ·))
     (k : Std.Usize) :
     ∃ (items ordered : List (Item String)) (avg : Key),
-      ranking.frequencies groups ⟨sorted,none,[]⟩ = ok ⟨[],none,items⟩ ∧
+      ranking.count_runs groups ⟨sorted,none,[]⟩ = ok ⟨[],none,items⟩ ∧
       Exact sorted items ∧
       (∀ p ∈ items, (texts b).count p.1 = p.2.val) ∧
       ordered.Perm items ∧ ordered.Pairwise ahead ∧

@@ -86,7 +86,7 @@ pub use persistent_packed_map::{
 pub use persistent_red_black_tree::{PersistentRedBlackTree, RedBlackTreeIter};
 pub use persistent_zip_zip_tree::{PersistentZipZipTree, ZipZipTreeIter, ZipZipTreeStats};
 pub use predicate::{FullScan, OrderedRange, RecordPredicate, Search, SearchStrategy};
-pub use ranking::{frequencies, top_k};
+pub use ranking::{Grouped, frequencies, group_by, top_k};
 pub use records::{IdChange, IdRecord, IdRecords};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};
 pub use sorting::{sort, sort_by};

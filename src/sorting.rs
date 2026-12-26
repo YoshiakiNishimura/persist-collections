@@ -2,12 +2,12 @@
 use persist_collections_proof_kernel::sorting::{self, Sequence};
 use std::{cmp::Ordering, vec::IntoIter};
 
-struct Run<'a, T, F> {
-    values: Vec<T>,
-    compare: &'a F,
+pub(crate) struct Run<'a, T, F> {
+    pub(crate) values: Vec<T>,
+    pub(crate) compare: &'a F,
 }
 
-struct Merge<'a, T, F> {
+pub(crate) struct Merge<'a, T, F> {
     left: IntoIter<T>,
     right: IntoIter<T>,
     output: Run<'a, T, F>,

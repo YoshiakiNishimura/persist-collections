@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Equivalence classes | [Grouping.lean](lean/Grouping.lean) proves the stable partition and its count-only specialization. |
 | Stable sort | [Sorting.lean](lean/Sorting.lean) proves the extracted merge sort preserves multiplicities and tie order, and supplies sorted input for grouping. |
 | Frequencies and Top-K | [Ranking.lean](lean/Ranking.lean) proves exact run counts and bounded ranking for every emitted bucket. |
 | Histogram generation | [Histogram.lean](lean/Histogram.lean) connects both extracted bucket loops and clipping to candidate estimation, planning and recovery. |
@@ -722,3 +723,28 @@ implement their list semantics, and that comparison returns true for
 Less or Equal. Allocation failure and stack exhaustion are outside the model.
 [Tests](../tests/sorting.rs) compare short inputs against a stable reference
 and exercise non-Clone values and the Top-K connection.
+
+
+### Equivalence classes
+
+[Grouping.lean](lean/Grouping.lean) interprets the extracted
+`ranking.group_by` with the same stable sort and run counter used in Rust.
+For a classifier f into linearly ordered keys, x and y are equivalent
+exactly when f(x) = f(y). The original elements need no ordering.
+
+- `pairs` verifies sorting, splitting aligned key and payload projections,
+  and counting runs. `slice_spec` recovers the flat payload by concatenation.
+- `classes` proves each slice equals a stable filter of the original input.
+  Flattening yields a permutation, preserving the multiplicity of every
+  element. `equivalence_classes` also proves nonempty classes, strictly
+  increasing keys and membership in both directions for a given relation
+  represented by the classifier.
+- `frequencies` proves both payloads yield identical keys and counts.
+  `histogram` connects the unit-payload Rust path to the earlier bucket,
+  Top-K and discarded-average proof.
+
+The adapters model key evaluation by a fixed function, Rust Ord by the
+corresponding linear order, unzip by two list projections, and split_at
+by take/drop. Rust iterator and allocation internals remain outside the
+extraction. [Tests](../tests/group_by.rs) check stable class membership,
+repeated values, non-Clone types, skipped slices and projection counts.

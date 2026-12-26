@@ -2,7 +2,7 @@
 use persist_collections_proof_kernel::ranking;
 use std::{iter::Peekable, vec::IntoIter};
 
-struct Groups<T> {
+pub(crate) struct Groups<T> {
     input: Peekable<IntoIter<T>>,
     current: Option<T>,
     output: Vec<(T, u64)>,
@@ -16,7 +16,7 @@ impl<T: Ord> ranking::Runs for Groups<T> {
 
     fn consume_equal(&mut self) -> bool {
         self.input
-            .next_if(|x| Some(x) == self.current.as_ref())
+            .next_if(|x| self.current.as_ref().is_some_and(|key| key.cmp(x).is_eq()))
             .is_some()
     }
 
@@ -26,17 +26,83 @@ impl<T: Ord> ranking::Runs for Groups<T> {
     }
 }
 
-/// Count occurrences of each key, returning distinct keys in ascending order.
-/// Consumes the input and sorts it in O(n log n) time.
+impl<K: Ord, V, F: Fn(&(K, V), &(K, V)) -> std::cmp::Ordering> ranking::Keyed
+    for crate::sorting::Run<'_, (K, V), F>
+{
+    type Keys = Groups<K>;
+    type Values = Vec<V>;
+
+    fn separate(self) -> (Self::Keys, Self::Values) {
+        let (keys, values): (Vec<_>, Vec<_>) = self.values.into_iter().unzip();
+        (
+            Groups {
+                input: keys.into_iter().peekable(),
+                current: None,
+                output: Vec::new(),
+            },
+            values,
+        )
+    }
+}
+
+/// Nonempty equivalence classes in ascending key order, with one flat payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grouped<K, V> {
+    counts: Vec<(K, u64)>,
+    values: Vec<V>,
+}
+
+impl<K, V> Grouped<K, V> {
+    /// Borrow each class without allocating a separate vector for it.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&K, &[V])> {
+        let mut rest = self.values.as_slice();
+        self.counts.iter().map(move |(key, n)| {
+            let (class, tail) = rest.split_at(*n as usize);
+            rest = tail;
+            (key, class)
+        })
+    }
+
+    /// One key and multiplicity per class.
+    pub fn counts(&self) -> &[(K, u64)] {
+        &self.counts
+    }
+
+    /// Consume the partition, retaining all elements in group order.
+    pub fn into_values(self) -> Vec<V> {
+        self.values
+    }
+}
+
+fn partition<K: Ord, V>(pairs: Vec<(K, V)>) -> Grouped<K, V> {
+    let len = pairs.len();
+    let compare = |a: &(K, V), b: &(K, V)| a.0.cmp(&b.0);
+    let (groups, values) = ranking::group_by(
+        crate::sorting::Run {
+            values: pairs,
+            compare: &compare,
+        },
+        len,
+    );
+    Grouped {
+        counts: groups.output,
+        values,
+    }
+}
+
+/// Group by equality of the projected key. The projection is evaluated once
+/// per input. Equal keys preserve input order. No Clone bound is needed.
+pub fn group_by<V, K: Ord>(
+    values: impl IntoIterator<Item = V>,
+    key: impl Fn(&V) -> K,
+) -> Grouped<K, V> {
+    partition(values.into_iter().map(|v| (key(&v), v)).collect())
+}
+
+/// Group by identity, retaining only keys and multiplicities. The unit payload
+/// takes no storage, even for keys that cannot be cloned.
 pub fn frequencies<T: Ord>(values: impl IntoIterator<Item = T>) -> Vec<(T, u64)> {
-    let values = crate::sort(values);
-    let mut groups = Groups {
-        input: values.into_iter().peekable(),
-        current: None,
-        output: Vec::new(),
-    };
-    ranking::frequencies(&mut groups);
-    groups.output
+    partition(values.into_iter().map(|x| (x, ())).collect()).counts
 }
 
 struct Cursor<'a, T> {

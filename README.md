@@ -819,6 +819,23 @@ assert_eq!(ranked, [("c", 3), ("b", 2), ("a", 2)]);
 
 [The Lean proof](verification/lean/Sorting.lean) connects this merge sort to frequency grouping and Top-K. Sorting takes O(n log n) comparisons and O(n) auxiliary space. It moves elements without cloning them and allocates buffers during splitting and merging.
 
+### Grouping by equivalence
+
+`group_by(values, key)` places two elements in the same class exactly when their keys compare equal. Choose a consistent classifier whose keys implement `Ord`. It runs once per element. Classes are in ascending key order, with duplicates and input order preserved inside each class.
+
+```rust
+use persist_collections::{frequencies, group_by};
+
+let words = ["tea", "go", "cat", "go"];
+let classes = group_by(words, |s| s.len());
+assert_eq!(classes.counts(), frequencies(words.map(str::len)));
+let mut groups = classes.iter();
+assert_eq!(groups.next(), Some((&2, &["go", "go"][..])));
+assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
+```
+
+`iter()` borrows slices of a single flat buffer. `into_values()` consumes the partition in group order. `frequencies` uses the same operation with identity keys and a zero-sized payload. [Lean proves the partition and multiplicity laws](verification/lean/Grouping.lean).
+
 ### Grouping and Top-K
 
 `frequencies` counts equal keys. `top_k` ranks individual (key, score) pairs by descending score, then ascending key. Duplicate pairs are preserved. Both accept iterators over ordered keys. [Lean proves](verification/lean/Ranking.lean) that the bounded result equals the first K entries of a fully sorted permutation.

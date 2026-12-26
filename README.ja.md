@@ -643,6 +643,23 @@ assert_eq!(ranked, [("c", 3), ("b", 2), ("a", 2)]);
 
 [Leanの証明](verification/lean/Sorting.lean)では、このマージソートを頻度集計とTop-Kに接続しています。比較回数は O(n log n)、追加領域は O(n) です。要素を複製せずに移動し、分割と併合の際にバッファを確保します。
 
+### 同値類への分割
+
+`group_by(values, key)` はキーが等しい要素を同じグループにまとめます。分類には一貫したキー関数を指定し、キーには `Ord` を実装した型を使います。各要素のキーは1回だけ計算します。グループはキー昇順で、各グループ内では重複と入力順を保ちます。
+
+```rust
+use persist_collections::{frequencies, group_by};
+
+let words = ["tea", "go", "cat", "go"];
+let classes = group_by(words, |s| s.len());
+assert_eq!(classes.counts(), frequencies(words.map(str::len)));
+let mut groups = classes.iter();
+assert_eq!(groups.next(), Some((&2, &["go", "go"][..])));
+assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
+```
+
+`iter()` は1本の配列から各グループのスライスを返します。`into_values()` はグループ順に並んだ全要素を取り出します。`frequencies` は要素自身をキーにし、サイズ0の値を使う特殊形です。[Leanで分割と重複度の保存を証明しています](verification/lean/Grouping.lean)。
+
 ### 頻度集計と上位K件の選択
 
 `frequencies` は等しいキーをまとめて数えます。`top_k` は各組をスコア降順、同点ならキー昇順で選びます。同じ組が複数あれば重複を保ちます。どちらも順序を持つキーのイテレータで使えます。[Leanで全件整列の先頭K件と一致することを証明しています](verification/lean/Ranking.lean)。

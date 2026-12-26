@@ -15,7 +15,7 @@ fn count_run<S: Runs>(s: &mut S) {
     s.emit(count);
 }
 
-pub fn frequencies<S: Runs>(s: &mut S) {
+pub fn count_runs<S: Runs>(s: &mut S) {
     while s.start() {
         count_run(s);
     }
@@ -41,4 +41,19 @@ pub fn offer<R: Ranking>(r: &mut R, score: u64, len: usize, k: usize) {
     if len == k {
         r.remove_last();
     }
+}
+
+/// Project a sorted sequence of key-value pairs into aligned keys and values.
+pub trait Keyed: crate::sorting::Sequence {
+    type Keys: Runs;
+    type Values;
+    fn separate(self) -> (Self::Keys, Self::Values);
+}
+
+/// The counted runs delimit contiguous slices of the stable payload.
+pub fn group_by<S: Keyed>(input: S, len: usize) -> (S::Keys, S::Values) {
+    let sorted = crate::sorting::sort(input, len);
+    let (mut keys, values) = sorted.separate();
+    count_runs(&mut keys);
+    (keys, values)
 }

@@ -153,7 +153,7 @@ def asc : α → α → Bool := byRel (· ≤ ·)
 
 theorem sort_counts (xs : List α) (n : Std.Usize) (size : n.val = xs.length) :
     ∃ ys items, sorting.sort (seq asc) xs n = ok ys ∧
-      ranking.frequencies groups ⟨ys,none,[]⟩ = ok ⟨[],none,items⟩ ∧
+      ranking.count_runs groups ⟨ys,none,[]⟩ = ok ⟨[],none,items⟩ ∧
       Exact ys items ∧ ∀ p ∈ items, xs.count p.1 = p.2.val := by
   obtain ⟨ys,h,perm,ord⟩ := ordered (· ≤ ·) xs n size
   have fit : xs.length ≤ limit := by
@@ -172,7 +172,7 @@ theorem sort_bucket {d : Nat} {rows : List Entry} {bs : List Bucket}
     (n k : Std.Usize) (size : n.val = (texts b).length) :
     ∃ (ys : List String) (items ranked : List (Item String)) (avg : Key) (m : Std.Usize),
       sorting.sort (seq asc) (texts b) n = ok ys ∧
-      ranking.frequencies groups ⟨ys,none,[]⟩ = ok ⟨[],none,items⟩ ∧
+      ranking.count_runs groups ⟨ys,none,[]⟩ = ok ⟨[],none,items⟩ ∧
       Exact ys items ∧ (∀ p ∈ items, (texts b).count p.1 = p.2.val) ∧
       m.val = items.length ∧
       sorting.sort (seq (byRel ahead)) items m = ok ranked ∧

@@ -2013,11 +2013,11 @@ def ranking.count_run
   let (s1, count) ← ranking.count_run_loop RunsInst s 1#u64
   RunsInst.emit s1 count
 
-/-- [persist_collections_proof_kernel::ranking::frequencies]: loop body 0:
+/-- [persist_collections_proof_kernel::ranking::count_runs]: loop body 0:
     Source: 'src/ranking.rs', lines 19:4-21:5
     Visibility: public -/
 @[rust_loop_body]
-def ranking.frequencies_loop.body
+def ranking.count_runs_loop.body
   {S : Type _} (RunsInst : ranking.Runs S) (s : S) :
   Result (ControlFlow S S)
   := do
@@ -2027,23 +2027,23 @@ def ranking.frequencies_loop.body
        ok (cont s2)
   else ok (done s1)
 
-/-- [persist_collections_proof_kernel::ranking::frequencies]: loop 0:
+/-- [persist_collections_proof_kernel::ranking::count_runs]: loop 0:
     Source: 'src/ranking.rs', lines 19:4-21:5
     Visibility: public -/
 @[rust_loop]
-def ranking.frequencies_loop
+def ranking.count_runs_loop
   {S : Type _} (RunsInst : ranking.Runs S) (s : S) : Result S := do
   loop
-    (fun s1 => ranking.frequencies_loop.body RunsInst s1)
+    (fun s1 => ranking.count_runs_loop.body RunsInst s1)
     s
 
-/-- [persist_collections_proof_kernel::ranking::frequencies]:
+/-- [persist_collections_proof_kernel::ranking::count_runs]:
     Source: 'src/ranking.rs', lines 18:0-22:1
     Visibility: public -/
 @[reducible]
-def ranking.frequencies
+def ranking.count_runs
   {S : Type _} (RunsInst : ranking.Runs S) (s : S) : Result S := do
-  ranking.frequencies_loop RunsInst s
+  ranking.count_runs_loop RunsInst s
 
 /-- [persist_collections_proof_kernel::ranking::offer]: loop body 0:
     Source: 'src/ranking.rs', lines 34:4-39:5
@@ -2155,5 +2155,19 @@ def sorting.sort
     let t1 ← sorting.sort SequenceInst right right_len
     sorting.merge SequenceInst t t1
 partial_fixpoint
+
+/-- [persist_collections_proof_kernel::ranking::group_by]:
+    Source: 'src/ranking.rs', lines 54:0-59:1
+    Visibility: public -/
+def ranking.group_by
+  {S : Type _} {Clause0_Keys : Type _} {Clause0_Values : Type _}
+  {Clause0_Clause0_Cursor : Type _} (KeyedInst : ranking.Keyed S Clause0_Keys
+  Clause0_Values Clause0_Clause0_Cursor) (input : S) (len : Std.Usize) :
+  Result (Clause0_Keys × Clause0_Values)
+  := do
+  let sorted ← sorting.sort KeyedInst.sortingSequenceInst input len
+  let (keys, values) ← KeyedInst.separate sorted
+  let keys1 ← ranking.count_runs KeyedInst.RunsInst keys
+  ok (keys1, values)
 
 end PersistCollectionsProofKernel
