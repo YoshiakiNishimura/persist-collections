@@ -566,4 +566,149 @@ theorem group_facts [LinearOrder K] [LinearOrder (K × List A)]
     exact strict.map decorate (fun a b h => lex _ _ (lt_of_le_of_ne h.1 h.2))
   · simp
 
+namespace Propagation
+open Constraint
+
+/-- A provenance witness transports any pointwise or pairwise law. It
+    deliberately does not transport occurrence uniqueness. -/
+def Origin (out : List B) (xs : List A) (back : B → A) :=
+  ∀ y ∈ out, back y ∈ xs
+
+variable {xs : List A} {ys : List B} {back : B → A}
+
+theorem inherited (o : Origin ys xs back) (p : A → A → Prop)
+    (ok : ∀ x ∈ xs, ∀ y ∈ xs, p x y) :
+    ∀ x ∈ ys, ∀ y ∈ ys, p (back x) (back y) :=
+  fun x hx y hy => ok _ (o x hx) _ (o y hy)
+
+theorem inclusion (o : Origin ys xs back) (k : A → K) :
+    Included ys xs (k ∘ back) k :=
+  fun y hy => List.mem_map.mpr ⟨_,o y hy,rfl⟩
+
+theorem restriction (p : A → Bool) (k : A → K) (nd : (xs.map k).Nodup) :
+    Origin (xs.filter p) xs id ∧ ((xs.filter p).map k).Nodup :=
+  ⟨fun _ h => (List.mem_filter.mp h).1,nd.sublist (List.filter_sublist.map k)⟩
+
+theorem narrowed [LinearOrder K] (k : A → K) (l h : K) :
+    Bounded (xs.filter (within k l h)) k l h :=
+  fun _ hx => of_decide_eq_true (List.mem_filter.mp hx).2
+
+/-- Projection keeps a logical witness even when a column is hidden. -/
+theorem computed (f : A → B) (k : A → K) (nd : (xs.map k).Nodup) :
+    let rows := xs.map (fun x => (x,f x))
+    Origin rows xs Prod.fst ∧ (rows.map (k ∘ Prod.fst)).Nodup ∧
+    rows.map Prod.snd = xs.map f := by
+  refine ⟨?_,?_,?_⟩
+  · intro y hy
+    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp hy
+    exact hx
+  · simpa [List.map_map,Function.comp_def] using nd
+  · simp [List.map_map,Function.comp_def]
+
+theorem computedFD {s : Finset Nat} {f : Row A → B} (h : Supported s f)
+    (rows : List (Row A)) :
+    ∀ a ∈ rows.map (fun x => (x,f x)), ∀ b ∈ rows.map (fun x => (x,f x)),
+    (∀ i ∈ s, a.1 i = b.1 i) → a.2 = b.2 := by
+  intro a ha b hb
+  obtain ⟨x,_,rfl⟩ := List.mem_map.mp ha
+  obtain ⟨y,_,rfl⟩ := List.mem_map.mp hb
+  exact h x y
+
+theorem pairOrigins (r : A → B → Bool) :
+    Origin (Joining.pairs xs ys r) xs Prod.fst ∧
+    Origin (Joining.pairs xs ys r) ys Prod.snd ∧
+    ∀ z ∈ Joining.pairs xs ys r, r z.1 z.2 = true := by
+  simp [Origin,Joining.pairs,Joining.cross]
+  grind
+
+theorem pairKey (r : A → B → Bool) (k : A → K) (m : B → S)
+    (l : (xs.map k).Nodup) (h : (ys.map m).Nodup) :
+    ((Joining.pairs xs ys r).map (fun z => (k z.1,m z.2))).Nodup := by
+  have e : (Joining.cross xs ys).map (fun z => (k z.1,m z.2)) =
+      List.product (xs.map k) (ys.map m) := by
+    simp [Joining.cross,List.product,List.map_flatMap,List.map_map,Function.comp_def]
+    clear l
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => simp [ih]
+  have nd : ((Joining.cross xs ys).map (fun z => (k z.1,m z.2))).Nodup :=
+    e.symm ▸ l.product h
+  exact nd.sublist (List.filter_sublist.map _)
+
+theorem joinBound [LinearOrder K] (l : A → K) (r : B → K) {lo hi : K}
+    (ok : Bounded xs l lo hi) :
+    Bounded (Joining.pairs xs ys (fun x y => decide (l x = r y)))
+      (r ∘ Prod.snd) lo hi := by
+  intro z hz
+  have o := pairOrigins (xs := xs) (ys := ys) (fun x y => decide (l x = r y))
+  have e : l z.1 = r z.2 := of_decide_eq_true (o.2.2 z hz)
+  simpa [e] using ok _ (o.1 z hz)
+
+def aggregate [LinearOrder K] (xs : List A) (k : A → K) (init : B) (step : B → A → B) :=
+  (Typed.groups k xs).map (fun g => (g.1,g.2.foldl step init))
+
+theorem grouped [LinearOrder K] (k : A → K) (init : B) (step : B → A → B) :
+    ((aggregate xs k init step).map Prod.fst).Nodup ∧
+    Included (aggregate xs k init step) xs Prod.fst k := by
+  constructor
+  · simpa [aggregate,Typed.groups,List.map_map,Function.comp_def] using
+      (List.mergeSort_perm (xs.map k).dedup (fun a b => decide (a ≤ b))).nodup_iff.mpr
+        (List.nodup_dedup _)
+  · intro y hy
+    simp [aggregate,Typed.groups] at hy
+    grind
+
+theorem folded (init : B) (step : B → A → B) (k : B → K) :
+    ([xs.foldl step init].map k).Nodup := by simp
+
+theorem groupRewrite [LinearOrder K] (k : A → K) (init : B) (step : B → A → B)
+    (nd : (xs.map k).Nodup) :
+    Alternative (aggregate xs k init step)
+      ((Functional.singletonGroups xs k).map (fun g => (g.1,g.2.foldl step init))) :=
+  Alternative.context (fun gs : List (K × List A) =>
+    gs.map (fun g : K × List A => (g.1,g.2.foldl step init))) (Alternative.singletonKeys xs k nd)
+
+theorem originsCompose {zs : List C} {prev : C → B}
+    (outer : Origin zs ys prev) (inner : Origin ys xs back) :
+    Origin zs xs (back ∘ prev) :=
+  fun z hz => inner _ (outer z hz)
+
+/-- Coverage can pass through arbitrarily many left-side witnesses;
+    the target projection is still the original covered relation. -/
+theorem prune [DecidableEq K] {zs : List C} (o : Origin ys xs back)
+    (l : A → K) (r : C → K) (nd : (zs.map r).Nodup)
+    (inc : Included xs zs l r) (f : B × C → S) (g : B → S)
+    (locality : ∀ x y, f (x,y) = g x) :
+    Alternative ((Joining.pairs ys zs (fun a b => decide (l (back a) = r b))).map f)
+      (ys.map g) :=
+  Alternative.skipLookup ys zs (l ∘ back) r nd
+    (Constraint.trans (inclusion o l) inc) f g locality
+
+theorem skipUnique [LinearOrder A] (nd : xs.Nodup) :
+    Alternative (stableDistinct xs) xs := by
+  have fact : Sound ⟨true,false,false⟩ xs := by constructor <;> simp [nd]
+  exact Alternative.distinct fact rfl
+
+/-- Rewrite a child, remove grouping buckets on unique keys, fold each
+    singleton, then drop the parent's redundant distinct. -/
+theorem recursiveGroup [LinearOrder K] [LinearOrder (K × B)]
+    {input : List A} (child : Alternative input xs)
+    (k : A → K) (init : B) (step : B → A → B) (nd : (xs.map k).Nodup) :
+    Alternative (stableDistinct (aggregate input k init step))
+      ((Functional.singletonGroups xs k).map (fun g => (g.1,g.2.foldl step init))) := by
+  have keys := (grouped (xs := xs) k init step).1
+  have uniq : (aggregate xs k init step).Nodup := keys.of_map _
+  exact Alternative.trans
+    (Alternative.context (fun rows => stableDistinct (aggregate rows k init step)) child)
+    (Alternative.trans (skipUnique uniq) (groupRewrite k init step nd))
+
+theorem recursiveFold [LinearOrder B] {input : List A}
+    (child : Alternative input xs) (init : B) (step : B → A → B) :
+    Alternative (stableDistinct [input.foldl step init]) [xs.foldl step init] :=
+  Alternative.trans
+    (Alternative.context (fun rows : List A => stableDistinct [rows.foldl step init]) child)
+    (skipUnique (by simp))
+
+end Propagation
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph

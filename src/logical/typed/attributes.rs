@@ -3,7 +3,9 @@
 use super::{Action, Builder, Execution, Expression, Kind, Plan};
 use std::{collections::BTreeSet, rc::Rc};
 
+mod flow;
 mod functional;
+pub use flow::{Flow, Inferred};
 pub use functional::{Catalog, CheckedRows, Columns, Constraint, FunctionalDependency};
 pub type Support = BTreeSet<usize>;
 type Eval<'a, T, U> = dyn Fn(&dyn Fn(usize) -> T) -> U + 'a;
@@ -11,12 +13,14 @@ type Eval<'a, T, U> = dyn Fn(&dyn Fn(usize) -> T) -> U + 'a;
 /// Only structural constructors can supply support. Callbacks see values,
 /// never the row accessor. All callbacks must be pure and total.
 pub struct Scalar<'a, T, U = T> {
+    direct: Option<usize>,
     support: Support,
     eval: Rc<Eval<'a, T, U>>,
 }
 impl<T, U> Clone for Scalar<'_, T, U> {
     fn clone(&self) -> Self {
         Self {
+            direct: self.direct,
             support: self.support.clone(),
             eval: self.eval.clone(),
         }
@@ -24,12 +28,14 @@ impl<T, U> Clone for Scalar<'_, T, U> {
 }
 pub fn column<'a, T: 'a>(i: usize) -> Scalar<'a, T> {
     Scalar {
+        direct: Some(i),
         support: [i].into(),
         eval: Rc::new(move |get| get(i)),
     }
 }
 pub fn constant<'a, T: 'a, U: Clone + 'a>(u: U) -> Scalar<'a, T, U> {
     Scalar {
+        direct: None,
         support: Support::new(),
         eval: Rc::new(move |_| u.clone()),
     }
@@ -40,12 +46,14 @@ impl<'a, T: 'a, U: 'a> Scalar<'a, T, U> {
     }
     pub fn map<V: 'a>(self, f: impl Fn(U) -> V + 'a) -> Scalar<'a, T, V> {
         Scalar {
+            direct: None,
             support: self.support,
             eval: Rc::new(move |get| f((self.eval)(get))),
         }
     }
     pub fn zip<V: 'a>(self, r: Scalar<'a, T, V>) -> Scalar<'a, T, (U, V)> {
         Scalar {
+            direct: None,
             support: self.support.union(&r.support).copied().collect(),
             eval: Rc::new(move |get| ((self.eval)(get), (r.eval)(get))),
         }
@@ -67,6 +75,7 @@ impl<'a, T: 'a, U: 'a> Scalar<'a, T, U> {
         let fields = fields.to_vec();
         let eval = self.eval.clone();
         Ok(Self {
+            direct: self.direct.and_then(|i| fields[i].direct),
             support,
             eval: Rc::new(move |get| eval(&|i| (fields[i].eval)(get))),
         })
@@ -74,6 +83,7 @@ impl<'a, T: 'a, U: 'a> Scalar<'a, T, U> {
     fn shift(&self, n: usize) -> Self {
         let eval = self.eval.clone();
         Self {
+            direct: self.direct.map(|i| i - n),
             support: self.support.iter().map(|i| i - n).collect(),
             eval: Rc::new(move |get| eval(&|i| get(i - n))),
         }
@@ -90,6 +100,7 @@ impl<'a, T: 'a, U: 'a> Scalar<'a, T, U> {
 pub enum SchemaError {
     Width,
     InvalidDependency,
+    DifferentCatalog,
     InvalidInclusion,
     InvalidRange,
     Table(usize),

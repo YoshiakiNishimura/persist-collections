@@ -1088,6 +1088,33 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 中間集合への制約伝播
+
+`Catalog::query` から演算を連結し、最後に `plan()` を呼びます。各段階で
+`inferred()` から値域、従属性（`determines`）、一意性、空と判明しているかを確認できます。
+射影で列が移動しても属性を追跡し、自己結合では左右を区別します。通常の条件は元の制約を
+維持し、明示的な範囲条件では値域を狭めます。計算列は入力から出力への従属性を持ちます。
+内部等値結合の除去は左側だけを使う直後のmap、包含関係、同じカタログの一意な右側の
+元集合が条件です。group_byはキー順に各非空グループのキーと集計値を返し、全体のfoldは
+空入力でも初期値を1行返します。下の例では複合キーの片側が定数になり、残る列が一意になります。
+
+推論は安全に分かる範囲に限定します。純粋な全域関数と安定した正しいOrd実装が前提です。
+中間行はメモリに保持します。件数の見積もりは制約の根拠に使いません。
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::attributes::{Catalog, Columns, Constraint::Unique, column}};
+let rows = [vec![1, 7, 10], vec![1, 8, 20], vec![2, 7, 30]];
+let c = Catalog::new(vec![(3, &rows)], [Unique(Columns(0, vec![0,1]))]).unwrap();
+let selected = c.query(0).unwrap().restrict_range(1, 7, 7).unwrap()
+    .map(vec![column(0), column(2)]).unwrap();
+assert!(selected.inferred().is_unique(&[0]).unwrap());
+let q = selected.group_by(&[0], 0, |sum, r| sum + r[1]).unwrap()
+    .distinct().fold(0, |sum, r| sum + r[1]).distinct().plan();
+let g = Auto.saturate_typed(&q, 3, Limits::default()).unwrap();
+g.visit(|p| assert_eq!(p.execute(), vec![vec![40]]));
+```
+
 #### 制約の推論
 
 `Catalog` は借用した各集合に0から番号を付け、宣言された制約を実データで検証します。

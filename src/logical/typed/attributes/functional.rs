@@ -13,10 +13,10 @@ pub struct FunctionalDependency {
 }
 
 pub struct CheckedRows<'a, T> {
-    rows: &'a [Vec<T>],
-    width: usize,
-    dependencies: Vec<FunctionalDependency>,
-    keys: Vec<Support>,
+    pub(super) rows: &'a [Vec<T>],
+    pub(super) width: usize,
+    pub(super) dependencies: Vec<FunctionalDependency>,
+    pub(super) keys: Vec<Support>,
 }
 fn key<T: Clone>(row: &[T], cols: &[usize]) -> Vec<T> {
     cols.iter().map(|&i| row[i].clone()).collect()

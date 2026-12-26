@@ -47,6 +47,7 @@ pub(super) enum Kind {
     AttributeFilter(usize),
     AttributeJoin,
     AttributeMap,
+    ProjectLookup,
     Lookup(bool),
     Range(bool, bool),
     KeyGroups(bool),
@@ -162,12 +163,16 @@ impl Builder {
                     );
                     (n.saturating_mul(log + 1), n.saturating_mul(3))
                 }
+                ProjectLookup => {
+                    alt(SkipJoin, vec![below()[0]], n, n);
+                    (n.saturating_mul(2), n)
+                }
                 Range(all, none) => {
                     if all {
                         alt(SkipRange, input.clone(), 0, n);
                     }
                     if none {
-                        alt(EmptyRange, input.clone(), 0, 0);
+                        alt(EmptyRange, vec![], 0, 0);
                     }
                     (n, n)
                 }

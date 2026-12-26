@@ -479,3 +479,123 @@ fn independent_columns_do_not_prove_tuple_coverage() {
     .unwrap();
     assert_eq!(check(&empty.restrict_range(0, 0, 1, 4).unwrap()), 3);
 }
+
+#[test]
+fn recursive_constraints() {
+    use persist_collections::logical::typed::attributes::{
+        Catalog, Columns, Constraint::*, column,
+    };
+    let x = [vec![2, 7, 12], vec![1, 7, 11], vec![1, 8, 11]];
+    let y = [vec![11, 4], vec![12, 5]];
+    let c = Catalog::new(
+        vec![(3, &x), (2, &y)],
+        [
+            Unique(Columns(0, vec![0, 1])),
+            Unique(Columns(1, vec![0])),
+            Included(Columns(0, vec![2]), Columns(1, vec![0])),
+            Range {
+                table: 1,
+                column: 1,
+                low: 4,
+                high: 5,
+            },
+        ],
+    )
+    .unwrap();
+    let base = || {
+        c.query(0)
+            .unwrap()
+            .restrict_range(1, 7, 7)
+            .unwrap()
+            .restrict(column(0).map(|v| v > 0))
+            .unwrap()
+            .map(vec![column(2), column(0), column(0).map(|x| x % 2)])
+            .unwrap()
+    };
+    assert!(base().inferred().is_unique(&[1]).unwrap());
+    assert!(!base().inferred().is_unique(&[2]).unwrap());
+    assert!(base().inferred().determines(&[1], &[2]).unwrap());
+    let join = || base().join(c.query(1).unwrap(), &[0], &[0]).unwrap();
+    assert!(join().inferred().is_unique(&[1]).unwrap());
+    let q = join()
+        .restrict_range(4, 3, 5)
+        .unwrap()
+        .group_by(&[1], 0, |a, r| a + r[4])
+        .unwrap()
+        .distinct()
+        .fold(0, |a, r| a + r[1])
+        .distinct()
+        .plan();
+    assert_eq!(q.execute(), vec![vec![9]]);
+    assert_eq!(check(&q), 16);
+    let q = join().map(vec![column(1)]).unwrap().distinct().plan();
+    assert_eq!(check(&q), 4);
+    let filtered = base()
+        .join(
+            c.query(1).unwrap().restrict_range(1, 4, 4).unwrap(),
+            &[0],
+            &[0],
+        )
+        .unwrap()
+        .map(vec![column(1)])
+        .unwrap()
+        .plan();
+    assert_eq!(check(&filtered), 1);
+    assert_eq!(filtered.execute(), vec![vec![1]]);
+    let q = join()
+        .distinct()
+        .restrict_range(4, 8, 9)
+        .unwrap()
+        .group_by(&[1], 0, |a, _| a + 1)
+        .unwrap()
+        .fold(42, |a, _| a + 1)
+        .distinct()
+        .plan();
+    assert_eq!(q.execute(), vec![vec![42]]);
+    check(&q);
+    let q = c
+        .query(1)
+        .unwrap()
+        .join(c.query(0).unwrap(), &[0], &[2])
+        .unwrap()
+        .map(vec![column(0)])
+        .unwrap()
+        .distinct()
+        .plan();
+    assert_eq!(check(&q), 1);
+    assert_eq!(q.execute(), vec![vec![11], vec![12]]);
+}
+
+#[test]
+fn self_join_occurrences_and_empty_fold() {
+    use persist_collections::logical::typed::attributes::{
+        Catalog, Columns, Constraint::*, SchemaError, column,
+    };
+    let rows = [vec![1, 9], vec![2, 9]];
+    let catalog = || Catalog::new(vec![(2, &rows)], [Unique(Columns(0, vec![0]))]).unwrap();
+    let c = catalog();
+    let other = catalog();
+    let scan = || c.query(0).unwrap();
+    assert!(matches!(
+        scan().join(other.query(0).unwrap(), &[0], &[0]),
+        Err(SchemaError::DifferentCatalog)
+    ));
+    let pairs = scan().join(scan(), &[1], &[1]).unwrap();
+    assert!(pairs.inferred().is_unique(&[0, 2]).unwrap());
+    assert!(!pairs.inferred().is_unique(&[0]).unwrap());
+    let q = pairs
+        .map(vec![column(0), column(2)])
+        .unwrap()
+        .distinct()
+        .plan();
+    assert_eq!(q.execute().len(), 4);
+    assert_eq!(check(&q), 2);
+    let empty = scan().restrict_range(0, 3, 1).unwrap();
+    assert!(empty.inferred().known_empty());
+    let folded = empty.fold(8, |a, _| a + 1);
+    assert!(!folded.inferred().known_empty());
+    assert!(folded.inferred().is_unique(&[]).unwrap());
+    let q = folded.distinct().plan();
+    assert_eq!(q.execute(), vec![vec![8]]);
+    assert_eq!(check(&q), 4);
+}

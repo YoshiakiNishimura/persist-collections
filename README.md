@@ -1288,6 +1288,37 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Constraints on intermediate rows
+
+Start with `Catalog::query` and call `plan()` after the final stage.
+`inferred()` exposes bounds, dependencies via `determines`, uniqueness and
+known emptiness. Logical attribute IDs survive projection and are separated
+on each side of an inner equijoin, even for self joins. Arbitrary predicates
+preserve existing constraints. Explicit ranges can narrow them. A computed
+column depends on its inputs without an assumed inverse. Join removal
+requires a left-only map, inclusion and a unique right base scan in the same
+catalog. Grouping emits ordered keys plus one folded value per nonempty
+group. Global fold emits one value even on empty input. In the example,
+fixing the second part of a composite key makes the first part unique.
+
+Inference is conservative. Pure total callbacks and stable lawful Ord
+values are required. This path buffers intermediate rows. The row hint
+is a cost estimate, not evidence of cardinality.
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::attributes::{Catalog, Columns, Constraint::Unique, column}};
+let rows = [vec![1, 7, 10], vec![1, 8, 20], vec![2, 7, 30]];
+let c = Catalog::new(vec![(3, &rows)], [Unique(Columns(0, vec![0,1]))]).unwrap();
+let selected = c.query(0).unwrap().restrict_range(1, 7, 7).unwrap()
+    .map(vec![column(0), column(2)]).unwrap();
+assert!(selected.inferred().is_unique(&[0]).unwrap());
+let q = selected.group_by(&[0], 0, |sum, r| sum + r[1]).unwrap()
+    .distinct().fold(0, |sum, r| sum + r[1]).distinct().plan();
+let g = Auto.saturate_typed(&q, 3, Limits::default()).unwrap();
+g.visit(|p| assert_eq!(p.execute(), vec![vec![40]]));
+```
+
 #### Constraint inference
 
 `Catalog` validates facts against borrowed snapshots indexed from zero.

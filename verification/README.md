@@ -1076,3 +1076,13 @@ and invertedRange constructors extend Alternative and its soundness proof.
 These are semantic inference rules under validated facts. Catalog validation,
 worklist traversal, fixed-point termination and Rust execution are not
 mechanically extracted.
+
+TypedGraph.Propagation uses original-row witnesses to transport pairwise
+facts (including FDs), inclusion and bounds separately from occurrence keys.
+It proves restriction and computed projection rules, composite keys on
+filtered products, join bound transfer, ordered grouped keys, and singleton
+fold outputs. prune composes inclusion with left witnesses. recursiveGroup
+and recursiveFold lift child alternatives through aggregation and distinct.
+These proofs are semantic and assume lawful keys, total functions and correct
+witnesses. They do not extract the Rust attribute-ID allocator, metadata
+storage, traversal or candidate scripts.
