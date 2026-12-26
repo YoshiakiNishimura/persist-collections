@@ -15,27 +15,7 @@ pub struct Shape {
     pub allows_duplicate_values: bool,
 }
 
-/// How an element can be addressed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum Addressing {
-    /// An element's position in the sequence. Edits may shift positions.
-    Position,
-    /// An explicit unique ID that is stable when other records are removed.
-    UniqueId { allocation: IdAllocation },
-    /// An explicitly supplied unique key in a finite partial function.
-    UniqueKey,
-}
-
-/// How explicit IDs are assigned.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum IdAllocation {
-    /// A successful insertion advances the counter; deletion keeps it.
-    /// Restoring an older snapshot also restores its counter.
-    Monotonic,
-    Unspecified,
-}
+pub use persist_collections_proof_kernel::planner::{Addressing, IdAllocation};
 
 /// Which lengths are allowed for this collection type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,15 +25,7 @@ pub enum Length {
     Variable,
 }
 
-/// The guaranteed order when enumerating the whole collection.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum IterationOrder {
-    Position,
-    AscendingId,
-    AscendingKey,
-    Unspecified,
-}
+pub use persist_collections_proof_kernel::planner::IterationOrder;
 
 mod sealed {
     pub trait Sealed {}

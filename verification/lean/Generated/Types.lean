@@ -186,4 +186,86 @@ structure RangeRead (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
   emit : Self → Self_Rows → Std.Usize → Result ((core.result.Result Unit
     Self_Error) × Self)
 
+/-- [persist_collections_proof_kernel::planner::Persistence]
+    Source: 'src/planner.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.Persistence where
+| Snapshot : planner.Persistence
+| Wal : planner.Persistence
+| CowBTree : planner.Persistence
+
+/-- [persist_collections_proof_kernel::planner::SearchMode]
+    Source: 'src/planner.rs', lines 11:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.SearchMode where
+| Auto : planner.SearchMode
+| FullScan : planner.SearchMode
+| OrderedRange : planner.SearchMode
+| HashLookup : planner.SearchMode
+
+/-- [persist_collections_proof_kernel::planner::StatisticsMode]
+    Source: 'src/planner.rs', lines 19:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.StatisticsMode where
+| None : planner.StatisticsMode
+| Histogram : planner.StatisticsMode
+| Exact : planner.StatisticsMode
+
+/-- [persist_collections_proof_kernel::planner::IndexRecovery]
+    Source: 'src/planner.rs', lines 27:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.IndexRecovery where
+| Saved : planner.IndexRecovery
+| Rebuild : planner.IndexRecovery
+| WalDelta : planner.IndexRecovery
+
+/-- [persist_collections_proof_kernel::planner::AccessPath]
+    Source: 'src/planner.rs', lines 38:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.AccessPath where
+| FullScan : planner.AccessPath
+| OrderedRange : planner.AccessPath
+| HashLookup : planner.AccessPath
+
+/-- [persist_collections_proof_kernel::planner::HashUnavailable]
+    Source: 'src/planner.rs', lines 45:0-49:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.HashUnavailable where
+| NoEquality : planner.HashUnavailable
+| PendingMaintenance : planner.HashUnavailable
+| NoIndex : planner.HashUnavailable
+
+/-- [persist_collections_proof_kernel::planner::IdAllocation]
+    Source: 'src/planner.rs', lines 66:0-71:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.IdAllocation where
+| Monotonic : planner.IdAllocation
+| Unspecified : planner.IdAllocation
+
+/-- [persist_collections_proof_kernel::planner::Addressing]
+    Source: 'src/planner.rs', lines 54:0-61:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.Addressing where
+| Position : planner.Addressing
+| UniqueId : planner.IdAllocation → planner.Addressing
+| UniqueKey : planner.Addressing
+
+/-- [persist_collections_proof_kernel::planner::IterationOrder]
+    Source: 'src/planner.rs', lines 76:0-81:1
+    Visibility: public -/
+@[discriminant isize]
+inductive planner.IterationOrder where
+| Position : planner.IterationOrder
+| AscendingId : planner.IterationOrder
+| AscendingKey : planner.IterationOrder
+| Unspecified : planner.IterationOrder
+
 end PersistCollectionsProofKernel

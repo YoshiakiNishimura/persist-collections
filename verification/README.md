@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Strategy selection | [Planner.lean](lean/Planner.lean) connects extracted policy decisions to the integrated query and recovery model. |
 | Cross-backend recovery | [Persistence.lean](lean/Persistence.lean) connects successful native reads from whole snapshots, WAL and COW to a common logical version. See [cross-backend recovery](#cross-backend-recovery). |
 | Policy composition | [Composition.lean](lean/Composition.lean) derives eligible paths and clean publication, connects a fold of maintained writes to recovery, and proves equality across policies and disk images. See [the mathematical contract](#policy-composition). |
 | Index recovery | [IndexRecovery.lean](lean/IndexRecovery.lean) proves equality to primary replay, torn-tail and checkpoint transitions, and restriction after restart. Assumes atomic primary checkpoint publication, correctly classified WAL frames and exact image validation. It does not verify filesystem durability, Rust deserialization or CRC code. |
@@ -596,5 +597,26 @@ failure or prove filesystem behavior.
 conjuncts. Saved images use the same relation validation after snapshot,
 WAL or COW recovery. The [Rust matrix](../tests/record_store.rs) checks
 the common API before and after reopen. These tests exercise the implementation
-against the model's contracts. The Rust dispatcher itself has not been
-extracted into Lean.
+against the model's contracts.
+
+The [production decision functions](../proof-kernel/src/planner.rs) used by
+validation and planning are extracted via Charon and Aeneas.
+[Planner.lean](lean/Planner.lean) proves the recovery compatibility gate,
+ordered metadata check, statistics fallback, candidate count normalization,
+hash eligibility and diagnostics. `auto_spec` covers all optional u64 costs,
+including ties and missing paths. Forced hash falls back to a scan when
+unavailable. Forced range assumes the ordered source provided by RecordStore.
+
+`extracted_plan` equates the selected path with `Composition.plan`.
+`Inputs` requires the scan count to equal the row count and the optional
+range and hash costs to match the model. A clean equality lookup in RecordStore
+must supply a hash cost even for an empty posting list. Model costs here
+represent final Rust estimates, including saturation, lifted to natural numbers.
+`dispatch_eq` interprets the selected path with the Lean executor.
+For a successful native read and reachable index state, `after_restart`
+shows that validation succeeds and execution agrees with the recovered result
+if and only if the backend supports the requested recovery policy.
+
+The proof assumes corresponding predicate, metadata and cache observations.
+It does not verify the Rust provider implementations, cost arithmetic,
+iterator execution or filesystem I/O.

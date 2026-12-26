@@ -1,9 +1,9 @@
 //! Read-only planning for ordered, unique u64 addresses.
 use crate::{
-    Addressing, CostFormula, CostVariable, Estimate, FullScan, IdRecords, IterationOrder,
-    OrderedAddresses, OrderedRange, PersistentBPlusTree, RecordPredicate, SearchStrategy,
-    Statistics, WorkloadScale,
+    CostFormula, CostVariable, Estimate, FullScan, IdRecords, OrderedAddresses, OrderedRange,
+    PersistentBPlusTree, RecordPredicate, SearchStrategy, Statistics, WorkloadScale,
 };
+use persist_collections_proof_kernel::planner::{self, SearchMode};
 use std::sync::LazyLock;
 
 /// A range-capable collection with constant-time cardinality.
@@ -42,20 +42,7 @@ impl QueryStats for IdRecords {
     const BUFFERS_RANGE: bool = false;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum AccessPath {
-    FullScan,
-    OrderedRange,
-    HashLookup,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HashUnavailable {
-    NoEquality,
-    PendingMaintenance,
-    NoIndex,
-}
+pub use persist_collections_proof_kernel::planner::{AccessPath, HashUnavailable};
 
 /// Estimated work units for this version and predicate, not elapsed time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +115,7 @@ fn plan<C: QueryStats, T: AsRef<str>>(
     predicate: &RecordPredicate<T>,
     estimate: Option<Estimate>,
 ) -> QueryPlan {
-    plan_for(collection, predicate, estimate, false)
+    plan_for(collection, predicate, estimate, false, SearchMode::Auto)
 }
 
 pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
@@ -136,6 +123,7 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
     predicate: &RecordPredicate<T>,
     estimate: Option<Estimate>,
     streaming_tree: bool,
+    mode: SearchMode,
 ) -> QueryPlan {
     let entries = collection.entry_count() as u64;
     let bounds = predicate.id_bounds();
@@ -146,16 +134,13 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
     };
     let candidate_upper_bound = entries.min(width);
     // Estimates never become bounds. A full-domain range always reads all entries.
-    let estimated_candidates = match estimate {
-        Some(e) if bounds != (0..=u64::MAX) => e.candidates.min(candidate_upper_bound),
-        _ => candidate_upper_bound,
-    };
-    let estimated_matches = estimate.map(|e| e.matches.min(estimated_candidates));
-    let eligible = matches!(
-        (C::SHAPE.addressing, C::SHAPE.order),
-        (Addressing::UniqueId { .. }, IterationOrder::AscendingId)
-            | (Addressing::UniqueKey, IterationOrder::AscendingKey)
+    let estimated_candidates = planner::candidate_count(
+        candidate_upper_bound,
+        bounds == (0..=u64::MAX),
+        estimate.map(|e| e.candidates),
     );
+    let estimated_matches = estimate.map(|e| e.matches.min(estimated_candidates));
+    let eligible = planner::ordered_allowed(C::SHAPE.addressing, C::SHAPE.order);
     let scale = WorkloadScale {
         entry_count: entries,
         collection_count: 1,
@@ -181,7 +166,8 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
     };
     // Read the live posting length, including IDs outside the residual range.
     let key = lookup_key(predicate);
-    let eligible_key = key.filter(|_| !collection.pending_index_edits());
+    let pending = collection.pending_index_edits();
+    let eligible_key = key.filter(|_| planner::hash_allowed(key.is_some(), pending));
     let posting = eligible_key.and_then(|t| collection.postings(t));
     let ids = eligible_key.and_then(|t| collection.posting_ids(t));
     let hash_candidates = posting
@@ -194,11 +180,14 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
         2
     };
     let hash_work = hash_candidates.map(|n| n.saturating_mul(unit).saturating_add(1));
-    let path = match (hash_work, range_work) {
-        (Some(h), r) if h < scan_work && r.is_none_or(|w| h < w) => AccessPath::HashLookup,
-        (_, Some(cost)) if cost < scan_work => AccessPath::OrderedRange,
-        _ => AccessPath::FullScan,
-    };
+    let path = planner::choose_path(
+        mode,
+        scan_work,
+        range_work,
+        hash_work,
+        key.is_some(),
+        pending,
+    );
     QueryPlan {
         path,
         entries,
@@ -209,12 +198,7 @@ pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
         range_work,
         hash_candidates,
         hash_work,
-        hash_unavailable: match (key, eligible_key, hash_candidates) {
-            (None, _, _) => Some(HashUnavailable::NoEquality),
-            (_, None, _) => Some(HashUnavailable::PendingMaintenance),
-            (_, _, None) => Some(HashUnavailable::NoIndex),
-            _ => None,
-        },
+        hash_unavailable: planner::hash_reason(key.is_some(), pending, hash_candidates.is_some()),
     }
 }
 
@@ -247,8 +231,8 @@ impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for AccessPath {
         p: &RecordPredicate<T>,
     ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
         // Construct only the chosen iterator, without boxing either path.
-        let key = if self == AccessPath::HashLookup && !c.pending_index_edits() {
-            lookup_key(p)
+        let key = if self == AccessPath::HashLookup {
+            lookup_key(p).filter(|_| planner::hash_allowed(true, c.pending_index_edits()))
         } else {
             None
         };
@@ -260,10 +244,8 @@ impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for AccessPath {
         };
         let (scan, range) = match self {
             AccessPath::HashLookup if hash.is_some() || ids.is_some() => (None, None),
-            AccessPath::HashLookup | AccessPath::FullScan => {
-                (Some(FullScan.candidates(c, p)), None)
-            }
             AccessPath::OrderedRange => (None, Some(OrderedRange.candidates(c, p))),
+            _ => (Some(FullScan.candidates(c, p)), None),
         };
         scan.into_iter()
             .flatten()

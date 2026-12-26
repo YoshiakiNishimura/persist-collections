@@ -87,8 +87,10 @@ def GenerationError.Insts.CoreCmpPartialEqGenerationError : core.cmp.PartialEq
 /-- Trait implementation: [persist_collections_proof_kernel::{impl core::cmp::Eq for persist_collections_proof_kernel::GenerationError}]
     Source: 'src/lib.rs', lines 4:29-4:31 -/
 @[reducible]
-def GenerationError.Insts.CoreCmpEq : core.cmp.Eq GenerationError := {
+impl_def GenerationError.Insts.CoreCmpEq : core.cmp.Eq GenerationError := {
   partialEqInst := GenerationError.Insts.CoreCmpPartialEqGenerationError
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    GenerationError.Insts.CoreCmpEq
 }
 
 /-- Trait implementation: [persist_collections_proof_kernel::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::GenerationError}]
@@ -852,5 +854,891 @@ def range_visit
     | none => ok (core.result.Result.Ok (), pages)
     | some link => visit_page RangeReadInst pages link
   else ok (core.result.Result.Ok (), pages)
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::Persistence}::clone]:
+    Source: 'src/planner.rs', lines 3:9-3:14
+    Visibility: public -/
+def planner.Persistence.Insts.CoreCloneClone.clone
+  (self : planner.Persistence) : Result planner.Persistence := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::Persistence}]
+    Source: 'src/planner.rs', lines 3:9-3:14 -/
+@[reducible]
+def planner.Persistence.Insts.CoreCloneClone : core.clone.Clone
+  planner.Persistence := {
+  clone := planner.Persistence.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::Persistence}]
+    Source: 'src/planner.rs', lines 3:16-3:20 -/
+@[reducible]
+def planner.Persistence.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.Persistence := {
+  cloneInst := planner.Persistence.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::Persistence}::fmt]:
+    Source: 'src/planner.rs', lines 3:22-3:27
+    Visibility: public -/
+def planner.Persistence.Insts.CoreFmtDebug.fmt
+  (self : planner.Persistence) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.Persistence.Snapshot =>
+    core.fmt.Formatter.write_str f (toStr "Snapshot")
+  | planner.Persistence.Wal => core.fmt.Formatter.write_str f (toStr "Wal")
+  | planner.Persistence.CowBTree =>
+    core.fmt.Formatter.write_str f (toStr "CowBTree")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::Persistence}]
+    Source: 'src/planner.rs', lines 3:22-3:27 -/
+@[reducible]
+def planner.Persistence.Insts.CoreFmtDebug : core.fmt.Debug planner.Persistence
+  := {
+  fmt := planner.Persistence.Insts.CoreFmtDebug.fmt
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::Persistence}]
+    Source: 'src/planner.rs', lines 3:29-3:38 -/
+@[reducible]
+def planner.Persistence.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.Persistence := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::Persistence> for persist_collections_proof_kernel::planner::Persistence}::eq]:
+    Source: 'src/planner.rs', lines 3:29-3:38
+    Visibility: public -/
+def planner.Persistence.Insts.CoreCmpPartialEqPersistence.eq
+  (self : planner.Persistence) (other : planner.Persistence) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::Persistence> for persist_collections_proof_kernel::planner::Persistence}]
+    Source: 'src/planner.rs', lines 3:29-3:38 -/
+@[reducible]
+def planner.Persistence.Insts.CoreCmpPartialEqPersistence : core.cmp.PartialEq
+  planner.Persistence planner.Persistence := {
+  eq := planner.Persistence.Insts.CoreCmpPartialEqPersistence.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::Persistence}]
+    Source: 'src/planner.rs', lines 3:40-3:42 -/
+@[reducible]
+impl_def planner.Persistence.Insts.CoreCmpEq : core.cmp.Eq planner.Persistence
+  := {
+  partialEqInst := planner.Persistence.Insts.CoreCmpPartialEqPersistence
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.Persistence.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::SearchMode}::clone]:
+    Source: 'src/planner.rs', lines 10:9-10:14
+    Visibility: public -/
+def planner.SearchMode.Insts.CoreCloneClone.clone
+  (self : planner.SearchMode) : Result planner.SearchMode := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::SearchMode}]
+    Source: 'src/planner.rs', lines 10:9-10:14 -/
+@[reducible]
+def planner.SearchMode.Insts.CoreCloneClone : core.clone.Clone
+  planner.SearchMode := {
+  clone := planner.SearchMode.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::SearchMode}]
+    Source: 'src/planner.rs', lines 10:16-10:20 -/
+@[reducible]
+def planner.SearchMode.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.SearchMode := {
+  cloneInst := planner.SearchMode.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::SearchMode}::fmt]:
+    Source: 'src/planner.rs', lines 10:22-10:27
+    Visibility: public -/
+def planner.SearchMode.Insts.CoreFmtDebug.fmt
+  (self : planner.SearchMode) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.SearchMode.Auto => core.fmt.Formatter.write_str f (toStr "Auto")
+  | planner.SearchMode.FullScan =>
+    core.fmt.Formatter.write_str f (toStr "FullScan")
+  | planner.SearchMode.OrderedRange =>
+    core.fmt.Formatter.write_str f (toStr "OrderedRange")
+  | planner.SearchMode.HashLookup =>
+    core.fmt.Formatter.write_str f (toStr "HashLookup")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::SearchMode}]
+    Source: 'src/planner.rs', lines 10:22-10:27 -/
+@[reducible]
+def planner.SearchMode.Insts.CoreFmtDebug : core.fmt.Debug planner.SearchMode
+  := {
+  fmt := planner.SearchMode.Insts.CoreFmtDebug.fmt
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::SearchMode}]
+    Source: 'src/planner.rs', lines 10:29-10:38 -/
+@[reducible]
+def planner.SearchMode.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.SearchMode := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::SearchMode> for persist_collections_proof_kernel::planner::SearchMode}::eq]:
+    Source: 'src/planner.rs', lines 10:29-10:38
+    Visibility: public -/
+def planner.SearchMode.Insts.CoreCmpPartialEqSearchMode.eq
+  (self : planner.SearchMode) (other : planner.SearchMode) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::SearchMode> for persist_collections_proof_kernel::planner::SearchMode}]
+    Source: 'src/planner.rs', lines 10:29-10:38 -/
+@[reducible]
+def planner.SearchMode.Insts.CoreCmpPartialEqSearchMode : core.cmp.PartialEq
+  planner.SearchMode planner.SearchMode := {
+  eq := planner.SearchMode.Insts.CoreCmpPartialEqSearchMode.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::SearchMode}]
+    Source: 'src/planner.rs', lines 10:40-10:42 -/
+@[reducible]
+impl_def planner.SearchMode.Insts.CoreCmpEq : core.cmp.Eq planner.SearchMode
+  := {
+  partialEqInst := planner.SearchMode.Insts.CoreCmpPartialEqSearchMode
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.SearchMode.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::StatisticsMode}::clone]:
+    Source: 'src/planner.rs', lines 18:9-18:14
+    Visibility: public -/
+def planner.StatisticsMode.Insts.CoreCloneClone.clone
+  (self : planner.StatisticsMode) : Result planner.StatisticsMode := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::StatisticsMode}]
+    Source: 'src/planner.rs', lines 18:9-18:14 -/
+@[reducible]
+def planner.StatisticsMode.Insts.CoreCloneClone : core.clone.Clone
+  planner.StatisticsMode := {
+  clone := planner.StatisticsMode.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::StatisticsMode}]
+    Source: 'src/planner.rs', lines 18:16-18:20 -/
+@[reducible]
+def planner.StatisticsMode.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.StatisticsMode := {
+  cloneInst := planner.StatisticsMode.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::StatisticsMode}::fmt]:
+    Source: 'src/planner.rs', lines 18:22-18:27
+    Visibility: public -/
+def planner.StatisticsMode.Insts.CoreFmtDebug.fmt
+  (self : planner.StatisticsMode) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.StatisticsMode.None =>
+    core.fmt.Formatter.write_str f (toStr "None")
+  | planner.StatisticsMode.Histogram =>
+    core.fmt.Formatter.write_str f (toStr "Histogram")
+  | planner.StatisticsMode.Exact =>
+    core.fmt.Formatter.write_str f (toStr "Exact")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::StatisticsMode}]
+    Source: 'src/planner.rs', lines 18:22-18:27 -/
+@[reducible]
+def planner.StatisticsMode.Insts.CoreFmtDebug : core.fmt.Debug
+  planner.StatisticsMode := {
+  fmt := planner.StatisticsMode.Insts.CoreFmtDebug.fmt
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::StatisticsMode}]
+    Source: 'src/planner.rs', lines 18:29-18:38 -/
+@[reducible]
+def planner.StatisticsMode.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.StatisticsMode := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::StatisticsMode> for persist_collections_proof_kernel::planner::StatisticsMode}::eq]:
+    Source: 'src/planner.rs', lines 18:29-18:38
+    Visibility: public -/
+def planner.StatisticsMode.Insts.CoreCmpPartialEqStatisticsMode.eq
+  (self : planner.StatisticsMode) (other : planner.StatisticsMode) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::StatisticsMode> for persist_collections_proof_kernel::planner::StatisticsMode}]
+    Source: 'src/planner.rs', lines 18:29-18:38 -/
+@[reducible]
+def planner.StatisticsMode.Insts.CoreCmpPartialEqStatisticsMode :
+  core.cmp.PartialEq planner.StatisticsMode planner.StatisticsMode := {
+  eq := planner.StatisticsMode.Insts.CoreCmpPartialEqStatisticsMode.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::StatisticsMode}]
+    Source: 'src/planner.rs', lines 18:40-18:42 -/
+@[reducible]
+impl_def planner.StatisticsMode.Insts.CoreCmpEq : core.cmp.Eq
+  planner.StatisticsMode := {
+  partialEqInst := planner.StatisticsMode.Insts.CoreCmpPartialEqStatisticsMode
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.StatisticsMode.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::IndexRecovery}::clone]:
+    Source: 'src/planner.rs', lines 26:9-26:14
+    Visibility: public -/
+def planner.IndexRecovery.Insts.CoreCloneClone.clone
+  (self : planner.IndexRecovery) : Result planner.IndexRecovery := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::IndexRecovery}]
+    Source: 'src/planner.rs', lines 26:9-26:14 -/
+@[reducible]
+def planner.IndexRecovery.Insts.CoreCloneClone : core.clone.Clone
+  planner.IndexRecovery := {
+  clone := planner.IndexRecovery.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::IndexRecovery}]
+    Source: 'src/planner.rs', lines 26:16-26:20 -/
+@[reducible]
+def planner.IndexRecovery.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.IndexRecovery := {
+  cloneInst := planner.IndexRecovery.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::IndexRecovery}::fmt]:
+    Source: 'src/planner.rs', lines 26:22-26:27
+    Visibility: public -/
+def planner.IndexRecovery.Insts.CoreFmtDebug.fmt
+  (self : planner.IndexRecovery) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.IndexRecovery.Saved =>
+    core.fmt.Formatter.write_str f (toStr "Saved")
+  | planner.IndexRecovery.Rebuild =>
+    core.fmt.Formatter.write_str f (toStr "Rebuild")
+  | planner.IndexRecovery.WalDelta =>
+    core.fmt.Formatter.write_str f (toStr "WalDelta")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::IndexRecovery}]
+    Source: 'src/planner.rs', lines 26:22-26:27 -/
+@[reducible]
+def planner.IndexRecovery.Insts.CoreFmtDebug : core.fmt.Debug
+  planner.IndexRecovery := {
+  fmt := planner.IndexRecovery.Insts.CoreFmtDebug.fmt
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::IndexRecovery}]
+    Source: 'src/planner.rs', lines 26:29-26:38 -/
+@[reducible]
+def planner.IndexRecovery.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.IndexRecovery := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::IndexRecovery> for persist_collections_proof_kernel::planner::IndexRecovery}::eq]:
+    Source: 'src/planner.rs', lines 26:29-26:38
+    Visibility: public -/
+def planner.IndexRecovery.Insts.CoreCmpPartialEqIndexRecovery.eq
+  (self : planner.IndexRecovery) (other : planner.IndexRecovery) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::IndexRecovery> for persist_collections_proof_kernel::planner::IndexRecovery}]
+    Source: 'src/planner.rs', lines 26:29-26:38 -/
+@[reducible]
+def planner.IndexRecovery.Insts.CoreCmpPartialEqIndexRecovery :
+  core.cmp.PartialEq planner.IndexRecovery planner.IndexRecovery := {
+  eq := planner.IndexRecovery.Insts.CoreCmpPartialEqIndexRecovery.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::IndexRecovery}]
+    Source: 'src/planner.rs', lines 26:40-26:42 -/
+@[reducible]
+impl_def planner.IndexRecovery.Insts.CoreCmpEq : core.cmp.Eq
+  planner.IndexRecovery := {
+  partialEqInst := planner.IndexRecovery.Insts.CoreCmpPartialEqIndexRecovery
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.IndexRecovery.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::AccessPath}::clone]:
+    Source: 'src/planner.rs', lines 36:9-36:14
+    Visibility: public -/
+def planner.AccessPath.Insts.CoreCloneClone.clone
+  (self : planner.AccessPath) : Result planner.AccessPath := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::AccessPath}]
+    Source: 'src/planner.rs', lines 36:9-36:14 -/
+@[reducible]
+def planner.AccessPath.Insts.CoreCloneClone : core.clone.Clone
+  planner.AccessPath := {
+  clone := planner.AccessPath.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::AccessPath}]
+    Source: 'src/planner.rs', lines 36:16-36:20 -/
+@[reducible]
+def planner.AccessPath.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.AccessPath := {
+  cloneInst := planner.AccessPath.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::AccessPath}::fmt]:
+    Source: 'src/planner.rs', lines 36:22-36:27
+    Visibility: public -/
+def planner.AccessPath.Insts.CoreFmtDebug.fmt
+  (self : planner.AccessPath) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.AccessPath.FullScan =>
+    core.fmt.Formatter.write_str f (toStr "FullScan")
+  | planner.AccessPath.OrderedRange =>
+    core.fmt.Formatter.write_str f (toStr "OrderedRange")
+  | planner.AccessPath.HashLookup =>
+    core.fmt.Formatter.write_str f (toStr "HashLookup")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::AccessPath}]
+    Source: 'src/planner.rs', lines 36:22-36:27 -/
+@[reducible]
+def planner.AccessPath.Insts.CoreFmtDebug : core.fmt.Debug planner.AccessPath
+  := {
+  fmt := planner.AccessPath.Insts.CoreFmtDebug.fmt
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::AccessPath}]
+    Source: 'src/planner.rs', lines 36:29-36:38 -/
+@[reducible]
+def planner.AccessPath.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.AccessPath := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::AccessPath> for persist_collections_proof_kernel::planner::AccessPath}::eq]:
+    Source: 'src/planner.rs', lines 36:29-36:38
+    Visibility: public -/
+def planner.AccessPath.Insts.CoreCmpPartialEqAccessPath.eq
+  (self : planner.AccessPath) (other : planner.AccessPath) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::AccessPath> for persist_collections_proof_kernel::planner::AccessPath}]
+    Source: 'src/planner.rs', lines 36:29-36:38 -/
+@[reducible]
+def planner.AccessPath.Insts.CoreCmpPartialEqAccessPath : core.cmp.PartialEq
+  planner.AccessPath planner.AccessPath := {
+  eq := planner.AccessPath.Insts.CoreCmpPartialEqAccessPath.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::AccessPath}]
+    Source: 'src/planner.rs', lines 36:40-36:42 -/
+@[reducible]
+impl_def planner.AccessPath.Insts.CoreCmpEq : core.cmp.Eq planner.AccessPath
+  := {
+  partialEqInst := planner.AccessPath.Insts.CoreCmpPartialEqAccessPath
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.AccessPath.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::HashUnavailable}::clone]:
+    Source: 'src/planner.rs', lines 44:9-44:14
+    Visibility: public -/
+def planner.HashUnavailable.Insts.CoreCloneClone.clone
+  (self : planner.HashUnavailable) : Result planner.HashUnavailable := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::HashUnavailable}]
+    Source: 'src/planner.rs', lines 44:9-44:14 -/
+@[reducible]
+def planner.HashUnavailable.Insts.CoreCloneClone : core.clone.Clone
+  planner.HashUnavailable := {
+  clone := planner.HashUnavailable.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::HashUnavailable}]
+    Source: 'src/planner.rs', lines 44:16-44:20 -/
+@[reducible]
+def planner.HashUnavailable.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.HashUnavailable := {
+  cloneInst := planner.HashUnavailable.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::HashUnavailable}::fmt]:
+    Source: 'src/planner.rs', lines 44:22-44:27
+    Visibility: public -/
+def planner.HashUnavailable.Insts.CoreFmtDebug.fmt
+  (self : planner.HashUnavailable) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.HashUnavailable.NoEquality =>
+    core.fmt.Formatter.write_str f (toStr "NoEquality")
+  | planner.HashUnavailable.PendingMaintenance =>
+    core.fmt.Formatter.write_str f (toStr "PendingMaintenance")
+  | planner.HashUnavailable.NoIndex =>
+    core.fmt.Formatter.write_str f (toStr "NoIndex")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::HashUnavailable}]
+    Source: 'src/planner.rs', lines 44:22-44:27 -/
+@[reducible]
+def planner.HashUnavailable.Insts.CoreFmtDebug : core.fmt.Debug
+  planner.HashUnavailable := {
+  fmt := planner.HashUnavailable.Insts.CoreFmtDebug.fmt
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::HashUnavailable}]
+    Source: 'src/planner.rs', lines 44:29-44:38 -/
+@[reducible]
+def planner.HashUnavailable.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.HashUnavailable := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::HashUnavailable> for persist_collections_proof_kernel::planner::HashUnavailable}::eq]:
+    Source: 'src/planner.rs', lines 44:29-44:38
+    Visibility: public -/
+def planner.HashUnavailable.Insts.CoreCmpPartialEqHashUnavailable.eq
+  (self : planner.HashUnavailable) (other : planner.HashUnavailable) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::HashUnavailable> for persist_collections_proof_kernel::planner::HashUnavailable}]
+    Source: 'src/planner.rs', lines 44:29-44:38 -/
+@[reducible]
+def planner.HashUnavailable.Insts.CoreCmpPartialEqHashUnavailable :
+  core.cmp.PartialEq planner.HashUnavailable planner.HashUnavailable := {
+  eq := planner.HashUnavailable.Insts.CoreCmpPartialEqHashUnavailable.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::HashUnavailable}]
+    Source: 'src/planner.rs', lines 44:40-44:42 -/
+@[reducible]
+impl_def planner.HashUnavailable.Insts.CoreCmpEq : core.cmp.Eq
+  planner.HashUnavailable := {
+  partialEqInst :=
+    planner.HashUnavailable.Insts.CoreCmpPartialEqHashUnavailable
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.HashUnavailable.Insts.CoreCmpEq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::Addressing}::clone]:
+    Source: 'src/planner.rs', lines 52:9-52:14
+    Visibility: public -/
+def planner.Addressing.Insts.CoreCloneClone.clone
+  (self : planner.Addressing) : Result planner.Addressing := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::Addressing}]
+    Source: 'src/planner.rs', lines 52:9-52:14 -/
+@[reducible]
+def planner.Addressing.Insts.CoreCloneClone : core.clone.Clone
+  planner.Addressing := {
+  clone := planner.Addressing.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::Addressing}]
+    Source: 'src/planner.rs', lines 52:16-52:20 -/
+@[reducible]
+def planner.Addressing.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.Addressing := {
+  cloneInst := planner.Addressing.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::IdAllocation}::fmt]:
+    Source: 'src/planner.rs', lines 64:22-64:27
+    Visibility: public -/
+def planner.IdAllocation.Insts.CoreFmtDebug.fmt
+  (self : planner.IdAllocation) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.IdAllocation.Monotonic =>
+    core.fmt.Formatter.write_str f (toStr "Monotonic")
+  | planner.IdAllocation.Unspecified =>
+    core.fmt.Formatter.write_str f (toStr "Unspecified")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::IdAllocation}]
+    Source: 'src/planner.rs', lines 64:22-64:27 -/
+@[reducible]
+def planner.IdAllocation.Insts.CoreFmtDebug : core.fmt.Debug
+  planner.IdAllocation := {
+  fmt := planner.IdAllocation.Insts.CoreFmtDebug.fmt
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::Addressing}::fmt]:
+    Source: 'src/planner.rs', lines 52:22-52:27
+    Visibility: public -/
+def planner.Addressing.Insts.CoreFmtDebug.fmt
+  (self : planner.Addressing) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.Addressing.Position =>
+    core.fmt.Formatter.write_str f (toStr "Position")
+  | planner.Addressing.UniqueId __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared planner.IdAllocation.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "UniqueId allocation") __self_01
+  | planner.Addressing.UniqueKey =>
+    core.fmt.Formatter.write_str f (toStr "UniqueKey")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::Addressing}]
+    Source: 'src/planner.rs', lines 52:22-52:27 -/
+@[reducible]
+def planner.Addressing.Insts.CoreFmtDebug : core.fmt.Debug planner.Addressing
+  := {
+  fmt := planner.Addressing.Insts.CoreFmtDebug.fmt
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::IdAllocation> for persist_collections_proof_kernel::planner::IdAllocation}::eq]:
+    Source: 'src/planner.rs', lines 64:33-64:42
+    Visibility: public -/
+def planner.IdAllocation.Insts.CoreCmpPartialEqIdAllocation.eq
+  (self : planner.IdAllocation) (other : planner.IdAllocation) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::IdAllocation> for persist_collections_proof_kernel::planner::IdAllocation}]
+    Source: 'src/planner.rs', lines 64:33-64:42 -/
+@[reducible]
+def planner.IdAllocation.Insts.CoreCmpPartialEqIdAllocation :
+  core.cmp.PartialEq planner.IdAllocation planner.IdAllocation := {
+  eq := planner.IdAllocation.Insts.CoreCmpPartialEqIdAllocation.eq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::Addressing> for persist_collections_proof_kernel::planner::Addressing}::eq]:
+    Source: 'src/planner.rs', lines 52:33-52:42
+    Visibility: public -/
+def planner.Addressing.Insts.CoreCmpPartialEqAddressing.eq
+  (self : planner.Addressing) (other : planner.Addressing) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | planner.Addressing.Position => ok true
+    | planner.Addressing.UniqueId __self_0 =>
+      match other with
+      | planner.Addressing.Position => ok true
+      | planner.Addressing.UniqueId __arg1_0 =>
+        planner.IdAllocation.Insts.CoreCmpPartialEqIdAllocation.eq __self_0
+          __arg1_0
+      | planner.Addressing.UniqueKey => ok true
+    | planner.Addressing.UniqueKey => ok true
+  else ok false
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::Addressing> for persist_collections_proof_kernel::planner::Addressing}]
+    Source: 'src/planner.rs', lines 52:33-52:42 -/
+@[reducible]
+def planner.Addressing.Insts.CoreCmpPartialEqAddressing : core.cmp.PartialEq
+  planner.Addressing planner.Addressing := {
+  eq := planner.Addressing.Insts.CoreCmpPartialEqAddressing.eq
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::Addressing}::assert_fields_are_eq]:
+    Source: 'src/planner.rs', lines 52:29-52:31
+    Visibility: public -/
+def planner.Addressing.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : planner.Addressing) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::Addressing}]
+    Source: 'src/planner.rs', lines 52:29-52:31 -/
+@[reducible]
+def planner.Addressing.Insts.CoreCmpEq : core.cmp.Eq planner.Addressing := {
+  partialEqInst := planner.Addressing.Insts.CoreCmpPartialEqAddressing
+  assert_fields_are_eq :=
+    planner.Addressing.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::Addressing}]
+    Source: 'src/planner.rs', lines 52:33-52:42 -/
+@[reducible]
+def planner.Addressing.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.Addressing := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::IdAllocation}::clone]:
+    Source: 'src/planner.rs', lines 64:9-64:14
+    Visibility: public -/
+def planner.IdAllocation.Insts.CoreCloneClone.clone
+  (self : planner.IdAllocation) : Result planner.IdAllocation := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::IdAllocation}]
+    Source: 'src/planner.rs', lines 64:9-64:14 -/
+@[reducible]
+def planner.IdAllocation.Insts.CoreCloneClone : core.clone.Clone
+  planner.IdAllocation := {
+  clone := planner.IdAllocation.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::IdAllocation}]
+    Source: 'src/planner.rs', lines 64:16-64:20 -/
+@[reducible]
+def planner.IdAllocation.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.IdAllocation := {
+  cloneInst := planner.IdAllocation.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::IdAllocation}]
+    Source: 'src/planner.rs', lines 64:29-64:31 -/
+@[reducible]
+impl_def planner.IdAllocation.Insts.CoreCmpEq : core.cmp.Eq
+  planner.IdAllocation := {
+  partialEqInst := planner.IdAllocation.Insts.CoreCmpPartialEqIdAllocation
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.IdAllocation.Insts.CoreCmpEq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::IdAllocation}]
+    Source: 'src/planner.rs', lines 64:33-64:42 -/
+@[reducible]
+def planner.IdAllocation.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.IdAllocation := {
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::IterationOrder}::clone]:
+    Source: 'src/planner.rs', lines 74:9-74:14
+    Visibility: public -/
+def planner.IterationOrder.Insts.CoreCloneClone.clone
+  (self : planner.IterationOrder) : Result planner.IterationOrder := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::IterationOrder}]
+    Source: 'src/planner.rs', lines 74:9-74:14 -/
+@[reducible]
+def planner.IterationOrder.Insts.CoreCloneClone : core.clone.Clone
+  planner.IterationOrder := {
+  clone := planner.IterationOrder.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::Copy for persist_collections_proof_kernel::planner::IterationOrder}]
+    Source: 'src/planner.rs', lines 74:16-74:20 -/
+@[reducible]
+def planner.IterationOrder.Insts.CoreMarkerCopy : core.marker.Copy
+  planner.IterationOrder := {
+  cloneInst := planner.IterationOrder.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::IterationOrder}::fmt]:
+    Source: 'src/planner.rs', lines 74:22-74:27
+    Visibility: public -/
+def planner.IterationOrder.Insts.CoreFmtDebug.fmt
+  (self : planner.IterationOrder) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | planner.IterationOrder.Position =>
+    core.fmt.Formatter.write_str f (toStr "Position")
+  | planner.IterationOrder.AscendingId =>
+    core.fmt.Formatter.write_str f (toStr "AscendingId")
+  | planner.IterationOrder.AscendingKey =>
+    core.fmt.Formatter.write_str f (toStr "AscendingKey")
+  | planner.IterationOrder.Unspecified =>
+    core.fmt.Formatter.write_str f (toStr "Unspecified")
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::fmt::Debug for persist_collections_proof_kernel::planner::IterationOrder}]
+    Source: 'src/planner.rs', lines 74:22-74:27 -/
+@[reducible]
+def planner.IterationOrder.Insts.CoreFmtDebug : core.fmt.Debug
+  planner.IterationOrder := {
+  fmt := planner.IterationOrder.Insts.CoreFmtDebug.fmt
+}
+
+/-- [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::IterationOrder> for persist_collections_proof_kernel::planner::IterationOrder}::eq]:
+    Source: 'src/planner.rs', lines 74:33-74:42
+    Visibility: public -/
+def planner.IterationOrder.Insts.CoreCmpPartialEqIterationOrder.eq
+  (self : planner.IterationOrder) (other : planner.IterationOrder) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::PartialEq<persist_collections_proof_kernel::planner::IterationOrder> for persist_collections_proof_kernel::planner::IterationOrder}]
+    Source: 'src/planner.rs', lines 74:33-74:42 -/
+@[reducible]
+def planner.IterationOrder.Insts.CoreCmpPartialEqIterationOrder :
+  core.cmp.PartialEq planner.IterationOrder planner.IterationOrder := {
+  eq := planner.IterationOrder.Insts.CoreCmpPartialEqIterationOrder.eq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::cmp::Eq for persist_collections_proof_kernel::planner::IterationOrder}]
+    Source: 'src/planner.rs', lines 74:29-74:31 -/
+@[reducible]
+impl_def planner.IterationOrder.Insts.CoreCmpEq : core.cmp.Eq
+  planner.IterationOrder := {
+  partialEqInst := planner.IterationOrder.Insts.CoreCmpPartialEqIterationOrder
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    planner.IterationOrder.Insts.CoreCmpEq
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::planner::{impl core::marker::StructuralPartialEq for persist_collections_proof_kernel::planner::IterationOrder}]
+    Source: 'src/planner.rs', lines 74:33-74:42 -/
+@[reducible]
+def planner.IterationOrder.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq planner.IterationOrder := {
+}
+
+/-- [persist_collections_proof_kernel::planner::recovery_allowed]:
+    Source: 'src/planner.rs', lines 83:0-88:1
+    Visibility: public -/
+def planner.recovery_allowed
+  (backend : planner.Persistence) (recovery : planner.IndexRecovery) :
+  Result Bool
+  := do
+  match recovery with
+  | planner.IndexRecovery.Saved => ok true
+  | planner.IndexRecovery.Rebuild => ok true
+  | planner.IndexRecovery.WalDelta =>
+    match backend with
+    | planner.Persistence.Snapshot => ok false
+    | planner.Persistence.Wal => ok true
+    | planner.Persistence.CowBTree => ok false
+
+/-- [persist_collections_proof_kernel::planner::ordered_allowed]:
+    Source: 'src/planner.rs', lines 90:0-96:1
+    Visibility: public -/
+def planner.ordered_allowed
+  (address : planner.Addressing) (order : planner.IterationOrder) :
+  Result Bool
+  := do
+  match address with
+  | planner.Addressing.Position => ok false
+  | planner.Addressing.UniqueId _ =>
+    match order with
+    | planner.IterationOrder.Position => ok false
+    | planner.IterationOrder.AscendingId => ok true
+    | planner.IterationOrder.AscendingKey => ok false
+    | planner.IterationOrder.Unspecified => ok false
+  | planner.Addressing.UniqueKey =>
+    match order with
+    | planner.IterationOrder.Position => ok false
+    | planner.IterationOrder.AscendingId => ok false
+    | planner.IterationOrder.AscendingKey => ok true
+    | planner.IterationOrder.Unspecified => ok false
+
+/-- [persist_collections_proof_kernel::planner::effective_statistics]:
+    Source: 'src/planner.rs', lines 98:0-103:1
+    Visibility: public -/
+def planner.effective_statistics
+  (mode : planner.StatisticsMode) (pending : Bool) :
+  Result planner.StatisticsMode
+  := do
+  match mode with
+  | planner.StatisticsMode.None => ok planner.StatisticsMode.None
+  | planner.StatisticsMode.Histogram => ok planner.StatisticsMode.Histogram
+  | planner.StatisticsMode.Exact =>
+    if pending
+    then ok planner.StatisticsMode.None
+    else ok planner.StatisticsMode.Exact
+
+/-- [persist_collections_proof_kernel::planner::hash_allowed]:
+    Source: 'src/planner.rs', lines 105:0-107:1
+    Visibility: public -/
+def planner.hash_allowed (equality : Bool) (pending : Bool) : Result Bool := do
+  if equality
+  then ok (¬ pending)
+  else ok false
+
+/-- [persist_collections_proof_kernel::planner::hash_reason]:
+    Source: 'src/planner.rs', lines 109:0-119:1
+    Visibility: public -/
+def planner.hash_reason
+  (equality : Bool) (pending : Bool) (indexed : Bool) :
+  Result (Option planner.HashUnavailable)
+  := do
+  if equality
+  then
+    if pending
+    then ok (some planner.HashUnavailable.PendingMaintenance)
+    else if indexed
+         then ok none
+         else ok (some planner.HashUnavailable.NoIndex)
+  else ok (some planner.HashUnavailable.NoEquality)
+
+/-- [persist_collections_proof_kernel::planner::candidate_count]:
+    Source: 'src/planner.rs', lines 121:0-126:1
+    Visibility: public -/
+def planner.candidate_count
+  (upper : Std.U64) (full : Bool) (hint : Option Std.U64) :
+  Result Std.U64
+  := do
+  match hint with
+  | none => ok upper
+  | some n => if full
+              then ok upper
+              else if n < upper
+                   then ok n
+                   else ok upper
+
+/-- [persist_collections_proof_kernel::planner::choose_path]:
+    Source: 'src/planner.rs', lines 129:0-164:1
+    Visibility: public -/
+def planner.choose_path
+  (mode : planner.SearchMode) (scan : Std.U64) (range : Option Std.U64)
+  (hash : Option Std.U64) (equality : Bool) (pending : Bool) :
+  Result planner.AccessPath
+  := do
+  let usable ← planner.hash_allowed equality pending
+  let h ← if usable
+            then ok hash
+            else ok none
+  match mode with
+  | planner.SearchMode.Auto =>
+    let r ← match range with
+              | none => ok scan
+              | some n => ok n
+    let cost ← match h with
+                 | none => ok scan
+                 | some n => ok n
+    if cost < scan
+    then
+      if cost < r
+      then ok planner.AccessPath.HashLookup
+      else
+        if r < scan
+        then ok planner.AccessPath.OrderedRange
+        else ok planner.AccessPath.FullScan
+    else
+      if r < scan
+      then ok planner.AccessPath.OrderedRange
+      else ok planner.AccessPath.FullScan
+  | planner.SearchMode.FullScan => ok planner.AccessPath.FullScan
+  | planner.SearchMode.OrderedRange => ok planner.AccessPath.OrderedRange
+  | planner.SearchMode.HashLookup =>
+    match h with
+    | none => ok planner.AccessPath.FullScan
+    | some _ => ok planner.AccessPath.HashLookup
 
 end PersistCollectionsProofKernel

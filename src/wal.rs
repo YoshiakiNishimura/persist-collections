@@ -273,16 +273,7 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-/// The WAL and primary checkpoint are authoritative under every policy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IndexRecovery {
-    /// Publish a separate checked index after every durable change.
-    Saved,
-    /// Ignore index files and build from the final recovered rows.
-    Rebuild,
-    /// Restore the checkpoint index and replay only newer complete frames.
-    WalDelta,
-}
+pub use persist_collections_proof_kernel::planner::IndexRecovery;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecoveryReport {

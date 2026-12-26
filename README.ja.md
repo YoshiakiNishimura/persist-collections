@@ -35,6 +35,8 @@ persist-collections = { git = "https://github.com/YoshiakiNishimura/persist-coll
 
 ## ID付きレコードの共通API
 
+[戦略選択のLean証明](verification/lean/Planner.lean)では、コストなどの入力が対応するとき、Rustから抽出した判定と統合モデルの選択が一致することを示しています。同点の場合は全件走査、順序付き範囲検索、ハッシュ検索の順に優先します。
+
 `RecordStore<F>` は既定の機能構成で利用できます。最小構成では `json` と `checksum` に加え、使用する形式の機能を有効にしてください。CLIとファイル形式・ロック先を共有します。使用中は別のオープンが `WouldBlock` になるので、再起動前にセッションを閉じます。保存方式の指定変更はファイルの変換を行いません。
 
 | 永続化方式 | パス | Saved | Rebuild | WalDelta |

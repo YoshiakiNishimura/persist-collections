@@ -4,33 +4,14 @@ use crate::{
     IndexedWal, Maintained, Maintenance, QueryPlan, QueryStats, RecordPredicate, Statistics,
     WalFormat, cow_btree::Tree, optimizer, wal,
 };
+use persist_collections_proof_kernel::planner;
 use std::{
     fs::{File, OpenOptions},
     io,
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Persistence {
-    Snapshot,
-    Wal,
-    CowBTree,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SearchMode {
-    Auto,
-    FullScan,
-    OrderedRange,
-    HashLookup,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatisticsMode {
-    None,
-    Histogram,
-    Exact,
-}
+pub use persist_collections_proof_kernel::planner::{Persistence, SearchMode, StatisticsMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoreOptions {
@@ -53,7 +34,7 @@ impl StoreOptions {
     }
     /// Check structural compatibility before acquiring a lock or touching disk.
     pub fn validate(&self) -> io::Result<()> {
-        if self.recovery == IndexRecovery::WalDelta && self.persistence != Persistence::Wal {
+        if !planner::recovery_allowed(self.persistence, self.recovery) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "WalDelta requires WAL persistence",
@@ -232,7 +213,10 @@ impl<F: WalFormat> RecordStore<F> {
     /// Actual path, including scan fallback for a dirty or inapplicable hash index.
     pub fn explain<T: AsRef<str>>(&self, p: &RecordPredicate<T>) -> io::Result<QueryPlan> {
         let rows = self.rows()?;
-        let estimate = match self.options.statistics {
+        let estimate = match planner::effective_statistics(
+            self.options.statistics,
+            rows.pending_index_edits(),
+        ) {
             StatisticsMode::None => None,
             StatisticsMode::Exact => rows.live_estimate(p),
             StatisticsMode::Histogram => self
@@ -240,20 +224,13 @@ impl<F: WalFormat> RecordStore<F> {
                 .as_ref()
                 .and_then(|h| h.estimate(p, rows.entry_count() as u64)),
         };
-        let mut plan = optimizer::plan_for(
+        Ok(optimizer::plan_for(
             rows,
             p,
             estimate,
             self.options.persistence == Persistence::CowBTree,
-        );
-        plan.path = match self.options.search {
-            SearchMode::Auto => plan.path,
-            SearchMode::FullScan => AccessPath::FullScan,
-            SearchMode::OrderedRange => AccessPath::OrderedRange,
-            SearchMode::HashLookup if plan.hash_candidates.is_some() => AccessPath::HashLookup,
-            SearchMode::HashLookup => AccessPath::FullScan,
-        };
-        Ok(plan)
+            self.options.search,
+        ))
     }
 
     /// Stream matches in ID order. Read and callback errors propagate.

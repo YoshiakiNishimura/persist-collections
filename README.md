@@ -35,6 +35,8 @@ Pin the `rev` field to a tested commit when you need reproducible dependency ver
 
 ## One API for persistent ID records
 
+[Lean proof of strategy selection](verification/lean/Planner.lean) compares the extracted Rust decisions with the integrated model given matching cost inputs. Ties favor a full scan, then an ordered range, then a hash lookup.
+
 Use `RecordStore<F>` with the default features, or enable `json` and `checksum` plus the desired codec. The session uses the CLI file formats and lock paths. A competing open returns `WouldBlock`. Close the session before reopening. Changing the storage type does not convert files.
 
 | Persistence | Path | Saved | Rebuild | WalDelta |
