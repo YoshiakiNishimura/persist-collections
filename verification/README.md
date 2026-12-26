@@ -1478,3 +1478,35 @@ excluded. A pending journal must not be copied onto a different inode.
 The proof models these steps. The new Unix syscall sequence, journal
 serialization and device behavior are not extracted. Tests inject damage
 in files and interrupt child processes without simulating a physical disk.
+
+### Replicated undo on Unix
+
+[UndoReplicas.lean](lean/UndoReplicas.lean) refines the intact journal
+assumption in the sector proof. [The Rust policy](../src/sector/replicas.rs)
+uses k = 1 or 2. Each of 2k+1 slots contains bytes or is unreadable.
+Missing slots count against the budget. The proof permits arbitrary
+replacement bytes, including other valid encodings. The majority is over
+the complete encoded journal before decoding, never over individual sectors.
+
+* `majority` selects the original bytes when at most k slots differ or are
+  absent. `refuse` proves no result if no value has a strict majority.
+* `recover_eq` applies the codec contract only to the winning original
+  bytes and reconstructs the old length and boundary sectors. `retry`
+  permits different fault locations on each restart within the budget.
+* `wal`, `cow`, `refinement` and `protocol` transfer the physical recovery
+  result to the previous CTL traces and their last acknowledged versions.
+
+A synced staging directory becomes active by rename and parent sync before
+mutation. Only the active name votes. A width subdirectory records the
+original slot count independently of later settings. After data sync,
+rename to a private retired name and sync the parent before removing any
+copies. A crash may leave unreferenced staging or retired directories.
+An old single-file journal retains its original integrity assumption.
+
+The proof assumes durable atomic namespace operations, intact active-name
+and width metadata, correct encoding of the captured journal, and the
+sector model's allocation and device assumptions. The new Rust voting
+and directory operations are modeled manually, not extracted. Tests cover
+all 1,088 three- and five-slot patterns over three values and absence,
+damaged primary data with simultaneous replica faults, a conflicting valid
+encoding, legacy recovery and refusal without a majority.

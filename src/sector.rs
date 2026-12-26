@@ -1,14 +1,17 @@
 //! Boundary-sector undo for exclusive Unix writers. The old image remains
 //! authoritative until the new bytes are synced and unlink is durable.
-use crate::{Checked, FileSnapshot, Json, SnapshotFormat};
+use crate::{Checked, FileSnapshot, Json};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom},
     os::unix::fs::MetadataExt,
     path::Path,
 };
+
+mod replicas;
+pub use replicas::UndoStrategy;
 
 const SIZE: u64 = 4096;
 #[derive(Serialize, Deserialize)]
@@ -65,32 +68,28 @@ pub(super) fn begin(
         file.read_exact(&mut bytes)?;
         undo.sectors.push((start, bytes));
     }
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    {
-        let mut out = io::BufWriter::new(temp.as_file_mut());
-        Checked::<Json>::encode(&mut out, &undo)?;
-        out.flush()?;
-    }
-    temp.as_file().sync_all()?;
-    temp.persist_noclobber(dir.join(name(target)))
-        .map_err(|e| e.error)?;
-    File::open(dir)?.sync_all()
+    replicas::publish(dir, &dir.join(name(target)), &undo)
 }
 
 pub(super) fn finish(dir: &Path, target: &str) -> io::Result<()> {
-    fs::remove_file(dir.join(name(target)))?;
+    let active = dir.join(name(target));
+    if fs::symlink_metadata(&active)?.is_dir() {
+        return replicas::retire(dir, &active);
+    }
+    // Backward-compatible retirement of a pre-replication journal.
+    fs::remove_file(active)?;
     File::open(dir)?.sync_all()
 }
 
 pub(super) fn recover(dir: &Path, target: &str) -> io::Result<()> {
     let path = dir.join(name(target));
-    match fs::symlink_metadata(&path) {
-        Ok(m) if m.is_file() => {}
+    let undo: Undo = match fs::symlink_metadata(&path) {
+        Ok(m) if m.is_dir() => replicas::read(&path)?,
+        Ok(m) if m.is_file() => FileSnapshot::<Checked<Json>>::new(path)?.read_value()?,
         Ok(_) => return Err(invalid()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
-    }
-    let undo: Undo = FileSnapshot::<Checked<Json>>::new(path)?.read_value()?;
+    };
     let mut file = File::options().write(true).open(dir.join(target))?;
     let meta = file.metadata()?;
     if undo.version != 1
@@ -135,6 +134,12 @@ mod tests {
             let old = fs::read(&file)?;
             let first = old.len() / 4096 * 4096;
             begin(path, target, old.len() as u64, [])?;
+            let copies = path.join(name(target)).join("3");
+            match mode {
+                0 => fs::remove_file(copies.join("0"))?,
+                1 => fs::write(copies.join("1"), [0; 4096])?,
+                _ => fs::write(copies.join("2"), b"truncated")?,
+            }
             let mut broken = old.clone();
             broken.resize(old.len() + 9000, 0);
             match mode {
@@ -150,6 +155,50 @@ mod tests {
             drop(db);
             assert_eq!(open()?.recovery().sequence, 2);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn lost_majority_never_touches_primary() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let data = path.join("pages");
+        fs::write(&data, b"old")?;
+        begin(path, "pages", 3, [])?;
+        let group = path.join(name("pages")).join("3");
+        fs::write(&data, b"damaged")?;
+        fs::remove_file(group.join("0"))?;
+        fs::write(group.join("1"), b"bad")?;
+        assert_eq!(
+            recover(path, "pages").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(fs::read(&data)?, b"damaged");
+        assert!(group.join("2").exists());
+        fs::remove_file(group.join("1"))?;
+        fs::remove_file(group.join("2"))?;
+        assert!(recover(path, "pages").is_err());
+        assert_eq!(fs::read(&data)?, b"damaged");
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_file_and_retired_directory() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let data = path.join("pages");
+        fs::write(&data, b"old")?;
+        begin(path, "pages", 3, [])?;
+        let active = path.join(name("pages"));
+        let retired = path.join(".undo-retired-test");
+        fs::rename(&active, &retired)?;
+        fs::write(&data, b"new")?;
+        recover(path, "pages")?;
+        assert_eq!(fs::read(&data)?, b"new");
+        fs::copy(retired.join("3/1"), &active)?;
+        recover(path, "pages")?;
+        assert_eq!(fs::read(&data)?, b"old");
+        assert!(!active.exists());
         Ok(())
     }
 
@@ -176,7 +225,14 @@ mod tests {
         let data = path.join("pages");
         let old = vec![7; 13000];
         fs::write(&data, &old)?;
+        UndoStrategy::Majority5.configure(path)?;
         begin(path, "pages", 13000, [110, 8500])?;
+        UndoStrategy::Majority3.configure(path)?;
+        let group = path.join(name("pages")).join("5");
+        fs::remove_file(group.join("0"))?;
+        let mut wrong: Undo = FileSnapshot::<Checked<Json>>::new(group.join("1"))?.read_value()?;
+        wrong.sectors[0].1.fill(123);
+        FileSnapshot::<Checked<Json>>::new(group.join("1"))?.save_value(&wrong)?;
         let mut dirty = vec![0; 16000];
         // First restoration reached one sector, then failed halfway through another.
         dirty[..4096].fill(7);

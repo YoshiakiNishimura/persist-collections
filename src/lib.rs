@@ -30,6 +30,8 @@ pub use aggregate_plan::{
     AggregateView, AggregateWorkload, MappedSum,
 };
 pub use aggregation::{Aggregation, AggregationTree, Maximum, Minimum, Rope, ViaMonoid};
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
+pub use sector::UndoStrategy;
 mod cost;
 mod database;
 mod durable_bplus_tree;

@@ -1355,19 +1355,46 @@ The earlier prefix result still applies to legacy WAL files.
 4 KiB sectors to reach storage independently, be zero-filled or contain
 arbitrary bytes. Snapshot writes stay private until sync and atomic rename.
 Before a WAL append or ordinary COW update, the writer saves the old length
-and sectors shared with existing data in a checked `*.sector-undo` file.
+and sectors shared with existing data in a replicated `*.sector-undo` directory.
 Open repairs an interrupted update under the store lock before replay or
-page reads. Keep this file with its original inode and use the current
+page reads. Keep the journal with its original data file and use the current
 library to reopen the store before backup, relocation or downgrade.
 Recovery can require write access. Do not delete the journal by hand.
 
 This adds file and directory barriers per update. COW can save two sectors
 per free extent plus the tail, deduplicated. The guarantee assumes successful
-barriers, atomic namespace changes, an intact journal and damage confined
+barriers, atomic namespace changes, a correct journal majority and damage confined
 to aligned 4096-byte file sectors affected by pending writes. It excludes
 later corruption of unrelated durable sectors. Other platforms keep the
 previous write path. A damaged complete WAL frame without a journal still
 causes an error.
+
+#### Choosing undo redundancy
+
+With Unix, `json` and `checksum`, close the store and select a policy on
+the physical WAL or COW directory. The setting persists for future writes
+in that directory. A newly migrated image defaults to `Majority3`.
+
+```rust,no_run
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# fn choose() -> std::io::Result<()> {
+use persist_collections::UndoStrategy;
+UndoStrategy::Majority5.configure("my-wal-store")?;
+# Ok(())
+# }
+```
+
+`Majority3` requires two identical copies out of three. `Majority5` requires
+three out of five. The writer syncs all copies before publishing the set.
+Recovery votes on complete bytes using the original width, then checks the
+checksum and target identity. No majority means an error before repair.
+Legacy single files still open without redundancy. Snapshots stay private
+until publication and use no undo copies.
+
+[The proof](verification/lean/UndoReplicas.lean) assumes the active directory
+and its width remain intact. Files share one filesystem. Losing the whole
+directory, losing a device or corrupting a majority identically is outside
+the guarantee. Extra copies increase storage and sync cost.
 
 #### Repeated updates and recovery
 

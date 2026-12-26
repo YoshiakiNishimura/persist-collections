@@ -641,6 +641,12 @@ mod tests {
                     let end = damaged.len().min(start + 4096);
                     damaged[start..end].fill(0);
                     fs::write(dir.join(PAGES), damaged)?;
+                    let replicas = dir.join("pages.sector-undo/3");
+                    if op == "insert" {
+                        fs::remove_file(replicas.join("0"))?;
+                    } else {
+                        fs::write(replicas.join("2"), b"broken")?;
+                    }
                 }
                 let observed = rows(dir);
                 bounds.push((usize::from(stage == "cleanup"), usize::from(published)));
