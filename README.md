@@ -1335,6 +1335,12 @@ is selected. Either can survive until the root directory sync succeeds.
 After that, even interrupted cleanup selects the new installation. Atomic
 rename and successful file and directory barriers are platform assumptions.
 
+[The byte-write proof](verification/lean/ByteWrite.lean) follows the extracted
+Rust loop through short writes and interruptions. A zero write or I/O error
+stops publication. The temporary selector may contain arbitrary torn bytes
+before sync. Recovery still reads the old installation until rename.
+The proof covers finite event streams and assumes correct selector encoding.
+
 #### Repeated updates and recovery
 
 [RepeatedRecoveryCTL.lean](verification/lean/RepeatedRecoveryCTL.lean) proves

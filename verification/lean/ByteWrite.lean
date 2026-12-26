@@ -1,0 +1,154 @@
+import Generated.Funs
+import FileSystem
+
+namespace PersistCollectionsProofKernel.ByteWrite
+open Aeneas Aeneas.Std Result
+open writing (Attempt)
+
+abbrev Bytes := List Std.U8
+abbrev Events := List Attempt
+abbrev Buffer := Slice Std.U8
+
+/-- Exhausting a finite script represents an I/O failure or interruption
+    of the private write. Only reported progress appends bytes. -/
+def device : writing.Sink (Events × Bytes) where
+  attempt s b := match s.1 with
+    | [] => ok (.Error,s)
+    | .Written n :: es => ok (.Written n,es,s.2 ++ b.val.take n.val)
+    | e :: es => ok (e,es,s.2)
+
+theorem exactWrite (es : Events) (pre : Bytes) (b : Buffer) :
+    ∃ success rest out, writing.complete_loop device (es,pre) b = ok (success,rest,out) ∧
+      (if success then out = pre ++ b.val else ∃ tail, out ++ tail = pre ++ b.val) := by
+  induction es generalizing pre b with
+  | nil =>
+    unfold writing.complete_loop
+    rw [loop]
+    by_cases h : b.length = 0 <;> simp [writing.complete_loop.body,core.slice.Slice.is_empty,h,device]; exact List.length_eq_zero_iff.mp h
+  | cons e es ih =>
+    unfold writing.complete_loop
+    rw [loop]
+    by_cases h : b.length = 0
+    · simp [writing.complete_loop.body,core.slice.Slice.is_empty,h,device]
+      exact List.length_eq_zero_iff.mp h
+    cases e with
+    | Error => simp [writing.complete_loop.body,core.slice.Slice.is_empty,h,device]
+    | Interrupted =>
+      simpa [writing.complete_loop,writing.complete_loop.body,core.slice.Slice.is_empty,h,device] using ih pre b
+    | Written n =>
+      by_cases z : n = 0#usize
+      · subst n
+        simp [writing.complete_loop.body,core.slice.Slice.is_empty,h,device]
+      by_cases big : b.val.length < n.val
+      · simp [writing.complete_loop.body,core.slice.Slice.is_empty,h,device,z,big,
+          List.take_of_length_le big.le]
+      have le : n.val ≤ b.length := Nat.le_of_not_lt big
+      have step := ih (pre ++ b.val.take n.val) (b.drop n)
+      rw [Slice.getElem!_val_drop,List.append_assoc,List.take_append_drop] at step
+      simpa [writing.complete_loop,writing.complete_loop.body,core.slice.Slice.is_empty,h,
+        device,z,big,core.slice.index.SliceIndexRangeFromUsizeSlice.index,le] using step
+
+/-- Each block runs the extracted loop with the remaining event stream.
+    The final flush can still fail after every byte was accepted. -/
+def drain (flush : Bool) (es : Events) (pre : Bytes) :
+    List Buffer → Result (Bool × Events × Bytes)
+  | [] => ok (flush,es,pre)
+  | b :: bs => do
+    let (success,rest,out) ← writing.complete device (es,pre) b
+    if success then drain flush rest out bs else ok (false,rest,out)
+
+def payload (bs : List Buffer) : Bytes := bs.flatMap fun b => b.val
+
+theorem blocks (flush : Bool) (es : Events) (pre : Bytes) (bs : List Buffer) :
+    ∃ success rest out, drain flush es pre bs = ok (success,rest,out) ∧
+      (if success then flush = true ∧ out = pre ++ payload bs
+       else ∃ tail, out ++ tail = pre ++ payload bs) := by
+  induction bs generalizing es pre with
+  | nil => cases flush <;> simp [drain,payload]
+  | cons b bs ih =>
+    obtain ⟨ok',rest,out,run,h⟩ := exactWrite es pre b
+    cases ok' with
+    | false =>
+      obtain ⟨tail,eq⟩ := h
+      refine ⟨false,rest,out,?_,tail ++ payload bs,?_⟩
+      · simp [drain,writing.complete,run]
+      · rw [← List.append_assoc,eq]
+        simp [payload]
+    | true =>
+      change out = pre ++ b.val at h
+      subst out
+      simpa [drain,writing.complete,run,payload] using ih rest (pre ++ b.val)
+
+end PersistCollectionsProofKernel.ByteWrite
+
+namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.FileSystemBridge
+open Aeneas Aeneas.Std Result PersistCollections
+open PersistCollectionsProofKernel.ByteWrite
+open PersistCollectionsProofKernel.CrashFS
+open RepeatedRecoveryCTL RecoveryCTL.Mode
+open MigrationCTL (Window Media)
+open MigrationCTL.Phase
+open MigrationBridge (E cut)
+
+/-- Actual temporary inode, including a possible torn private write.
+    The selector decoder need only recognize a complete encoding. -/
+def byteDisk (w : Window) (k : Nat) (out : Bytes) (fragment : Option Bytes)
+    (decode : Bytes → Option Bool) : FS Media :=
+  let tmp := CrashFS.write out ({} : Data Bytes)
+  let inode := if k < 7 then tmp else fsync tmp
+  let bytes := afterCrash inode fragment
+  { atCut w.src.media w.dst.media k with
+    selector := {stable := bytes.bind decode} }
+
+theorem reads (w : Window) (k : Nat) (out : Bytes) (fragment : Option Bytes)
+    (decode : Bytes → Option Bool) (loss : Loss Media)
+    (valid : 7 ≤ k → decode out = some true) :
+    readVersion w (byteDisk w k out fragment decode) loss =
+      readVersion w (atCut w.src.media w.dst.media k) loss := by
+  by_cases early : k < 7
+  · have h : k=0 ∨ k=1 ∨ k=2 ∨ k=3 ∨ k=4 ∨ k=5 ∨ k=6 := by omega
+    rcases h with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> cases loss with
+      | mk a b c d i s => cases a <;> rfl
+  have eq : (atCut w.src.media w.dst.media k).selector =
+      ({live := some true, stable := some true} : Data Bool) := by
+    by_cases big : 12 ≤ k
+    · unfold atCut
+      rw [List.take_of_length_le (by simpa [CrashFS.ops] using big)]
+      rfl
+    have h : k=7 ∨ k=8 ∨ k=9 ∨ k=10 ∨ k=11 := by omega
+    rcases h with rfl|rfl|rfl|rfl|rfl <;> rfl
+  simp [readVersion,byteDisk,recover,early,valid (by omega),eq,afterCrash,fsync,CrashFS.write]
+
+/-- WriteTemp starts at cut 5. Only a complete, flushed stream can
+    advance to cut 6 and the subsequent publication protocol. -/
+theorem byteRecovery {w : Window} (move : w.update = false) {last}
+    (start : RepeatedRecoveryCTL.Trace E (w,pinned,running) last)
+    (bs : List Buffer) (es : Events) (flush : Bool)
+    (decode : Bytes → Option Bool) (codec : decode (payload bs) = some true)
+    (fragment : Option Bytes) (loss : Loss Media) (next : Nat)
+    (_lo : 6 ≤ next) (hi : next ≤ 12) :
+    ∃ success rest out, drain flush es [] bs = ok (success,rest,out) ∧
+      (if success then flush = true ∧ out = payload bs else ∃ tail, out ++ tail = payload bs) ∧
+      let k := if success then next else 5
+      migration.run (migration.Effects.Blanket (probe w.dst.media)) (k,{original := w.src.media}) =
+        ok (outcome k,0,atCut w.src.media w.dst.media k) ∧
+      AG E (w,cut (index k),running) (guarantee E last) ∧
+      ∃ v, readVersion w (byteDisk w k out fragment decode) loss = some v ∧
+        v.value.Valid ∧ Above v last ∧
+        RepeatedRecoveryCTL.Trace E (w,cut (index k),
+          recovered (if chosen k loss.kept then MigrationCTL.Side.target else MigrationCTL.Side.source)) last := by
+  obtain ⟨success,rest,out,run,h⟩ := blocks flush es [] bs
+  simp only [List.nil_append] at h
+  refine ⟨success,rest,out,run,h,?_⟩
+  let k := if success then next else 5
+  have bound : k ≤ 12 := by unfold k; split <;> omega
+  have valid : 7 ≤ k → decode out = some true := by
+    cases success <;> simp_all [k]
+  obtain ⟨f,driver,ag,v,rd,safe⟩ := rustRecovery move start k bound loss
+  have obs := observed w.src.media w.dst.media k bound
+  rw [obs] at driver
+  simp only [Result.ok.injEq,Prod.mk.injEq,true_and] at driver
+  subst f
+  exact ⟨obs,ag,v,(reads w k out fragment decode loss valid).trans rd,safe⟩
+
+end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.FileSystemBridge

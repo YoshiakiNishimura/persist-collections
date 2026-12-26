@@ -462,4 +462,19 @@ structure ranking.Keyed (Self : Type _) (Self_Keys : Type _) (Self_Values :
   RunsInst : ranking.Runs Self_Keys
   separate : Self → Result (Self_Keys × Self_Values)
 
+/-- [persist_collections_proof_kernel::writing::Attempt]
+    Source: 'src/writing.rs', lines 2:0-6:1
+    Visibility: public -/
+@[discriminant isize]
+inductive writing.Attempt where
+| Written : Std.Usize → writing.Attempt
+| Interrupted : writing.Attempt
+| Error : writing.Attempt
+
+/-- Trait declaration: [persist_collections_proof_kernel::writing::Sink]
+    Source: 'src/writing.rs', lines 8:0-10:1
+    Visibility: public -/
+structure writing.Sink (Self : Type _) where
+  attempt : Self → Slice Std.U8 → Result (writing.Attempt × Self)
+
 end PersistCollectionsProofKernel

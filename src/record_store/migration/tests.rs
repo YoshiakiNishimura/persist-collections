@@ -60,6 +60,15 @@ pub(super) fn inject_copy_fault(data: &Path, kind: Persistence) -> io::Result<()
 }
 
 pub(super) fn interrupt_before(c: Op) -> bool {
+    if let Op::WriteTemp = c {
+        crate::byte_writer::SELECTOR_FAULT.set(
+            match std::env::var("PC_MIGRATION_STOP").as_deref() {
+                Ok("selector-prefix") => Some("selector-prefix"),
+                Ok("selector-eio") => Some("selector-eio"),
+                _ => None,
+            },
+        );
+    }
     matches!(
         (std::env::var("PC_MIGRATION_STOP").as_deref(), c),
         (Ok("copy-error"), Op::WriteImage)
@@ -86,6 +95,15 @@ fn child() {
     let original = db.options().persistence;
     let result = db.migrate(target);
     match std::env::var("PC_MIGRATION_STOP").as_deref() {
+        Ok("selector-eio") => {
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "injected selector I/O error"
+            );
+            assert_eq!(db.options().persistence, original);
+            assert_eq!(view(&db), before);
+            std::process::exit(87);
+        }
         Ok(
             "copy-error" | "stage-error" | "image-error" | "parent-error" | "temp-error"
             | "rename-error",
@@ -165,6 +183,8 @@ fn all_directions_and_cuts() -> io::Result<()> {
                 "image-synced",
                 "parent-error",
                 "parent-synced",
+                "selector-prefix",
+                "selector-eio",
                 "selector-written",
                 "temp-error",
                 "selector-synced",

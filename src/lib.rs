@@ -3,7 +3,7 @@
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs::File,
-    io::{self, BufRead, BufReader, BufWriter, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     marker::PhantomData,
     path::{Path, PathBuf},
 };
@@ -22,6 +22,7 @@ pub use record_store::{Persistence, RecordStore, SearchMode, StatisticsMode, Sto
 pub mod adaptive;
 mod aggregate_plan;
 mod aggregation;
+mod byte_writer;
 pub use aggregate_plan::{
     AdaptiveAggregate, AggregateInput, AggregatePlan, AggregateSpec, AggregateStrategy,
     AggregateView, AggregateWorkload, MappedSum,
@@ -409,7 +410,7 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
     ) -> io::Result<tempfile::NamedTempFile> {
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         {
-            let mut writer = BufWriter::new(temp.as_file_mut());
+            let mut writer = byte_writer::Buffered::new(temp.as_file_mut());
             F::encode(&mut writer, data)?;
             writer.flush()?;
         }

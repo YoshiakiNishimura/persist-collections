@@ -1373,3 +1373,31 @@ damage to previously durable unrelated data. Failed private writes are
 unreachable. A failed barrier is not retried within the move. The Rust
 dispatch to std::fs, individual backend writes and OS behavior remain
 outside extraction. Process interruption tests do not simulate power loss.
+
+### Byte writes and private selector recovery
+
+[The extracted loop](../proof-kernel/src/writing.rs) runs below the
+[streaming snapshot buffer](../src/byte_writer.rs), including the temporary
+migration selector. [ByteWrite.lean](lean/ByteWrite.lean) proves the following.
+
+* `exactWrite` inducts over a finite script of device results. A positive
+  count consumes exactly the reported prefix. Interrupted retries the same
+  slice. Zero, oversized counts and errors stop the loop. Exhausting a
+  script with bytes pending models failure. This gives exact concatenation
+  on success and a prefix on failure, for any previous output.
+* `blocks` composes that loop across arbitrary buffer boundaries. Even a
+  complete prefix equal to the input cannot establish success if flush fails.
+* `byteRecovery` connects the stream to WriteTemp and the extracted driver.
+  Failure stops at cut 5. Success permits cuts 6 through 12. Before SyncTemp
+  the private inode can recover as any fragment, including an absent file.
+  After SyncTemp the decoder sees the complete payload. The selector and
+  version observations refine the existing repeated CTL recovery theorem.
+
+The event contract describes bytes accepted by a sequential writer, not
+their persistence. A device must report successful counts accurately and
+Interrupted must consume no bytes. Infinite interruptions have no liveness
+guarantee. The block partition, flush result, error translation, selector
+codec round trip and OS sync/rename semantics remain interface assumptions.
+The byte refinement targets the selector. WAL appends and COW page I/O
+are not automatically covered. Tests stop a child after one selector byte
+or inject an error on the next write in all six migration directions.

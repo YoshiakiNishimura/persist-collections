@@ -2865,4 +2865,56 @@ def ranking.group_by
   let keys1 ← ranking.count_runs KeyedInst.RunsInst keys
   ok (keys1, values)
 
+/-- [persist_collections_proof_kernel::writing::complete]: loop body 0:
+    Source: 'src/writing.rs', lines 13:4-26:1
+    Visibility: public -/
+@[rust_loop_body]
+def writing.complete_loop.body
+  {S : Type _} (SinkInst : writing.Sink S) (sink : S) (bytes : Slice Std.U8) :
+  Result (ControlFlow (S × (Slice Std.U8)) (Bool × S))
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok (done (true, sink))
+  else
+    let (a, sink1) ← SinkInst.attempt sink bytes
+    match a with
+    | writing.Attempt.Written n =>
+      if n = 0#usize
+      then ok (done (false, sink1))
+      else
+        let i := Slice.len bytes
+        if n > i
+        then ok (done (false, sink1))
+        else
+          let bytes1 ←
+            core.slice.index.Slice.index
+              (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) bytes
+              { start := n }
+          ok (cont (sink1, bytes1))
+    | writing.Attempt.Interrupted => ok (cont (sink1, bytes))
+    | writing.Attempt.Error => ok (done (false, sink1))
+
+/-- [persist_collections_proof_kernel::writing::complete]: loop 0:
+    Source: 'src/writing.rs', lines 13:4-26:1
+    Visibility: public -/
+@[rust_loop]
+def writing.complete_loop
+  {S : Type _} (SinkInst : writing.Sink S) (sink : S) (bytes : Slice Std.U8) :
+  Result (Bool × S)
+  := do
+  loop
+    (fun (sink1, bytes1) => writing.complete_loop.body SinkInst sink1 bytes1)
+    (sink, bytes)
+
+/-- [persist_collections_proof_kernel::writing::complete]:
+    Source: 'src/writing.rs', lines 12:0-26:1
+    Visibility: public -/
+@[reducible]
+def writing.complete
+  {S : Type _} (SinkInst : writing.Sink S) (sink : S) (bytes : Slice Std.U8) :
+  Result (Bool × S)
+  := do
+  writing.complete_loop SinkInst sink bytes
+
 end PersistCollectionsProofKernel
