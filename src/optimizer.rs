@@ -1,7 +1,8 @@
 //! Read-only planning for ordered, unique u64 addresses.
 use crate::{
-    Addressing, CostFormula, CostVariable, FullScan, IdRecords, IterationOrder, OrderedAddresses,
-    OrderedRange, PersistentBPlusTree, RecordPredicate, SearchStrategy, WorkloadScale,
+    Addressing, CostFormula, CostVariable, Estimate, FullScan, IdRecords, IterationOrder,
+    OrderedAddresses, OrderedRange, PersistentBPlusTree, RecordPredicate, SearchStrategy,
+    Statistics, WorkloadScale,
 };
 use std::sync::LazyLock;
 
@@ -39,6 +40,10 @@ pub struct QueryPlan {
     pub path: AccessPath,
     pub entries: u64,
     pub candidate_upper_bound: u64,
+    /// Estimated range entries before the residual text filter.
+    pub estimated_candidates: u64,
+    /// Estimated final output, when statistics are available.
+    pub estimated_matches: Option<u64>,
     pub scan_work: u64,
     /// None when ordered access is ineligible or estimation failed.
     pub range_work: Option<u64>,
@@ -58,51 +63,87 @@ impl Auto {
         collection: &C,
         predicate: &RecordPredicate<T>,
     ) -> QueryPlan {
-        let entries = collection.entry_count() as u64;
-        let bounds = predicate.id_bounds();
-        let width = if bounds.is_empty() {
-            0
-        } else {
-            (bounds.end() - bounds.start()).saturating_add(1)
-        };
-        let candidate_upper_bound = entries.min(width);
-        let eligible = matches!(
-            (C::SHAPE.addressing, C::SHAPE.order),
-            (Addressing::UniqueId { .. }, IterationOrder::AscendingId)
-                | (Addressing::UniqueKey, IterationOrder::AscendingKey)
-        );
-        let scale = WorkloadScale {
-            entry_count: entries,
-            collection_count: 1,
-            data_bytes: 0,
-            change_bytes: 0,
-            page_bytes: 0,
-            fanout: 0,
-        };
-        let scan_work = entries;
-        let range_work = if eligible {
-            SEEK.evaluate(scale).ok().map(|seek| {
-                // Tree: one descent, buffer then filter. Slice: two binary searches.
-                if C::BUFFERS_RANGE {
-                    seek.saturating_add(candidate_upper_bound.saturating_mul(2))
-                } else {
-                    seek.saturating_mul(2).saturating_add(candidate_upper_bound)
-                }
-            })
-        } else {
-            None
-        };
-        let path = match range_work {
-            Some(cost) if cost < scan_work => AccessPath::OrderedRange,
-            _ => AccessPath::FullScan,
-        };
-        QueryPlan {
-            path,
-            entries,
-            candidate_upper_bound,
-            scan_work,
-            range_work,
-        }
+        plan::<C, T>(collection.entry_count() as u64, predicate, None)
+    }
+
+    pub fn with_statistics<S>(self, stats: &S) -> WithStatistics<'_, S> {
+        WithStatistics(stats)
+    }
+}
+
+/// Automatic planning with a borrowed distribution summary.
+pub struct WithStatistics<'s, S>(&'s S);
+
+impl<S> WithStatistics<'_, S> {
+    pub fn explain<C: QueryStats, T>(
+        &self,
+        collection: &C,
+        predicate: &RecordPredicate<T>,
+    ) -> QueryPlan
+    where
+        S: Statistics<T>,
+    {
+        let n = collection.entry_count() as u64;
+        plan::<C, T>(n, predicate, self.0.estimate(predicate, n))
+    }
+}
+
+fn plan<C: QueryStats, T>(
+    entries: u64,
+    predicate: &RecordPredicate<T>,
+    estimate: Option<Estimate>,
+) -> QueryPlan {
+    let bounds = predicate.id_bounds();
+    let width = if bounds.is_empty() {
+        0
+    } else {
+        (bounds.end() - bounds.start()).saturating_add(1)
+    };
+    let candidate_upper_bound = entries.min(width);
+    // Estimates never become bounds. A full-domain range always reads all entries.
+    let estimated_candidates = match estimate {
+        Some(e) if bounds != (0..=u64::MAX) => e.candidates.min(candidate_upper_bound),
+        _ => candidate_upper_bound,
+    };
+    let estimated_matches = estimate.map(|e| e.matches.min(estimated_candidates));
+    let eligible = matches!(
+        (C::SHAPE.addressing, C::SHAPE.order),
+        (Addressing::UniqueId { .. }, IterationOrder::AscendingId)
+            | (Addressing::UniqueKey, IterationOrder::AscendingKey)
+    );
+    let scale = WorkloadScale {
+        entry_count: entries,
+        collection_count: 1,
+        data_bytes: 0,
+        change_bytes: 0,
+        page_bytes: 0,
+        fanout: 0,
+    };
+    let scan_work = entries;
+    let range_work = if eligible {
+        SEEK.evaluate(scale).ok().map(|seek| {
+            // Tree: one descent, buffer then filter. Slice: two binary searches.
+            if C::BUFFERS_RANGE {
+                seek.saturating_add(estimated_candidates.saturating_mul(2))
+            } else {
+                seek.saturating_mul(2).saturating_add(estimated_candidates)
+            }
+        })
+    } else {
+        None
+    };
+    let path = match range_work {
+        Some(cost) if cost < scan_work => AccessPath::OrderedRange,
+        _ => AccessPath::FullScan,
+    };
+    QueryPlan {
+        path,
+        entries,
+        candidate_upper_bound,
+        estimated_candidates,
+        estimated_matches,
+        scan_work,
+        range_work,
     }
 }
 
@@ -112,8 +153,28 @@ impl<C: QueryStats, T> SearchStrategy<C, T> for Auto {
         c: &'a C,
         p: &RecordPredicate<T>,
     ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
+        self.explain(c, p).path.candidates(c, p)
+    }
+}
+
+impl<'s, C: QueryStats, T, S: Statistics<T>> SearchStrategy<C, T> for WithStatistics<'s, S> {
+    fn candidates<'a>(
+        self,
+        c: &'a C,
+        p: &RecordPredicate<T>,
+    ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'s, 'a, C, T, S> {
+        self.explain(c, p).path.candidates(c, p)
+    }
+}
+
+impl<C: QueryStats, T> SearchStrategy<C, T> for AccessPath {
+    fn candidates<'a>(
+        self,
+        c: &'a C,
+        p: &RecordPredicate<T>,
+    ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
         // Construct only the chosen iterator, without boxing either path.
-        let (scan, range) = match self.explain(c, p).path {
+        let (scan, range) = match self {
             AccessPath::FullScan => (Some(FullScan.candidates(c, p)), None),
             AccessPath::OrderedRange => (None, Some(OrderedRange.candidates(c, p))),
         };

@@ -717,6 +717,33 @@ Opt in with `using(Auto)`. The planner checks unique ascending addresses and rea
 
 The existing `CostFormula` estimates seek work h = ceil(log₂ n), zero for n ≤ 1. Compare n scan units against h + 2k for a `PersistentBPlusTree<u64, _>` (seek, buffer, filter) or 2h + k for `IdRecords` (two slice boundaries, filter). For the example, the tree costs 8 units versus 64. Ties and unavailable estimates select a full scan. These are heuristics for consuming all results, not measured timings. [Lean proves result equivalence for arbitrary estimates](verification/lean/Optimizer.lean).
 
+### Optional distribution statistics
+
+```rust
+use persist_collections::{AccessPath, AssociateKey, Auto, Histogram,
+                          PersistentBPlusTree, RecordPredicate, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+for i in 0..128 {
+    tree.associate_key(i * 1000, if i % 2 == 0 { "a" } else { "b" })?;
+}
+let stats = Histogram::analyze(&tree);
+let p = RecordPredicate::IdBetween(0..=3000).and(RecordPredicate::TextEq("a"));
+let plan = Auto.with_statistics(&stats).explain(&tree, &p);
+assert_eq!(Auto.explain(&tree, &p).path, AccessPath::FullScan);
+assert_eq!(plan.path, AccessPath::OrderedRange);
+assert_eq!(plan.estimated_candidates, 4);
+assert_eq!(plan.estimated_matches, Some(2));
+
+tree.associate_key(7, "a")?;
+assert_eq!(restrict(&tree, p.using(Auto.with_statistics(&stats))).count(), 3);
+# Ok::<(), std::io::Error>(())
+```
+
+Call `Histogram::analyze` explicitly to collect or refresh a summary in one ordered pass. It retains up to 64 roughly equal-depth buckets, each with its first and last keys and up to 16 frequent text values. Collection temporarily counts distinct texts in one bucket. Partial ranges interpolate interior keys uniformly. Untracked values use the average remaining frequency, or zero if all values were tracked. Counts scale to the current size.
+
+`QueryStats` supplies live cardinality. Implement `Statistics<T>` for other estimators. The planner caps estimated range candidates at the live width bound. Only this count affects seek versus scan cost because the ID index still reads all candidates before filtering text. An empty summary or missing estimate falls back to plain `Auto`. [Stale statistics](verification/lean/Statistics.lean) may increase work or buffering, even when estimating zero. They never change the bounds, predicate or version read.
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

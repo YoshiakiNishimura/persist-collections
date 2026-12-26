@@ -24,6 +24,7 @@ mod predicate;
 mod records;
 mod restricted_apply;
 mod shape;
+mod statistics;
 
 pub use cost::{
     CostFormula, CostModelError, CostRatio, CostSample, CostVariable, CostVector, ParetoComparison,
@@ -48,7 +49,7 @@ pub use operations::{
     RemoveBatch, RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition,
     Selection, VecChange, apply, restrict,
 };
-pub use optimizer::{AccessPath, Auto, QueryPlan, QueryStats};
+pub use optimizer::{AccessPath, Auto, QueryPlan, QueryStats, WithStatistics};
 pub use ordered_map::FiniteOrderedMap;
 pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};
 pub use persistent_buffered_tree::{BufferedTreeIter, BufferedTreeStats, PersistentBufferedTree};
@@ -61,6 +62,7 @@ pub use persistent_zip_zip_tree::{PersistentZipZipTree, ZipZipTreeIter, ZipZipTr
 pub use predicate::{FullScan, OrderedRange, RecordPredicate, Search, SearchStrategy};
 pub use records::{IdChange, IdRecord, IdRecords};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};
+pub use statistics::{Estimate, Histogram, Statistics};
 
 /// A standard collection paired with a storage backend.
 pub struct Stored<C, B = Memory> {

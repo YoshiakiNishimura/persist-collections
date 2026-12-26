@@ -541,6 +541,33 @@ assert_eq!(Auto.explain(&tree, &RecordPredicate::TextEq("note")).path,
 
 既存の `CostFormula` で探索の仕事量 h = ceil(log₂ n) を計算します。n ≤ 1 では h = 0 です。全件走査の n に対し、`PersistentBPlusTree<u64, _>` は探索・候補の一時保存・判定で h + 2k、`IdRecords` は両端の探索と判定で 2h + k と見積もります。上の例では全件走査が64、B+木の範囲走査が8です。同点や見積もり不能の場合は全件走査を選びます。全結果を読む場合の目安で、実測時間は保証しません。[Leanで任意の見積もりに対する結果の同値性を証明しています](verification/lean/Optimizer.lean)。
 
+### 分布統計を使う
+
+```rust
+use persist_collections::{AccessPath, AssociateKey, Auto, Histogram,
+                          PersistentBPlusTree, RecordPredicate, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+for i in 0..128 {
+    tree.associate_key(i * 1000, if i % 2 == 0 { "a" } else { "b" })?;
+}
+let stats = Histogram::analyze(&tree);
+let p = RecordPredicate::IdBetween(0..=3000).and(RecordPredicate::TextEq("a"));
+let plan = Auto.with_statistics(&stats).explain(&tree, &p);
+assert_eq!(Auto.explain(&tree, &p).path, AccessPath::FullScan);
+assert_eq!(plan.path, AccessPath::OrderedRange);
+assert_eq!(plan.estimated_candidates, 4);
+assert_eq!(plan.estimated_matches, Some(2));
+
+tree.associate_key(7, "a")?;
+assert_eq!(restrict(&tree, p.using(Auto.with_statistics(&stats))).count(), 3);
+# Ok::<(), std::io::Error>(())
+```
+
+統計を作成・更新するには、明示的に `Histogram::analyze` を呼びます。1回の順序走査で件数がほぼ等しい最大64区間に分け、各区間の両端のキーと上位16種類までの本文と頻度を保持します。集計中は1区間の異なる本文を一時的に数えます。区間の内部は均一分布を仮定し、未登録の本文には残りの値の平均頻度を使います。全種類を登録済みなら未登録の頻度は0です。件数は現在の総数に合わせて補正します。
+
+現在の件数は `QueryStats` が提供します。別の推定方法は `Statistics<T>` で追加できます。ID索引は本文の照合前に範囲内の候補をすべて読むため、戦略の比較には現在の上限で抑えた候補件数を使います。統計が空、または推定不能なら従来の `Auto` に戻ります。[古い統計](verification/lean/Statistics.lean)で処理量や一時メモリが増える場合があります。推定0件でも検索範囲、条件、参照する版を変えません。
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。
