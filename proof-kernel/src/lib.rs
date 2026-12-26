@@ -820,6 +820,7 @@ mod tests {
 }
 
 pub mod folding;
+pub mod joining;
 pub mod mapping;
 pub mod planner;
 pub mod ranking;

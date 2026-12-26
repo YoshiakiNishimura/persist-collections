@@ -33,7 +33,7 @@ pub fn map<T, U>(
     })
 }
 
-struct Test<P>(P);
+pub(crate) struct Test<P>(pub(crate) P);
 impl<T, P: FnMut(&T) -> bool> kernel::Test<T> for Test<P> {
     fn accepts(&mut self, item: &T) -> bool {
         (self.0)(item)

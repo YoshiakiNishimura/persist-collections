@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Relational inner join | [Joining.lean](lean/Joining.lean) proves left-major enumeration, exact multiplicity and composition with restriction, projection and folding. |
 | Projection and composition | [Mapping.lean](lean/Mapping.lean) proves pull-based restriction, mapping and aggregation, including non-injective maps and fusion. |
 | Left fold | [Folding.lean](lean/Folding.lean) verifies the common loop, four aggregates, grouped folds and retained histogram mass. |
 | Equivalence classes | [Grouping.lean](lean/Grouping.lean) proves the stable partition and its count-only specialization. |
@@ -806,3 +807,29 @@ and represents each borrowed address-value pair by its logical entry.
 The Fn and FnMut bounds do not enforce purity. The proof does not verify
 arbitrary closure bodies or physical I/O. [Rust tests](../tests/mapping.rs)
 also exercise early stopping and actual search strategies.
+
+
+### Relational inner join
+
+[Joining.lean](lean/Joining.lean) combines the extracted [Cartesian source](../proof-kernel/src/joining.rs)
+with the predicate loop from Mapping. The relation may compare different
+types and need not be equality. The mathematical result filters a Cartesian
+product of occurrences in left-major order.
+
+- `row` and `cartesian` verify each right suffix and restart, including
+  either empty input. `exact_join` proves both directions of membership
+  and the product of the input multiplicities for each accepted value pair.
+- `both` permits independently restricted inputs. `aggregate_spec` and
+  `nested_fold` equate the streamed projection and reduction with an
+  ordered nested fold, without commutativity assumptions.
+- `optimized` permits a different search configuration on each side.
+  `recovered_inputs` assumes two successful native reads and compares with
+  their respective logical versions. It gives no cross-store atomicity.
+
+The [adapter](../src/joining.rs) models the buffered right iterator by
+an immutable sequence and its unread suffix. Cloning must preserve values,
+and restart must restore the same sequence. The proof uses finite inputs
+and pure total predicates and functions. Vec storage, allocation and the
+iterator wrappers remain adapter contracts. [Tests](../tests/joining.rs)
+cover all 16 relations on binary values for both inputs of length zero
+through four, as well as lazy buffering and order-sensitive aggregation.

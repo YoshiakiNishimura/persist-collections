@@ -58,6 +58,23 @@ structure folding.Extreme (C : Type _) where
   order : C
   greatest : Bool
 
+/-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
+    Source: 'src/joining.rs', lines 5:0-10:1
+    Visibility: public -/
+structure joining.Replay (Self : Type _) (T : Type _) (Self_Right : Type _)
+  where
+  restart : Self → Result Self
+  pull : Self → Result ((Option Self_Right) × Self)
+  duplicate : Self → T → Result T
+
+/-- [persist_collections_proof_kernel::joining::Product]
+    Source: 'src/joining.rs', lines 12:0-16:1
+    Visibility: public -/
+structure joining.Product (L : Type _) (R : Type _) (T : Type _) where
+  left : L
+  right : R
+  current : Option T
+
 /-- [persist_collections_proof_kernel::GenerationError]
     Source: 'src/lib.rs', lines 5:0-9:1
     Visibility: public -/

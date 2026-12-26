@@ -192,6 +192,62 @@ def folding.max
     (folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption
     CompareInst) input none { order, greatest := true }
 
+/-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
+    Source: 'src/joining.rs', lines 21:4-43:5
+    Visibility: public -/
+def
+  joining.Product.Insts.Persist_collections_proof_kernelFoldingSourcePair.next_item
+  {T : Type _} {L : Type _} {R : Type _} {Clause1_Right : Type _}
+  (foldingSourceInst : folding.Source L T) (ReplayInst : joining.Replay R T
+  Clause1_Right) (self : joining.Product L R T) :
+  Result ((Option (T × Clause1_Right)) × (joining.Product L R T))
+  := do
+  let (o, o1) := core.option.Option.take self.current
+  match o with
+  | none =>
+    let (o2, t) ← foldingSourceInst.next_item self.left
+    match o2 with
+    | none => ok (none, { self with left := t, current := o1 })
+    | some x =>
+      let t1 ← ReplayInst.restart self.right
+      let (o3, t2) ← ReplayInst.pull t1
+      match o3 with
+      | none => ok (none, { left := t, right := t2, current := o1 })
+      | some y =>
+        let t3 ← ReplayInst.duplicate t2 x
+        ok (some (t3, y), { left := t, right := t2, current := o2 })
+  | some x =>
+    let (o2, t) ← ReplayInst.pull self.right
+    match o2 with
+    | none =>
+      let (o3, t1) ← foldingSourceInst.next_item self.left
+      match o3 with
+      | none => ok (none, { left := t1, right := t, current := o1 })
+      | some x1 =>
+        let t2 ← ReplayInst.restart t
+        let (o4, t3) ← ReplayInst.pull t2
+        match o4 with
+        | none => ok (none, { left := t1, right := t3, current := o1 })
+        | some y =>
+          let t4 ← ReplayInst.duplicate t3 x1
+          ok (some (t4, y), { left := t1, right := t3, current := o3 })
+    | some y =>
+      let t1 ← ReplayInst.duplicate t x
+      ok (some (t1, y), { self with right := t, current := o })
+
+/-- Trait implementation: [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}]
+    Source: 'src/joining.rs', lines 18:0-44:1 -/
+@[reducible]
+def joining.Product.Insts.Persist_collections_proof_kernelFoldingSourcePair {T
+  : Type _} {L : Type _} {R : Type _} {Clause1_Right : Type _}
+  (foldingSourceInst : folding.Source L T) (ReplayInst : joining.Replay R T
+  Clause1_Right) : folding.Source (joining.Product L R T) (T × Clause1_Right)
+  := {
+  next_item :=
+    joining.Product.Insts.Persist_collections_proof_kernelFoldingSourcePair.next_item
+    foldingSourceInst ReplayInst
+}
+
 /-- [persist_collections_proof_kernel::{impl core::clone::Clone for persist_collections_proof_kernel::GenerationError}::clone]:
     Source: 'src/lib.rs', lines 4:9-4:14
     Visibility: public -/

@@ -836,6 +836,26 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` borrows slices of a single flat buffer. `into_values()` consumes the partition in group order. `frequencies` uses the same operation with identity keys and a zero-sized payload. [Lean proves the partition and multiplicity laws](verification/lean/Grouping.lean).
 
+### Joining two collections
+
+`join(left, right, relation)` is an inner join for any binary predicate. Each left occurrence is paired with every matching right occurrence in input order. A matching pair with multiplicities m and n occurs m × n times.
+
+```rust
+use persist_collections::{All, Matching, fold, join, map, restrict};
+
+let orders = [("tea", 2_u64), ("tea", 3), ("milk", 0)];
+let prices = [("tea", 4_u64), ("milk", 5)];
+let active = restrict(&orders, Matching(|_, order: &(&str, u64)| order.1 > 0));
+let matches = join(active, restrict(&prices, All),
+    |(_, order), (_, price)| order.0 == price.0);
+let amounts = map(matches, |((_, order), (_, price))| order.1 * price.1);
+assert_eq!(fold(amounts, 0, |a, x| a + x), 20);
+
+assert_eq!(join([1, 1], [1, 1, 1], |a, b| a == b).count(), 6);
+```
+
+This nested-loop strategy streams the left side and buffers the finite right side once, on the first left item. An empty left input never reads the right. With L and R rows it uses O(L × R) comparisons and O(R) buffer space. Candidates are cloned before testing. Pass references or borrowed `restrict` results for large rows. [Lean verifies](verification/lean/Joining.lean) the exact sequence, multiplicities and composition with map and fold.
+
 ### Compose restrict, map and fold
 
 `map` transforms each selected occurrence on demand. The two copies of 2 below both contribute to the total. Include the original address in the returned tuple if later steps need it.

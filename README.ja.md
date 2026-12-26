@@ -660,6 +660,26 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` は1本の配列から各グループのスライスを返します。`into_values()` はグループ順に並んだ全要素を取り出します。`frequencies` は要素自身をキーにし、サイズ0の値を使う特殊形です。[Leanで分割と重複度の保存を証明しています](verification/lean/Grouping.lean)。
 
+### 2つの集合の結合
+
+`join(left, right, relation)` は任意の二項述語を使う内部結合です。左の各要素について条件を満たす右の要素を入力順に返します。条件に合う値が左にm回、右にn回現れると、その組はm × n回現れます。
+
+```rust
+use persist_collections::{All, Matching, fold, join, map, restrict};
+
+let orders = [("tea", 2_u64), ("tea", 3), ("milk", 0)];
+let prices = [("tea", 4_u64), ("milk", 5)];
+let active = restrict(&orders, Matching(|_, order: &(&str, u64)| order.1 > 0));
+let matches = join(active, restrict(&prices, All),
+    |(_, order), (_, price)| order.0 == price.0);
+let amounts = map(matches, |((_, order), (_, price))| order.1 * price.1);
+assert_eq!(fold(amounts, 0, |a, x| a + x), 20);
+
+assert_eq!(join([1, 1], [1, 1, 1], |a, b| a == b).count(), 6);
+```
+
+二重ループで左側を順に読み、最初の左要素を取り出した時点で有限の右側を一度だけ保持します。左側が空なら右側を読みません。左右の件数がL、Rのとき比較回数は O(L × R)、追加領域は O(R) です。条件判定前に候補を複製するため、大きなレコードには参照や `restrict` の借用結果を使ってください。[Leanで出力順・重複度・mapとfoldの合成を証明しています](verification/lean/Joining.lean)。
+
 ### restrict・map・fold の合成
 
 `map` は次の要素が必要になった時点で変換します。この例では2が2回現れ、どちらも合計に含まれます。後続の処理で元のアドレスを使う場合は、変換結果の組に含めます。

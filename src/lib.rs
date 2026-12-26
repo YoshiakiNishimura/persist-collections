@@ -24,6 +24,7 @@ mod database;
 mod durable_bplus_tree;
 mod folding;
 mod hash_index;
+mod joining;
 mod maintenance;
 mod mapping;
 mod operations;
@@ -68,6 +69,7 @@ pub use durable_bplus_tree::{
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;
+pub use joining::join;
 pub use maintenance::{Maintained, Maintenance};
 pub use mapping::map;
 pub use operations::{
