@@ -259,6 +259,9 @@ where
     fn entry_count(&self) -> usize {
         self.source.entry_count()
     }
+    fn pending_index_edits(&self) -> bool {
+        !self.pending.is_empty()
+    }
     fn posting_ids(&self, text: &str) -> Option<&[u64]> {
         self.pending.is_empty().then(|| self.index.ids(text))
     }

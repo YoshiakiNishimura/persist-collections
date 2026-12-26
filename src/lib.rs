@@ -8,6 +8,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(all(feature = "json", feature = "checksum"))]
+mod bptree;
+#[cfg(all(feature = "json", feature = "checksum"))]
+mod cow_btree;
+#[cfg(all(feature = "json", feature = "checksum"))]
+#[doc(hidden)]
+pub use cow_btree::Tree as CliTree;
+#[cfg(all(feature = "json", feature = "checksum"))]
+mod record_store;
+#[cfg(all(feature = "json", feature = "checksum"))]
+pub use record_store::{Persistence, RecordStore, SearchMode, StatisticsMode, StoreOptions};
 mod cost;
 mod database;
 mod durable_bplus_tree;
@@ -60,7 +71,9 @@ pub use operations::{
     RemoveBatch, RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition,
     Selection, VecChange, apply, restrict,
 };
-pub use optimizer::{AccessPath, Auto, HashLookup, QueryPlan, QueryStats, WithStatistics};
+pub use optimizer::{
+    AccessPath, Auto, HashLookup, HashUnavailable, QueryPlan, QueryStats, WithStatistics,
+};
 pub use ordered_map::FiniteOrderedMap;
 pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};
 pub use persistent_buffered_tree::{BufferedTreeIter, BufferedTreeStats, PersistentBufferedTree};

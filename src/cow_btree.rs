@@ -1,5 +1,5 @@
 use super::bptree::{BPlusTree, Link, Page, ReadPages, WritePages};
-use persist_collections::{Checked, FileSnapshot, Json, SnapshotFormat};
+use crate::{Checked, FileSnapshot, Json, SnapshotFormat};
 use persist_collections_proof_kernel::{
     FrameInput, FrameOutput, read_frame, valid_child, write_frame,
 };
@@ -32,7 +32,8 @@ struct Root {
     free: Vec<Extent>,
 }
 
-pub(super) struct Tree<'a, F> {
+pub struct Tree<'a, F> {
+    _lock: Option<crate::record_store::StoreLock>,
     directory: &'a Path,
     root: Root,
     initialized: bool,
@@ -40,6 +41,22 @@ pub(super) struct Tree<'a, F> {
 }
 
 impl<'a, F: SnapshotFormat> Tree<'a, F> {
+    pub fn open_locked(directory: &'a Path, codec: &str) -> io::Result<Self> {
+        let lock = crate::record_store::lock(&directory.join("store"), true)?;
+        let mut tree = Self::open(directory, codec)?;
+        tree._lock = Some(lock);
+        Ok(tree)
+    }
+
+    pub(crate) fn load_records(&self) -> io::Result<crate::IdRecords> {
+        let mut rows = Vec::new();
+        self.visit(1, u64::MAX, |id, text| {
+            rows.push(crate::IdRecord::from_parts(id, text.to_owned()));
+            Ok(())
+        })?;
+        crate::IdRecords::from_parts(self.root.next_id, rows)
+    }
+
     // The caller holds the directory's store lock throughout this view.
     pub(super) fn open(directory: &'a Path, codec: &str) -> io::Result<Self> {
         let manifest = FileSnapshot::<Checked<Json>>::new(directory.join("root"))?;
@@ -81,6 +98,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         }
         root.validate_space()?;
         Ok(Self {
+            _lock: None,
             directory,
             root,
             initialized,
@@ -88,14 +106,14 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         })
     }
 
-    pub(super) fn get(&self, key: u64) -> io::Result<Option<String>> {
+    pub fn get(&self, key: u64) -> io::Result<Option<String>> {
         if self.root.tree.is_none_or(|link| key < link.first) {
             return Ok(None);
         }
         BPlusTree::from_root(self.root.tree).get(&mut self.reader()?, key)
     }
 
-    pub(super) fn visit(
+    pub fn visit(
         &self,
         first: u64,
         last: u64,
@@ -112,7 +130,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         )
     }
 
-    pub(super) fn insert(mut self, text: String) -> io::Result<u64> {
+    pub fn insert(mut self, text: String) -> io::Result<u64> {
         let id = self.root.next_id;
         let next_id = id
             .checked_add(1)
@@ -130,7 +148,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
     }
 
     /// A missing key leaves the root and page file untouched.
-    pub(super) fn delete(self, id: u64) -> io::Result<bool> {
+    pub fn delete(self, id: u64) -> io::Result<bool> {
         if self.root.tree.is_none() {
             return Ok(false);
         }
@@ -328,7 +346,7 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "msgpack", feature = "postcard"))]
 mod tests {
     use super::*;
     use std::fs;
@@ -416,15 +434,15 @@ mod tests {
     #[test]
     fn published_branch_roundtrips_across_codecs() -> io::Result<()> {
         check_branch_roundtrip::<Json>("json")?;
-        check_branch_roundtrip::<persist_collections::MessagePack>("msgpack")?;
-        check_branch_roundtrip::<persist_collections::Postcard>("postcard")
+        check_branch_roundtrip::<crate::MessagePack>("msgpack")?;
+        check_branch_roundtrip::<crate::Postcard>("postcard")
     }
 
     #[test]
     fn published_frame_boundaries_and_corruption() -> io::Result<()> {
         check_frame_reads::<Json>()?;
-        check_frame_reads::<persist_collections::MessagePack>()?;
-        check_frame_reads::<persist_collections::Postcard>()
+        check_frame_reads::<crate::MessagePack>()?;
+        check_frame_reads::<crate::Postcard>()
     }
 
     #[test]
@@ -487,8 +505,8 @@ mod tests {
         })?;
         assert_eq!(rows, [38, 39, 40]);
 
-        let predicate = persist_collections::RecordPredicate::IdBetween(38..=40)
-            .and(persist_collections::RecordPredicate::TextEq("note 39"));
+        let predicate = crate::RecordPredicate::IdBetween(38..=40)
+            .and(crate::RecordPredicate::TextEq("note 39"));
         let bounds = predicate.id_bounds();
         let mut matched = Vec::new();
         tree.visit(*bounds.start(), *bounds.end(), |id, text| {

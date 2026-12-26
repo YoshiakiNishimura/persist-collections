@@ -33,6 +33,62 @@ persist-collections = { git = "https://github.com/YoshiakiNishimura/persist-coll
 
 Pin the `rev` field to a tested commit when you need reproducible dependency versions.
 
+## One API for persistent ID records
+
+Use `RecordStore<F>` with the default features, or enable `json` and `checksum` plus the desired codec. The session uses the CLI file formats and lock paths. A competing open returns `WouldBlock`. Close the session before reopening. Changing the storage type does not convert files.
+
+| Persistence | Path | Saved | Rebuild | WalDelta |
+|---|---|---|---|---|
+| `Snapshot` | File | Yes | Yes | No |
+| `Wal` | Existing directory | Yes | Yes | Yes |
+| `CowBTree` | Existing directory | Yes | Yes | No |
+
+`StoreOptions::new(kind)` defaults to Auto, Exact, Immediate and Rebuild. `validate()` rejects unsupported recovery before file I/O. The example deliberately requests hash lookup while the index is dirty.
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{
+    AccessPath, IndexRecovery, Json, Maintenance, Persistence, RecordPredicate,
+    RecordStore, SearchMode, StatisticsMode, StoreOptions,
+};
+
+let dir = tempfile::tempdir()?;
+let options = StoreOptions {
+    persistence: Persistence::CowBTree,
+    search: SearchMode::HashLookup,
+    statistics: StatisticsMode::Exact,
+    maintenance: Maintenance::Deferred,
+    recovery: IndexRecovery::Rebuild,
+};
+let mut db = RecordStore::<Json>::open(dir.path(), options)?;
+let id = db.insert("note".into())?;
+let p = RecordPredicate::TextEq("note");
+assert_eq!(db.explain(&p)?.path, AccessPath::FullScan);
+db.flush_index()?;
+assert_eq!(db.explain(&p)?.path, AccessPath::HashLookup);
+db.set_search(SearchMode::Auto);
+assert_eq!(db.restrict(p.clone())?[0].id(), id);
+drop(db);
+
+let db = RecordStore::<Json>::open(dir.path(), options)?;
+assert_eq!(db.restrict(p)?[0].text(), "note");
+# Ok(())
+# }
+# fn main() -> std::io::Result<()> {
+# #[cfg(all(feature="json",feature="checksum"))]
+# example()?;
+# Ok(())
+# }
+```
+
+- **Search** — `set_search` selects FullScan, OrderedRange, HashLookup or Auto. `explain` shows the actual path and `hash_unavailable`. A manual hash request scans if the index is dirty or there is no text equality. Auto compares eligible costs. Use `visit` for a callback or `restrict` for owned rows.
+- **Statistics** — `set_statistics` selects None, Histogram or Exact. Use `refresh_statistics()` to refresh a histogram. Stale estimates never limit the search. Exact distribution counts are disabled while dirty.
+- **Maintenance** — `set_maintenance` selects Immediate, Deferred or Rebuild. Changes to the policy flush pending edits. `flush_index()` only refreshes memory.
+- **Recovery** — Saved flushes and publishes a checked secondary image after each primary update. Reserve the sibling suffix `.secondary.saved` for snapshots and the file `secondary.saved` inside a store directory. Rebuild ignores these images. WalDelta replays changes from a WAL checkpoint. `checkpoint()` publishes the WAL base or refreshes a Saved image. Check `loaded_index()` and `index_save_error()` separately from the primary result. Reopen after primary write errors.
+
+COW uses native page visits for scans and ranges and point reads for hash candidates. The session also materializes the primary records at open for maintenance and full image validation, using memory proportional to the data. The [compatibility tests](tests/record_store.rs) cover 252 supported settings. See the [Lean contract](verification/README.md#cross-backend-recovery).
+
 ## Collection contracts
 
 `CollectionShape::SHAPE` describes the logical structure of the type:

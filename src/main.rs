@@ -21,9 +21,6 @@ use std::{
     process::ExitCode,
 };
 
-mod bptree;
-mod cow_btree;
-
 const USAGE: &str = "Usage:
   persist-collections [--format <format>] <file> (insert <text> | list | get <id> | range <first> <last> | delete <id> | backup <new-file> | restore <backup-file>)
   persist-collections --strategy wal [--index-recovery saved|rebuild|wal-delta] [--format <format>] <directory> (insert <text> | list | get <id> | range <first> <last> | delete <id> | checkpoint | backup <new-file>)
@@ -292,8 +289,7 @@ fn run_on_bptree<F: SnapshotFormat>(
     command: Command,
     format: &str,
 ) -> io::Result<()> {
-    let _lock = lock_snapshot(&directory.join("store"))?;
-    let tree = cow_btree::Tree::<F>::open(directory, format)?;
+    let tree = persist_collections::CliTree::<F>::open_locked(directory, format)?;
     match command {
         Command::Reclaim => writeln!(io::stdout().lock(), "{}", tree.reclaim()?),
         Command::Compact => writeln!(io::stdout().lock(), "{}", tree.compact()?),
@@ -328,7 +324,7 @@ fn write_json(value: &impl Serialize) -> io::Result<()> {
 }
 
 fn write_tree_range<F: SnapshotFormat>(
-    tree: &cow_btree::Tree<'_, F>,
+    tree: &persist_collections::CliTree<'_, F>,
     bounds: std::ops::RangeInclusive<u64>,
     mut accepts: impl FnMut(u64, &str) -> bool,
 ) -> io::Result<()> {

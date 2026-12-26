@@ -11,6 +11,9 @@ pub trait QueryStats: OrderedAddresses<Address = u64> {
     fn entry_count(&self) -> usize;
     /// Does the range iterator buffer candidates before filtering?
     const BUFFERS_RANGE: bool;
+    fn pending_index_edits(&self) -> bool {
+        false
+    }
     /// Sorted IDs for owned indexes. None disables this access path.
     fn posting_ids(&self, _text: &str) -> Option<&[u64]> {
         None
@@ -18,6 +21,7 @@ pub trait QueryStats: OrderedAddresses<Address = u64> {
     fn live_estimate<T: AsRef<str>>(&self, _p: &RecordPredicate<T>) -> Option<Estimate> {
         None
     }
+    /// Entries must be unique and in ascending ID order.
     /// None means unavailable. Some(empty) means a verified miss on this version.
     fn postings(&self, _text: &str) -> Option<&[(u64, &Self::Item)]> {
         None
@@ -46,6 +50,13 @@ pub enum AccessPath {
     HashLookup,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HashUnavailable {
+    NoEquality,
+    PendingMaintenance,
+    NoIndex,
+}
+
 /// Estimated work units for this version and predicate, not elapsed time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QueryPlan {
@@ -62,6 +73,7 @@ pub struct QueryPlan {
     /// Current frequency before applying residual conditions.
     pub hash_candidates: Option<u64>,
     pub hash_work: Option<u64>,
+    pub hash_unavailable: Option<HashUnavailable>,
 }
 
 /// Choose the cheaper eligible path. Ties favor streaming the whole collection.
@@ -72,7 +84,7 @@ static SEEK: LazyLock<CostFormula> = LazyLock::new(|| {
     CostFormula::constant(2).ceil_log(CostFormula::variable(CostVariable::EntryCount))
 });
 
-fn lookup_key<T: AsRef<str>>(p: &RecordPredicate<T>) -> Option<&str> {
+pub(crate) fn lookup_key<T: AsRef<str>>(p: &RecordPredicate<T>) -> Option<&str> {
     match p {
         RecordPredicate::TextEq(t) => Some(t.as_ref()),
         RecordPredicate::IdBetween(_) => None,
@@ -116,6 +128,15 @@ fn plan<C: QueryStats, T: AsRef<str>>(
     predicate: &RecordPredicate<T>,
     estimate: Option<Estimate>,
 ) -> QueryPlan {
+    plan_for(collection, predicate, estimate, false)
+}
+
+pub(crate) fn plan_for<C: QueryStats, T: AsRef<str>>(
+    collection: &C,
+    predicate: &RecordPredicate<T>,
+    estimate: Option<Estimate>,
+    streaming_tree: bool,
+) -> QueryPlan {
     let entries = collection.entry_count() as u64;
     let bounds = predicate.id_bounds();
     let width = if bounds.is_empty() {
@@ -147,7 +168,9 @@ fn plan<C: QueryStats, T: AsRef<str>>(
     let range_work = if eligible {
         SEEK.evaluate(scale).ok().map(|seek| {
             // Tree: one descent, buffer then filter. Slice: two binary searches.
-            if C::BUFFERS_RANGE {
+            if streaming_tree {
+                seek.saturating_add(estimated_candidates)
+            } else if C::BUFFERS_RANGE {
                 seek.saturating_add(estimated_candidates.saturating_mul(2))
             } else {
                 seek.saturating_mul(2).saturating_add(estimated_candidates)
@@ -158,8 +181,9 @@ fn plan<C: QueryStats, T: AsRef<str>>(
     };
     // Read the live posting length, including IDs outside the residual range.
     let key = lookup_key(predicate);
-    let posting = key.and_then(|t| collection.postings(t));
-    let ids = key.and_then(|t| collection.posting_ids(t));
+    let eligible_key = key.filter(|_| !collection.pending_index_edits());
+    let posting = eligible_key.and_then(|t| collection.postings(t));
+    let ids = eligible_key.and_then(|t| collection.posting_ids(t));
     let hash_candidates = posting
         .map(|v| v.len() as u64)
         .or_else(|| ids.map(|v| v.len() as u64));
@@ -185,6 +209,12 @@ fn plan<C: QueryStats, T: AsRef<str>>(
         range_work,
         hash_candidates,
         hash_work,
+        hash_unavailable: match (key, eligible_key, hash_candidates) {
+            (None, _, _) => Some(HashUnavailable::NoEquality),
+            (_, None, _) => Some(HashUnavailable::PendingMaintenance),
+            (_, _, None) => Some(HashUnavailable::NoIndex),
+            _ => None,
+        },
     }
 }
 
@@ -217,7 +247,7 @@ impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for AccessPath {
         p: &RecordPredicate<T>,
     ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
         // Construct only the chosen iterator, without boxing either path.
-        let key = if self == AccessPath::HashLookup {
+        let key = if self == AccessPath::HashLookup && !c.pending_index_edits() {
             lookup_key(p)
         } else {
             None

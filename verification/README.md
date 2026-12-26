@@ -586,3 +586,15 @@ The [CLI regression test](../tests/bptree.rs) recreates incomplete and
 published writes from actual file bytes, including a split, deletion of
 the highest ID and subsequent allocation. It does not simulate hardware
 failure or prove filesystem behavior.
+
+### Rust policy selection
+
+[RecordStore](../src/record_store.rs) exposes the four policy axes on every backend.
+`StoreOptions::validate` excludes WAL replay without a WAL. This leaves
+4 × 3 × 3 × (2 + 3 + 2) = 252 requests. The hash eligibility check in
+[optimizer.rs](../src/optimizer.rs) considers pending updates and equality
+conjuncts. Saved images use the same relation validation after snapshot,
+WAL or COW recovery. The [Rust matrix](../tests/record_store.rs) checks
+the common API before and after reopen. These tests exercise the implementation
+against the model's contracts. The Rust dispatcher itself has not been
+extracted into Lean.

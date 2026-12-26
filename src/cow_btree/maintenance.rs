@@ -199,7 +199,7 @@ impl<F: SnapshotFormat> Tree<'_, F> {
         Ok(live)
     }
 
-    pub(crate) fn reclaim(mut self) -> io::Result<u64> {
+    pub fn reclaim(mut self) -> io::Result<u64> {
         if !self.initialized {
             return Ok(0);
         }
@@ -223,7 +223,7 @@ impl<F: SnapshotFormat> Tree<'_, F> {
         Ok(total)
     }
 
-    pub(crate) fn compact(mut self) -> io::Result<u64> {
+    pub fn compact(mut self) -> io::Result<u64> {
         if !self.initialized {
             return Ok(0);
         }

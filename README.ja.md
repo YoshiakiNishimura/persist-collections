@@ -33,6 +33,62 @@ persist-collections = { git = "https://github.com/YoshiakiNishimura/persist-coll
 
 再現可能な構成にする場合は、検証済みのコミットを `rev` に指定してください。
 
+## ID付きレコードの共通API
+
+`RecordStore<F>` は既定の機能構成で利用できます。最小構成では `json` と `checksum` に加え、使用する形式の機能を有効にしてください。CLIとファイル形式・ロック先を共有します。使用中は別のオープンが `WouldBlock` になるので、再起動前にセッションを閉じます。保存方式の指定変更はファイルの変換を行いません。
+
+| 永続化方式 | パス | Saved | Rebuild | WalDelta |
+|---|---|---|---|---|
+| `Snapshot` | ファイル | 可 | 可 | 不可 |
+| `Wal` | 既存ディレクトリ | 可 | 可 | 可 |
+| `CowBTree` | 既存ディレクトリ | 可 | 可 | 不可 |
+
+`StoreOptions::new(kind)` の既定は Auto、Exact、Immediate、Rebuild です。`validate()` は非対応の復旧方式をファイル操作前に拒否します。次の例では未反映の索引に対してハッシュ検索を指定します。
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{
+    AccessPath, IndexRecovery, Json, Maintenance, Persistence, RecordPredicate,
+    RecordStore, SearchMode, StatisticsMode, StoreOptions,
+};
+
+let dir = tempfile::tempdir()?;
+let options = StoreOptions {
+    persistence: Persistence::CowBTree,
+    search: SearchMode::HashLookup,
+    statistics: StatisticsMode::Exact,
+    maintenance: Maintenance::Deferred,
+    recovery: IndexRecovery::Rebuild,
+};
+let mut db = RecordStore::<Json>::open(dir.path(), options)?;
+let id = db.insert("note".into())?;
+let p = RecordPredicate::TextEq("note");
+assert_eq!(db.explain(&p)?.path, AccessPath::FullScan);
+db.flush_index()?;
+assert_eq!(db.explain(&p)?.path, AccessPath::HashLookup);
+db.set_search(SearchMode::Auto);
+assert_eq!(db.restrict(p.clone())?[0].id(), id);
+drop(db);
+
+let db = RecordStore::<Json>::open(dir.path(), options)?;
+assert_eq!(db.restrict(p)?[0].text(), "note");
+# Ok(())
+# }
+# fn main() -> std::io::Result<()> {
+# #[cfg(all(feature="json",feature="checksum"))]
+# example()?;
+# Ok(())
+# }
+```
+
+- **検索** — `set_search` で FullScan、OrderedRange、HashLookup、Auto を選択します。`explain` の `path` と `hash_unavailable` で実行経路とハッシュ検索が使えない理由を確認できます。未反映の索引や本文一致条件のない検索では、明示指定のハッシュ検索は全件走査に切り替わります。Auto は実行可能な経路のコストを比較します。逐次処理には `visit`、結果をまとめて取得するには `restrict` を使います。
+- **統計** — `set_statistics` で None、Histogram、Exact を選択します。ヒストグラムは `refresh_statistics()` で更新し、推定値で検索範囲を狭めることはありません。索引の未反映分があるときは正確な分布統計を使いません。
+- **維持管理** — `set_maintenance` で Immediate、Deferred、Rebuild を選択します。方式を変更すると保留分を反映します。`flush_index()` はメモリ内だけを更新します。
+- **復旧** — Saved は本体の更新ごとに保留分を反映し、検査用情報を含む索引を保存します。スナップショットでは末尾に `.secondary.saved` を付けた隣接ファイル、ディレクトリ方式では内部の `secondary.saved` を予約します。Rebuild は保存索引を使いません。WalDelta はWALのチェックポイント以後の差分を再生します。`checkpoint()` はWALの基点を公開するか、Saved の索引を再保存します。`loaded_index()` と `index_save_error()` で索引の読込結果と保存エラーを確認できます。本体の書き込みに失敗した場合は再オープンしてください。
+
+COWの全件・範囲検索ではページを直接走査し、ハッシュ検索では候補IDごとに木を検索します。維持管理と保存索引の検証のため、起動時に全レコードをメモリにも読み込みます。必要なメモリはデータ量に比例します。[互換性テスト](tests/record_store.rs) で許可された252通りを検証しています。[Leanの証明範囲](verification/README.md#cross-backend-recovery)も参照してください。
+
 ## コレクションの性質とバージョン
 
 `CollectionShape::SHAPE` で、値を作らずに型の契約を参照できます。

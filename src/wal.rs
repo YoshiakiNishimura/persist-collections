@@ -41,7 +41,7 @@ struct Entry<T> {
 
 /// Low-level CLI adapter. The sidecar lock covers replay and publication.
 pub struct Wal<F> {
-    _lock: File,
+    _lock: crate::record_store::StoreLock,
     directory: PathBuf,
     codec: String,
     initialized: bool,
@@ -56,22 +56,17 @@ impl<F: SnapshotFormat> Wal<F> {
     }
 
     pub fn open(directory: &Path, codec: &str) -> io::Result<(Self, Records)> {
-        Self::open_with(directory, codec, |_, _, rows| rows)
+        Self::open_with(directory, codec, true, |_, _, rows| rows)
     }
 
     fn open_with<C: Collection<Change = Change<String>>>(
         directory: &Path,
         codec: &str,
+        blocking: bool,
         base: impl FnOnce(&Path, u64, Records) -> C,
     ) -> io::Result<(Self, C)> {
         let directory = std::path::absolute(directory)?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(directory.join("store.lock"))?;
-        lock.lock()?;
+        let lock = crate::record_store::lock(&directory.join("store"), blocking)?;
         if directory.join("root").try_exists()? {
             return Err(invalid("directory belongs to a B+ tree store"));
         }
@@ -326,7 +321,7 @@ const INDEX_VERSION: u8 = 1;
 const SAVED: &str = "secondary.saved";
 const BASE: &str = "secondary.base";
 
-fn restore<F: SnapshotFormat>(
+pub(crate) fn restore<F: SnapshotFormat>(
     path: PathBuf,
     sequence: u64,
     records: Records,
@@ -349,6 +344,19 @@ fn restore<F: SnapshotFormat>(
     Maintained::new(rows, Maintenance::Immediate)
 }
 
+pub(crate) fn save_index<F: SnapshotFormat>(
+    path: PathBuf,
+    sequence: u64,
+    rows: &mut Maintained<Records>,
+) -> io::Result<()> {
+    rows.flush();
+    FileSnapshot::<Checked<F>>::new(path)?.save_value(&Image {
+        version: INDEX_VERSION,
+        sequence,
+        index: rows.secondary(),
+    })
+}
+
 /// Exclusive WAL session on an existing directory. Drop before reopening.
 /// After a primary write error reopen to resolve any uncertain outcome.
 pub struct IndexedWal<F: WalFormat = crate::Json> {
@@ -362,17 +370,26 @@ pub struct IndexedWal<F: WalFormat = crate::Json> {
 
 impl<F: WalFormat> IndexedWal<F> {
     pub fn open(directory: impl AsRef<Path>, policy: IndexRecovery) -> io::Result<Self> {
+        Self::open_mode(directory.as_ref(), policy, true)
+    }
+
+    pub(crate) fn open_mode(
+        directory: &Path,
+        policy: IndexRecovery,
+        blocking: bool,
+    ) -> io::Result<Self> {
         let mut loaded = false;
         let mut base = 0;
         let (wal, rows) = match policy {
             IndexRecovery::WalDelta => {
-                Wal::<F>::open_with(directory.as_ref(), F::CODEC, |dir, seq, records| {
+                Wal::<F>::open_with(directory, F::CODEC, blocking, |dir, seq, records| {
                     base = seq;
                     restore::<F>(dir.join(BASE), seq, records, &mut loaded)
                 })?
             }
             _ => {
-                let (wal, records) = Wal::<F>::open(directory.as_ref(), F::CODEC)?;
+                let (wal, records) =
+                    Wal::<F>::open_with(directory, F::CODEC, blocking, |_, _, rows| rows)?;
                 base = wal.sequence;
                 let rows = if policy == IndexRecovery::Saved {
                     restore::<F>(wal.directory.join(SAVED), base, records, &mut loaded)
@@ -431,16 +448,12 @@ impl<F: WalFormat> IndexedWal<F> {
 
     fn cache(&mut self, name: &str) {
         // A persisted image never includes an outstanding maintenance queue.
-        self.rows.flush();
-        self.index_error = FileSnapshot::<Checked<F>>::new(self.wal.directory.join(name))
-            .and_then(|f| {
-                f.save_value(&Image {
-                    version: INDEX_VERSION,
-                    sequence: self.wal.sequence,
-                    index: self.rows.secondary(),
-                })
-            })
-            .err();
+        self.index_error = save_index::<F>(
+            self.wal.directory.join(name),
+            self.wal.sequence,
+            &mut self.rows,
+        )
+        .err();
     }
 
     fn commit(&mut self, op: Change<String>) -> io::Result<()> {

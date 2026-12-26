@@ -22,6 +22,11 @@ pub struct IdRecord {
 }
 
 impl IdRecord {
+    #[cfg(all(feature = "json", feature = "checksum"))]
+    pub(crate) fn from_parts(id: u64, text: String) -> Self {
+        Self { id, text }
+    }
+
     pub fn id(&self) -> u64 {
         self.id
     }
@@ -60,6 +65,11 @@ impl TryFrom<UncheckedRecords> for IdRecords {
 }
 
 impl IdRecords {
+    #[cfg(all(feature = "json", feature = "checksum"))]
+    pub(crate) fn from_parts(next_id: u64, records: Vec<IdRecord>) -> io::Result<Self> {
+        UncheckedRecords { next_id, records }.try_into()
+    }
+
     pub fn empty() -> Self {
         Self {
             next_id: 1,
