@@ -1341,6 +1341,15 @@ stops publication. The temporary selector may contain arbitrary torn bytes
 before sync. Recovery still reads the old installation until rename.
 The proof covers finite event streams and assumes correct selector encoding.
 
+[StrategyWrites.lean](verification/lean/StrategyWrites.lean) connects the
+same extracted write loop to ordinary snapshots, WAL appends and COW pages.
+A failed snapshot leaves the live name unchanged. WAL replay ignores an
+incomplete final frame. A partially written COW page cannot affect a
+protected root when its allocation is disjoint from live pages. These
+results assume a valid prior store and the documented storage contracts.
+In particular, WAL recovery assumes a prefix of the appended frame survived.
+A malformed full-length frame can cause an open error.
+
 #### Repeated updates and recovery
 
 [RepeatedRecoveryCTL.lean](verification/lean/RepeatedRecoveryCTL.lean) proves

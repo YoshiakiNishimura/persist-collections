@@ -1,10 +1,11 @@
-//! Streaming staging for private snapshots. A failed drain poisons this
-//! writer, so neither a later flush nor Drop can replay an accepted prefix.
+//! Shared exact writes for snapshots, WAL frames and COW pages.
+//! A failed snapshot drain poisons the buffer to prevent prefix replay.
 use persist_collections_proof_kernel::writing::{self, Attempt, Sink};
 use std::io::{self, Write};
 
 #[cfg(test)]
 thread_local! {
+    static LIMIT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     pub(crate) static SELECTOR_FAULT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 }
 
@@ -30,14 +31,36 @@ impl<W: Write> Sink for Device<'_, W> {
             }
             _ => bytes,
         };
+        #[cfg(test)]
+        let bytes = match LIMIT.get() {
+            Some(0) => {
+                self.1 = Some(io::Error::other("injected partial write"));
+                return Attempt::Error;
+            }
+            Some(n) => &bytes[..bytes.len().min(n)],
+            None => bytes,
+        };
         match self.0.write(bytes) {
-            Ok(n) => Attempt::Written(n),
+            Ok(n) => {
+                #[cfg(test)]
+                LIMIT.set(LIMIT.get().map(|left| left - n));
+                Attempt::Written(n)
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => Attempt::Interrupted,
             Err(e) => {
                 self.1 = Some(e);
                 Attempt::Error
             }
         }
+    }
+}
+
+pub(crate) fn exact(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    let mut device = Device(out, None);
+    if writing::complete(&mut device, bytes) {
+        Ok(())
+    } else {
+        Err(device.1.unwrap_or_else(|| io::ErrorKind::WriteZero.into()))
     }
 }
 
@@ -61,11 +84,7 @@ impl<W: Write> Buffered<W> {
         if self.failed {
             return Err(io::Error::other("private write already failed"));
         }
-        let mut device = Device(&mut self.out, None);
-        if !writing::complete(&mut device, &self.pending) {
-            self.failed = true;
-            return Err(device.1.unwrap_or_else(|| io::ErrorKind::WriteZero.into()));
-        }
+        exact(&mut self.out, &self.pending).inspect_err(|_| self.failed = true)?;
         self.pending.clear();
         Ok(())
     }
@@ -132,4 +151,50 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(all(test, feature = "json", feature = "checksum"))]
+#[test]
+fn restart_after_partial_writes() -> io::Result<()> {
+    use crate::{CliTree, Collection, IndexRecovery, IndexedWal, Json, JsonSnapshot};
+    fn fail<T>(n: usize, f: impl FnOnce() -> io::Result<T>) {
+        LIMIT.set(Some(n));
+        let err = f().err().expect("write should fail");
+        assert_eq!(LIMIT.replace(None), Some(0), "{err}");
+    }
+    for n in [0, 1, 3, 4, 5, 11, 12, 13, 17] {
+        let dir = tempfile::tempdir()?;
+        let snap = JsonSnapshot::new(dir.path().join("snap"))?;
+        snap.save_value("old")?;
+        fail(n, || snap.save_value("a sufficiently long replacement"));
+        assert_eq!(snap.read_value::<String>()?, "old");
+        snap.save_value("retry")?;
+        assert_eq!(snap.read_value::<String>()?, "retry");
+
+        let wal = tempfile::tempdir()?;
+        let open = || IndexedWal::<Json>::open(wal.path(), IndexRecovery::Rebuild);
+        let mut db = open()?;
+        db.insert("old".into())?;
+        fail(n, || db.insert("new".into()));
+        drop(db);
+        let mut db = open()?;
+        assert_eq!(db.recovery().sequence, 1);
+        assert_eq!(db.records()?.at(1).unwrap().text(), "old");
+        assert!(db.records()?.at(2).is_none());
+        assert_eq!(db.insert("retry".into())?, 2);
+        drop(db);
+        assert_eq!(open()?.recovery().sequence, 2);
+        assert_eq!(open()?.records()?.at(2).unwrap().text(), "retry");
+
+        let tree = tempfile::tempdir()?;
+        let open = || CliTree::<Json>::open_locked(tree.path(), "json");
+        open()?.insert("old".into())?;
+        let t = open()?;
+        fail(n, || t.insert("new".into()));
+        assert_eq!(open()?.get(1)?.as_deref(), Some("old"));
+        assert_eq!(open()?.get(2)?, None);
+        assert_eq!(open()?.insert("retry".into())?, 2);
+        assert_eq!(open()?.get(2)?.as_deref(), Some("retry"));
+    }
+    Ok(())
 }

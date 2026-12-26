@@ -1398,6 +1398,44 @@ their persistence. A device must report successful counts accurately and
 Interrupted must consume no bytes. Infinite interruptions have no liveness
 guarantee. The block partition, flush result, error translation, selector
 codec round trip and OS sync/rename semantics remain interface assumptions.
-The byte refinement targets the selector. WAL appends and COW page I/O
-are not automatically covered. Tests stop a child after one selector byte
+This first refinement targets the selector. Ordinary updates
+are covered separately below. Tests stop a child after one selector byte
 or inject an error on the next write in all six migration directions.
+
+### Strategy writes and repeated recovery
+
+[StrategyWrites.lean](lean/StrategyWrites.lean) uses the same extracted
+loop as the selector proof. Snapshot buffers, WAL header and payload,
+and COW frame header and payload call `byte_writer::exact`. The proof
+models each call as a block, with flush true for unbuffered writes.
+`total` constructs a run for any finite event stream. `bytes` derives the
+prefix property from the actual drain result, including I/O failures.
+
+Given a reachable writing point, `bridge` yields the repeated AG guarantee,
+the backend's complete-read property, the version lower bound (including
+contents on equal revisions), and a restart trace for the chosen survivor.
+
+* `snapshot` gates publication on successful writing and the rename after
+  the file barrier. Directory sync failure permits either name.
+  `snapshotConfirmed` advances the floor after successful barriers.
+* `wal` classifies a prefix at a verified append boundary. The first
+  12 bytes form the header. The declared body length must match the encoded
+  record. Reaching a full frame implies byte equality. A full but unconfirmed
+  append can survive or disappear. `walSync` covers completed barriers.
+* `cowAppend` uses the arbitrary-tail lemma. `cowReuse` bounds the actual
+  prefix by the reserved extent and applies the physical torn-write proof
+  to every recovery candidate. `cowPublish` connects complete append bytes
+  to the window's written tree and the two root publication phases.
+
+Successful barrier theorems describe the corresponding protocol paths.
+They do not infer sync success from a successful write. Layout and encoding,
+validated WAL header fields, isolated allocations, durable prior bytes,
+atomic rename and the filesystem sync contract remain assumptions.
+An unsynced WAL append may retain any prefix of accepted bytes. Reordered
+sectors, holes or corruption of a complete frame are outside this guarantee.
+Rust rejects malformed headers and invalid checksums instead of silently
+discarding a possibly acknowledged record. Read failures are not modeled.
+
+Run `cargo test --all-features --lib restart_after_partial_writes` for
+injected errors after 0, 1, 3, 4, 5, 11, 12, 13 and 17 bytes per backend.
+The test checks recovered data and a subsequent successful write.

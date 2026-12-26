@@ -4,9 +4,11 @@ use persist_collections_proof_kernel::{
     FrameInput, FrameOutput, read_frame, valid_child, write_frame,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::io::Write;
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom},
     marker::PhantomData,
     path::Path,
 };
@@ -351,7 +353,7 @@ impl<F> FrameOutput for PageOutput<'_, F> {
 
     fn header(&mut self, offset: u64, size: u64) -> io::Result<()> {
         self.pages.file.seek(SeekFrom::Start(offset))?;
-        self.pages.file.write_all(&(size as u32).to_le_bytes())?;
+        crate::byte_writer::exact(&mut self.pages.file, &(size as u32).to_le_bytes())?;
         checkpoint("frame-header");
         Ok(())
     }
@@ -361,14 +363,14 @@ impl<F> FrameOutput for PageOutput<'_, F> {
         #[cfg(test)]
         let payload = {
             let (start, rest) = payload.split_at(payload.len() / 2);
-            self.pages.file.write_all(start)?;
+            crate::byte_writer::exact(&mut self.pages.file, start)?;
             checkpoint("frame-partial");
             if self.branch {
                 checkpoint("branch-partial");
             }
             rest
         };
-        self.pages.file.write_all(payload)
+        crate::byte_writer::exact(&mut self.pages.file, payload)
     }
 }
 

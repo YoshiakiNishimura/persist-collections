@@ -6,7 +6,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
-    io::{self, BufReader, Read, Seek, SeekFrom, Write},
+    io::{self, BufReader, Read, Seek, SeekFrom},
     marker::PhantomData,
     path::{Path, PathBuf},
 };
@@ -156,8 +156,8 @@ impl<F: SnapshotFormat> Wal<F> {
         }
         file.seek(SeekFrom::Start(self.log_bytes))?;
         let result = (|| {
-            file.write_all(&header)?;
-            file.write_all(&payload)?;
+            crate::byte_writer::exact(&mut file, &header)?;
+            crate::byte_writer::exact(&mut file, &payload)?;
             file.sync_all()?;
             sync_directory(&self.directory)
         })();
