@@ -480,6 +480,88 @@ pub fn point_get<P: PointRead>(
     }
 }
 
+/// Range adapters pin one version and expose indexed access to owned pages.
+pub trait RangeRead {
+    type Link;
+    type Branch: Fences;
+    type Rows: LeafKeys;
+    type Error;
+    #[allow(clippy::type_complexity)]
+    fn read(
+        &mut self,
+        link: Self::Link,
+    ) -> Result<LookupPage<Self::Branch, Self::Rows>, Self::Error>;
+    fn child(&self, branch: &Self::Branch, index: usize) -> Option<Self::Link>;
+    fn within(&self, rows: &Self::Rows, index: usize) -> bool;
+    fn emit(&mut self, rows: &Self::Rows, index: usize) -> Result<(), Self::Error>;
+}
+
+#[allow(
+    clippy::question_mark,
+    reason = "extract the explicit callback error branch"
+)]
+fn visit_rows<P: RangeRead>(pages: &mut P, rows: P::Rows, len: usize) -> Result<(), P::Error> {
+    let mut i = match leaf_search(&rows, len) {
+        Ok(i) | Err(i) => i,
+    };
+    loop {
+        if i >= len {
+            return Ok(());
+        }
+        if !pages.within(&rows, i) {
+            return Ok(());
+        }
+        if let Err(e) = pages.emit(&rows, i) {
+            return Err(e);
+        }
+        i += 1;
+    }
+}
+
+fn visit_page<P: RangeRead>(pages: &mut P, link: P::Link) -> Result<(), P::Error> {
+    match pages.read(link) {
+        Err(e) => Err(e),
+        Ok(LookupPage::Leaf(rows, len)) => visit_rows(pages, rows, len),
+        Ok(LookupPage::Branch(branch, len)) => {
+            let i = child_index(&branch, len);
+            visit_children(pages, &branch, len, i)
+        }
+    }
+}
+
+// Each validated branch has at most FANOUT children. Pass the same branch
+// by reference while processing the remaining siblings in key order.
+fn visit_children<P: RangeRead>(
+    pages: &mut P,
+    branch: &P::Branch,
+    len: usize,
+    i: usize,
+) -> Result<(), P::Error> {
+    if i >= len {
+        return Ok(());
+    }
+    let Some(child) = pages.child(branch, i) else {
+        return Ok(());
+    };
+    match visit_page(pages, child) {
+        Err(e) => Err(e),
+        Ok(()) => visit_children(pages, branch, len, i + 1),
+    }
+}
+
+pub fn range_visit<P: RangeRead>(
+    pages: &mut P,
+    root: Option<P::Link>,
+    ordered: bool,
+) -> Result<(), P::Error> {
+    if ordered {
+        if let Some(link) = root {
+            return visit_page(pages, link);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

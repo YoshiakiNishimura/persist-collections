@@ -733,4 +733,124 @@ def point_get
     then ok (core.result.Result.Ok none, pages)
     else point_get_loop PointReadInst link pages
 
+/-- [persist_collections_proof_kernel::visit_rows]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-518:5 -/
+@[rust_loop_body]
+def visit_rows_loop.body
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Error : Type _} (RangeReadInst : RangeRead P Clause0_Link
+  Clause0_Branch Clause0_Rows Clause0_Error) (rows : Clause0_Rows)
+  (len : Std.Usize) (pages : P) (i : Std.Usize) :
+  Result (ControlFlow (P × Std.Usize) ((core.result.Result Unit Clause0_Error)
+    × P))
+  := do
+  if i >= len
+  then ok (done (core.result.Result.Ok (), pages))
+  else
+    let b ← RangeReadInst.within pages rows i
+    if b
+    then
+      let (r, pages1) ← RangeReadInst.emit pages rows i
+      match r with
+      | core.result.Result.Ok _ =>
+        let i1 ← i + 1#usize
+        ok (cont (pages1, i1))
+      | core.result.Result.Err _ => ok (done (r, pages1))
+    else ok (done (core.result.Result.Ok (), pages))
+
+/-- [persist_collections_proof_kernel::visit_rows]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-518:5 -/
+@[rust_loop]
+def visit_rows_loop
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Error : Type _} (RangeReadInst : RangeRead P Clause0_Link
+  Clause0_Branch Clause0_Rows Clause0_Error) (pages : P) (rows : Clause0_Rows)
+  (len : Std.Usize) (i : Std.Usize) :
+  Result ((core.result.Result Unit Clause0_Error) × P)
+  := do
+  loop
+    (fun (pages1, i1) => visit_rows_loop.body RangeReadInst rows len pages1 i1)
+    (pages, i)
+
+/-- [persist_collections_proof_kernel::visit_rows]:
+    Source: 'src/lib.rs', lines 503:0-519:1 -/
+def visit_rows
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Error : Type _} (RangeReadInst : RangeRead P Clause0_Link
+  Clause0_Branch Clause0_Rows Clause0_Error) (pages : P) (rows : Clause0_Rows)
+  (len : Std.Usize) :
+  Result ((core.result.Result Unit Clause0_Error) × P)
+  := do
+  let r ← leaf_search RangeReadInst.LeafKeysInst rows len
+  let i ←
+    match r with
+    | core.result.Result.Ok i1 => ok i1
+    | core.result.Result.Err i1 => ok i1
+  visit_rows_loop RangeReadInst pages rows len i
+
+mutual
+
+/-- [persist_collections_proof_kernel::visit_page]:
+    Source: 'src/lib.rs', lines 521:0-530:1 -/
+def visit_page
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Error : Type _} (RangeReadInst : RangeRead P Clause0_Link
+  Clause0_Branch Clause0_Rows Clause0_Error) (pages : P) (link : Clause0_Link)
+  :
+  Result ((core.result.Result Unit Clause0_Error) × P)
+  := do
+  let (r, pages1) ← RangeReadInst.read pages link
+  match r with
+  | core.result.Result.Ok lp =>
+    match lp with
+    | LookupPage.Branch branch len =>
+      let i ← child_index RangeReadInst.FencesInst branch len
+      visit_children RangeReadInst pages1 branch len i
+    | LookupPage.Leaf rows len => visit_rows RangeReadInst pages1 rows len
+  | core.result.Result.Err e => ok (core.result.Result.Err e, pages1)
+partial_fixpoint
+
+/-- [persist_collections_proof_kernel::visit_children]:
+    Source: 'src/lib.rs', lines 534:0-550:1 -/
+def visit_children
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Error : Type _} (RangeReadInst : RangeRead P Clause0_Link
+  Clause0_Branch Clause0_Rows Clause0_Error) (pages : P)
+  (branch : Clause0_Branch) (len : Std.Usize) (i : Std.Usize) :
+  Result ((core.result.Result Unit Clause0_Error) × P)
+  := do
+  if i >= len
+  then ok (core.result.Result.Ok (), pages)
+  else
+    let o ← RangeReadInst.child pages branch i
+    match o with
+    | none => ok (core.result.Result.Ok (), pages)
+    | some child =>
+      let (r, pages1) ← visit_page RangeReadInst pages child
+      match r with
+      | core.result.Result.Ok _ =>
+        let i1 ← i + 1#usize
+        visit_children RangeReadInst pages1 branch len i1
+      | core.result.Result.Err _ => ok (r, pages1)
+partial_fixpoint
+
+end
+
+/-- [persist_collections_proof_kernel::range_visit]:
+    Source: 'src/lib.rs', lines 552:0-563:1
+    Visibility: public -/
+def range_visit
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Error : Type _} (RangeReadInst : RangeRead P Clause0_Link
+  Clause0_Branch Clause0_Rows Clause0_Error) (pages : P)
+  (root : Option Clause0_Link) (ordered : Bool) :
+  Result ((core.result.Result Unit Clause0_Error) × P)
+  := do
+  if ordered
+  then
+    match root with
+    | none => ok (core.result.Result.Ok (), pages)
+    | some link => visit_page RangeReadInst pages link
+  else ok (core.result.Result.Ok (), pages)
+
 end PersistCollectionsProofKernel

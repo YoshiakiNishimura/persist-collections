@@ -473,6 +473,8 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 [getの探索ループの証明](verification/lean/PointGet.lean)では、子ページの選択と葉の二分探索をつなぎました。正常に読み取れる同一の版について、指定したキーと値の組が論理的な行集合に存在するときに限り、その値を返します。キーが存在しなければ `Ok(None)`、探索中の読み取りに失敗すれば元のエラーを返します。
 
+[範囲走査の証明](verification/lean/RangeVisit.lean)では、同じ版のルートから走査し、両端を含む範囲内の行だけをID昇順で一度ずつ渡すことを示しています。正常に完了したときの出力は、論理的な行集合を `restrict` で絞った結果と順序まで一致します。ID範囲で先に絞ってから元の条件を適用しても結果は変わりません。
+
 標準型とJSON・MessagePack・Postcardの実装はRustテストでも確認しています。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ

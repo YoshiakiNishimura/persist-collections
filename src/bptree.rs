@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::io;
 
 use persist_collections_proof_kernel::{
-    Descent, FANOUT, LookupPage, PointRead, TreeEdit, insert_split, point_get, promote_child,
-    rewrite,
+    Descent, FANOUT, LookupPage, PointRead, RangeRead, TreeEdit, insert_split, point_get,
+    promote_child, range_visit, rewrite,
 };
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -70,12 +70,16 @@ impl<K: Copy + Ord, A: Copy> BPlusTree<K, A> {
         last: K,
         mut emit: impl FnMut(K, &V) -> io::Result<()>,
     ) -> io::Result<()> {
-        if let Some(root) = self.root
-            && first <= last
-        {
-            visit(pages, root, first, last, &mut emit)?;
-        }
-        Ok(())
+        let mut scan = Scan {
+            lookup: Lookup {
+                pages,
+                key: first,
+                marker: std::marker::PhantomData::<V>,
+            },
+            last,
+            emit: &mut emit,
+        };
+        range_visit(&mut scan, self.root, first <= last)
     }
 
     pub(super) fn insert<V>(
@@ -317,30 +321,37 @@ impl<K: Copy + Ord, V, P: WritePages<K, V>> TreeEdit for Removal<'_, K, V, P> {
     }
 }
 
-fn visit<K: Copy + Ord, V, A: Copy>(
-    pages: &mut impl ReadPages<K, V, Address = A>,
-    link: Link<K, A>,
-    first: K,
+struct Scan<'a, K, V, P, F> {
+    lookup: Lookup<'a, K, V, P>,
     last: K,
-    emit: &mut impl FnMut(K, &V) -> io::Result<()>,
-) -> io::Result<()> {
-    match read(pages, link)? {
-        Page::Leaf(rows) => {
-            let start = rows.partition_point(|row| row.0 < first);
-            for (key, value) in rows[start..].iter().take_while(|row| row.0 <= last) {
-                emit(*key, value)?;
-            }
-        }
-        Page::Branch(children) => {
-            for &child in &children[child_index(&children, first)..] {
-                if child.first > last {
-                    break;
-                }
-                visit(pages, child, first, last, emit)?;
-            }
-        }
+    emit: &'a mut F,
+}
+
+impl<K: Ord + Copy, V, P: ReadPages<K, V>, F: FnMut(K, &V) -> io::Result<()>> RangeRead
+    for Scan<'_, K, V, P, F>
+{
+    type Link = Link<K, P::Address>;
+    type Branch = Search<K, Vec<Self::Link>>;
+    type Rows = LeafSearch<K, Vec<(K, V)>>;
+    type Error = io::Error;
+
+    fn read(&mut self, link: Self::Link) -> io::Result<LookupPage<Self::Branch, Self::Rows>> {
+        self.lookup.read(link)
     }
-    Ok(())
+
+    fn child(&self, branch: &Self::Branch, index: usize) -> Option<Self::Link> {
+        let child = branch.children[index];
+        (child.first <= self.last).then_some(child)
+    }
+
+    fn within(&self, rows: &Self::Rows, index: usize) -> bool {
+        rows.rows[index].0 <= self.last
+    }
+
+    fn emit(&mut self, rows: &Self::Rows, index: usize) -> io::Result<()> {
+        let (key, value) = &rows.rows[index];
+        (self.emit)(*key, value)
+    }
 }
 
 struct Lookup<'a, K, V, P> {
@@ -601,6 +612,54 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert_eq!(reader.0, [4, 1, 4, 1, 4, 2, 4, 3]);
+        Ok(())
+    }
+
+    #[test]
+    fn visit_matches_ordered_restriction_and_stops_on_callback_failure() -> io::Result<()> {
+        let mut pages = InPlace::default();
+        let mut tree = BPlusTree::from_root(None);
+        tree.visit(&mut pages, 0, 9, |_, _| panic!("empty tree"))?;
+        let mut model = std::collections::BTreeMap::new();
+        for i in 0..321 {
+            let key = 2 * ((i * 37) % 321);
+            tree.insert(&mut pages, key, i)?;
+            model.insert(key, i);
+        }
+        for phase in 0..2 {
+            if phase == 1 {
+                for k in (0..642).step_by(6) {
+                    assert!(tree.delete(&mut pages, k)?);
+                    model.remove(&k);
+                }
+            }
+            for first in -1..=642 {
+                for last in [first - 1, first, first + 1, first + 33, 642] {
+                    let mut seen = Vec::new();
+                    tree.visit(&mut pages, first, last, |k, v| {
+                        seen.push((k, *v));
+                        Ok(())
+                    })?;
+                    let expected: Vec<_> = model
+                        .iter()
+                        .filter_map(|(&k, &v)| (first <= k && k <= last).then_some((k, v)))
+                        .collect();
+                    assert_eq!(seen, expected, "{first}..={last}");
+                }
+            }
+        }
+        let mut prefix = Vec::new();
+        let error = tree
+            .visit(&mut pages, 0, 642, |k, _| {
+                if prefix.len() == 29 {
+                    return Err(io::Error::from(io::ErrorKind::Interrupted));
+                }
+                prefix.push(k);
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(prefix, model.keys().take(29).copied().collect::<Vec<_>>());
         Ok(())
     }
 

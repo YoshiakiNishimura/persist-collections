@@ -172,4 +172,18 @@ structure PointRead (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
   child : Self_Branch → Std.Usize → Result Self_Link
   value : Self_Rows → Std.Usize → Result Self_Value
 
+/-- Trait declaration: [persist_collections_proof_kernel::RangeRead]
+    Source: 'src/lib.rs', lines 484:0-497:1
+    Visibility: public -/
+structure RangeRead (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
+  (Self_Rows : Type _) (Self_Error : Type _) where
+  FencesInst : Fences Self_Branch
+  LeafKeysInst : LeafKeys Self_Rows
+  read : Self → Self_Link → Result ((core.result.Result (LookupPage
+    Self_Branch Self_Rows) Self_Error) × Self)
+  child : Self → Self_Branch → Std.Usize → Result (Option Self_Link)
+  within : Self → Self_Rows → Std.Usize → Result Bool
+  emit : Self → Self_Rows → Std.Usize → Result ((core.result.Result Unit
+    Self_Error) × Self)
+
 end PersistCollectionsProofKernel

@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `range_visit` | [RangeVisit.lean](lean/RangeVisit.lean) connects the extracted recursive traversal and streaming callback order to inclusive restriction and predicate pushdown. |
 | `point_get` | [PointGet.lean](lean/PointGet.lean) checks the complete extracted point lookup against the logical rows of a readable version. |
 | `leaf_search` | [LeafSearch.lean](lean/LeafSearch.lean) verifies the returned match or insertion position and connects positional updates to `editRows`. |
 | `child_index` | [Routing.lean](lean/Routing.lean) proves the bounded binary search returns the unique predecessor slot with fallback to zero. |
@@ -293,7 +294,7 @@ Empty branches fail page validation before indexing.
   the physical child at the logical row's slot at any depth.
 
 Concrete Vec access, comparison and decoding are adapter contracts.
-The point lookup proof below uses this result. Range traversal is separate.
+The point lookup and streaming range proofs below both use this result.
 
 ### Leaf search and positional edits
 
@@ -353,6 +354,37 @@ the value returned by removing a row from a temporary Vec. The proof does
 not extract the OS, serializers, Vec internals or the outer CLI file-open
 wrapper. Rust tests compare with a BTreeMap through splits and deletions
 and check that a short read and a malformed fence remain distinct errors.
+
+### Streaming range traversal
+
+The production `BPlusTree::visit` passes its root and bounds to the Rust
+kernel through a reader pinned to one version. Aeneas extracts the root
+guard, the mutually recursive page and sibling visits, and the leaf loop.
+The sibling step borrows its branch and advances one slot at a time, with
+at most 16 entries per validated branch. The Rust callback remains streaming.
+A ghost log records callback order in the proof.
+
+* `leaf_correct` uses the verified leaf search. A hit and a gap both
+  supply the inclusive lower bound. `rows_loop` stops at the first key
+  greater than the upper bound or at the end of the leaf.
+* `page_correct` uses `child_index_exact` and `seek_eq_partition` for
+  the starting child. It inducts on tree depth and `children_correct`
+  inducts on the remaining siblings. Together they produce precisely the
+  concatenation specified by the original logical traversal.
+* `visit_correct` equates newly emitted rows to `restrict` with
+  `idBetween`. `range_spec` proves both directions of membership, strict
+  order and distinct IDs. Empty roots and reversed intervals emit nothing.
+  `predicate_scan` uses `range_pushdown` to show that applying a predicate
+  after visiting its candidate interval preserves the complete ordered result.
+* `candidate_visit` applies this to any maintained recovery candidate using
+  its own published prefix. The local adapter contracts cover successful
+  reads and callbacks, comparisons, lengths and indexed access. The proof
+  assumes a valid tree and does not bound native stack consumption.
+  `read_error`, `emit_error` and `child_error` check local propagation.
+  A failed stream may already have emitted a prefix.
+
+Rust tests compare 6,440 inclusive intervals before and after deletion with
+a BTreeMap reference, and interrupt a callback after 29 successful emissions.
 
 ### Extracted recursive edits
 
