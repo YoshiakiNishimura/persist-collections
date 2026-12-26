@@ -1,4 +1,4 @@
-import Routing
+import LeafSearch
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive
 open Aeneas Aeneas.Std Result
@@ -93,7 +93,7 @@ structure LeafEffect (ctx : Context) (edit : Edit) (l : Link) (out : List Link) 
   updated : List Row
   parts : List (List Row)
   old : readFrame ctx.codec ctx.old l.2 = some (.leaf rows)
-  change : editRows edit rows = some updated
+  position : LeafSearch.EditAt edit rows updated
   pieces : Pieces edit updated parts
   emit : Writes ctx (parts.map DiskPage.leaf) out
 
@@ -167,6 +167,24 @@ theorem routed_existing {row : Row} {children : List Child} (a : Adapter ops ctx
   obtain ⟨_,_,_,_,_,_,_,_,lookup⟩ := sel
   exact lookup
 
+/-- On the final branch, the same key selects the physical child and the
+    exact row. The logical leaf is related to the decoded row list by equality. -/
+theorem routed_lookup {row : Row} {children : List Child} (a : Adapter ops ctx edit)
+    (valid : a.total.valid s l) (call : Call ops s l u x)
+    (step : ops.enter u x = ok (.Ok (.Branch b y),v))
+    (page : readFrame ctx.codec ctx.old (a.link x).2 = some (.branch cs))
+    (keys : cs.map Prod.fst = children.map Prod.fst)
+    (forest : Forest depth children) (key : edit.key = row.id)
+    (i : Nat) (hi : i < children.length) (hit : row ∈ flatten depth children[i].2)
+    (leaf : readFrame ctx.codec ctx.old (a.link y).2 =
+      some (.leaf (flatten depth children[i].2)))
+    (search : LeafSearch.Run edit.key (flatten depth children[i].2) result) :
+    cs[i]? = some (a.link y) ∧
+      ∃ rows, readFrame ctx.codec ctx.old (a.link y).2 = some (.leaf rows) ∧
+        LeafSearch.get rows result = some row :=
+  ⟨routed_existing a valid call step page keys forest key i hi hit,
+   _,leaf,(search.get_iff row).mpr ⟨hit,key.symm⟩⟩
+
 theorem ParentEffect.combine {l c : Link} {pre post : List Link}
     (old : readFrame ctx.codec ctx.old l.2 = some (.branch (pre ++ c :: post)))
     (sub : Rewrite ctx edit false c replacement)
@@ -185,7 +203,7 @@ theorem Eval.refines (a : Adapter ops ctx edit) (trace : Eval ops s l root r t)
   | leaf h =>
     cases success
     obtain ⟨done,⟨leaf⟩⟩ := a.leaf _ _ _ _ valid h
-    exact ⟨done,.leaf leaf.old leaf.change leaf.pieces leaf.emit⟩
+    exact ⟨done,.leaf leaf.old leaf.position.exact leaf.pieces leaf.emit⟩
   | branch h _ up ih =>
     cases success
     have child := (a.total.down _ _ _ _ _ valid h).1
@@ -217,6 +235,33 @@ theorem missing_unchanged (total : Total ops rank) (valid : total.valid s l)
   | stop h _ _ ih =>
     have child := (total.down _ _ _ _ _ valid h).1
     exact (ih child eq).trans (down _ _ _ _ _ valid h)
+
+/-- The missing return must originate at a leaf where the extracted
+    search returned a gap. The local adapter only connects the return tags. -/
+theorem missing_leaf {key : Nat} (a : Adapter ops ctx (.delete key))
+    (valid : a.total.valid s l)
+    (miss : ∀ u x v, a.total.valid u x → ops.enter u x = ok (.Ok .Missing,v) →
+      ∃ rows i, readFrame ctx.codec ctx.old (a.link x).2 = some (.leaf rows) ∧
+        LeafSearch.Run key rows (.Err i))
+    (run : rewrite ops s l root = ok (.Ok none,t)) :
+    ∃ u x rows, Call ops s l u x ∧
+      readFrame ctx.codec ctx.old (a.link x).2 = some (.leaf rows) ∧
+      editRows (.delete key) rows = none := by
+  have trace := (exact_eval a.total valid).mp run
+  suffices ∀ start first, Call ops s l start first →
+      Eval ops start first root (.Ok none) t →
+      ∃ u x rows, Call ops s l u x ∧
+        readFrame ctx.codec ctx.old (a.link x).2 = some (.leaf rows) ∧
+        editRows (.delete key) rows = none from this s l .start trace
+  clear trace run
+  intro start first call trace
+  generalize eq : (core.result.Result.Ok none : Answer O E) = r at trace
+  induction trace with
+  | error | leaf | failed | branch => cases eq
+  | missing h =>
+    obtain ⟨rows,i,read,search⟩ := miss _ _ _ (call.valid a.total valid) h
+    exact ⟨_,_,rows,call,read,LeafSearch.missing search⟩
+  | stop h _ _ ih => exact ih (.child call h) eq
 
 /-- The outer wrapper either adopts one link, promotes a split pair
     via a new branch, or clears the last leaf. -/

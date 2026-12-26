@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `leaf_search` | [LeafSearch.lean](lean/LeafSearch.lean) verifies the returned match or insertion position and connects positional updates to `editRows`. |
 | `child_index` | [Routing.lean](lean/Routing.lean) proves the bounded binary search returns the unique predecessor slot with fallback to zero. |
 | `rewrite` | [Recursive.lean](lean/Recursive.lean) proves exact recursive evaluation and refinement of the physical edit model. |
 | `insert_split`, `promote_child` | [Origins.lean](lean/Origins.lean) connects Rust split and promotion decisions to link provenance. |
@@ -292,6 +293,35 @@ Empty branches fail page validation before indexing.
 
 Concrete Vec access, comparison and decoding are adapter contracts.
 The selection proof does not establish the entire lookup or range traversal.
+
+### Leaf search and positional edits
+
+The B+ tree uses an extracted lower-bound search followed by an equality
+test for get, insert and delete. For strictly increasing keys, the result
+contract matches Rust's `slice::binary_search_by_key`. The proof covers
+the implementation in this repository. Rust tests compare it with the
+standard library and a linear rank calculation for all lengths from zero
+through the maximum fanout, including queries at both u64 extremes.
+
+* `partition` decomposes rows into smaller keys, an optional match and
+  larger keys. `lower_bound` proves termination and safe usize arithmetic.
+  `search_exact` returns the number of smaller keys in both cases. Equality
+  is tested only in bounds, including for empty leaves and end gaps.
+* `Run.get_iff` identifies the matching row. `inserted` and `deleted`
+  prove that list insertion and removal at the returned index implement
+  `editRows`. `EditAt.preserves` derives strict order and row membership.
+  `duplicate` and `missing` show the corresponding logical edits fail.
+* [Recursive.lean](lean/Recursive.lean) uses `EditAt` in the leaf callback,
+  deriving the previous logical change premise. `routed_lookup` connects
+  the final branch choice to the row in its corresponding decoded leaf.
+  `missing_leaf` traces an unsuccessful delete to a gap at a reachable leaf
+  under the local missing-return contract.
+
+The comparison callbacks, correspondence of logical and physical rows,
+and effects of Vec access and mutation remain contracts. Point reads use
+`swap_remove` on a temporary decoded leaf only. Deletion uses ordered
+removal. The proof does not verify the standard library internals or the
+entire point-read loop.
 
 ### Extracted recursive edits
 

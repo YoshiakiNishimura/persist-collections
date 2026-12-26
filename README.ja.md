@@ -469,6 +469,8 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 [子ページ選択の証明](verification/lean/Routing.lean)では、1件検索・範囲走査の開始位置・挿入・削除が共用する二分探索を検証しています。検索キー以下の境界キーのうち最大のものを選び、該当する境界がなければ先頭の子を選びます。正常な木で対象の行が存在する場合、その行を含む子へ再帰することも証明しました。
 
+[葉ページ内の二分探索の証明](verification/lean/LeafSearch.lean)では、検索・挿入・削除で共用するRustの探索処理を検証しています。キーが厳密な昇順なら、一致する行の位置か、順序を保って挿入できる位置を返します。その位置で挿入・削除した結果が論理モデルと一致することも示しました。
+
 標準型とJSON・MessagePack・Postcardの実装はRustテストでも確認しています。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ

@@ -620,4 +620,54 @@ def child_index
   := do
   child_index_loop FencesInst fences 0#usize len
 
+/-- [persist_collections_proof_kernel::leaf_search]: loop body 0:
+    Source: 'src/lib.rs', lines 418:4-425:5
+    Visibility: public -/
+@[rust_loop_body]
+def leaf_search_loop.body
+  {K : Type _} (LeafKeysInst : LeafKeys K) (keys : K) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if lo < hi
+  then
+    let i ← hi - lo
+    let i1 ← i / 2#usize
+    let mid ← lo + i1
+    let b ← LeafKeysInst.less keys mid
+    if b
+    then let lo1 ← mid + 1#usize
+         ok (cont (lo1, hi))
+    else ok (cont (lo, mid))
+  else ok (done lo)
+
+/-- [persist_collections_proof_kernel::leaf_search]: loop 0:
+    Source: 'src/lib.rs', lines 418:4-425:5
+    Visibility: public -/
+@[rust_loop]
+def leaf_search_loop
+  {K : Type _} (LeafKeysInst : LeafKeys K) (keys : K) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (lo1, hi1) => leaf_search_loop.body LeafKeysInst keys lo1 hi1)
+    (lo, hi)
+
+/-- [persist_collections_proof_kernel::leaf_search]:
+    Source: 'src/lib.rs', lines 415:0-431:1
+    Visibility: public -/
+def leaf_search
+  {K : Type _} (LeafKeysInst : LeafKeys K) (keys : K) (len : Std.Usize) :
+  Result (core.result.Result Std.Usize Std.Usize)
+  := do
+  let lo ← leaf_search_loop LeafKeysInst keys 0#usize len
+  if lo < len
+  then
+    let b ← LeafKeysInst.equal keys lo
+    if b
+    then ok (core.result.Result.Ok lo)
+    else ok (core.result.Result.Err lo)
+  else ok (core.result.Result.Err lo)
+
 end PersistCollectionsProofKernel

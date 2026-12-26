@@ -144,4 +144,11 @@ structure TreeEdit (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
 structure Fences (Self : Type _) where
   at_or_before : Self → Std.Usize → Result Bool
 
+/-- Trait declaration: [persist_collections_proof_kernel::LeafKeys]
+    Source: 'src/lib.rs', lines 408:0-411:1
+    Visibility: public -/
+structure LeafKeys (Self : Type _) where
+  less : Self → Std.Usize → Result Bool
+  equal : Self → Std.Usize → Result Bool
+
 end PersistCollectionsProofKernel

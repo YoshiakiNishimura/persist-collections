@@ -63,8 +63,7 @@ impl<K: Copy + Ord, A: Copy> BPlusTree<K, A> {
         loop {
             match read(pages, link)? {
                 Page::Leaf(mut rows) => {
-                    return Ok(rows
-                        .binary_search_by_key(&key, |row| row.0)
+                    return Ok(leaf_search(&rows, &key)
                         .ok()
                         .map(|position| rows.swap_remove(position).1));
                 }
@@ -221,12 +220,9 @@ impl<K: Copy + Ord, V, P: WritePages<K, V>> TreeEdit for Insertion<'_, K, V, P> 
                 ))
             }
             Page::Leaf(mut rows) => {
-                let position = rows
-                    .binary_search_by_key(&self.key, |row| row.0)
-                    .err()
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::InvalidData, "duplicate B+ tree key")
-                    })?;
+                let position = leaf_search(&rows, &self.key).err().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "duplicate B+ tree key")
+                })?;
                 let value = self
                     .value
                     .take()
@@ -291,7 +287,7 @@ impl<K: Copy + Ord, V, P: WritePages<K, V>> TreeEdit for Removal<'_, K, V, P> {
                 ))
             }
             Page::Leaf(mut rows) => {
-                let Ok(position) = rows.binary_search_by_key(&self.key, |row| row.0) else {
+                let Ok(position) = leaf_search(&rows, &self.key) else {
                     return Ok(Descent::Missing);
                 };
                 rows.remove(position);
@@ -356,6 +352,24 @@ fn visit<K: Copy + Ord, V, A: Copy>(
     Ok(())
 }
 
+struct LeafSearch<'a, K, V> {
+    rows: &'a [(K, V)],
+    key: &'a K,
+}
+
+impl<K: Ord, V> persist_collections_proof_kernel::LeafKeys for LeafSearch<'_, K, V> {
+    fn less(&self, slot: usize) -> bool {
+        self.rows[slot].0 < *self.key
+    }
+    fn equal(&self, slot: usize) -> bool {
+        self.rows[slot].0 == *self.key
+    }
+}
+
+fn leaf_search<K: Ord, V>(rows: &[(K, V)], key: &K) -> Result<usize, usize> {
+    persist_collections_proof_kernel::leaf_search(&LeafSearch { rows, key }, rows.len())
+}
+
 struct Search<'a, K, A> {
     children: &'a [Link<K, A>],
     key: K,
@@ -374,6 +388,58 @@ fn child_index<K: Ord, A>(children: &[Link<K, A>], key: K) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaf_positions_match_slice_search_and_linear_rank() {
+        for len in 0..=FANOUT {
+            let mut rows: Vec<_> = (0..len).map(|i| (2 + 3 * i as u64, i)).collect();
+            for extreme in [false, true] {
+                if extreme && len > 0 {
+                    rows[len - 1].0 = u64::MAX;
+                }
+                for key in (0..=52).chain([u64::MAX - 1, u64::MAX]) {
+                    let pos = leaf_search(&rows, &key);
+                    assert_eq!(pos, rows.binary_search_by_key(&key, |r| r.0));
+                    let rank = rows.iter().filter(|r| r.0 < key).count();
+                    let mut edited = rows.clone();
+                    match pos {
+                        Ok(i) => {
+                            assert_eq!(i, rank);
+                            assert_eq!(edited.remove(i).0, key);
+                            assert!(edited.iter().all(|r| r.0 != key));
+                        }
+                        Err(i) => {
+                            assert_eq!(i, rank);
+                            edited.insert(i, (key, 99));
+                            assert_eq!(leaf_search(&edited, &key), Ok(i));
+                        }
+                    }
+                    assert!(edited.windows(2).all(|w| w[0].0 < w[1].0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_insert_and_missing_delete_leave_pages_untouched() -> io::Result<()> {
+        let mut pages = InPlace::default();
+        let mut tree = BPlusTree::from_root(None);
+        for key in 0..160 {
+            tree.insert(&mut pages, key * 2, key)?;
+        }
+        let before = (pages.pages.len(), pages.rewrites);
+        for key in 0..160 {
+            assert_eq!(
+                tree.insert(&mut pages, key * 2, -1).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert!(!tree.delete(&mut pages, key * 2 + 1)?);
+            assert_eq!(tree.get(&mut pages, key * 2)?, Some(key));
+            assert_eq!(tree.get(&mut pages, key * 2 + 1)?, None);
+        }
+        assert_eq!(before, (pages.pages.len(), pages.rewrites));
+        Ok(())
+    }
 
     #[test]
     fn routing_matches_linear_predecessor_for_every_fanout() {

@@ -632,6 +632,10 @@ The [child selection proof](verification/lean/Routing.lean) checks the
 extracted binary search shared by point reads, range starts and edits.
 It chooses the rightmost fence at or below the key, falling back to the
 first child. For a well-formed tree, an existing row is in that child.
+The [leaf search proof](verification/lean/LeafSearch.lean) verifies the
+extracted binary search shared by get, insert and delete. On strictly
+increasing keys it finds the unique match or the exact insertion gap.
+The positional edits produce the same rows as the logical update model.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

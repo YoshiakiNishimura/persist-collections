@@ -200,7 +200,7 @@ private theorem insertRow_spec (row : Row) (xs ys : List Row)
           · intro r
             simp only [List.mem_cons, mem, or_assoc]
 
-private theorem editRows_spec (edit : Edit) (xs ys : List Row)
+theorem editRows_spec (edit : Edit) (xs ys : List Row)
     (ordered : orderedRows xs) (result : editRows edit xs = some ys) :
     orderedRows ys ∧ ∀ r, r ∈ ys ↔ edit.Contains xs r := by
   cases edit with

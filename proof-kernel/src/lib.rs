@@ -404,6 +404,32 @@ pub fn child_index<F: Fences>(fences: &F, len: usize) -> usize {
     lo
 }
 
+/// Compare the key of a valid leaf slot to the requested key.
+pub trait LeafKeys {
+    fn less(&self, slot: usize) -> bool;
+    fn equal(&self, slot: usize) -> bool;
+}
+
+/// Same result contract as slice::binary_search_by_key for unique keys.
+/// The half-open interval can be empty, including at the end of the leaf.
+pub fn leaf_search<K: LeafKeys>(keys: &K, len: usize) -> Result<usize, usize> {
+    let mut lo = 0;
+    let mut hi = len;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if keys.less(mid) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < len && keys.equal(lo) {
+        Ok(lo)
+    } else {
+        Err(lo)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
