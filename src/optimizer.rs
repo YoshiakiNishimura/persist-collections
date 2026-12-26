@@ -11,6 +11,10 @@ pub trait QueryStats: OrderedAddresses<Address = u64> {
     fn entry_count(&self) -> usize;
     /// Does the range iterator buffer candidates before filtering?
     const BUFFERS_RANGE: bool;
+    /// None means unavailable. Some(empty) means a verified miss on this version.
+    fn postings(&self, _text: &str) -> Option<&[(u64, &Self::Item)]> {
+        None
+    }
 }
 
 impl<V> QueryStats for PersistentBPlusTree<u64, V> {
@@ -32,6 +36,7 @@ impl QueryStats for IdRecords {
 pub enum AccessPath {
     FullScan,
     OrderedRange,
+    HashLookup,
 }
 
 /// Estimated work units for this version and predicate, not elapsed time.
@@ -47,6 +52,9 @@ pub struct QueryPlan {
     pub scan_work: u64,
     /// None when ordered access is ineligible or estimation failed.
     pub range_work: Option<u64>,
+    /// Current frequency before applying residual conditions.
+    pub hash_candidates: Option<u64>,
+    pub hash_work: Option<u64>,
 }
 
 /// Choose the cheaper eligible path. Ties favor streaming the whole collection.
@@ -57,13 +65,21 @@ static SEEK: LazyLock<CostFormula> = LazyLock::new(|| {
     CostFormula::constant(2).ceil_log(CostFormula::variable(CostVariable::EntryCount))
 });
 
+fn lookup_key<T: AsRef<str>>(p: &RecordPredicate<T>) -> Option<&str> {
+    match p {
+        RecordPredicate::TextEq(t) => Some(t.as_ref()),
+        RecordPredicate::IdBetween(_) => None,
+        RecordPredicate::And(a, b) => lookup_key(a).or_else(|| lookup_key(b)),
+    }
+}
+
 impl Auto {
-    pub fn explain<C: QueryStats, T>(
+    pub fn explain<C: QueryStats, T: AsRef<str>>(
         self,
         collection: &C,
         predicate: &RecordPredicate<T>,
     ) -> QueryPlan {
-        plan::<C, T>(collection.entry_count() as u64, predicate, None)
+        plan(collection, predicate, None)
     }
 
     pub fn with_statistics<S>(self, stats: &S) -> WithStatistics<'_, S> {
@@ -75,7 +91,7 @@ impl Auto {
 pub struct WithStatistics<'s, S>(&'s S);
 
 impl<S> WithStatistics<'_, S> {
-    pub fn explain<C: QueryStats, T>(
+    pub fn explain<C: QueryStats, T: AsRef<str>>(
         &self,
         collection: &C,
         predicate: &RecordPredicate<T>,
@@ -84,15 +100,16 @@ impl<S> WithStatistics<'_, S> {
         S: Statistics<T>,
     {
         let n = collection.entry_count() as u64;
-        plan::<C, T>(n, predicate, self.0.estimate(predicate, n))
+        plan(collection, predicate, self.0.estimate(predicate, n))
     }
 }
 
-fn plan<C: QueryStats, T>(
-    entries: u64,
+fn plan<C: QueryStats, T: AsRef<str>>(
+    collection: &C,
     predicate: &RecordPredicate<T>,
     estimate: Option<Estimate>,
 ) -> QueryPlan {
+    let entries = collection.entry_count() as u64;
     let bounds = predicate.id_bounds();
     let width = if bounds.is_empty() {
         0
@@ -132,8 +149,14 @@ fn plan<C: QueryStats, T>(
     } else {
         None
     };
-    let path = match range_work {
-        Some(cost) if cost < scan_work => AccessPath::OrderedRange,
+    // Read the live posting length, including IDs outside the residual range.
+    let hash_candidates = lookup_key(predicate)
+        .and_then(|t| collection.postings(t))
+        .map(|v| v.len() as u64);
+    let hash_work = hash_candidates.map(|n| n.saturating_mul(2).saturating_add(1));
+    let path = match (hash_work, range_work) {
+        (Some(h), r) if h < scan_work && r.is_none_or(|w| h < w) => AccessPath::HashLookup,
+        (_, Some(cost)) if cost < scan_work => AccessPath::OrderedRange,
         _ => AccessPath::FullScan,
     };
     QueryPlan {
@@ -144,10 +167,12 @@ fn plan<C: QueryStats, T>(
         estimated_matches,
         scan_work,
         range_work,
+        hash_candidates,
+        hash_work,
     }
 }
 
-impl<C: QueryStats, T> SearchStrategy<C, T> for Auto {
+impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for Auto {
     fn candidates<'a>(
         self,
         c: &'a C,
@@ -157,7 +182,9 @@ impl<C: QueryStats, T> SearchStrategy<C, T> for Auto {
     }
 }
 
-impl<'s, C: QueryStats, T, S: Statistics<T>> SearchStrategy<C, T> for WithStatistics<'s, S> {
+impl<'s, C: QueryStats, T: AsRef<str>, S: Statistics<T>> SearchStrategy<C, T>
+    for WithStatistics<'s, S>
+{
     fn candidates<'a>(
         self,
         c: &'a C,
@@ -167,19 +194,42 @@ impl<'s, C: QueryStats, T, S: Statistics<T>> SearchStrategy<C, T> for WithStatis
     }
 }
 
-impl<C: QueryStats, T> SearchStrategy<C, T> for AccessPath {
+impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for AccessPath {
     fn candidates<'a>(
         self,
         c: &'a C,
         p: &RecordPredicate<T>,
     ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
         // Construct only the chosen iterator, without boxing either path.
+        let hash = if self == AccessPath::HashLookup {
+            lookup_key(p).and_then(|text| c.postings(text))
+        } else {
+            None
+        };
         let (scan, range) = match self {
-            AccessPath::FullScan => (Some(FullScan.candidates(c, p)), None),
+            AccessPath::HashLookup if hash.is_some() => (None, None),
+            AccessPath::HashLookup | AccessPath::FullScan => {
+                (Some(FullScan.candidates(c, p)), None)
+            }
             AccessPath::OrderedRange => (None, Some(OrderedRange.candidates(c, p))),
         };
         scan.into_iter()
             .flatten()
             .chain(range.into_iter().flatten())
+            .chain(hash.into_iter().flatten().copied())
+    }
+}
+
+/// Look up a text equality. Scan when the predicate or collection lacks one.
+#[derive(Clone, Copy, Debug)]
+pub struct HashLookup;
+
+impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for HashLookup {
+    fn candidates<'a>(
+        self,
+        c: &'a C,
+        p: &RecordPredicate<T>,
+    ) -> impl Iterator<Item = (u64, &'a C::Item)> + use<'a, C, T> {
+        AccessPath::HashLookup.candidates(c, p)
     }
 }

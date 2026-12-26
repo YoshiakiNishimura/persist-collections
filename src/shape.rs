@@ -57,6 +57,7 @@ pub enum IterationOrder {
 
 mod sealed {
     pub trait Sealed {}
+    impl<C: crate::QueryStats> Sealed for crate::HashIndex<'_, C> {}
 
     impl<T> Sealed for Vec<T> {}
     impl<T, const N: usize> Sealed for [T; N] {}

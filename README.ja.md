@@ -568,6 +568,30 @@ assert_eq!(restrict(&tree, p.using(Auto.with_statistics(&stats))).count(), 3);
 
 現在の件数は `QueryStats` が提供します。別の推定方法は `Statistics<T>` で追加できます。ID索引は本文の照合前に範囲内の候補をすべて読むため、戦略の比較には現在の上限で抑えた候補件数を使います。統計が空、または推定不能なら従来の `Auto` に戻ります。[古い統計](verification/lean/Statistics.lean)で処理量や一時メモリが増える場合があります。推定0件でも検索範囲、条件、参照する版を変えません。
 
+### 本文の完全一致をハッシュ索引で検索する
+
+```rust
+use persist_collections::{AccessPath, AssociateKey, Auto, HashIndex, HashLookup,
+                          PersistentBPlusTree, RecordPredicate::*, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+for id in 0..128 {
+    tree.associate_key(id, if id == 7 { "rare" } else { "common" })?;
+}
+let view = HashIndex::build(&tree);
+let p = TextEq("rare");
+assert_eq!(Auto.explain(&view, &p).path, AccessPath::HashLookup);
+assert_eq!(Auto.explain(&view, &TextEq("common")).path, AccessPath::FullScan);
+let narrow = IdBetween(1..=3).and(TextEq("common"));
+assert_eq!(Auto.explain(&view, &narrow).path, AccessPath::OrderedRange);
+assert!(restrict(&view, p.clone().using(HashLookup)).eq(restrict(&view, p.using(Auto))));
+# Ok::<(), std::io::Error>(())
+```
+
+B+木または `IdRecords` の一つの版を借りて読み取り専用の索引を作ります。全件を1回走査し、本文の参照をキーに、各行のIDと参照をID昇順で保持します。複数の検索で再利用できます。元の集合を更新するときは索引の利用を終え、新しい版で再構築します。借用中は本文の値が変わらないことが前提です。
+
+`Auto` と `Auto.with_statistics(&stats)` は全件走査・範囲走査の費用と 1 + 2f を比較します。f は最初の本文一致条件に対応する索引の正確な件数です。初回構築費は含みません。候補 f 件にID範囲を含む元の条件を適用します。ヒストグラムは範囲走査の見積もりに使います。同点では全件走査、範囲走査、ハッシュ検索の順に優先します。索引か本文条件がなければ、明示指定の `HashLookup` は全件走査に戻り、自動選択ではハッシュを候補から外します。索引に該当する本文がない場合は候補0件です。[Leanで順序を含む同値性を証明しています](verification/lean/HashLookup.lean)。
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。

@@ -744,6 +744,30 @@ Call `Histogram::analyze` explicitly to collect or refresh a summary in one orde
 
 `QueryStats` supplies live cardinality. Implement `Statistics<T>` for other estimators. The planner caps estimated range candidates at the live width bound. Only this count affects seek versus scan cost because the ID index still reads all candidates before filtering text. An empty summary or missing estimate falls back to plain `Auto`. [Stale statistics](verification/lean/Statistics.lean) may increase work or buffering, even when estimating zero. They never change the bounds, predicate or version read.
 
+### Hash lookup by exact text
+
+```rust
+use persist_collections::{AccessPath, AssociateKey, Auto, HashIndex, HashLookup,
+                          PersistentBPlusTree, RecordPredicate::*, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+for id in 0..128 {
+    tree.associate_key(id, if id == 7 { "rare" } else { "common" })?;
+}
+let view = HashIndex::build(&tree);
+let p = TextEq("rare");
+assert_eq!(Auto.explain(&view, &p).path, AccessPath::HashLookup);
+assert_eq!(Auto.explain(&view, &TextEq("common")).path, AccessPath::FullScan);
+let narrow = IdBetween(1..=3).and(TextEq("common"));
+assert_eq!(Auto.explain(&view, &narrow).path, AccessPath::OrderedRange);
+assert!(restrict(&view, p.clone().using(HashLookup)).eq(restrict(&view, p.using(Auto))));
+# Ok::<(), std::io::Error>(())
+```
+
+Build a read-only view over one version of a tree or `IdRecords`. Construction visits every row once and stores one ID and reference per row, grouped by borrowed text in ascending ID order. Reuse the view across queries. Release it before updating the source and rebuild for the new version. Keep text projections stable while borrowed.
+
+`Auto` and `Auto.with_statistics(&stats)` compare scan and range costs with 1 + 2f, where f is the exact posting length for the first text equality. The one-time build cost is excluded. All f entries are checked against the original predicate, including ID bounds. Histogram estimates can change the range cost. Ties prefer scan, then range, then hash. Without an index or text equality, explicit `HashLookup` scans and automatic planning skips hash. An indexed miss yields no candidates. [Lean proves ordered equivalence](verification/lean/HashLookup.lean).
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

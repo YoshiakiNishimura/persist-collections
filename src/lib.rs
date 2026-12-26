@@ -11,6 +11,7 @@ use std::{
 mod cost;
 mod database;
 mod durable_bplus_tree;
+mod hash_index;
 mod operations;
 mod optimizer;
 mod ordered_map;
@@ -42,6 +43,7 @@ pub use durable_bplus_tree::{
     DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
     StoredCollectionRoot, WholeValueDurableDatabaseSystem,
 };
+pub use hash_index::HashIndex;
 pub use operations::{
     All, AppendPosition, ApplyBatch, ApplyRule, ArrayChange, Associate, AssociateBatch,
     AssociateKey, AssociateMany, Between, Collection, InsertAllocated, InsertAllocatedKey,
@@ -49,7 +51,7 @@ pub use operations::{
     RemoveBatch, RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition,
     Selection, VecChange, apply, restrict,
 };
-pub use optimizer::{AccessPath, Auto, QueryPlan, QueryStats, WithStatistics};
+pub use optimizer::{AccessPath, Auto, HashLookup, QueryPlan, QueryStats, WithStatistics};
 pub use ordered_map::FiniteOrderedMap;
 pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};
 pub use persistent_buffered_tree::{BufferedTreeIter, BufferedTreeStats, PersistentBufferedTree};
