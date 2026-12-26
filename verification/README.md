@@ -1254,3 +1254,31 @@ The strategy stays fixed within each trace. The models inherit the single
 window storage assumptions. Recovery is one abstract edge. The proof does
 not assert eventual success under perpetual crashes or extract filesystem
 behavior from Rust.
+
+### Cross-backend migration
+
+[MigrationCTL.lean](lean/MigrationCTL.lean) instantiates the repeated engine
+with a publication window over two immutable backend images. Updates are
+abstract successful changes within a backend. Migration requires a different
+backend and preserves the complete logical state. The model uses snapshot
+codec round trips, a bounded WAL replay or a fresh checkpoint with an isolated
+empty log, and COW reads backed by WrittenTree.spec or CowCTL.safe.
+Persistence.version_ext converts equality of membership and next ID to
+whole-state equality. Backend-local counters never order logical revisions.
+
+* `selectorCoverage` matches the crash edges to both possible atomic name
+  outcomes. `diskRecovery` covers arbitrary private contents during copying
+  and an absent source after cleanup. `bothSurvive` proves both candidates
+  decode identically during a migration switch.
+* `retry` and `continueFromCleanup` pin the exact selected store and revision.
+  `anyRoute` constructs completed moves for every adjacent pair of different
+  backends, given a representable tree and a round-tripping snapshot codec.
+* `arbitraryMigrations` and `infinite` give the shared AG/EX condition after
+  every finite prefix and at every index of an infinite legal run.
+
+The proof assumes serialized writers, separate staging locations, validated
+images, durable destination files before atomic selector replacement, and
+directory sync before cleanup. A failed barrier may crash at the preceding
+cut. Pinning a survivor is an abstract durable handoff. The model does not
+implement Rust migration, prove filesystem primitives, model concurrent
+writes to the source, or promise completion under endless crashes.

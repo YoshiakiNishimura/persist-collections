@@ -1288,6 +1288,18 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Switching persistence strategies in the Lean model
+
+[MigrationCTL.lean](verification/lean/MigrationCTL.lean) permits arbitrary
+sequences of snapshot, WAL and COW installations, updates and re-crashes.
+Writes pause while a private copy is checked against the source rows and
+next ID. The selector names a store and its logical revision. Atomic rename
+may leave either copy selected until directory sync. Only then may cleanup
+remove the old store. Recovery pins the chosen copy before the next write.
+Migration keeps the logical revision and does not acknowledge an uncertain
+application update. This is a formal protocol design. The Rust library does
+not implement this live migration API.
+
 #### Repeated updates and recovery
 
 [RepeatedRecoveryCTL.lean](verification/lean/RepeatedRecoveryCTL.lean) proves
