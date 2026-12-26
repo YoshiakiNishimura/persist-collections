@@ -143,6 +143,43 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
     }
 }
 
+// Equal-width strata. Weight each sampled key by its stratum size so
+// the estimated frequencies always sum to the live cardinality.
+fn join_sample<K: Ord, V>(rows: &[(K, V)]) -> std::collections::BTreeMap<&K, u64> {
+    let mut counts = std::collections::BTreeMap::new();
+    let n = rows.len().min(128);
+    let mut start = 0;
+    for i in 1..=n {
+        let end = (i as u128 * rows.len() as u128 / n as u128) as usize;
+        *counts
+            .entry(&rows[start + (end - start) / 2].0)
+            .or_default() += (end - start) as u64;
+        start = end;
+    }
+    counts
+}
+
+pub(crate) fn join_matches<K: Ord, L, R>(
+    left: &[(K, L)],
+    right: &[(K, R)],
+    hint: impl Fn(&K, u64) -> Option<u64>,
+) -> u64 {
+    if left.is_empty() || right.is_empty() {
+        return 0;
+    }
+    let mut sample = None;
+    let n = right.len() as u64;
+    join_sample(left).into_iter().fold(0u64, |sum, (k, count)| {
+        let frequency = hint(k, n).unwrap_or_else(|| {
+            *sample
+                .get_or_insert_with(|| join_sample(right))
+                .get(k)
+                .unwrap_or(&0)
+        });
+        sum.saturating_add(count.saturating_mul(frequency.min(n)))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

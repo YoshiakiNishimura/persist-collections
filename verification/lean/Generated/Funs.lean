@@ -405,6 +405,35 @@ def joining.JoinStrategy.Insts.CoreFmtDebug : core.fmt.Debug
   fmt := joining.JoinStrategy.Insts.CoreFmtDebug.fmt
 }
 
+/-- [persist_collections_proof_kernel::joining::improve]:
+    Source: 'src/joining.rs', lines 97:0-106:1 -/
+def joining.improve
+  (best : (joining.JoinStrategy × Std.U64)) (path : joining.JoinStrategy)
+  (work : Option Std.U64) :
+  Result (joining.JoinStrategy × Std.U64)
+  := do
+  match work with
+  | none => ok best
+  | some w => let (_, i) := best
+              if w < i
+              then ok (path, w)
+              else ok best
+
+/-- [persist_collections_proof_kernel::joining::cheapest]:
+    Source: 'src/joining.rs', lines 109:0-119:1
+    Visibility: public -/
+def joining.cheapest
+  (nested : Std.U64) (merge : Option Std.U64) (index : Option Std.U64)
+  (hash : Option Std.U64) :
+  Result joining.JoinStrategy
+  := do
+  let best ←
+    joining.improve (joining.JoinStrategy.NestedLoop, nested)
+      joining.JoinStrategy.Merge merge
+  let best1 ← joining.improve best joining.JoinStrategy.Index index
+  let (js, _) ← joining.improve best1 joining.JoinStrategy.Hash hash
+  ok js
+
 /-- [persist_collections_proof_kernel::{impl core::clone::Clone for persist_collections_proof_kernel::GenerationError}::clone]:
     Source: 'src/lib.rs', lines 4:9-4:14
     Visibility: public -/

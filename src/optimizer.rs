@@ -238,3 +238,89 @@ impl<C: QueryStats, T: AsRef<str>> SearchStrategy<C, T> for HashLookup {
         AccessPath::HashLookup.candidates(c, p)
     }
 }
+
+use crate::{CostVector, JoinPlan, JoinProperties, JoinStrategy, JoinTable, choose_join};
+
+/// Estimated incremental CPU work after input preparation. Omitted
+/// resource dimensions are unmodeled. Missing paths are ineligible.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JoinCosts {
+    pub left: u64,
+    pub right: u64,
+    pub matches: u64,
+    pub nested: CostVector,
+    pub merge: Option<CostVector>,
+    pub index: Option<CostVector>,
+    pub hash: Option<CostVector>,
+}
+
+impl JoinCosts {
+    pub fn cheapest(&self) -> JoinStrategy {
+        let work = |c: CostVector| c.work_units;
+        persist_collections_proof_kernel::joining::cheapest(
+            self.nested.work_units,
+            self.merge.map(work),
+            self.index.map(work),
+            self.hash.map(work),
+        )
+    }
+}
+
+impl Auto {
+    /// Score eligible paths using current capabilities and advisory output size.
+    pub fn explain_join(
+        self,
+        properties: JoinProperties,
+        left: u64,
+        right: u64,
+        matches: u64,
+    ) -> JoinCosts {
+        let product = left.saturating_mul(right);
+        let matches = matches.min(product);
+        let input = left.saturating_add(right);
+        let work = |units: u64| CostVector {
+            work_units: units.saturating_add(matches),
+            ..Default::default()
+        };
+        let eligible = |path, units| choose_join(path, properties).map(|_| work(units));
+        JoinCosts {
+            left,
+            right,
+            matches,
+            nested: work(product),
+            merge: eligible(JoinStrategy::Merge, input),
+            index: eligible(
+                JoinStrategy::Index,
+                planner::range_cost(
+                    left.saturating_mul(planner::seek_cost(right).saturating_add(1)),
+                    matches,
+                    true,
+                    false,
+                ),
+            ),
+            hash: eligible(
+                JoinStrategy::Hash,
+                planner::hash_cost(0, input, false).saturating_add(matches),
+            ),
+        }
+    }
+}
+
+impl<S> WithStatistics<'_, S> {
+    /// Use a right-side TextEq summary. Statistics can never supply rows or capabilities.
+    pub fn plan_join<'a, K: Ord + std::hash::Hash, L, R>(
+        &self,
+        table: &'a JoinTable<K, R>,
+        left: impl IntoIterator<Item = L>,
+        key: impl Fn(&L) -> K,
+    ) -> JoinPlan<'a, K, L, R>
+    where
+        S: for<'k> Statistics<&'k K>,
+    {
+        table.optimized(left, key, |k, n| {
+            self.0
+                .estimate(&RecordPredicate::TextEq(k), n)
+                .map(|e| e.matches)
+        })
+    }
+}

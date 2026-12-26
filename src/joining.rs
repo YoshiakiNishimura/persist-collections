@@ -146,6 +146,7 @@ pub struct JoinPlan<'a, K, L, R> {
     left: Vec<(K, L)>,
     right: &'a [(K, R)],
     properties: JoinProperties,
+    costs: Option<crate::JoinCosts>,
     access: Access<'a>,
 }
 
@@ -182,7 +183,7 @@ impl<K: Ord, R> JoinTable<K, R> {
     where
         K: Hash,
     {
-        self.prepare(left, key, requested, Some(hash_access))
+        self.prepare(left, key, requested, Some(hash_access), |_, _| None)
     }
 
     /// Also works for ordered keys without Hash. Excludes temporary hash lookup.
@@ -192,7 +193,20 @@ impl<K: Ord, R> JoinTable<K, R> {
         key: impl Fn(&L) -> K,
         requested: JoinStrategy,
     ) -> Result<JoinPlan<'_, K, L, R>, UnsupportedJoin> {
-        self.prepare(left, key, requested, None)
+        self.prepare(left, key, requested, None, |_, _| None)
+    }
+
+    pub(crate) fn optimized<L>(
+        &self,
+        left: impl IntoIterator<Item = L>,
+        key: impl Fn(&L) -> K,
+        hint: impl Fn(&K, u64) -> Option<u64>,
+    ) -> JoinPlan<'_, K, L, R>
+    where
+        K: Hash,
+    {
+        self.prepare(left, key, JoinStrategy::Auto, Some(hash_access), hint)
+            .expect("nested loop is always available")
     }
 
     fn prepare<L>(
@@ -201,6 +215,7 @@ impl<K: Ord, R> JoinTable<K, R> {
         key: impl Fn(&L) -> K,
         requested: JoinStrategy,
         hash: Option<HashBuilder<K, L, R>>,
+        hint: impl Fn(&K, u64) -> Option<u64>,
     ) -> Result<JoinPlan<'_, K, L, R>, UnsupportedJoin> {
         let left: Vec<_> = left.into_iter().map(|l| (key(&l), l)).collect();
         let properties = JoinProperties {
@@ -209,7 +224,17 @@ impl<K: Ord, R> JoinTable<K, R> {
             ordered: self.ordered && ordered(&left),
             indexed: self.index.is_some(),
         };
-        let strategy = choose_join(requested, properties).ok_or(UnsupportedJoin {
+        let costs = (requested == JoinStrategy::Auto).then(|| {
+            let matches = crate::statistics::join_matches(&left, &self.rows, hint);
+            crate::Auto.explain_join(
+                properties,
+                left.len() as u64,
+                self.rows.len() as u64,
+                matches,
+            )
+        });
+        let path = costs.as_ref().map_or(requested, crate::JoinCosts::cheapest);
+        let strategy = choose_join(path, properties).ok_or(UnsupportedJoin {
             requested,
             properties,
         })?;
@@ -247,6 +272,7 @@ impl<K: Ord, R> JoinTable<K, R> {
         };
         Ok(JoinPlan {
             left,
+            costs,
             right: &self.rows,
             properties,
             access,
@@ -274,6 +300,11 @@ fn hash_access<K: Eq + Hash, L, R>(left: &[(K, L)], right: &[(K, R)]) -> Access<
 }
 
 impl<K: Eq, L, R> JoinPlan<'_, K, L, R> {
+    /// Manual requests skip estimation.
+    pub fn costs(&self) -> Option<&crate::JoinCosts> {
+        self.costs.as_ref()
+    }
+
     pub fn properties(&self) -> JoinProperties {
         self.properties
     }

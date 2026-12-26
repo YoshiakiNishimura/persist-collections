@@ -863,14 +863,14 @@ use persist_collections::{JoinStrategy, JoinTable};
 
 let prices = JoinTable::new([("tea", 4), ("tea", 5)], |p| p.0).with_index();
 let plan = prices.plan([("tea", 2), ("tea", 3)], |o| o.0, JoinStrategy::Auto).unwrap();
-assert_eq!(plan.strategy(), JoinStrategy::Index);
+assert_eq!(plan.strategy(), JoinStrategy::NestedLoop);
 let amounts: Vec<_> = plan.iter().map(|(o, p)| o.1 * p.1).collect();
 assert_eq!(amounts, [8, 10, 12, 15]);
 ```
 
 The definition is the ordered Cartesian product filtered by the relation. For arbitrary predicates, `join_with` accepts `NestedLoop` or `Auto`. For equality, supply the two key projections. Change only the strategy to compare plans. Each plan preserves left order and the original order of right matches.
 
-`Auto` uses the first applicable strategy in this list. This is a priority rule, independent of the query cost model.
+For keyed joins, `Auto` minimizes estimated work over the eligible paths.
 
 1. `Index` probes a reusable in-memory BTreeMap built by `with_index` on the same immutable right snapshot.
 2. `Merge` requires both projected key sequences to be nondecreasing. Planning checks every adjacent pair and reuses equal runs.
@@ -878,6 +878,26 @@ The definition is the ordered Cartesian product filtered by the relation. For ar
 4. `NestedLoop` checks every pair.
 
 An unavailable explicit choice returns `UnsupportedJoin`. Both keyed inputs are buffered with their keys, and `iter()` streams borrowed pairs. Use `plan_ordered` for Ord keys without Hash. See the [equivalence proof](verification/lean/JoinStrategy.lean).
+
+#### Join estimates
+
+`plan.costs()` reports live lengths L and R, estimated matches M and eligible costs. By default each side contributes up to 128 evenly spaced keys weighted by stratum size. M sums the products of corresponding key frequencies. With at most 128 rows on each side this counts every occurrence. Larger periodic inputs can bias sampling. To reuse right-side text statistics, supply a histogram of the same key domain. Missing estimates fall back to sampling.
+
+Work units in tie order are NestedLoop L×R+M, Merge L+R+M, Index L×(1+ceil(log₂(max(1,R))))+2M and Hash 2×(L+R)+1+2M. All paths pay for output. Posting paths also pay for indirect reads. These saturating CPU estimates exclude shared preparation, sampling and prior index construction. They do not guarantee minimum elapsed time. Manual plans skip estimation. The low-level `choose_join` only sees capabilities and retains its priority fallback when given Auto directly.
+
+An old estimate of zero still returns every matching pair.
+
+```rust
+use persist_collections::{AssociateKey, Auto, Histogram, JoinTable, PersistentBPlusTree};
+
+let mut source = PersistentBPlusTree::new();
+source.associate_key(1_u64, "old").unwrap();
+let stats = Histogram::analyze(&source);
+let table = JoinTable::new(["x", "x", "a", "y", "x", "x"], |s| *s);
+let plan = Auto.with_statistics(&stats).plan_join(&table, ["x", "y", "x", "x"], |s| *s);
+assert_eq!(plan.costs().unwrap().matches, 0);
+assert_eq!(plan.iter().count(), 13);
+```
 
 ### Compose restrict, map and fold
 

@@ -29,16 +29,26 @@ fn exhaustive_paths_preserve_original_positions() {
                         continue;
                     }
                     let plan = result.unwrap();
-                    let chosen = if mode != Auto {
-                        mode
-                    } else if has_index {
-                        Index
-                    } else if sorted {
-                        Merge
+                    if mode == Auto {
+                        let costs = plan.costs().unwrap();
+                        assert_eq!(costs.matches, expected.len() as u64);
+                        assert_eq!(costs.index.is_some(), has_index);
+                        assert_eq!(costs.merge.is_some(), sorted);
+                        let best = [
+                            (NestedLoop, Some(costs.nested)),
+                            (Merge, costs.merge),
+                            (Index, costs.index),
+                            (Hash, costs.hash),
+                        ]
+                        .into_iter()
+                        .filter_map(|(path, c)| Some((path, c?.work_units)))
+                        .min_by_key(|p| p.1)
+                        .unwrap();
+                        assert_eq!(plan.strategy(), best.0);
                     } else {
-                        Hash
-                    };
-                    assert_eq!(plan.strategy(), chosen);
+                        assert!(plan.costs().is_none());
+                        assert_eq!(plan.strategy(), mode);
+                    }
                     assert_eq!(plan.properties().ordered, sorted);
                     for _ in 0..2 {
                         assert!(
@@ -75,7 +85,7 @@ fn predicate_and_order_only_gates() {
             .strategy(),
         NestedLoop
     );
-    let idx = table.with_index();
+    let idx = JoinTable::new(0..100, |x| Key(*x)).with_index();
     assert_eq!(
         idx.plan_ordered([1], |x| Key(*x), Auto).unwrap().strategy(),
         Index
@@ -98,4 +108,50 @@ fn stable_duplicate_runs_and_composition() {
         let ids = map(plan.iter(), |(_, (i, _))| *i);
         assert_eq!(fold(ids, 0, |a, x| a * 10 + x), 121246);
     }
+}
+
+#[test]
+fn stale_histogram_changes_plan_only() -> std::io::Result<()> {
+    use persist_collections::{AssociateKey, Auto as Optimizer, Histogram, PersistentBPlusTree};
+    let mut source = PersistentBPlusTree::new();
+    source.associate_key(1u64, "old")?;
+    let stale = Histogram::analyze(&source);
+    let right = ["x", "x", "a", "y", "x", "x"];
+    let left = ["x", "y", "x", "x"];
+    let table = JoinTable::new(right, |s| *s);
+    let sampled = table.plan(left, |s| *s, Auto).unwrap();
+    let old = Optimizer
+        .with_statistics(&stale)
+        .plan_join(&table, left, |s| *s);
+    assert_eq!((old.costs().unwrap().matches, old.strategy()), (0, Hash));
+    assert_eq!(
+        (sampled.costs().unwrap().matches, sampled.strategy()),
+        (13, NestedLoop)
+    );
+    for plan in [old, sampled] {
+        assert!(
+            plan.iter()
+                .map(|(a, b)| (*a, *b))
+                .eq(join(left, right, |x, y| x == y))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn optimizer_handles_saturation_and_samples() {
+    use persist_collections::{Auto as Optimizer, JoinProperties};
+    let p = JoinProperties {
+        equality: true,
+        hashable: true,
+        ordered: true,
+        indexed: true,
+    };
+    let costs = Optimizer.explain_join(p, u64::MAX, u64::MAX, u64::MAX);
+    assert_eq!(costs.cheapest(), NestedLoop);
+    let table = JoinTable::new([0; 300], |x| *x).with_index();
+    let plan = table.plan([0; 200], |x| *x, Auto).unwrap();
+    assert_eq!(plan.costs().unwrap().matches, 60000);
+    assert_eq!(plan.strategy(), Merge);
+    assert_eq!(plan.iter().count(), 60000);
 }

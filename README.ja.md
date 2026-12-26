@@ -687,14 +687,14 @@ use persist_collections::{JoinStrategy, JoinTable};
 
 let prices = JoinTable::new([("tea", 4), ("tea", 5)], |p| p.0).with_index();
 let plan = prices.plan([("tea", 2), ("tea", 3)], |o| o.0, JoinStrategy::Auto).unwrap();
-assert_eq!(plan.strategy(), JoinStrategy::Index);
+assert_eq!(plan.strategy(), JoinStrategy::NestedLoop);
 let amounts: Vec<_> = plan.iter().map(|(o, p)| o.1 * p.1).collect();
 assert_eq!(amounts, [8, 10, 12, 15]);
 ```
 
 結合は左右の直積を入力順に並べ、関係を満たす組だけを残す操作です。任意の述語には `join_with` で `NestedLoop` または `Auto` を指定できます。等値結合では左右のキーを取り出す関数を渡し、戦略だけを交換できます。左の入力順と、各左要素に対応する右の入力順を保ちます。
 
-`Auto` は次の順で最初に使える方式を選びます。検索のコストモデルとは独立した優先順位です。
+等値結合の `Auto` は適用可能な方式の中から推定作業量が最小のものを選びます。
 
 1. `Index` は `with_index` で右側の同じスナップショットから作ったメモリ上の BTreeMap を再利用します。
 2. `Merge` は左右のキーがともに昇順（同値可）のときに使えます。隣接する全組を検査し、同じキーの区間を再利用します。
@@ -702,6 +702,26 @@ assert_eq!(amounts, [8, 10, 12, 15]);
 4. `NestedLoop` はすべての組を調べます。
 
 使えない戦略を指定すると `UnsupportedJoin` を返します。等値結合では左右の入力とキーをメモリに保持し、`iter()` が参照の組を順次返します。Ord のみのキーには `plan_ordered` が使えます。[Leanでの同値性証明](verification/lean/JoinStrategy.lean)も参照してください。
+
+#### 結合のコスト推定
+
+`plan.costs()` で左右の実件数 L・R、推定一致件数 M、利用できる方式ごとのコストを確認できます。既定では各入力を最大128区間に分け、各区間の中央のキーに区間の件数を重みとして与えます。左右のキー別頻度を掛けて合計した値が M です。両側とも128件以下なら全件を数えます。大きな入力に周期性がある場合、推定に偏りが出ることがあります。右側のキーと同じ意味のテキストを集計したヒストグラムがあれば、頻度の推定に使えます。推定値がない場合は標本を使います。
+
+同点時の優先順に、推定作業量は NestedLoop が L×R+M、Merge が L+R+M、Index が L×(1+ceil(log₂(max(1,R))))+2M、Hash が 2×(L+R)+1+2M です。全方式で出力の作業量を数え、索引とハッシュでは行位置からの間接参照も数えます。飽和演算を使い、共通の準備・標本抽出・既存索引の構築は含めません。実時間の最短は保証しません。手動指定では推定を省きます。性質だけを受け取る低水準の `choose_join` に直接 Auto を渡す場合は従来の優先順です。
+
+古い統計で一致件数が0と推定されても、実際に一致する組はすべて返ります。
+
+```rust
+use persist_collections::{AssociateKey, Auto, Histogram, JoinTable, PersistentBPlusTree};
+
+let mut source = PersistentBPlusTree::new();
+source.associate_key(1_u64, "old").unwrap();
+let stats = Histogram::analyze(&source);
+let table = JoinTable::new(["x", "x", "a", "y", "x", "x"], |s| *s);
+let plan = Auto.with_statistics(&stats).plan_join(&table, ["x", "y", "x", "x"], |s| *s);
+assert_eq!(plan.costs().unwrap().matches, 0);
+assert_eq!(plan.iter().count(), 13);
+```
 
 ### restrict・map・fold の合成
 

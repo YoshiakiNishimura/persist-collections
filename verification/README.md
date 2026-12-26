@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Join optimizer | [JoinOptimizer.lean](lean/JoinOptimizer.lean) proves minimum eligible work and invariance under arbitrary score changes. |
 | Join strategies | [JoinStrategy.lean](lean/JoinStrategy.lean) connects the extracted chooser to ordered list equivalence for four execution models. |
 | Relational inner join | [Joining.lean](lean/Joining.lean) proves left-major enumeration, exact multiplicity and composition with restriction, projection and folding. |
 | Projection and composition | [Mapping.lean](lean/Mapping.lean) proves pull-based restriction, mapping and aggregation, including non-injective maps and fusion. |
@@ -840,3 +841,9 @@ through four, as well as lazy buffering and order-sensitive aggregation.
 `selection` checks the extracted Rust chooser against the policy for every request and flag combination. `compatible` proves that success resolves to a permitted physical strategy. For valid equality projections and truthful ordering evidence, `equivalent` gives exact list equality with `Joining.pairs`. Consequently `count_pairs` preserves bag multiplicity and `pipeline` preserves even order-sensitive map/fold results.
 
 The index model folds stable postings from the same right input. Hash lookup permits arbitrary collisions and checks keys. The merge cursor skips only smaller keys and keeps the equal run available to subsequent left rows. The Rust containers, flag computation, position dereferences and cached range endpoints are covered by differential tests in `tests/join_strategies.rs`. These implementation details are outside the extracted chooser proof.
+
+### Costed joins
+
+`minimum` proves the extracted Rust `joining.cheapest` returns an offered path with no greater work than any other offered path, including ties and saturated scores. `eligible` uses live hash, ordering and index flags to mask unavailable paths. `correct` connects this result to `JoinPlanning.equivalent`. On fixed inputs with valid ordering evidence, `stale_statistics` allows the entire score vector to change independently while preserving the ordered output.
+
+The proof abstracts the estimates as unrestricted u64 values. Sampling, the Rust adapter that supplies availability flags and costs, physical containers and elapsed performance remain outside this theorem. The short-input differential tests check exact frequency products, eligibility and tie order, and an obsolete histogram switches the selected path while preserving 13 occurrences.

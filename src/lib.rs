@@ -83,7 +83,7 @@ pub use operations::{
     Selection, VecChange, apply, restrict,
 };
 pub use optimizer::{
-    AccessPath, Auto, HashLookup, HashUnavailable, QueryPlan, QueryStats, WithStatistics,
+    AccessPath, Auto, HashLookup, HashUnavailable, JoinCosts, QueryPlan, QueryStats, WithStatistics,
 };
 pub use ordered_map::FiniteOrderedMap;
 pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};

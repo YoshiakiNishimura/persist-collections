@@ -93,3 +93,27 @@ impl core::fmt::Debug for JoinStrategy {
         }
     }
 }
+
+fn improve(
+    best: (JoinStrategy, u64),
+    path: JoinStrategy,
+    work: Option<u64>,
+) -> (JoinStrategy, u64) {
+    match work {
+        Some(w) if w < best.1 => (path, w),
+        _ => best,
+    }
+}
+
+/// None excludes a path. Strict comparison preserves the first minimum.
+pub fn cheapest(
+    nested: u64,
+    merge: Option<u64>,
+    index: Option<u64>,
+    hash: Option<u64>,
+) -> JoinStrategy {
+    use JoinStrategy::*;
+    let best = improve((NestedLoop, nested), Merge, merge);
+    let best = improve(best, Index, index);
+    improve(best, Hash, hash).0
+}
