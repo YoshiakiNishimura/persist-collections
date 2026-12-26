@@ -1227,3 +1227,30 @@ These are per-publication proofs under the existing storage contracts.
 They allow infinite re-crashes and do not guarantee a recovery deadline.
 The finite Rust tests sample disk images and compare rows plus the next ID.
 Neither real filesystem durability nor Rust graph construction is extracted.
+
+### Repeated CTL recovery
+
+[RepeatedRecoveryCTL.lean](lean/RepeatedRecoveryCTL.lean) links the finite
+protocol graphs with explicit update edges. The new graph can be infinite.
+AG ranges over every finite reachable prefix, EX over one actual successor.
+Each point also satisfies the previous finite CTL formula via CTL.spec.
+
+* `preserves` proves the local lower bound cannot decrease on an internal
+  or handoff edge. Equal version numbers require equal whole payloads.
+* `Trace` starts with a trusted base. Only entering a running confirmation
+  phase updates its acknowledgement. `invariant` and `ackMono` show by
+  induction that the bound covers the last acknowledgement and that
+  acknowledgements never regress. A recovered pending version can be newer.
+* `restartSafe` constructs a recovery successor and checks every candidate.
+  `allStrategies` gives AG at every reachable point for each backend.
+  `stream` applies this at every index of any legal infinite execution.
+* Each `continueAfter` constructs the next window given a legal operation.
+  Snapshot uses the selected whole state and a ghost publication counter.
+  WAL uses the replayed state and sequence, allowing a normalized checkpoint
+  or an equivalent accepted log. COW retains the exact history, pending
+  roots, backing image and codec, with new placement and write witnesses.
+
+The strategy stays fixed within each trace. The models inherit the single
+window storage assumptions. Recovery is one abstract edge. The proof does
+not assert eventual success under perpetual crashes or extract filesystem
+behavior from Rust.

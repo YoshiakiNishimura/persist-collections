@@ -1288,6 +1288,18 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Repeated updates and recovery
+
+[RepeatedRecoveryCTL.lean](verification/lean/RepeatedRecoveryCTL.lean) proves
+the shared recovery property after arbitrarily many updates, confirmations,
+crashes and restarts within each backend. The proof tracks the last confirmed
+version separately from the visible version. Recovery alone never confirms
+a pending write. Equal version numbers require equal contents.
+
+Each crash has a recovery edge. Every permitted result is a complete version
+at least as recent as the last confirmation. This holds at every position of
+an infinite legal run, even though endless re-crashes can prevent progress.
+
 #### Shared CTL recovery contract
 
 `RecoveryGraph` builds running, crashed and recovered states for each publication
