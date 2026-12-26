@@ -19,6 +19,8 @@ pub use cow_btree::Tree as CliTree;
 mod record_store;
 #[cfg(all(feature = "json", feature = "checksum"))]
 pub use record_store::{Persistence, RecordStore, SearchMode, StatisticsMode, StoreOptions};
+mod aggregation;
+pub use aggregation::{Aggregation, AggregationTree, Maximum, Minimum, Rope, ViaMonoid};
 mod cost;
 mod database;
 mod durable_bplus_tree;

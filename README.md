@@ -955,6 +955,32 @@ The wrapper reads the old value directly from its source, computes total − old
 
 The existing `apply` function and read-only collection operations also work on the wrapper. Use `source()` for inspection or `into_inner()` to recover ownership. Rebuild the aggregate once on reopening a saved source. The aggregate has no separate persistence or crash protocol. See the [Lean proof for arbitrary histories](verification/lean/Incremental.lean).
 
+#### Aggregation trees for operations without inverses
+
+```rust
+use persist_collections::{AggregationTree, Minimum, VecChange, logical::typed::laws::Concat};
+
+let mut low = AggregationTree::new([7, 2, 5], Minimum);
+low.delete(1)?;
+assert_eq!(low.total(), Some(5));
+low.apply(VecChange::Replace { at: 0, value: 3 })?;
+assert_eq!(low.total(), Some(3));
+
+let mut text = AggregationTree::new(["a", "c"].map(String::from), Concat);
+let old = text.total();
+text.insert(1, "茶".to_owned())?;
+assert_eq!(old.to_string(), "ac");
+assert_eq!(text.total().to_string(), "a茶c");
+assert_eq!(text.total().len(), 5);
+# Ok::<(), std::io::Error>(())
+```
+
+Use `AggregationTree` as an in-memory sequence with zero-based positions. Leaves contain occurrences and each branch caches the ordered combination of its two children. The same `insert`, `delete`, `replace` and `apply(VecChange)` operations update the sequence and the cached result together. Existing `apply`, `restrict` and typed scans work on the tree. Invalid positions return an error without changing the root.
+
+`Minimum` and `Maximum` return None for empty inputs and prefer the first equal occurrence. `Concat` returns a shared Rope with constant-time byte length. Rendering the whole string visits the fragments and copies their bytes. `ViaMonoid(WrappingProduct)` supports products even with zeros. Custom Aggregation implementations must supply pure associative combination and a two-sided identity.
+
+Construction takes O(n) nodes. AVL updates rebuild O(log n) nodes, sharing unaffected subtrees with older snapshots. Actual work depends on the cost of cloning and combining summaries. Reading the total clones one summary. Snapshots are in memory. The [Lean proof](verification/lean/AggregationTree.lean) covers ordered results after arbitrary edit histories.
+
 ### Logical query plans
 
 ```rust

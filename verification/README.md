@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Aggregation tree | [AggregationTree.lean](lean/AggregationTree.lean) proves midpoint construction, cached counts, ordered rotations and full-fold equivalence across positional edit histories. |
 | Incremental computation | [Incremental.lean](lean/Incremental.lean) proves equality with rebuilding a wrapping sum after arbitrary insert, delete, replacement and rejected edits. |
 | Homomorphisms | [Homomorphism.lean](lean/Homomorphism.lean) proves map/fold interchange for matching source and target monoids. |
 | Function laws | [FunctionLaws.lean](lean/FunctionLaws.lean) proves finite map certification, property propagation, elimination and reduction schedules. |
@@ -896,3 +897,9 @@ Rust uses sealed witnesses, operation type IDs and a local cost comparison. The 
 `splice` uses homomorphic combination and cancellation in the target UInt64 sum. It needs no inverse or commutativity on the source. `edit_ok` obtains the removed occurrence from the current suffix. `history` inducts over edits including rejected changes. `incremental_eq` compares the cached total with a full mapped fold and `agrees_with_optimizer` covers either map/fold order.
 
 The model represents a successful keyed operation as an edit at its traversal position. Key lookup, allocation, concrete Rust collection mutation and failure atomicity are adapter obligations. Rust tests compare repeated edits against full recomputation and count mapping calls. The proof covers in-memory states, with no disk or process-failure assumptions.
+
+### Aggregation tree
+
+`Models` connects every internal size and cached aggregate to the corresponding list of occurrences. `build_ok` handles initial midpoint construction. `rotations` allows either single or double rotation or no rotation, independently of the height heuristic. `route` and `edit_ok` connect positional updates to a separate list implementation. Invalid edits are modeled by an unchanged list. `rebuilt_eq` compares the root after any finite history with full optimized reduction. Minimum and maximum use optional values, and concatenation uses the ordered string monoid.
+
+The model proves result preservation for any rotation decision. It does not certify the AVL height bound, allocation, sharing, or the concrete Rust rope. Rust tests check balance and size at every node, count recombinations, compare against flat sequences, and retain snapshots across edits.

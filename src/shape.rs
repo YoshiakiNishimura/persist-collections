@@ -29,6 +29,7 @@ pub use persist_collections_proof_kernel::planner::IterationOrder;
 
 mod sealed {
     pub trait Sealed {}
+    impl<T, O: crate::Aggregation<T>> Sealed for crate::AggregationTree<T, O> {}
     impl<C: super::CollectionShape> Sealed for crate::Maintained<C> {}
     impl<C: super::CollectionShape, F> Sealed for crate::Incremental<C, F> {}
     impl<C: crate::QueryStats> Sealed for crate::HashIndex<'_, C> {}

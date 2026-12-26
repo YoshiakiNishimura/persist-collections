@@ -461,7 +461,7 @@ fn entries_at<T>(
     positions.clone().zip(values[positions].iter())
 }
 
-fn position_interval(len: usize, bounds: impl RangeBounds<usize>) -> Range<usize> {
+pub(crate) fn position_interval(len: usize, bounds: impl RangeBounds<usize>) -> Range<usize> {
     let start = match bounds.start_bound() {
         Bound::Included(at) => *at,
         Bound::Excluded(at) => at.saturating_add(1),

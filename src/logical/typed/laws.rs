@@ -284,6 +284,7 @@ pub trait Monoid<T>: sealed::Op<T> + 'static {
     fn identity() -> T;
     fn combine(a: T, b: T) -> T;
 }
+#[derive(Clone, Copy)]
 pub struct Concat;
 impl sealed::Op<String> for Concat {}
 impl Monoid<String> for Concat {

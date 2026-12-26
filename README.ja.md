@@ -781,6 +781,32 @@ assert_eq!(bytes.total(), 3);
 
 既存の `apply` 関数やコレクションの読み取り操作にも対応します。`source()` は参照を返し、`into_inner()` は所有権を戻します。保存済みのコレクションを再度開いたら初回だけ再集計してください。集計値自体の永続化やクラッシュ復旧は含みません。[任意の更新列に対するLean証明](verification/lean/Incremental.lean)も参照してください。
 
+#### 逆元のない演算のための集計木
+
+```rust
+use persist_collections::{AggregationTree, Minimum, VecChange, logical::typed::laws::Concat};
+
+let mut low = AggregationTree::new([7, 2, 5], Minimum);
+low.delete(1)?;
+assert_eq!(low.total(), Some(5));
+low.apply(VecChange::Replace { at: 0, value: 3 })?;
+assert_eq!(low.total(), Some(3));
+
+let mut text = AggregationTree::new(["a", "c"].map(String::from), Concat);
+let old = text.total();
+text.insert(1, "茶".to_owned())?;
+assert_eq!(old.to_string(), "ac");
+assert_eq!(text.total().to_string(), "a茶c");
+assert_eq!(text.total().len(), 5);
+# Ok::<(), std::io::Error>(())
+```
+
+AggregationTree は位置が0から始まるメモリ上の列です。葉に各要素を保持し、各分岐に左右の順で結合した部分集計を保持します。insert・delete・replace・apply(VecChange) で列と集計を一緒に更新します。既存の apply、restrict、型付きの走査にも対応します。位置が範囲外ならエラーを返し、元の木を保ちます。
+
+Minimum と Maximum は空入力では None、同値なら最初の要素を返します。Concat が返す Rope は断片を共有し、バイト数は定数時間で取得できます。文字列全体の取り出しでは断片をたどってバイト列をコピーします。ViaMonoid(WrappingProduct) なら0を含む積も扱えます。独自の Aggregation には副作用のない結合的な演算と両側単位元が必要です。
+
+初期構築のノード数は O(n) です。AVL木の更新時には O(log n) 個のノードを作り直し、変更のない部分木を旧版と共有します。実際の処理時間は集計値の複製や結合のコストに依存します。total() は集計値を1つ複製します。旧版の保持はメモリ上に限ります。[Leanの証明](verification/lean/AggregationTree.lean)では任意の更新列で順序を含む結果を検証しています。
+
 ### 論理クエリ計画
 
 ```rust
