@@ -955,6 +955,35 @@ let best = argmin_by_key(frontier, |(_, x)| x.1);
 assert_eq!(best, Some((1, &plans[1])));
 ```
 
+#### 式の書き換え規則
+
+型付き計画では `Auto.optimize` が連続する条件を短絡評価する論理積にまとめ、
+直後に左畳み込みがある写像をその集計処理に組み込みます。適用した規則は
+`FuseRestrict`、`ReorderRestrict`、`FuseMapFold` として記録されます。
+通常の条件は記述順を守ります。`restrict_independent` は副作用がなく、他の条件を
+満たさない入力にも単独で安全に適用できる条件にだけ使います。同じ標本数に対する
+除外件数を指定すると、単位作業量あたりの除外件数が多い条件を先に試します。
+同点なら順序を保ちます。融合済みの条件群はさらに融合できますが、他の条件と交換しません。
+行の順序と畳み込み順は変わりません。
+
+最適化処理自身も `rewrite::conjunction` と `rewrite::mapped_step` を使って
+Pareto判定と採点を行います。遅延とディスクの上限が両方有効なときは、
+読み書き量を加算する前に遅延を比較します。
+
+```rust
+use persist_collections::{Auto, logical::typed::{rows, laws::Rewrite}, rewrite::PredicateCost};
+let input = [3, 2, 3, 9];
+let query = rows(&input)
+    .restrict_independent(PredicateCost { work: 5, rejects: 1 }, |&&x| x % 2 == 1)
+    .restrict_independent(PredicateCost { work: 1, rejects: 1 }, |&&x| x < 8)
+    .map(|&x| x * 2)
+    .fold(0, |sum, x| sum + x);
+let (result, trace) = Auto.optimize(&query).execute_with_trace();
+assert_eq!(result, [12]);
+assert_eq!(result, query.execute());
+assert!(trace.rewrites.contains(&Rewrite::ReorderRestrict));
+```
+
 ### 論理クエリ計画
 
 ```rust

@@ -4,6 +4,7 @@
 //! Keys must obey the ordinary equality, ordering and hashing laws.
 pub mod laws;
 use super::Optimizable;
+use crate::rewrite::{Order, PredicateCost};
 use crate::{Collection, JoinCosts, JoinStrategy, JoinTable, OrderedAddresses};
 use std::{hash::Hash, ops::RangeBounds};
 
@@ -27,6 +28,29 @@ pub trait Expression {
     type Item;
     fn properties(&self) -> laws::Properties {
         laws::Properties::default()
+    }
+    #[doc(hidden)]
+    fn visit_where(
+        &self,
+        run: &mut Execution,
+        p: impl Fn(&Self::Item) -> bool,
+        _cost: Option<PredicateCost>,
+        mut emit: impl FnMut(Self::Item),
+    ) where
+        Self: Sized,
+    {
+        stage(self, run, |x| {
+            if p(&x) {
+                emit(x)
+            }
+        })
+    }
+    #[doc(hidden)]
+    fn fold_into<A>(&self, run: &mut Execution, init: A, step: impl Fn(A, Self::Item) -> A) -> A
+    where
+        Self: Sized,
+    {
+        fold_stage(self, run, init, step)
     }
     #[doc(hidden)]
     fn try_reduce<O: laws::Monoid<Self::Item>>(&self, _: &mut Execution) -> Option<Self::Item> {
@@ -108,29 +132,85 @@ pub fn rows<T>(xs: &[T]) -> Plan<impl Expression<Item = &T>> {
     Plan(Source(move || xs.iter()))
 }
 
-struct Transform<E, F>(E, F, laws::Properties);
-impl<E: Expression, T, F: Fn(E::Item) -> Option<T>> Expression for Transform<E, F> {
+struct Projection<E, F>(E, F);
+impl<E: Expression, T, F: Fn(E::Item) -> T> Expression for Projection<E, F> {
     type Item = T;
-    fn properties(&self) -> laws::Properties {
-        self.2
-    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(T)) {
-        stage(&self.0, run, |x| {
-            if let Some(v) = (self.1)(x) {
-                emit(v)
-            }
-        })
+        stage(&self.0, run, |x| emit((self.1)(x)))
     }
+    fn fold_into<A>(&self, run: &mut Execution, init: A, step: impl Fn(A, T) -> A) -> A {
+        run.report.rewrites.push(laws::Rewrite::FuseMapFold);
+        run.report.fused_stages += 1;
+        self.0
+            .fold_into(run, init, crate::rewrite::mapped_step(&self.1, step))
+    }
+}
+
+struct Filter<E, F>(E, F, Option<PredicateCost>);
+impl<E: Expression, F: Fn(&E::Item) -> bool> Expression for Filter<E, F> {
+    type Item = E::Item;
+    fn properties(&self) -> laws::Properties {
+        laws::Properties {
+            complete: false,
+            ..self.0.properties()
+        }
+    }
+    fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
+        if run.optimized {
+            self.0.visit_where(run, &self.1, self.2, emit)
+        } else {
+            stage(&self.0, run, |x| {
+                if (self.1)(&x) {
+                    emit(x)
+                }
+            })
+        }
+    }
+    fn visit_where(
+        &self,
+        run: &mut Execution,
+        p: impl Fn(&Self::Item) -> bool,
+        cost: Option<PredicateCost>,
+        emit: impl FnMut(Self::Item),
+    ) {
+        let order = match (self.2, cost) {
+            (Some(a), Some(b)) => Order::Independent(a, b),
+            _ => Order::Written,
+        };
+        run.report.fused_stages += 1;
+        run.report.rewrites.push(laws::Rewrite::FuseRestrict);
+        if order.swaps() {
+            run.report.rewrites.push(laws::Rewrite::ReorderRestrict);
+        }
+        // A fused group is a barrier to further swaps, but still fuses.
+        self.0.visit_where(
+            run,
+            crate::rewrite::conjunction(&self.1, p, order),
+            None,
+            emit,
+        )
+    }
+}
+
+fn fold_stage<E: Expression, A>(
+    e: &E,
+    run: &mut Execution,
+    init: A,
+    step: impl Fn(A, E::Item) -> A,
+) -> A {
+    let mut acc = Some(init);
+    stage(e, run, |x| acc = Some(step(acc.take().unwrap(), x)));
+    acc.unwrap()
 }
 struct Reduction<E, A, F>(E, A, F);
 impl<E: Expression, A: Clone, F: Fn(A, E::Item) -> A> Expression for Reduction<E, A, F> {
     type Item = A;
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(A)) {
-        let mut acc = Some(self.1.clone());
-        stage(&self.0, run, |x| {
-            acc = Some((self.2)(acc.take().unwrap(), x))
+        emit(if run.optimized {
+            self.0.fold_into(run, self.1.clone(), &self.2)
+        } else {
+            fold_stage(&self.0, run, self.1.clone(), &self.2)
         });
-        emit(acc.unwrap());
     }
 }
 struct Groups<E, F>(E, F);
@@ -167,12 +247,19 @@ impl<E: Expression> Plan<E> {
         )
     }
     pub fn map<T>(self, f: impl Fn(E::Item) -> T) -> Plan<impl Expression<Item = T>> {
-        Plan(Transform(self.0, move |x| Some(f(x)), Default::default()))
+        Plan(Projection(self.0, f))
     }
     pub fn restrict(self, p: impl Fn(&E::Item) -> bool) -> Plan<impl Expression<Item = E::Item>> {
-        let mut props = self.0.properties();
-        props.complete = false;
-        Plan(Transform(self.0, move |x| p(&x).then_some(x), props))
+        Plan(Filter(self.0, p, None))
+    }
+    /// Explicit permission to exchange adjacent independent predicates.
+    /// Each test must be total on every input, including rejected rows.
+    pub fn restrict_independent(
+        self,
+        cost: PredicateCost,
+        p: impl Fn(&E::Item) -> bool,
+    ) -> Plan<impl Expression<Item = E::Item>> {
+        Plan(Filter(self.0, p, Some(cost)))
     }
     /// Ordered left fold, with exactly one output even on an empty input.
     pub fn fold<A: Clone>(

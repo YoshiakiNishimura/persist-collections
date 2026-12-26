@@ -39,6 +39,9 @@ pub struct Properties {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rewrite {
+    FuseRestrict,
+    FuseMapFold,
+    ReorderRestrict,
     SkipDistinct,
     SkipSort,
     KnownCoverage,

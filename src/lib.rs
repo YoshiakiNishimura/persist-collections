@@ -53,6 +53,7 @@ mod predicate;
 mod ranking;
 mod records;
 mod restricted_apply;
+pub mod rewrite;
 mod shape;
 mod sorting;
 mod statistics;

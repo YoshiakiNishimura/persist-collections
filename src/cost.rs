@@ -378,16 +378,32 @@ impl CostEstimate {
 
 impl Constraints {
     pub fn allows(self, c: CostEstimate) -> bool {
-        c.dimensions()
-            .into_iter()
-            .zip([
-                self.cpu,
-                self.memory_bytes,
-                self.disk_bytes,
-                self.latency,
-                self.sync,
-            ])
-            .all(|(x, limit)| limit.is_none_or(|max| x <= max))
+        use crate::rewrite::{Order, PredicateCost, conjunction};
+        // Checking a scalar bound costs one comparison. Checking combined
+        // I/O also needs a saturating addition. Assume equal rejection rates
+        // for enabled bounds when no distribution is available.
+        let disk = PredicateCost {
+            work: 2,
+            rejects: self.disk_bytes.is_some() as u32,
+        };
+        let latency = PredicateCost {
+            work: 1,
+            rejects: self.latency.is_some() as u32,
+        };
+        let tail = conjunction(
+            |x: &CostEstimate| {
+                self.disk_bytes
+                    .is_none_or(|m| Objective::DiskIo.score(*x) <= m)
+            },
+            |x: &CostEstimate| self.latency.is_none_or(|m| x.latency_units <= m),
+            Order::Independent(disk, latency),
+        );
+        self.cpu.is_none_or(|m| c.resources.work_units <= m)
+            && self
+                .memory_bytes
+                .is_none_or(|m| c.resources.peak_memory_bytes <= m)
+            && tail(&c)
+            && self.sync.is_none_or(|m| c.resources.sync_operations <= m)
     }
     pub(crate) fn candidates<P: Copy>(
         self,

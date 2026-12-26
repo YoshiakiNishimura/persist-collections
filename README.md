@@ -1144,6 +1144,36 @@ let best = argmin_by_key(frontier, |(_, x)| x.1);
 assert_eq!(best, Some((1, &plans[1])));
 ```
 
+#### Local rewrite rules
+
+On a typed plan, `Auto.optimize` combines adjacent restrictions with
+short-circuit AND and pushes projections directly into a following left fold.
+The trace records `FuseRestrict`, `ReorderRestrict` and `FuseMapFold`.
+Ordinary restrictions keep their order. Only mark predicates independent
+when they are pure and safe on every input, even if the other predicate fails.
+Give rejection estimates for the same sample size. The local rule swaps
+a pair when the second test rejects more rows per unit of work. Ties stay
+in order. A fused group may merge again but cannot move across another test.
+Rows and accumulator updates never change order.
+
+The optimizer uses the same `rewrite::conjunction` and `rewrite::mapped_step`
+for Pareto eligibility and ranking. Budget checks give a scalar latency test
+priority over adding disk byte counts when both bounds are enabled.
+
+```rust
+use persist_collections::{Auto, logical::typed::{rows, laws::Rewrite}, rewrite::PredicateCost};
+let input = [3, 2, 3, 9];
+let query = rows(&input)
+    .restrict_independent(PredicateCost { work: 5, rejects: 1 }, |&&x| x % 2 == 1)
+    .restrict_independent(PredicateCost { work: 1, rejects: 1 }, |&&x| x < 8)
+    .map(|&x| x * 2)
+    .fold(0, |sum, x| sum + x);
+let (result, trace) = Auto.optimize(&query).execute_with_trace();
+assert_eq!(result, [12]);
+assert_eq!(result, query.execute());
+assert!(trace.rewrites.contains(&Rewrite::ReorderRestrict));
+```
+
 ### Logical query plans
 
 ```rust

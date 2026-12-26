@@ -1,5 +1,8 @@
 //! Ordered selection over finite collections.
-use crate::{Collection, Matching, fold, map, restrict};
+use crate::{
+    Collection, Matching, fold, restrict,
+    rewrite::{self, Order},
+};
 
 /// Keep feasible occurrences not strictly dominated by any feasible occurrence.
 /// Both functions must be pure: the collection is scanned again for each
@@ -11,14 +14,19 @@ pub fn pareto<C: Collection + ?Sized>(
 ) -> impl Iterator<Item = (C::Address, &C::Item)> {
     restrict(
         rows,
-        Matching(move |_, x: &C::Item| {
-            feasible(x)
-                && restrict(
-                    rows,
-                    Matching(|_, y: &C::Item| feasible(y) && dominates(y, x)),
-                )
-                .next()
-                .is_none()
+        Matching(move |_, item: &C::Item| {
+            let keep = rewrite::conjunction(
+                &feasible,
+                |x: &C::Item| {
+                    let better =
+                        rewrite::conjunction(&feasible, |y| dominates(y, x), Order::Written);
+                    restrict(rows, Matching(|_, y: &C::Item| better(y)))
+                        .next()
+                        .is_none()
+                },
+                Order::Written,
+            );
+            keep(item)
         }),
     )
 }
@@ -36,18 +44,21 @@ fn minimum<T, K: Ord>(
     key: impl Fn(&T) -> K,
     marked: impl Fn(&T) -> bool,
 ) -> (Option<T>, bool) {
-    let scored = map(items, |item| (key(&item), item));
+    let project = |item| (key(&item), item);
     let (best, seen) = fold(
-        scored,
+        items,
         (None, false),
-        |(best, seen): (Option<(K, T)>, bool), candidate| {
-            let seen = seen || marked(&candidate.1);
-            let winner = match best {
-                Some(old) if old.0 <= candidate.0 => old,
-                _ => candidate,
-            };
-            (Some(winner), seen)
-        },
+        rewrite::mapped_step(
+            project,
+            |(best, seen): (Option<(K, T)>, bool), candidate| {
+                let seen = seen || marked(&candidate.1);
+                let winner = match best {
+                    Some(old) if old.0 <= candidate.0 => old,
+                    _ => candidate,
+                };
+                (Some(winner), seen)
+            },
+        ),
     );
     (best.map(|(_, x)| x), seen)
 }

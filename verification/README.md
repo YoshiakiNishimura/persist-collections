@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Local rewrites | [Rewrite.lean](lean/Rewrite.lean) proves restriction fusion, reordering and map/fold fusion, including optimizer decisions. |
 | Optimizer composition | [Optimization.lean](lean/Optimization.lean) connects the kernel pipeline to stable frontier selection and incumbent membership. |
 | Shared adaptive controller | [Adaptive.lean](lean/Adaptive.lean) proves decision safety and ordered answer traces across changing capabilities. |
 | Aggregate planning | [AggregatePlan.lean](lean/AggregatePlan.lean) relates eligible strategies and replanning to full reduction. |
@@ -981,3 +982,15 @@ inputs to the previous adaptive tie rule. Scores are arbitrary natural numbers
 including already saturated scores. The Rust adapters, iterator short-circuiting
 and resource arithmetic are not extracted here. `tests/optimization.rs`
 compares the actual controller against the former filter and minimum logic.
+
+### Local rewrite rules
+
+[Rewrite.lean](lean/Rewrite.lean) proves `restrictions` for arbitrary finite
+chains and `pipeline` for the extracted restriction, projection and fold
+operators. `reorder` holds for either order of total Boolean tests, regardless
+of hint accuracy. `optimizer` specializes fusion to the Pareto pipeline and
+exchanges independent disk and latency tests. Equality covers the complete
+accumulator, including the scored winner and incumbent flag. The proof
+assumes deterministic total functions and abstracts the cost arithmetic.
+It does not extract the Rust typed planner or prove a speedup. See
+`tests/rewrite.rs` and `tests/optimization.rs` for differential checks.
