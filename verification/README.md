@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Typed algebra | [TypedPlan.lean](lean/TypedPlan.lean) proves type-indexed ordered consumer fusion and costed binary join equivalence. |
 | Logical plans | [LogicalPlan.lean](lean/LogicalPlan.lean) proves recursive filter pushdown, projection fusion and ordered equivalence under cost-based binary execution. |
 | Join graphs | [JoinGraph.lean](lean/JoinGraph.lean) proves occurrence-level equivalence across legal binary trees and leaf permutations. |
 | Join ordering | [JoinOrder.lean](lean/JoinOrder.lean) proves exact ordered occurrence tuples for all permutations of a shared-key inner join. |
@@ -868,3 +869,9 @@ The Rust dictionary encoding, cut construction, optimizer and physical execution
 The model represents validated rows as column functions and projections as source indices paired with scalar functions. `left_filter` and `right_filter` track concatenation offsets. `push_correct`, `fuse_correct` and `optimize_correct` preserve lists, including repeated occurrences. The fold case accepts any fixed partition function and any pure left-fold step. Global aggregation uses a singleton partition. Separate lemmas cover combined filters and wrapping affine composition on 64-bit patterns.
 
 `costed_correct` instantiates the binary backend with the existing costed join proof for arbitrary estimates. `graph_context` lifts equivalent legal trees of a given graph into an enclosing expression. Rust plan construction, conversion of nested column offsets into graph edges, scalar representation and the concrete executor are outside the extraction boundary. Differential tests compare reference and optimized execution, including overflow, emptiness and grouped folds.
+
+### Typed relational algebra
+
+`Plan A` indexes a query by the type of one output occurrence. A map can change that type, a join produces a pair, grouping produces a key and a stable list, and a left fold can return an unrelated accumulator type. `Key` carries decidable equality or a linear order with an optional hash and arbitrary scores. `physical_correct` uses the extracted cost selector and the live sortedness condition for ordered keys.
+
+`fusion` quantifies over every consumer and initial value. Combining restrictions and mappings with their consumer preserves the left fold without requiring an associative operation. `optimized_eq` instantiates that theorem with list materialization. The denotation assumes pure total functions and immutable input sequences. Rust trait dispatch, allocation, cloning, callback effects and concrete container implementations are outside the theorem. Rust tests include an integer-frontend differential check, non-Clone records and compile-fail examples for invalid key types.

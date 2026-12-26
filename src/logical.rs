@@ -1,4 +1,5 @@
-//! Pure, ordered relational expressions. Column numbers are zero based.
+//! Ordered relational expressions. See [typed] for generic rows and typed operators.
+pub mod typed;
 use crate::{Auto, JoinCosts, JoinGraph, JoinStrategy, JoinTable, JoinTree, fold, group_by, map};
 use std::sync::Arc;
 
@@ -362,9 +363,22 @@ pub enum JoinDecision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptimizedPlan(LogicalPlan);
 
+/// Both the typed algebra and the checked integer-column frontend use Auto.
+pub trait Optimizable {
+    type Prepared<'a>
+    where
+        Self: 'a;
+    fn prepare(&self) -> Self::Prepared<'_>;
+}
+impl Optimizable for LogicalPlan {
+    type Prepared<'a> = OptimizedPlan;
+    fn prepare(&self) -> OptimizedPlan {
+        OptimizedPlan(self.clone().rewrite())
+    }
+}
 impl Auto {
-    pub fn optimize(self, q: &LogicalPlan) -> OptimizedPlan {
-        OptimizedPlan(q.clone().rewrite())
+    pub fn optimize<'a, Q: Optimizable>(self, q: &'a Q) -> Q::Prepared<'a> {
+        q.prepare()
     }
 }
 impl OptimizedPlan {

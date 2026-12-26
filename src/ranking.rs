@@ -68,6 +68,14 @@ impl<K, V> Grouped<K, V> {
         &self.counts
     }
 
+    /// Consume stable classes without requiring keys or rows to implement Clone.
+    pub fn into_groups(self) -> impl ExactSizeIterator<Item = (K, Vec<V>)> {
+        let mut values = self.values.into_iter();
+        self.counts
+            .into_iter()
+            .map(move |(key, n)| (key, values.by_ref().take(n as usize).collect()))
+    }
+
     /// Consume the partition, retaining all elements in group order.
     pub fn into_values(self) -> Vec<V> {
         self.values

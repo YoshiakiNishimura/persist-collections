@@ -660,6 +660,44 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` は1本の配列から各グループのスライスを返します。`into_values()` はグループ順に並んだ全要素を取り出します。`frequencies` は要素自身をキーにし、サイズ0の値を使う特殊形です。[Leanで分割と重複度の保存を証明しています](verification/lean/Grouping.lean)。
 
+### 型付き関係代数
+
+```rust
+use persist_collections::{Auto, logical::typed::{rows, scan}};
+
+let sales = vec![(2_u32, 3_u16), (1, 4), (2, 5), (1, 0)];
+let products = [(1_u32, "tea"), (2, "milk")];
+
+let query = scan(&sales)
+    .map(|(_, sale)| sale)
+    .restrict(|sale| sale.1 > 0)
+    .join(rows(&products), |sale| sale.0, |product| product.0)
+    .map(|(sale, product)| (product.1, u64::from(sale.1)))
+    .group_by(|row| row.0)
+    .fold_groups(0_u64, |total, (_, amount)| total + amount);
+
+let (result, report) = Auto.optimize(&query).execute_with_trace();
+assert_eq!(result, [("milk", 8), ("tea", 4)]);
+assert_eq!(result, query.execute());
+assert_eq!(report.joins.len(), 1);
+```
+
+各式の出力型が次の操作の入力型になります。`rows` は任意のRustの値のスライスを借用し、`scan` は集合のアドレスも保持します。整数行への変換は不要です。下記の列番号を使うAPIと同じ `Auto.optimize` で最適化できます。
+
+| 操作 | 必要な性質 |
+|---|---|
+| scan / range | Collection / OrderedAddresses |
+| restrict / map | 行の参照に対する述語 / 別の型への関数 |
+| join_eq | 左右で同じ Eq キー。二重ループを使用 |
+| join_ordered | Ord キー。左右のキーが整列済みなら Merge も選択可 |
+| join | Ord + Hash キー。Hash も選択可 |
+| group_by | Ord キー。キー昇順で各グループ内の元の順序を保持 |
+| fold / fold_groups | 複製できる初期値と左から適用する関数。グループ別集計の入力はキーと要素の Vec の組 |
+
+呼び出し側が結合メソッドを指定し、コンパイラが型の条件を検査します。Auto は適用可能な実行方式から選びます。1行が複数の組に含まれるため、結合する要素には Clone が必要です。構造体自体が Clone を持たなくても参照のまま結合できます。
+
+副作用がなく、同じ入力で常に同じ値を返す関数と、比較・ハッシュが整合するキーを使ってください。最適化時は restrict・map・左畳み込みを連続処理するため、関数の呼び出し順が変わり得ます。結合とグループ化では中間結果を保持します。型付きAPIは指定した結合木を保ち、任意のクロージャを解析する条件移動や結合木の組み替えは行いません。[型付きのLean証明](verification/lean/TypedPlan.lean)は順序を保つ処理の合成とコストに基づく二項結合を扱います。
+
 ### 論理クエリ計画
 
 ```rust

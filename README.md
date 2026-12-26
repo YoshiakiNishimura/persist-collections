@@ -836,6 +836,42 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` borrows slices of a single flat buffer. `into_values()` consumes the partition in group order. `frequencies` uses the same operation with identity keys and a zero-sized payload. [Lean proves the partition and multiplicity laws](verification/lean/Grouping.lean).
 
+### Typed relational plans
+
+```rust
+use persist_collections::{Auto, logical::typed::{rows, scan}};
+
+let sales = vec![(2_u32, 3_u16), (1, 4), (2, 5), (1, 0)];
+let products = [(1_u32, "tea"), (2, "milk")];
+
+let query = scan(&sales)
+    .map(|(_, sale)| sale)
+    .restrict(|sale| sale.1 > 0)
+    .join(rows(&products), |sale| sale.0, |product| product.0)
+    .map(|(sale, product)| (product.1, u64::from(sale.1)))
+    .group_by(|row| row.0)
+    .fold_groups(0_u64, |total, (_, amount)| total + amount);
+
+let (result, report) = Auto.optimize(&query).execute_with_trace();
+assert_eq!(result, [("milk", 8), ("tea", 4)]);
+assert_eq!(result, query.execute());
+assert_eq!(report.joins.len(), 1);
+```
+
+The output type of each expression determines the next operator's input. `rows` borrows a slice of arbitrary Rust values. `scan` preserves collection addresses. Neither requires an integer row encoding. Use the same `Auto.optimize` entry point as the checked column frontend below.
+
+| Operation | Required property |
+|---|---|
+| scan / range | Collection / OrderedAddresses |
+| restrict / map | Predicate on a borrowed row / function to a new type |
+| join_eq | Same Eq key on both sides, nested loops |
+| join_ordered | Ord key, also permits merge on sorted projections |
+| join | Ord + Hash key, also permits hash lookup |
+| group_by | Ord key, ascending classes and stable members |
+| fold / fold_groups | Cloneable initial accumulator and ordered step, per-key reduction consumes (key, Vec of members) |
+
+Select the strongest applicable join interface explicitly. The compiler checks the bounds and Auto chooses among eligible physical paths. Joined items must be cloneable because one occurrence can participate in several pairs. Borrowed rows work even for non-Clone records. Use pure, deterministic, total callbacks and consistent key comparisons. The optimizer streams restriction, map and left fold into their consumers, which can interleave callbacks. It buffers joins and groups and preserves the written typed join tree. Opaque closures are not inspected for column pushdown or graph reordering. The [typed Lean proof](verification/lean/TypedPlan.lean) covers ordered fusion and costed binary joins.
+
 ### Logical query plans
 
 ```rust
