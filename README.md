@@ -884,6 +884,12 @@ assert_eq!(restrict(db.records()?, query).count(), 2);
 # }
 ```
 
+### Equivalent reads across persistence strategies
+
+After a successful restart, a whole snapshot, WAL store and copy-on-write B+ tree return the same ordered rows for the same predicate when they recover the same logical version. A version consists of the ID-to-text relation and the next ID. Deleting the largest ID does not reset the counter. File offsets, WAL sequence numbers and root generation numbers are local to each backend.
+
+The [Lean proof](verification/lean/Persistence.lean) connects atomic snapshot publication, WAL replay and the extracted COW range visitor. It also covers compatible query plans on the recovered version. An interrupted write can leave different stores on different versions. The theorem compares equal versions and does not require the stores to resolve uncertain commits identically. See [assumptions and scope](verification/README.md#cross-backend-recovery).
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

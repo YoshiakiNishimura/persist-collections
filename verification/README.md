@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Cross-backend recovery | [Persistence.lean](lean/Persistence.lean) connects successful native reads from whole snapshots, WAL and COW to a common logical version. See [cross-backend recovery](#cross-backend-recovery). |
 | Policy composition | [Composition.lean](lean/Composition.lean) derives eligible paths and clean publication, connects a fold of maintained writes to recovery, and proves equality across policies and disk images. See [the mathematical contract](#policy-composition). |
 | Index recovery | [IndexRecovery.lean](lean/IndexRecovery.lean) proves equality to primary replay, torn-tail and checkpoint transitions, and restriction after restart. Assumes atomic primary checkpoint publication, correctly classified WAL frames and exact image validation. It does not verify filesystem durability, Rust deserialization or CRC code. |
 | Index maintenance | [IndexMaintenance.lean](lean/IndexMaintenance.lean) proves safety for histories of single-ID changes, deferred refresh and rebuild. Connects successful Model.apply operations to local edits. Ordered posting expansion is modeled by membership over the current row list. Physical vector edits, map internals, and statistics arithmetic are outside this proof. |
@@ -548,3 +549,40 @@ where failure is represented by None, distinct from an empty successful result. 
 - `torn_equivalent` proves invariance under an incomplete trailing frame.
 
 The model assumes decoded frames, atomic publication of a valid primary checkpoint, stable text and exact relation validation. It abstracts costs, vector operations and file I/O. Rust integration tests exercise all maintenance and writer/reader recovery choices against full scans.
+
+## Cross-backend recovery
+
+For valid states $x,y$, `SameVersion x y` means equal allocation cursors and
+$\forall r,\ r\in x.rows \iff r\in y.rows$. The row includes both ID and text.
+The relation does not assume equal traversal order. Strictly ascending IDs
+force the same head and, inductively, the same tail (`ordered_ext` and
+`version_ext`). Consequently two IDs with identical text remain distinct.
+
+`Reads p backend state out` relates a successful execution to its recovered
+logical state. Its witnesses come from three separate paths.
+
+| Witness | Recovery and observation |
+|---|---|
+| `snapshot_read` | A valid change produces a complete replacement. The private file can contain any prefix. Before publication the old file survives, an uncertain rename can leave either file, and directory sync selects the new file. The read applies the ID interval and the residual predicate. |
+| `wal_read` | The accepted primary prefix selects the state. `Composition.restart_spec` supplies the actual result for arbitrary index images, estimates and configuration. |
+| `cow_read` | `recover_maintained` selects the post-crash view at or above the confirmed floor. Its physical load tolerates an arbitrary trailing suffix. The logical witness determines the flattening depth and the selected manifest supplies the next ID. `candidate_layout` and `visit_correct` establish a successful extracted visit. |
+
+`specification` proves validity and equality to the reference restriction.
+For COW, determinism of the extracted visitor and cancellation of the
+pre-existing callback log identify the actual emitted suffix. The proof
+uses `predicate_scan` to apply the full predicate, including text and
+reversed bounds. `all_backends` compares any two native reads.
+`all_plans` lifts the result to independent compatible plans and reachable
+secondary caches on those versions. This last statement concerns logical
+plans. It does not add WAL-specific index files or CLI flags to other stores.
+
+The snapshot model assumes complete-file codec round trips, atomic name
+replacement and the stated sync semantics. The empty initial state models
+a missing initial snapshot. WAL uses the decoded-frame assumptions above.
+COW requires a maintained byte image, an allowed restart and the local
+reader and callback contracts in `RangeVisit.Adapter`. Failed reads and
+different surviving versions are outside this conditional equivalence.
+The [CLI regression test](../tests/bptree.rs) recreates incomplete and
+published writes from actual file bytes, including a split, deletion of
+the highest ID and subsequent allocation. It does not simulate hardware
+failure or prove filesystem behavior.

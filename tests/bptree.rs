@@ -131,3 +131,78 @@ fn maintenance_reuses_then_compacts_each_format() {
         assert_eq!(run(&["insert", "next"]), "4\n");
     }
 }
+
+#[test]
+fn same_version_across_interrupted_and_published_updates() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut observations = Vec::new();
+    for strategy in ["snapshot", "wal", "cow-btree"] {
+        let path = dir.path().join(strategy);
+        if strategy != "snapshot" {
+            fs::create_dir(&path).unwrap();
+        }
+        let run = |args: &[&str]| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_persist-collections"));
+            cmd.args(["--strategy", strategy]);
+            if strategy == "wal" {
+                cmd.args(["--index-recovery", "wal-delta"]);
+            }
+            let output = cmd.arg(&path).args(args).output().unwrap();
+            assert!(output.status.success(), "{strategy} {args:?}: {output:?}");
+            output.stdout
+        };
+        let query = || {
+            [
+                run(&["list"]),
+                run(&["query", "x"]),
+                run(&["query", "x", "14", "19"]),
+                run(&["query", "x", "19", "14"]),
+                run(&["query", "absent"]),
+            ]
+        };
+        // Split a leaf and delete the highest ID so the cursor cannot be
+        // reconstructed by adding one to the maximum surviving ID.
+        for id in 1..=18 {
+            run(&["insert", if id % 2 == 0 { "x" } else { "y" }]);
+        }
+        if strategy == "wal" {
+            run(&["checkpoint"]);
+        }
+        run(&["delete", "18"]);
+        let old = query();
+        let data = match strategy {
+            "snapshot" => path.clone(),
+            "wal" => path.join("changes.wal"),
+            _ => path.join("pages"),
+        };
+        let root = path.join("root");
+        let old_root = (strategy == "cow-btree").then(|| fs::read(&root).unwrap());
+        let prior = fs::read(&data).unwrap();
+        assert_eq!(run(&["insert", "x"]), b"19\n");
+        let new = query();
+        assert_ne!(old[2], new[2]);
+        let full = fs::read(&data).unwrap();
+        let new_root = old_root.as_ref().map(|_| fs::read(&root).unwrap());
+        // Replay crash images using the actual bytes from this write.
+        if strategy == "snapshot" {
+            fs::write(dir.path().join("unpublished.tmp"), &full[..full.len() / 2]).unwrap();
+            fs::write(&data, &prior).unwrap();
+        } else {
+            if let Some(bytes) = old_root {
+                fs::write(&root, bytes).unwrap();
+            }
+            assert!(full.starts_with(&prior) && full.len() > prior.len());
+            fs::write(&data, &full[..full.len() - 1]).unwrap();
+        }
+        assert_eq!(query(), old);
+        fs::write(&data, full).unwrap();
+        if let Some(bytes) = new_root {
+            assert_eq!(query(), old); // durable new pages, old public root
+            fs::write(&root, bytes).unwrap();
+        }
+        assert_eq!(query(), new);
+        assert_eq!(run(&["insert", "after"]), b"20\n");
+        observations.push((old, new));
+    }
+    assert!(observations.windows(2).all(|pair| pair[0] == pair[1]));
+}
