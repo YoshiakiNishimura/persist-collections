@@ -23,6 +23,8 @@ pub mod adaptive;
 mod aggregate_plan;
 mod aggregation;
 mod byte_writer;
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
+mod sector;
 pub use aggregate_plan::{
     AdaptiveAggregate, AggregateInput, AggregatePlan, AggregateSpec, AggregateStrategy,
     AggregateView, AggregateWorkload, MappedSum,

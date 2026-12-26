@@ -99,6 +99,8 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
             return Err(invalid("invalid B+ tree root"));
         }
         root.validate_space()?;
+        #[cfg(unix)]
+        crate::sector::recover(directory, root.page_name())?;
         Ok(Self {
             _lock: None,
             directory,
@@ -171,7 +173,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         if !self.initialized {
             manifest.create_value(&self.root)?;
         }
-        let mut pages = self.writer()?;
+        let mut pages = self.update_writer()?;
         let mut tree = BPlusTree::from_root(self.root.tree);
         tree.insert(&mut pages, id, text)?;
         self.root.next_id = next_id;
@@ -184,9 +186,11 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         if self.root.tree.is_none() {
             return Ok(false);
         }
-        let mut pages = self.writer()?;
+        let mut pages = self.update_writer()?;
         let mut tree = BPlusTree::from_root(self.root.tree);
         if !tree.delete(&mut pages, id)? {
+            #[cfg(unix)]
+            crate::sector::finish(self.directory, self.root.page_name())?;
             return Ok(false);
         }
         self.publish(pages, tree.root())?;
@@ -195,6 +199,19 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
 
     fn reader(&self) -> io::Result<Pages<F>> {
         self.pages(File::open(self.directory.join(self.root.page_name()))?)
+    }
+
+    fn update_writer(&self) -> io::Result<Pages<F>> {
+        let mut pages = self.writer()?;
+        #[cfg(unix)]
+        crate::sector::begin(
+            self.directory,
+            self.root.page_name(),
+            pages.tail,
+            pages.free.iter().flat_map(|gap| [gap.start, gap.end]),
+        )?;
+        pages.guarded = true;
+        Ok(pages)
     }
 
     fn writer(&self) -> io::Result<Pages<F>> {
@@ -220,6 +237,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
             ));
         }
         Ok(Pages {
+            guarded: false,
             file,
             end: self.root.end,
             tail,
@@ -231,6 +249,10 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
     fn publish(mut self, pages: Pages<F>, tree: Option<Link<u64, u64>>) -> io::Result<()> {
         pages.file.sync_all()?;
         checkpoint("pages-synced");
+        #[cfg(unix)]
+        if pages.guarded {
+            crate::sector::finish(self.directory, self.root.page_name())?;
+        }
         // The first commit can create pages. Its name must survive before the
         // manifest can begin to reference it, even if the final sync is interrupted.
         #[cfg(unix)]
@@ -246,6 +268,7 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
 }
 
 struct Pages<F> {
+    guarded: bool,
     file: File,
     end: u64,
     tail: u64,
@@ -385,6 +408,7 @@ mod tests {
 
     fn check_frame_reads<F: SnapshotFormat>() -> io::Result<()> {
         let mut pages = Pages::<F> {
+            guarded: false,
             file: tempfile::tempfile()?,
             end: 0,
             tail: 0,

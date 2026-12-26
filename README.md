@@ -1347,8 +1347,27 @@ A failed snapshot leaves the live name unchanged. WAL replay ignores an
 incomplete final frame. A partially written COW page cannot affect a
 protected root when its allocation is disjoint from live pages. These
 results assume a valid prior store and the documented storage contracts.
-In particular, WAL recovery assumes a prefix of the appended frame survived.
-A malformed full-length frame can cause an open error.
+The earlier prefix result still applies to legacy WAL files.
+
+#### Sector faults on Unix
+
+[SectorRecovery.lean](verification/lean/SectorRecovery.lean) allows dirty
+4 KiB sectors to reach storage independently, be zero-filled or contain
+arbitrary bytes. Snapshot writes stay private until sync and atomic rename.
+Before a WAL append or ordinary COW update, the writer saves the old length
+and sectors shared with existing data in a checked `*.sector-undo` file.
+Open repairs an interrupted update under the store lock before replay or
+page reads. Keep this file with its original inode and use the current
+library to reopen the store before backup, relocation or downgrade.
+Recovery can require write access. Do not delete the journal by hand.
+
+This adds file and directory barriers per update. COW can save two sectors
+per free extent plus the tail, deduplicated. The guarantee assumes successful
+barriers, atomic namespace changes, an intact journal and damage confined
+to aligned 4096-byte file sectors affected by pending writes. It excludes
+later corruption of unrelated durable sectors. Other platforms keep the
+previous write path. A damaged complete WAL frame without a journal still
+causes an error.
 
 #### Repeated updates and recovery
 

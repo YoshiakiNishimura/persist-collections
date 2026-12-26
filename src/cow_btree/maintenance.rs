@@ -14,8 +14,8 @@ thread_local! {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Extent {
-    start: u64,
-    end: u64,
+    pub(super) start: u64,
+    pub(super) end: u64,
 }
 
 impl Root {
@@ -239,6 +239,7 @@ impl<F: SnapshotFormat> Tree<'_, F> {
         }
         let file = OpenOptions::new().write(true).create_new(true).open(new)?;
         let mut dest = Pages::<F> {
+            guarded: false,
             file,
             end: 0,
             tail: 0,
@@ -616,14 +617,6 @@ mod tests {
                     .output()?;
                 assert_eq!(status.status.code(), Some(86), "{op}/{stage}: {status:?}");
                 let published = matches!(stage, "after-root" | "cleanup");
-                let observed = rows(dir);
-                bounds.push((usize::from(stage == "cleanup"), usize::from(published)));
-                assert_eq!(
-                    &observed,
-                    if published { &expected } else { &before },
-                    "{op}/{stage}"
-                );
-                let mut outcomes = vec![observed];
                 if matches!(op, "insert" | "delete") && stage == "frame-partial" {
                     let bytes = fs::read(dir.join(PAGES))?;
                     assert_eq!(bytes.len(), original.len());
@@ -636,8 +629,27 @@ mod tests {
                         .map(|(i, (a, b))| if i % 2 == 0 { *a } else { *b })
                         .collect();
                     fs::write(dir.join(PAGES), torn)?;
-                    assert_eq!(rows(dir), before);
+                    // Damage the whole first touched sector, including live neighbors,
+                    // before open has a chance to replay the undo record.
+                    let changed = bytes
+                        .iter()
+                        .zip(&original)
+                        .position(|(x, y)| x != y)
+                        .unwrap();
+                    let start = changed / 4096 * 4096;
+                    let mut damaged = fs::read(dir.join(PAGES))?;
+                    let end = damaged.len().min(start + 4096);
+                    damaged[start..end].fill(0);
+                    fs::write(dir.join(PAGES), damaged)?;
                 }
+                let observed = rows(dir);
+                bounds.push((usize::from(stage == "cleanup"), usize::from(published)));
+                assert_eq!(
+                    &observed,
+                    if published { &expected } else { &before },
+                    "{op}/{stage}"
+                );
+                let mut outcomes = vec![observed];
                 if stage == "after-root" {
                     // Model the other possible directory image at an interrupted rename barrier.
                     fs::copy(base.join("root"), dir.join("root"))?;
@@ -688,6 +700,7 @@ mod allocation_tests {
         // Bits outside the two holes represent the union of protected roots.
         for seed in 0..64u64 {
             let mut pages = Pages::<Json> {
+                guarded: false,
                 file: tempfile::tempfile()?,
                 end: 128,
                 tail: 128,
@@ -731,6 +744,7 @@ mod allocation_tests {
     #[test]
     fn cursor_preserves_skipped_extents_and_checks_append_overflow() -> io::Result<()> {
         let mut pages = Pages::<Json> {
+            guarded: false,
             file: tempfile::tempfile()?,
             end: 100,
             tail: 100,

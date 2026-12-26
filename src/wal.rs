@@ -91,6 +91,8 @@ impl<F: SnapshotFormat> Wal<F> {
             Err(error) => return Err(error),
         };
 
+        #[cfg(unix)]
+        crate::sector::recover(&directory, LOG)?;
         let checkpoint = FileSnapshot::<Checked<F>>::new(directory.join(CHECKPOINT))?;
         let (mut sequence, records) = match checkpoint.read_value::<Checkpoint<Records, String>>() {
             Ok(saved) if saved.version == VERSION && saved.codec == codec => {
@@ -150,6 +152,8 @@ impl<F: SnapshotFormat> Wal<F> {
             .write(true)
             .truncate(false)
             .open(self.directory.join(LOG))?;
+        #[cfg(unix)]
+        crate::sector::begin(&self.directory, LOG, self.log_bytes, [])?;
         if file.metadata()?.len() != self.log_bytes {
             file.set_len(self.log_bytes)?;
             file.sync_all()?;
@@ -159,7 +163,10 @@ impl<F: SnapshotFormat> Wal<F> {
             crate::byte_writer::exact(&mut file, &header)?;
             crate::byte_writer::exact(&mut file, &payload)?;
             file.sync_all()?;
-            sync_directory(&self.directory)
+            sync_directory(&self.directory)?;
+            #[cfg(unix)]
+            crate::sector::finish(&self.directory, LOG)?;
+            Ok::<_, io::Error>(())
         })();
         result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
         self.sequence = sequence;

@@ -74,6 +74,18 @@ fn process_termination_preserves_whole_snapshots() -> io::Result<()> {
         assert!(ready, "child exited before {point:?}: {status}");
         kill_result?;
         assert!(!status.success());
+        #[cfg(unix)]
+        if point == SavePoint::Written {
+            let mut damaged = false;
+            for entry in std::fs::read_dir(dir.path())? {
+                let temp = entry?.path();
+                if temp != path {
+                    std::fs::write(temp, [0; 4096])?;
+                    damaged = true;
+                }
+            }
+            assert!(damaged);
+        }
         assert_eq!(
             snapshot.read_value::<State>()?,
             state(expected),

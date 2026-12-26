@@ -1439,3 +1439,42 @@ discarding a possibly acknowledged record. Read failures are not modeled.
 Run `cargo test --all-features --lib restart_after_partial_writes` for
 injected errors after 0, 1, 3, 4, 5, 11, 12, 13 and 17 bytes per backend.
 The test checks recovered data and a subsequent successful write.
+
+### Recovery beyond prefix writes
+
+[SectorRecovery.lean](lean/SectorRecovery.lean) extends the preceding prefix
+model for the Unix protocol in [sector.rs](../src/sector.rs). File offsets
+determine aligned 4096-byte sectors. The fault function can independently
+choose old, new, zero or arbitrary bytes in each dirty sector. This includes
+out-of-order persistence and arbitrary mixtures inside a sector. The old
+file length is restored, so bytes beyond it need no persistence ordering.
+
+* `boundary` and `savedRange` show why only nonaligned endpoints matter.
+  If a sector touched by an append or free extent contains protected bytes,
+  the saved range covers them, including a short final sector.
+* `HistoryOn.retry` permits repeated crashes while restoring sectors.
+  `repaired` proves equality outside the free extents by induction.
+  For the WAL, `exactUndo` restores the entire verified prefix.
+* `walProtocol` distinguishes preparation, dirty writes, data sync, uncertain
+  journal removal and acknowledgement. A surviving journal rolls back even
+  a plausible complete frame. After acknowledgement only the full log is
+  possible. `walUndo` connects the prior log decoder to the CTL result.
+* `cowUndo` applies the physical protected-byte theorem to every candidate
+  root. `cowProtocol` also covers the existing renamed and confirmed tree
+  windows. The new pages must be durable and journal removal pinned before
+  root publication. A private compaction target is isolated.
+* `snapshot` applies arbitrary sector choices only to the private inode.
+  A successful barrier precedes exposure. The existing snapshot confirmation
+  proof applies after directory sync.
+
+The protocol assumes exclusive access, stable file identities, a valid
+initial image, accurate free extents, durable synced data, a functioning
+atomic namespace and recovery I/O eventually succeeding. The journal is
+installed and synced before mutation, retained during repair and removed
+only after data sync. The inode check detects target replacement but is
+not a generation counter. External rollback or reuse of file identities,
+unrecoverable device faults and corruption outside affected sectors are
+excluded. A pending journal must not be copied onto a different inode.
+The proof models these steps. The new Unix syscall sequence, journal
+serialization and device behavior are not extracted. Tests inject damage
+in files and interrupt child processes without simulating a physical disk.
