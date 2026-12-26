@@ -430,6 +430,56 @@ pub fn leaf_search<K: LeafKeys>(keys: &K, len: usize) -> Result<usize, usize> {
     }
 }
 
+/// A validated page and its entry count. Search keys live in the adapters.
+pub enum LookupPage<B, R> {
+    Branch(B, usize),
+    Leaf(R, usize),
+}
+
+pub trait PointRead {
+    type Link;
+    type Branch: Fences;
+    type Rows: LeafKeys;
+    type Value;
+    type Error;
+    fn below(&self, root: &Self::Link) -> bool;
+    #[allow(clippy::type_complexity)]
+    fn read(
+        &mut self,
+        link: Self::Link,
+    ) -> Result<LookupPage<Self::Branch, Self::Rows>, Self::Error>;
+    fn child(branch: Self::Branch, index: usize) -> Self::Link;
+    fn value(rows: Self::Rows, index: usize) -> Self::Value;
+}
+
+/// Follow one path. A failed read must never be reported as an absent key.
+pub fn point_get<P: PointRead>(
+    pages: &mut P,
+    root: Option<P::Link>,
+) -> Result<Option<P::Value>, P::Error> {
+    let Some(mut link) = root else {
+        return Ok(None);
+    };
+    if pages.below(&link) {
+        return Ok(None);
+    }
+    loop {
+        match pages.read(link) {
+            Err(e) => return Err(e),
+            Ok(LookupPage::Branch(branch, len)) => {
+                let slot = child_index(&branch, len);
+                link = P::child(branch, slot);
+            }
+            Ok(LookupPage::Leaf(rows, len)) => {
+                return match leaf_search(&rows, len) {
+                    Ok(slot) => Ok(Some(P::value(rows, slot))),
+                    Err(_) => Ok(None),
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

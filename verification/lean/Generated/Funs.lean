@@ -670,4 +670,67 @@ def leaf_search
     else ok (core.result.Result.Err lo)
   else ok (core.result.Result.Err lo)
 
+/-- [persist_collections_proof_kernel::point_get]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-480:5
+    Visibility: public -/
+@[rust_loop_body]
+def point_get_loop.body
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Value : Type _} {Clause0_Error : Type _} (PointReadInst :
+  PointRead P Clause0_Link Clause0_Branch Clause0_Rows Clause0_Value
+  Clause0_Error) (link : Clause0_Link) (pages : P) :
+  Result (ControlFlow (Clause0_Link × P) ((core.result.Result (Option
+    Clause0_Value) Clause0_Error) × P))
+  := do
+  let (r, pages1) ← PointReadInst.read pages link
+  match r with
+  | core.result.Result.Ok lp =>
+    match lp with
+    | LookupPage.Branch branch len =>
+      let slot ← child_index PointReadInst.FencesInst branch len
+      let link1 ← PointReadInst.child branch slot
+      ok (cont (link1, pages1))
+    | LookupPage.Leaf rows len =>
+      let r1 ← leaf_search PointReadInst.LeafKeysInst rows len
+      match r1 with
+      | core.result.Result.Ok slot =>
+        let t ← PointReadInst.value rows slot
+        ok (done (core.result.Result.Ok (some t), pages1))
+      | core.result.Result.Err _ =>
+        ok (done (core.result.Result.Ok none, pages1))
+  | core.result.Result.Err e => ok (done (core.result.Result.Err e, pages1))
+
+/-- [persist_collections_proof_kernel::point_get]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-480:5
+    Visibility: public -/
+@[rust_loop]
+def point_get_loop
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Value : Type _} {Clause0_Error : Type _} (PointReadInst :
+  PointRead P Clause0_Link Clause0_Branch Clause0_Rows Clause0_Value
+  Clause0_Error) (link : Clause0_Link) (pages : P) :
+  Result ((core.result.Result (Option Clause0_Value) Clause0_Error) × P)
+  := do
+  loop
+    (fun (link1, pages1) => point_get_loop.body PointReadInst link1 pages1)
+    (link, pages)
+
+/-- [persist_collections_proof_kernel::point_get]:
+    Source: 'src/lib.rs', lines 456:0-481:1
+    Visibility: public -/
+def point_get
+  {P : Type _} {Clause0_Link : Type _} {Clause0_Branch : Type _} {Clause0_Rows
+  : Type _} {Clause0_Value : Type _} {Clause0_Error : Type _} (PointReadInst :
+  PointRead P Clause0_Link Clause0_Branch Clause0_Rows Clause0_Value
+  Clause0_Error) (pages : P) (root : Option Clause0_Link) :
+  Result ((core.result.Result (Option Clause0_Value) Clause0_Error) × P)
+  := do
+  match root with
+  | none => ok (core.result.Result.Ok none, pages)
+  | some link =>
+    let b ← PointReadInst.below pages link
+    if b
+    then ok (core.result.Result.Ok none, pages)
+    else point_get_loop PointReadInst link pages
+
 end PersistCollectionsProofKernel

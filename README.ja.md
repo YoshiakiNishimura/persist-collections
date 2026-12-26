@@ -471,6 +471,8 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 [葉ページ内の二分探索の証明](verification/lean/LeafSearch.lean)では、検索・挿入・削除で共用するRustの探索処理を検証しています。キーが厳密な昇順なら、一致する行の位置か、順序を保って挿入できる位置を返します。その位置で挿入・削除した結果が論理モデルと一致することも示しました。
 
+[getの探索ループの証明](verification/lean/PointGet.lean)では、子ページの選択と葉の二分探索をつなぎました。正常に読み取れる同一の版について、指定したキーと値の組が論理的な行集合に存在するときに限り、その値を返します。キーが存在しなければ `Ok(None)`、探索中の読み取りに失敗すれば元のエラーを返します。
+
 標準型とJSON・MessagePack・Postcardの実装はRustテストでも確認しています。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ

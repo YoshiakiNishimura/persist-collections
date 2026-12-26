@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::io;
 
 use persist_collections_proof_kernel::{
-    Descent, FANOUT, TreeEdit, insert_split, promote_child, rewrite,
+    Descent, FANOUT, LookupPage, PointRead, TreeEdit, insert_split, point_get, promote_child,
+    rewrite,
 };
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -54,22 +55,12 @@ impl<K: Copy + Ord, A: Copy> BPlusTree<K, A> {
         pages: &mut impl ReadPages<K, V, Address = A>,
         key: K,
     ) -> io::Result<Option<V>> {
-        let Some(mut link) = self.root else {
-            return Ok(None);
+        let mut reader = Lookup {
+            pages,
+            key,
+            marker: std::marker::PhantomData::<V>,
         };
-        if key < link.first {
-            return Ok(None);
-        }
-        loop {
-            match read(pages, link)? {
-                Page::Leaf(mut rows) => {
-                    return Ok(leaf_search(&rows, &key)
-                        .ok()
-                        .map(|position| rows.swap_remove(position).1));
-                }
-                Page::Branch(children) => link = children[child_index(&children, key)],
-            }
-        }
+        point_get(&mut reader, self.root)
     }
 
     pub(super) fn visit<V>(
@@ -352,30 +343,73 @@ fn visit<K: Copy + Ord, V, A: Copy>(
     Ok(())
 }
 
-struct LeafSearch<'a, K, V> {
-    rows: &'a [(K, V)],
-    key: &'a K,
+struct Lookup<'a, K, V, P> {
+    pages: &'a mut P,
+    key: K,
+    marker: std::marker::PhantomData<V>,
 }
 
-impl<K: Ord, V> persist_collections_proof_kernel::LeafKeys for LeafSearch<'_, K, V> {
-    fn less(&self, slot: usize) -> bool {
-        self.rows[slot].0 < *self.key
+impl<K: Ord + Copy, V, P: ReadPages<K, V>> PointRead for Lookup<'_, K, V, P> {
+    type Link = Link<K, P::Address>;
+    type Branch = Search<K, Vec<Self::Link>>;
+    type Rows = LeafSearch<K, Vec<(K, V)>>;
+    type Value = V;
+    type Error = io::Error;
+
+    fn below(&self, root: &Self::Link) -> bool {
+        self.key < root.first
     }
-    fn equal(&self, slot: usize) -> bool {
-        self.rows[slot].0 == *self.key
+
+    fn read(&mut self, link: Self::Link) -> io::Result<LookupPage<Self::Branch, Self::Rows>> {
+        let key = self.key;
+        match read(self.pages, link)? {
+            Page::Branch(children) => {
+                let len = children.len();
+                Ok(LookupPage::Branch(Search { children, key }, len))
+            }
+            Page::Leaf(rows) => {
+                let len = rows.len();
+                Ok(LookupPage::Leaf(LeafSearch { rows, key }, len))
+            }
+        }
+    }
+
+    fn child(branch: Self::Branch, index: usize) -> Self::Link {
+        branch.children[index]
+    }
+    fn value(mut leaf: Self::Rows, index: usize) -> V {
+        leaf.rows.swap_remove(index).1
     }
 }
 
-fn leaf_search<K: Ord, V>(rows: &[(K, V)], key: &K) -> Result<usize, usize> {
-    persist_collections_proof_kernel::leaf_search(&LeafSearch { rows, key }, rows.len())
-}
-
-struct Search<'a, K, A> {
-    children: &'a [Link<K, A>],
+struct LeafSearch<K, R> {
+    rows: R,
     key: K,
 }
 
-impl<K: Ord, A> persist_collections_proof_kernel::Fences for Search<'_, K, A> {
+impl<K: Ord, V, R: std::ops::Deref<Target = [(K, V)]>> persist_collections_proof_kernel::LeafKeys
+    for LeafSearch<K, R>
+{
+    fn less(&self, slot: usize) -> bool {
+        self.rows[slot].0 < self.key
+    }
+    fn equal(&self, slot: usize) -> bool {
+        self.rows[slot].0 == self.key
+    }
+}
+
+fn leaf_search<K: Ord + Copy, V>(rows: &[(K, V)], key: &K) -> Result<usize, usize> {
+    persist_collections_proof_kernel::leaf_search(&LeafSearch { rows, key: *key }, rows.len())
+}
+
+struct Search<K, C> {
+    children: C,
+    key: K,
+}
+
+impl<K: Ord, A, C: std::ops::Deref<Target = [Link<K, A>]>> persist_collections_proof_kernel::Fences
+    for Search<K, C>
+{
     fn at_or_before(&self, slot: usize) -> bool {
         self.children[slot].first <= self.key
     }
@@ -515,6 +549,81 @@ mod tests {
                 Ok(at)
             }
         }
+    }
+
+    #[test]
+    fn get_propagates_selected_page_errors_and_skips_below_minimum() -> io::Result<()> {
+        #[derive(Default)]
+        struct Reader(Vec<usize>);
+        impl ReadPages<u64, String> for Reader {
+            type Address = usize;
+            fn read_page(&mut self, at: usize) -> io::Result<Page<u64, String, usize>> {
+                self.0.push(at);
+                match at {
+                    4 => Ok(Page::Branch(vec![
+                        Link {
+                            first: 10,
+                            address: 1,
+                        },
+                        Link {
+                            first: 30,
+                            address: 2,
+                        },
+                        Link {
+                            first: 50,
+                            address: 3,
+                        },
+                    ])),
+                    1 => Ok(Page::Leaf(vec![(10, "ten".into())])),
+                    2 => Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+                    3 => Ok(Page::Leaf(vec![(51, "wrong fence".into())])),
+                    _ => panic!("unexpected address"),
+                }
+            }
+        }
+        let mut reader = Reader::default();
+        let empty = BPlusTree::from_root(None);
+        assert_eq!(empty.get(&mut reader, 0)?, None);
+        let tree = BPlusTree::from_root(Some(Link {
+            first: 10,
+            address: 4,
+        }));
+        assert_eq!(tree.get(&mut reader, 9)?, None);
+        assert!(reader.0.is_empty());
+        assert_eq!(tree.get(&mut reader, 10)?.as_deref(), Some("ten"));
+        assert_eq!(tree.get(&mut reader, 29)?, None);
+        assert_eq!(
+            tree.get(&mut reader, 30).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            tree.get(&mut reader, 50).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(reader.0, [4, 1, 4, 1, 4, 2, 4, 3]);
+        Ok(())
+    }
+
+    #[test]
+    fn point_get_matches_map_after_splits_and_deletions() -> io::Result<()> {
+        let mut pages = InPlace::default();
+        let mut tree = BPlusTree::from_root(None);
+        let mut model = std::collections::BTreeMap::new();
+        for i in 0..321 {
+            let k = 2 * ((i * 37) % 321);
+            tree.insert(&mut pages, k, i)?;
+            model.insert(k, i);
+        }
+        for phase in 0..=3 {
+            for k in -1..=642 {
+                assert_eq!(tree.get(&mut pages, k)?, model.get(&k).copied());
+            }
+            for k in (phase * 2..642).step_by(6) {
+                assert_eq!(tree.delete(&mut pages, k)?, model.remove(&k).is_some());
+            }
+        }
+        assert!(model.is_empty());
+        Ok(())
     }
 
     #[test]

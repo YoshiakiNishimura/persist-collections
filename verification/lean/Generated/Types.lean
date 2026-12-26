@@ -151,4 +151,25 @@ structure LeafKeys (Self : Type _) where
   less : Self → Std.Usize → Result Bool
   equal : Self → Std.Usize → Result Bool
 
+/-- [persist_collections_proof_kernel::LookupPage]
+    Source: 'src/lib.rs', lines 434:0-437:1
+    Visibility: public -/
+@[discriminant isize]
+inductive LookupPage (B : Type _) (R : Type _) where
+| Branch : B → Std.Usize → LookupPage B R
+| Leaf : R → Std.Usize → LookupPage B R
+
+/-- Trait declaration: [persist_collections_proof_kernel::PointRead]
+    Source: 'src/lib.rs', lines 439:0-453:1
+    Visibility: public -/
+structure PointRead (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
+  (Self_Rows : Type _) (Self_Value : Type _) (Self_Error : Type _) where
+  FencesInst : Fences Self_Branch
+  LeafKeysInst : LeafKeys Self_Rows
+  below : Self → Self_Link → Result Bool
+  read : Self → Self_Link → Result ((core.result.Result (LookupPage
+    Self_Branch Self_Rows) Self_Error) × Self)
+  child : Self_Branch → Std.Usize → Result Self_Link
+  value : Self_Rows → Std.Usize → Result Self_Value
+
 end PersistCollectionsProofKernel

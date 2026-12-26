@@ -636,6 +636,10 @@ The [leaf search proof](verification/lean/LeafSearch.lean) verifies the
 extracted binary search shared by get, insert and delete. On strictly
 increasing keys it finds the unique match or the exact insertion gap.
 The positional edits produce the same rows as the logical update model.
+The [point lookup proof](verification/lean/PointGet.lean) connects both
+searches to the extracted get loop. On a readable, well-formed version,
+get returns a value exactly when that key and value occur together in
+the logical rows. A failed page read propagates its error.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

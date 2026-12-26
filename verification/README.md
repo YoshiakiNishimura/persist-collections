@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `point_get` | [PointGet.lean](lean/PointGet.lean) checks the complete extracted point lookup against the logical rows of a readable version. |
 | `leaf_search` | [LeafSearch.lean](lean/LeafSearch.lean) verifies the returned match or insertion position and connects positional updates to `editRows`. |
 | `child_index` | [Routing.lean](lean/Routing.lean) proves the bounded binary search returns the unique predecessor slot with fallback to zero. |
 | `rewrite` | [Recursive.lean](lean/Recursive.lean) proves exact recursive evaluation and refinement of the physical edit model. |
@@ -292,7 +293,7 @@ Empty branches fail page validation before indexing.
   the physical child at the logical row's slot at any depth.
 
 Concrete Vec access, comparison and decoding are adapter contracts.
-The selection proof does not establish the entire lookup or range traversal.
+The point lookup proof below uses this result. Range traversal is separate.
 
 ### Leaf search and positional edits
 
@@ -320,8 +321,38 @@ through the maximum fanout, including queries at both u64 extremes.
 The comparison callbacks, correspondence of logical and physical rows,
 and effects of Vec access and mutation remain contracts. Point reads use
 `swap_remove` on a temporary decoded leaf only. Deletion uses ordered
-removal. The proof does not verify the standard library internals or the
-entire point-read loop.
+removal. The leaf proof does not verify standard library internals.
+
+### Point lookup
+
+The Rust `BPlusTree::get` adapter passes its root to `point_get`. The
+extracted function handles the empty tree, the minimum-key guard, the
+entire descent loop, both search calls and error propagation. Its reader
+owns each decoded page, so returning a value requires no clone.
+
+* `selected_iff` uses `Routing.Selected.existing` to show that membership
+  of a row with the queried ID in a branch is equivalent to membership in
+  the selected child. This works in both directions, including gaps.
+* `loop_correct` inducts on remaining tree depth and uses the extracted
+  leaf search and `LeafSearch.Run.get_iff` at the terminal page.
+  `get_correct` proves termination with a successful result under the
+  readable layout contract. `get_iff` and `none_iff` characterize hits
+  and misses for all keys, including the empty and below-minimum cases.
+* `physical_layout` derives the recursive layout from physical decoding
+  and local reader contracts. `first_key` proves the root fence matches the
+  logical minimum. `candidate_get` applies the result to any confirmed or
+  pending candidate in a maintained history, using its own published prefix.
+* `read_error` separately proves that a failing read on the selected path
+  returns the original error and reader state. It requires no readable
+  layout for the failed page.
+
+The value theorem assumes a fixed readable version, valid logical tree,
+representable file length and faithful page callbacks. The local contracts
+describe successful reads of validated frames, comparisons, indexing and
+the value returned by removing a row from a temporary Vec. The proof does
+not extract the OS, serializers, Vec internals or the outer CLI file-open
+wrapper. Rust tests compare with a BTreeMap through splits and deletions
+and check that a short read and a malformed fence remain distinct errors.
 
 ### Extracted recursive edits
 
