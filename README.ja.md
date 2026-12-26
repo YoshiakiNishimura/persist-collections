@@ -518,6 +518,29 @@ assert!(scan.eq(indexed));
 
 新しい候補列挙方式は `SearchStrategy` を実装して追加できます。たとえばハッシュ索引では同じ版のIDを昇順に保持し、対応できない条件では全件走査に戻します。すべての一致行を元の順序で一度ずつ候補に含めれば、共通の判定処理が元の条件を適用します。[Leanの同値性証明](verification/lean/SearchStrategy.lean)も参照してください。
 
+### 検索戦略の自動選択
+
+```rust
+use persist_collections::{AccessPath, AssociateKey, Auto, PersistentBPlusTree,
+                          RecordPredicate, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+for id in 0..64 {
+    tree.associate_key(id, "note")?;
+}
+let p = RecordPredicate::IdBetween(7..=7).and(RecordPredicate::TextEq("note"));
+let plan = Auto.explain(&tree, &p);
+assert_eq!(plan.path, AccessPath::OrderedRange);
+assert_eq!(restrict(&tree, p.using(Auto)).count(), 1);
+assert_eq!(Auto.explain(&tree, &RecordPredicate::TextEq("note")).path,
+           AccessPath::FullScan);
+# Ok::<(), std::io::Error>(())
+```
+
+`using(Auto)` を指定すると、アドレスの一意性と昇順の保証を確認し、その版の件数 n を走査せずに取得します。候補の上限 k は、両端を含むID範囲の幅と n の小さい方です。欠番が多いと過大評価することがあります。本文条件だけなら k = n です。
+
+既存の `CostFormula` で探索の仕事量 h = ceil(log₂ n) を計算します。n ≤ 1 では h = 0 です。全件走査の n に対し、`PersistentBPlusTree<u64, _>` は探索・候補の一時保存・判定で h + 2k、`IdRecords` は両端の探索と判定で 2h + k と見積もります。上の例では全件走査が64、B+木の範囲走査が8です。同点や見積もり不能の場合は全件走査を選びます。全結果を読む場合の目安で、実測時間は保証しません。[Leanで任意の見積もりに対する結果の同値性を証明しています](verification/lean/Optimizer.lean)。
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。

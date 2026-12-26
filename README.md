@@ -694,6 +694,29 @@ Both return only key 2. `FullScan` walks every entry. `OrderedRange` uses the co
 
 Implement `SearchStrategy` for a new candidate source. A hash index must supply every match from the same version once in entry order, for example by keeping sorted ID lists and falling back to a scan for unsupported conditions. The shared filter checks the original predicate. See the [Lean equivalence proof](verification/lean/SearchStrategy.lean).
 
+### Automatic query planning
+
+```rust
+use persist_collections::{AccessPath, AssociateKey, Auto, PersistentBPlusTree,
+                          RecordPredicate, restrict};
+
+let mut tree = PersistentBPlusTree::new();
+for id in 0..64 {
+    tree.associate_key(id, "note")?;
+}
+let p = RecordPredicate::IdBetween(7..=7).and(RecordPredicate::TextEq("note"));
+let plan = Auto.explain(&tree, &p);
+assert_eq!(plan.path, AccessPath::OrderedRange);
+assert_eq!(restrict(&tree, p.using(Auto)).count(), 1);
+assert_eq!(Auto.explain(&tree, &RecordPredicate::TextEq("note")).path,
+           AccessPath::FullScan);
+# Ok::<(), std::io::Error>(())
+```
+
+Opt in with `using(Auto)`. The planner checks unique ascending addresses and reads the version’s count n without scanning. For an inclusive ID interval, k is the smaller of n and the interval width. This upper bound can overestimate sparse ranges. Text equality alone gives k = n.
+
+The existing `CostFormula` estimates seek work h = ceil(log₂ n), zero for n ≤ 1. Compare n scan units against h + 2k for a `PersistentBPlusTree<u64, _>` (seek, buffer, filter) or 2h + k for `IdRecords` (two slice boundaries, filter). For the example, the tree costs 8 units versus 64. Ties and unavailable estimates select a full scan. These are heuristics for consuming all results, not measured timings. [Lean proves result equivalence for arbitrary estimates](verification/lean/Optimizer.lean).
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

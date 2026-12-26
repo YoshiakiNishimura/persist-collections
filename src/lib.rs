@@ -12,6 +12,7 @@ mod cost;
 mod database;
 mod durable_bplus_tree;
 mod operations;
+mod optimizer;
 mod ordered_map;
 mod persistent_bplus_tree;
 mod persistent_buffered_tree;
@@ -47,6 +48,7 @@ pub use operations::{
     RemoveBatch, RemoveByKey, RemoveKey, RemoveMany, RemovePosition, ReplaceAt, ReplacePosition,
     Selection, VecChange, apply, restrict,
 };
+pub use optimizer::{AccessPath, Auto, QueryPlan, QueryStats};
 pub use ordered_map::FiniteOrderedMap;
 pub use persistent_bplus_tree::{BPlusTreeIter, BPlusTreeStats, PersistentBPlusTree};
 pub use persistent_buffered_tree::{BufferedTreeIter, BufferedTreeStats, PersistentBufferedTree};
