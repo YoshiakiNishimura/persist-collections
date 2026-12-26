@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Optimizer composition | [Optimization.lean](lean/Optimization.lean) connects the kernel pipeline to stable frontier selection and incumbent membership. |
 | Shared adaptive controller | [Adaptive.lean](lean/Adaptive.lean) proves decision safety and ordered answer traces across changing capabilities. |
 | Aggregate planning | [AggregatePlan.lean](lean/AggregatePlan.lean) relates eligible strategies and replanning to full reduction. |
 | Aggregation tree | [AggregationTree.lean](lean/AggregationTree.lean) proves midpoint construction, cached counts, ordered rotations and full-fold equivalence across positional edit histories. |
@@ -967,3 +968,16 @@ under arbitrary changing objectives and budgets. An infeasible step yields
 no answer, not a fabricated reference result. The model abstracts tie order,
 resource estimates and installation, and does not prove actual resource bounds.
 See `tests/objective.rs` for Rust boundary and failure tests.
+
+### Optimizer composition
+
+[Optimization.lean](lean/Optimization.lean) proves `same_filter` for the old
+any-dominator rejection and the new empty restricted stream. `frontier_iff`
+links membership to the previous constrained decision model. `composed`
+uses `Mapping.pipeline_spec` for the extracted restrict/map/fold kernel and
+proves equality of the scored winner and incumbent membership with the
+legacy list model, including empty input. `legacy_prefer` connects nonempty
+inputs to the previous adaptive tie rule. Scores are arbitrary natural numbers
+including already saturated scores. The Rust adapters, iterator short-circuiting
+and resource arithmetic are not extracted here. `tests/optimization.rs`
+compares the actual controller against the former filter and minimum logic.

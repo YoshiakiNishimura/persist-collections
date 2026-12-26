@@ -210,15 +210,12 @@ fn estimate(
             count.saturating_mul(2),
         ),
     ]);
-    let valid = paths
-        .iter()
-        .any(|(p, c)| Some(*p) == current && c.is_some());
-    let strategy = paths
-        .into_iter()
-        .filter_map(|(p, c)| Some((p, objective.score(c?))))
-        .min_by_key(|p| (p.1, current != Some(p.0)))
-        .unwrap()
-        .0;
+    let (strategy, valid) = crate::optimization::rank(
+        paths.into_iter().filter_map(|(p, c)| Some((p, c?))),
+        current,
+        |c| objective.score(*c),
+    )
+    .expect("full scan or a dominating strategy");
     (
         AggregatePlan {
             entries: n,

@@ -39,6 +39,8 @@ pub mod logical;
 mod maintenance;
 mod mapping;
 mod operations;
+mod optimization;
+pub use optimization::{argmin_by_key, pareto};
 mod optimizer;
 mod ordered_map;
 mod persistent_bplus_tree;

@@ -935,6 +935,26 @@ v.set_objective(Objective::Latency);
 for _ in 0..16 { assert_eq!(v.total(), 256); }
 ```
 
+#### 集合操作で組み立てる最適化
+
+`pareto` は配列・Vec・スライスなどを繰り返し走査し、入れ子の `restrict` で
+制約を満たし、他の候補に支配されない要素を残します。同じ入力には同じ結果を返す
+制約判定と厳密な優越判定を渡してください。元のアドレス・順序・重複は保たれます。
+`argmin_by_key` は `map` で各候補を一度ずつ採点し、左からの `fold` で最初の最小値を残します。
+空なら `None` を返します。共通制御器は同点時に現方式を優先し、その方式が候補に残っているかも
+同じ畳み込みで判定します。最悪の走査時間は候補数の二乗に比例し、中間の候補一覧を確保せずに選択できます。
+
+```rust
+use persist_collections::{argmin_by_key, pareto};
+
+// (memory, latency)
+let plans = [(20, 100), (80, 20), (150, 5), (90, 50)];
+let frontier = pareto(&plans, |x| x.0 <= 100,
+    |a, b| a.0 <= b.0 && a.1 <= b.1 && a != b);
+let best = argmin_by_key(frontier, |(_, x)| x.1);
+assert_eq!(best, Some((1, &plans[1])));
+```
+
 ### 論理クエリ計画
 
 ```rust

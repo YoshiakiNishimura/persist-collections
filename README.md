@@ -1122,6 +1122,28 @@ v.set_objective(Objective::Latency);
 for _ in 0..16 { assert_eq!(v.total(), 256); }
 ```
 
+#### Optimization as collection operations
+
+`pareto` uses nested `restrict` calls on a repeatable collection, including
+arrays, vectors and borrowed slices. Supply pure feasibility and strict
+dominance predicates. It preserves addresses, order and repeated occurrences.
+`argmin_by_key` uses `map` to score each survivor once and a left `fold`
+to keep the first minimum, returning `None` on empty input. The adaptive
+controller ranks by (score, differs from incumbent) and checks incumbent
+membership during the same fold. The scan takes quadratic time in the worst
+case. The composed iterator requires no intermediate frontier vector.
+
+```rust
+use persist_collections::{argmin_by_key, pareto};
+
+// (memory, latency)
+let plans = [(20, 100), (80, 20), (150, 5), (90, 50)];
+let frontier = pareto(&plans, |x| x.0 <= 100,
+    |a, b| a.0 <= b.0 && a.1 <= b.1 && a != b);
+let best = argmin_by_key(frontier, |(_, x)| x.1);
+assert_eq!(best, Some((1, &plans[1])));
+```
+
 ### Logical query plans
 
 ```rust

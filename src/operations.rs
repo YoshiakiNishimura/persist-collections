@@ -21,7 +21,7 @@ pub trait Collection: CollectionShape {
 }
 
 /// A restriction over a collection's addresses and values.
-pub trait Selection<C: Collection> {
+pub trait Selection<C: Collection + ?Sized> {
     fn select(self, collection: &C) -> impl Iterator<Item = (C::Address, &C::Item)>;
 }
 
@@ -45,7 +45,7 @@ pub trait OrderedAddresses: Collection<Address: Ord> {
     ) -> impl Iterator<Item = (Self::Address, &Self::Item)>;
 }
 
-impl<C: Collection> Selection<C> for All {
+impl<C: Collection + ?Sized> Selection<C> for All {
     fn select(self, collection: &C) -> impl Iterator<Item = (C::Address, &C::Item)> {
         collection.entries()
     }
@@ -63,7 +63,7 @@ impl<C: Collection> Selection<C> for One<C::Address> {
 
 impl<C, P> Selection<C> for Matching<P>
 where
-    C: Collection,
+    C: Collection + ?Sized,
     P: FnMut(C::Address, &C::Item) -> bool,
 {
     fn select(mut self, collection: &C) -> impl Iterator<Item = (C::Address, &C::Item)> {
@@ -80,7 +80,7 @@ impl<C: OrderedAddresses, R: RangeBounds<C::Address>> Selection<C> for Between<R
 }
 
 /// Borrow entries selected from a collection, keeping their original addresses.
-pub fn restrict<C: Collection>(
+pub fn restrict<C: Collection + ?Sized>(
     collection: &C,
     selection: impl Selection<C>,
 ) -> impl Iterator<Item = (C::Address, &C::Item)> {
@@ -331,6 +331,27 @@ impl<T, const N: usize> ApplyRule<[T; N]> for ArrayChange<T> {
 impl ApplyRule<IdRecords> for IdChange<String> {
     fn apply_to(self, collection: &mut IdRecords) -> io::Result<()> {
         IdRecords::apply(collection, self)
+    }
+}
+
+// Borrow a candidate slice directly, without copying it into a Vec.
+impl<T> ApplyRule<[T]> for std::convert::Infallible {
+    fn apply_to(self, _: &mut [T]) -> io::Result<()> {
+        match self {}
+    }
+}
+impl<T> Collection for [T] {
+    type Address = usize;
+    type Item = T;
+    type Change = std::convert::Infallible;
+    fn entries(&self) -> impl Iterator<Item = (usize, &T)> {
+        self.iter().enumerate()
+    }
+    fn at(&self, i: usize) -> Option<&T> {
+        self.get(i)
+    }
+    fn apply(&mut self, change: Self::Change) -> io::Result<()> {
+        match change {}
     }
 }
 

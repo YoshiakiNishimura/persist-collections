@@ -67,16 +67,12 @@ impl<P: Copy + Eq> Controller<P> {
             || Some(alternatives),
             std::convert::identity,
             |others, old| {
-                let mut valid = false;
-                let best = std::iter::once(fallback)
-                    .chain(others)
-                    .map(|(p, c)| {
-                        valid |= p == old;
-                        (p, objective.score(c))
-                    })
-                    .min_by_key(|(p, c)| (*c, *p != old))
-                    .unwrap()
-                    .0;
+                let (best, valid) = crate::optimization::rank(
+                    std::iter::once(fallback).chain(others),
+                    Some(old),
+                    |c| objective.score(*c),
+                )
+                .expect("eligible fallback");
                 Choice {
                     best,
                     incumbent_valid: valid,
@@ -103,20 +99,15 @@ impl<P: Copy + Eq> Controller<P> {
         {
             return Err(SelectionError::DuplicatePath);
         }
-        let frontier = limits.frontier(paths);
-        if frontier.is_empty() {
-            return Err(SelectionError::Infeasible);
-        }
+        let (best, incumbent_valid) =
+            crate::optimization::rank(limits.candidates(paths), Some(self.active), |c| {
+                self.objective.score(*c)
+            })
+            .ok_or(SelectionError::Infeasible)?;
         let mut next = self.clone();
         if next.last_limits != Some(limits) {
             next.pending = None;
         }
-        let best = frontier
-            .iter()
-            .min_by_key(|(p, c)| (self.objective.score(*c), *p != self.active))
-            .unwrap()
-            .0;
-        let incumbent_valid = frontier.iter().any(|(p, _)| *p == self.active);
         next.step(
             || Some(()),
             std::convert::identity,
@@ -201,13 +192,12 @@ impl Window {
 }
 
 fn cheapest<P: Copy + Eq, const N: usize>(scores: [(P, Option<u64>); N], old: P) -> Choice<P, ()> {
-    let incumbent_valid = scores.iter().any(|(p, c)| *p == old && c.is_some());
-    let best = scores
-        .into_iter()
-        .filter_map(|(p, c)| Some((p, c?)))
-        .min_by_key(|(p, c)| (*c, *p != old))
-        .expect("unconditional fallback")
-        .0;
+    let (best, incumbent_valid) = crate::optimization::rank(
+        scores.into_iter().filter_map(|(p, c)| Some((p, c?))),
+        Some(old),
+        |c| *c,
+    )
+    .expect("unconditional fallback");
     Choice {
         best,
         incumbent_valid,

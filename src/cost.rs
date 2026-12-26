@@ -389,17 +389,19 @@ impl Constraints {
             ])
             .all(|(x, limit)| limit.is_none_or(|max| x <= max))
     }
-    fn survives(self, c: CostEstimate, others: impl Iterator<Item = CostEstimate>) -> bool {
-        self.allows(c) && !others.into_iter().any(|x| self.allows(x) && x.dominates(c))
+    pub(crate) fn candidates<P: Copy>(
+        self,
+        paths: &[(P, CostEstimate)],
+    ) -> impl Iterator<Item = (P, CostEstimate)> {
+        crate::map(
+            crate::pareto(paths, move |x| self.allows(x.1), |a, b| a.1.dominates(b.1)),
+            |(_, x)| *x,
+        )
     }
     /// Stable Pareto frontier. Supply one estimate per eligible path.
     /// Equal cost vectors survive together. Empty means infeasible.
     pub fn frontier<P: Copy>(self, paths: &[(P, CostEstimate)]) -> Vec<(P, CostEstimate)> {
-        paths
-            .iter()
-            .copied()
-            .filter(|(_, c)| self.survives(*c, paths.iter().map(|x| x.1)))
-            .collect()
+        self.candidates(paths).collect()
     }
 }
 
@@ -425,12 +427,16 @@ impl PlanningMode {
             memory_bytes,
             ..Default::default()
         };
-        paths.map(|(p, c)| {
-            (
-                p,
-                c.filter(|x| limits.survives(*x, paths.iter().filter_map(|v| v.1))),
-            )
-        })
+        let kept = crate::pareto(
+            &paths,
+            |x| x.1.is_some_and(|c| limits.allows(c)),
+            |x, y| x.1.zip(y.1).is_some_and(|(a, b)| a.dominates(b)),
+        );
+        let mut result = paths.map(|(p, _)| (p, None));
+        for (i, item) in kept {
+            result[i] = *item;
+        }
+        result
     }
 }
 

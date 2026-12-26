@@ -35,6 +35,7 @@ mod sealed {
     impl<C: crate::QueryStats> Sealed for crate::HashIndex<'_, C> {}
 
     impl<T> Sealed for Vec<T> {}
+    impl<T> Sealed for [T] {}
     impl<T, const N: usize> Sealed for [T; N] {}
     impl Sealed for super::IdRecords {}
     impl<K, V> Sealed for super::PersistentBPlusTree<K, V> {}
@@ -51,6 +52,13 @@ mod sealed {
 /// as an array's length are represented separately in the shape.
 pub trait CollectionShape: sealed::Sealed {
     const SHAPE: Shape;
+}
+
+impl<T> CollectionShape for [T] {
+    const SHAPE: Shape = Shape {
+        family: "slice",
+        ..Vec::<T>::SHAPE
+    };
 }
 
 impl<T> CollectionShape for Vec<T> {
