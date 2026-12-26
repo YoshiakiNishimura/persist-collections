@@ -614,6 +614,9 @@ The [allocator proof](verification/lean/Allocator.lean) connects the extracted
 first-fit loop to reclamation and page writes. Given an ordered scan covering
 all recovery candidates, neither reuse nor append overwrites a protected
 frame. Every byte cut preserves recovery at or above the confirmed version.
+The [induction over repeated allocations](verification/lean/Repeated.lean)
+extends this to any finite number of reservations in one update. New pages
+are pairwise disjoint and the remaining gaps exclude them all.
 Rust tests exercise the standard collections and all three page formats.
 Together these proofs supply the [walk](verification/lean/Walk.lean) used by the
 [maintenance proofs](verification/lean/Maintenance.lean).

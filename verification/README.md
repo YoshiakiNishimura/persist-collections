@@ -176,6 +176,29 @@ free lists or maintain the live set across a sequence of new publications.
 The Rust adapter test exercises skipped extents, partial and exact fits,
 append and overflow.
 
+### Repeated allocation within one update
+
+[Repeated.lean](lean/Repeated.lean) defines `Batch` over the extracted Rust
+loop. Each successful call uses the previous tail and residual gaps. Bounds
+and sizes may vary freely. There is no release, rescan or root publication
+between calls. The empty batch and every finite prefix are included.
+
+For each byte, `StateOK.budget` counts occurrences in remaining gaps plus
+occurrences in all reservations. The total is at most one below the current
+tail and zero above or at it. Counting detects duplicate intervals that a
+set would collapse. `scan_unique` derives the initial bound even after
+filtering and truncating the scan. `preserve` partitions a reused gap or
+extends the tail. `invariant` applies that step by induction. Alternatively,
+`from_extents` accepts ordered persisted extents independently known to
+avoid the live frames. Structural validation alone cannot establish this.
+
+`batch_safe` proves pairwise separation, exclusion from the remaining gaps
+and protection of all candidate frames for the union of reservations.
+`batch_backed` allows arbitrary byte changes inside that union in the old
+file prefix and any unpublished suffix. Every candidate still loads its
+original contents. This concerns protection before publication and does
+not assert that a partially written new tree can be opened.
+
 ## Stack and map operations
 
 [Collections.lean](lean/Collections.lean) instantiates the outer loop with

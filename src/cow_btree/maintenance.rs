@@ -541,6 +541,51 @@ mod allocation_tests {
     use super::*;
 
     #[test]
+    fn mixed_reservations_never_revisit_a_protected_or_new_byte() -> io::Result<()> {
+        // Bits outside the two holes represent the union of protected roots.
+        for seed in 0..64u64 {
+            let mut pages = Pages::<Json> {
+                file: tempfile::tempfile()?,
+                end: 128,
+                tail: 128,
+                free: vec![
+                    Extent { start: 8, end: 44 },
+                    Extent {
+                        start: 60,
+                        end: 116,
+                    },
+                ],
+                format: PhantomData,
+            };
+            let mut taken = vec![true; 128];
+            taken[8..44].fill(false);
+            taken[60..116].fill(false);
+            for step in 0..96 {
+                let size = 1 + (step * 7 + seed) % 23;
+                let lower = if step % 5 == 0 {
+                    pages.tail
+                } else {
+                    (seed + step * 11) % 65
+                };
+                let offset = pages.allocate(lower, size)?;
+                assert!(offset >= lower);
+                taken.resize(pages.tail as usize, false);
+                let bytes = &mut taken[offset as usize..(offset + size) as usize];
+                assert!(bytes.iter().all(|b| !b));
+                bytes.fill(true);
+                let mut remaining = taken.clone();
+                for gap in &pages.free {
+                    let span = &mut remaining[gap.start as usize..gap.end as usize];
+                    assert!(span.iter().all(|b| !b));
+                    span.fill(true);
+                }
+                assert!(remaining.iter().all(|b| *b));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cursor_preserves_skipped_extents_and_checks_append_overflow() -> io::Result<()> {
         let mut pages = Pages::<Json> {
             file: tempfile::tempfile()?,
