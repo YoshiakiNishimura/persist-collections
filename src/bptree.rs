@@ -356,15 +356,68 @@ fn visit<K: Copy + Ord, V, A: Copy>(
     Ok(())
 }
 
+struct Search<'a, K, A> {
+    children: &'a [Link<K, A>],
+    key: K,
+}
+
+impl<K: Ord, A> persist_collections_proof_kernel::Fences for Search<'_, K, A> {
+    fn at_or_before(&self, slot: usize) -> bool {
+        self.children[slot].first <= self.key
+    }
+}
+
 fn child_index<K: Ord, A>(children: &[Link<K, A>], key: K) -> usize {
-    children
-        .partition_point(|child| child.first <= key)
-        .saturating_sub(1)
+    persist_collections_proof_kernel::child_index(&Search { children, key }, children.len())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routing_matches_linear_predecessor_for_every_fanout() {
+        for len in 1..=FANOUT {
+            let mut children: Vec<_> = (0..len)
+                .map(|address| Link {
+                    first: 10 + 4 * address as u64,
+                    address,
+                })
+                .collect();
+            for key in 0..=80 {
+                let expected = children.iter().rposition(|c| c.first <= key).unwrap_or(0);
+                assert_eq!(child_index(&children, key), expected);
+            }
+            children[len - 1].first = u64::MAX;
+            assert_eq!(child_index(&children, u64::MAX), len - 1);
+            assert_eq!(child_index(&children, u64::MAX - 1), len.saturating_sub(2));
+        }
+    }
+
+    #[test]
+    fn routing_tracks_fence_changes_after_insert_and_delete() -> io::Result<()> {
+        let mut pages = InPlace::default();
+        let mut tree = BPlusTree::from_root(None);
+        for key in 1..=40 {
+            tree.insert(&mut pages, key * 10, key)?;
+        }
+        tree.insert(&mut pages, 1, -1)?;
+        assert_eq!(tree.get(&mut pages, 1)?, Some(-1));
+        assert!(tree.delete(&mut pages, 1)?);
+        assert_eq!(tree.get(&mut pages, 1)?, None);
+        // With fanout 16, inserting the 17th row places key 90 at the next fence.
+        assert_eq!(tree.get(&mut pages, 90)?, Some(9));
+        assert!(tree.delete(&mut pages, 90)?);
+        assert!(!tree.delete(&mut pages, 90)?);
+        tree.insert(&mut pages, 95, 95)?;
+        let mut found = Vec::new();
+        tree.visit(&mut pages, 80, 100, |k, _| {
+            found.push(k);
+            Ok(())
+        })?;
+        assert_eq!(found, [80, 95, 100]);
+        Ok(())
+    }
 
     #[derive(Default)]
     struct InPlace {

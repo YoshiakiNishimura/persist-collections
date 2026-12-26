@@ -95,7 +95,7 @@ private theorem exact_ordered (h : Exact depth c) : orderedRows (flatten depth c
   | zero => exact False.elim h
   | succ d => exact h.2.1
 
-private theorem fence_le (h : Exact depth c) (member : r ∈ flatten depth c.2) : c.1 ≤ r.id := by
+theorem fence_le (h : Exact depth c) (member : r ∈ flatten depth c.2) : c.1 ≤ r.id := by
   obtain ⟨first, rest, rows, id⟩ := exact_head h
   have ordered := exact_ordered h
   rw [rows] at member ordered
@@ -130,7 +130,7 @@ private theorem forest_append :
 private theorem forest_single (h : Exact depth c) : Forest depth [c] := by
   simpa [Forest, childRows] using And.intro (exact_ordered h) h
 
-private theorem forest_fences (h : Forest depth cs) : cs.Pairwise (separated depth) := by
+theorem forest_fences (h : Forest depth cs) : cs.Pairwise (separated depth) := by
   induction cs with
   | nil => exact .nil
   | cons c cs ih =>

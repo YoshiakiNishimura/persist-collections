@@ -138,4 +138,10 @@ structure TreeEdit (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
   rebuild : Self → Self_Branch → Self_Output → Bool → Result
     ((core.result.Result Self_Output Self_Error) × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::Fences]
+    Source: 'src/lib.rs', lines 387:0-389:1
+    Visibility: public -/
+structure Fences (Self : Type _) where
+  at_or_before : Self → Std.Usize → Result Bool
+
 end PersistCollectionsProofKernel

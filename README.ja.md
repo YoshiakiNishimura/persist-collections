@@ -467,6 +467,8 @@ cargo run -- --strategy cow-btree --format postcard tree-store compact
 
 [再帰処理の証明](verification/lean/Recursive.lean)では、insertとdeleteが共用するRust関数を抽出しました。子のアドレスが親より小さく、各ページの処理が戻るという条件で終了を証明し、ページ単位の契約から木全体の更新手順を導きます。削除対象がなければ親ページを書き直しません。
 
+[子ページ選択の証明](verification/lean/Routing.lean)では、1件検索・範囲走査の開始位置・挿入・削除が共用する二分探索を検証しています。検索キー以下の境界キーのうち最大のものを選び、該当する境界がなければ先頭の子を選びます。正常な木で対象の行が存在する場合、その行を含む子へ再帰することも証明しました。
+
 標準型とJSON・MessagePack・Postcardの実装はRustテストでも確認しています。[Leanの走査証明](verification/lean/Walk.lean)は、走査成功時に記録したアドレスとルートからたどれるアドレスが一致することを示し、[回収・再利用の証明](verification/lean/Maintenance.lean)につなぎます。復旧候補が複数あれば各走査結果の和集合を保護します。CLIではディレクトリ同期に成功して候補が一つに確定してから走査します。[証明の前提と範囲](verification/README.md#reachable-frames)も参照してください。
 
 ## 条件を合成して選ぶ

@@ -383,6 +383,27 @@ pub fn rewrite<T: TreeEdit>(
     }
 }
 
+/// Compare a branch fence against the current search key.
+pub trait Fences {
+    fn at_or_before(&self, slot: usize) -> bool;
+}
+
+/// On a nonempty validated branch, slot zero is also the fallback for
+/// keys below the first fence. Only slots strictly above zero need probing.
+pub fn child_index<F: Fences>(fences: &F, len: usize) -> usize {
+    let mut lo = 0;
+    let mut hi = len;
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if fences.at_or_before(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

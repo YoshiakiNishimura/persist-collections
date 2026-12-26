@@ -1,4 +1,4 @@
-import Origins
+import Routing
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive
 open Aeneas Aeneas.Std Result
@@ -119,12 +119,53 @@ structure Adapter (ops : TreeEdit S L B O E) (ctx : Context) (edit : Edit) where
   leaf : ∀ s l x t, total.valid s l → ops.enter s l = ok (.Ok (.Leaf x),t) →
     done s l x t ∧ Nonempty (LeafEffect ctx edit (link l) (output x))
   parent : ∀ s l b c m, total.valid s l → ops.enter s l = ok (.Ok (.Branch b c),m) →
-    ∃ pre post, readFrame ctx.codec ctx.old (link l).2 =
-        some (.branch (pre ++ link c :: post)) ∧
+    ∃ cs slot, readFrame ctx.codec ctx.old (link l).2 = some (.branch cs) ∧
+      Routing.Selected edit.key cs (link c) slot ∧
       ∀ u x root y t, done m c x u → ops.rebuild u b x root = ok (.Ok y,t) →
-        done s l y t ∧ ParentEffect ctx edit root (pre ++ output x ++ post) (output y)
+        done s l y t ∧ ParentEffect ctx edit root (cs.take slot ++ output x ++ cs.drop (slot+1)) (output y)
 
 variable {ctx : Context} {edit : Edit}
+
+/-- Calls reachable by following the actual extracted descent. This includes
+    the path taken before a miss or an error, without assuming a successful edit. -/
+inductive Call (ops : TreeEdit S L B O E) (s : S) (l : L) : S → L → Prop where
+  | start : Call ops s l s l
+  | child (prev : Call ops s l u x)
+      (step : ops.enter u x = ok (.Ok (.Branch b y),v)) : Call ops s l v y
+
+theorem Call.valid (total : Total ops rank) (valid : total.valid s l)
+    (call : Call ops s l u x) : total.valid u x := by
+  induction call with
+  | start => exact valid
+  | child _ step ih => exact (total.down _ _ _ _ _ ih step).1
+
+theorem routed_descent (a : Adapter ops ctx edit) (valid : a.total.valid s l)
+    (call : Call ops s l u x) (step : ops.enter u x = ok (.Ok (.Branch b y),v)) :
+    ∃ cs j, readFrame ctx.codec ctx.old (a.link x).2 = some (.branch cs) ∧
+      Routing.Correct edit.key cs j ∧ j = Routing.index edit.key cs ∧
+      cs[j]? = some (a.link y) := by
+  obtain ⟨cs,j,old,sel,_⟩ := a.parent _ _ _ _ _ (call.valid a.total valid) step
+  obtain ⟨correct,eq,_⟩ := sel.correct
+  obtain ⟨_,_,_,_,_,_,_,_,lookup⟩ := sel
+  exact ⟨cs,j,old,correct,eq,lookup⟩
+
+/-- A row already present in a logical child cannot be skipped by an
+    insertion or deletion searching for its ID at any recursive depth. -/
+theorem routed_existing {row : Row} {children : List Child} (a : Adapter ops ctx edit)
+    (valid : a.total.valid s l) (call : Call ops s l u x)
+    (step : ops.enter u x = ok (.Ok (.Branch b y),v))
+    (page : readFrame ctx.codec ctx.old (a.link x).2 = some (.branch cs))
+    (keys : cs.map Prod.fst = children.map Prod.fst)
+    (forest : Forest depth children) (key : edit.key = row.id)
+    (i : Nat) (hi : i < children.length) (hit : row ∈ flatten depth children[i].2) :
+    cs[i]? = some (a.link y) := by
+  obtain ⟨links,j,old,sel,_⟩ := a.parent _ _ _ _ _ (call.valid a.total valid) step
+  rw [page] at old
+  cases old
+  rw [key] at sel
+  rw [sel.existing keys forest i hi hit]
+  obtain ⟨_,_,_,_,_,_,_,_,lookup⟩ := sel
+  exact lookup
 
 theorem ParentEffect.combine {l c : Link} {pre post : List Link}
     (old : readFrame ctx.codec ctx.old l.2 = some (.branch (pre ++ c :: post)))
@@ -149,7 +190,8 @@ theorem Eval.refines (a : Adapter ops ctx edit) (trace : Eval ops s l root r t)
     cases success
     have child := (a.total.down _ _ _ _ _ valid h).1
     obtain ⟨done,sub⟩ := ih child rfl
-    obtain ⟨pre,post,old,build⟩ := a.parent _ _ _ _ _ valid h
+    obtain ⟨cs,slot,old,selected,build⟩ := a.parent _ _ _ _ _ valid h
+    rw [selected.correct.2.2] at old
     obtain ⟨endState,effect⟩ := build _ _ _ _ _ done up
     exact ⟨endState,ParentEffect.combine old sub effect⟩
 

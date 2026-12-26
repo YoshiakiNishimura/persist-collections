@@ -577,4 +577,47 @@ def rewrite
   | core.result.Result.Err e => ok (core.result.Result.Err e, tree1)
 partial_fixpoint
 
+/-- [persist_collections_proof_kernel::child_index]: loop body 0:
+    Source: 'src/lib.rs', lines 396:4-403:5
+    Visibility: public -/
+@[rust_loop_body]
+def child_index_loop.body
+  {F : Type _} (FencesInst : Fences F) (fences : F) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i ← hi - lo
+  if i > 1#usize
+  then
+    let i1 ← i / 2#usize
+    let mid ← lo + i1
+    let b ← FencesInst.at_or_before fences mid
+    if b
+    then ok (cont (mid, hi))
+    else ok (cont (lo, mid))
+  else ok (done lo)
+
+/-- [persist_collections_proof_kernel::child_index]: loop 0:
+    Source: 'src/lib.rs', lines 396:4-403:5
+    Visibility: public -/
+@[rust_loop]
+def child_index_loop
+  {F : Type _} (FencesInst : Fences F) (fences : F) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (lo1, hi1) => child_index_loop.body FencesInst fences lo1 hi1)
+    (lo, hi)
+
+/-- [persist_collections_proof_kernel::child_index]:
+    Source: 'src/lib.rs', lines 393:0-405:1
+    Visibility: public -/
+@[reducible]
+def child_index
+  {F : Type _} (FencesInst : Fences F) (fences : F) (len : Std.Usize) :
+  Result Std.Usize
+  := do
+  child_index_loop FencesInst fences 0#usize len
+
 end PersistCollectionsProofKernel

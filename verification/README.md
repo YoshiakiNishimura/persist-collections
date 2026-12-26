@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| `child_index` | [Routing.lean](lean/Routing.lean) proves the bounded binary search returns the unique predecessor slot with fallback to zero. |
 | `rewrite` | [Recursive.lean](lean/Recursive.lean) proves exact recursive evaluation and refinement of the physical edit model. |
 | `insert_split`, `promote_child` | [Origins.lean](lean/Origins.lean) connects Rust split and promotion decisions to link provenance. |
 | `allocate` | [Allocator.lean](lean/Allocator.lean) proves termination, first-fit consumption, checked append and recovery for every byte cut. |
@@ -256,7 +257,7 @@ The resulting trace feeds directly into `next_batch` and `recover_updates`.
   changes are confined to later reservations. `derive` propagates these
   local facts through the output walk, including shared descendants.
 * The recursive trace used here follows from the extracted recursion below.
-  Concrete Vec edits, per-write effects and key routing remain separate.
+  Concrete Vec edits and per-write effects remain separate. The child selection proof below checks routing.
   Missing deletes and failed writes do not publish. Interrupted batches
   retain the separate recovery theorem.
 
@@ -265,6 +266,32 @@ missing delete and 160 successful deletes with periodic reclaim. Each
 reachable interval must match exactly one of the previous walk or the
 current reservation log. The test requires a cascading split, a promoted
 old child, reuse and sharing.
+
+### Child selection
+
+Point lookup, range start, insert and delete in [bptree.rs](../src/bptree.rs)
+all call the same extracted binary search. For a nonempty strictly ordered
+branch, let `p` be the number of leading fences at or below the search key.
+The result is `p.saturating_sub(1)`. Keys below the minimum go to slot zero,
+equality chooses that fence, and keys above the maximum go to the last slot.
+Empty branches fail page validation before indexing.
+
+* `Routing.search` maintains a half-open interval containing the target.
+  Its width decreases, the midpoint is in bounds and all usize arithmetic
+  is safe. The comparison callback only needs to implement the fence test
+  at valid indices. `child_index_exact` proves termination with the expected
+  result and `unique_slot` characterizes the answer independently.
+* `Selected.logical` matches the index used by the logical `editChildren`.
+  `Selected.existing` uses the forest's exact first keys and row separation
+  to locate any existing row, assuming physical and logical fence lists agree.
+* The recursive adapter now records the extracted search and the actual
+  indexed child. Rebuilding uses the prefix and suffix around that same
+  slot, including removals and two-link splits. `routed_descent` applies
+  throughout a call path, including misses. `routed_existing` identifies
+  the physical child at the logical row's slot at any depth.
+
+Concrete Vec access, comparison and decoding are adapter contracts.
+The selection proof does not establish the entire lookup or range traversal.
 
 ### Extracted recursive edits
 
@@ -289,7 +316,7 @@ the parent and selects one child. Another callback rebuilds one parent.
   Origins proof and cross-update invariant. Initial insertion into an empty
   tree still uses `Change.create` without recursion.
 
-The local contracts cover decoded rows, selected slot and sibling lists,
+The local contracts cover decoded rows, comparator and indexed access,
 Vec edits, split output, write effects and root promotion. They have not
 been proved for the concrete Rust adapters. The publication proof also
 requires the physical tree, allocation and walk witnesses. It no longer
