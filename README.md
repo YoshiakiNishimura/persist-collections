@@ -1288,6 +1288,23 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Checking COW B+ tree recovery with CTL
+
+Run `cargo run --example cow_recovery_ctl` to check one publication window.
+The model starts with a confirmed root and zero or more pending roots.
+Allocation, partial writes, completed writes and page sync leave those roots
+unchanged. Rename adds the new root. Directory sync confirms it and drops
+the earlier candidates. Every phase can crash, including recovery itself.
+
+`AG((crashed → EX recovered) ∧ (recovered → complete ∧ recent))`
+
+A restart is one edge. Recovery is possible at each crash and every result
+must be one complete version at or above the last confirmation. Repeated
+crashes can postpone recovery indefinitely. The example rejects premature
+publication, rollback and missing recovery. Run
+`cargo test --lib restart_at_each_barrier` for CTL checks over actual
+subprocess restart observations. See [the proof](verification/lean/CowCTL.lean).
+
 #### Computation tree logic (CTL)
 
 `Model::ctl` evaluates nested state formulas inside out and returns a set.

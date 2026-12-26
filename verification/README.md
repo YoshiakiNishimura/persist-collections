@@ -1184,3 +1184,22 @@ maximal paths as streams for EG and AU, never adding edges for EX or AX.
 Rust rejects invalid atoms, so the model's intersection at leaves is the
 identity on accepted inputs. The proof concerns mathematical sets and
 translations, assuming the Rust set operations and predecessor index.
+
+### CTL over COW recovery
+
+[CowCTL.lean](lean/CowCTL.lean) constructs a finite graph for each publication
+window after an arbitrary `Maintained` history. `canAdvance` and `canCrash`
+give the phase and crash edges. `covers` includes every process and power
+restart allowed by `Restart`. Candidates may include multiple pending roots.
+`safe` combines `recover_after_run` and `recover_maintained` to obtain a
+valid logical tree, the acknowledged floor, and matching decoded contents
+for every appended suffix. `reuseCut` also handles a partial frame in a
+proven free extent. `verified` checks AG at every node. `initialCheck`
+uses CTL.correct to transfer the result to CTL semantics.
+
+The graph abstracts allocation and pre-publication writes as preserving
+the durable roots. It assumes the existing placement, write, atomic rename
+and sync contracts. The proof is parametric in one update after any valid
+history. The executable example uses relative generation numbers and a
+durability flag derived from phase. Its graph construction and the actual
+filesystem are not formally extracted. Re-crash is allowed indefinitely.
