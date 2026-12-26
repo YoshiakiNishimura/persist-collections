@@ -29,6 +29,8 @@ pub enum Action {
     PushRight,
     Reassociate,
     PushThrough(usize),
+    SkipJoin,
+    SingletonGroups,
 }
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -43,6 +45,8 @@ pub(super) enum Kind {
     AttributeFilter(usize),
     AttributeJoin,
     AttributeMap,
+    Lookup(bool),
+    KeyGroups(bool),
     Sort,
     Distinct,
     Coverage,
@@ -154,6 +158,19 @@ impl Builder {
                         n.saturating_mul(2),
                     );
                     (n.saturating_mul(log + 1), n.saturating_mul(3))
+                }
+                Lookup(exact) => {
+                    if exact {
+                        alt(SkipJoin, input.clone(), n, n);
+                    }
+                    (n.saturating_mul(n).saturating_add(n), n.saturating_mul(2))
+                }
+                KeyGroups(unique) => {
+                    let sort = n.saturating_mul(log);
+                    if unique {
+                        alt(SingletonGroups, input.clone(), sort, n);
+                    }
+                    (sort.saturating_add(n), n.saturating_mul(2))
                 }
                 AttributeJoin => (n.saturating_mul(n), n),
                 AttributeFilter(depth) => {

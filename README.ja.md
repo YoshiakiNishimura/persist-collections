@@ -1088,6 +1088,37 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 関数従属性
+
+`CheckedRows::with_fd(X,Y)` は借用した集合でXが等しい行のYが等しいことを検証します。
+同じ行が複数あっても成立するため、出現の一意性は `with_key` で別途検証します。
+従属性を繰り返し適用した閉包がキーを含むと、列の直接射影ではDistinctを省けます。
+GroupByはキー順に並べて各行を1件のグループに包む処理で代替できます。
+
+射影付きの内部等値結合 `join_project` は、右キーの一意性に加えて全左キーの参照先が
+存在し、出力式の依存集合が左側だけに収まる場合にJoinを省きます。
+構築時の検証は入力を走査し、候補のコストには含みません。更新後は再検証してください。
+安定した正しいOrd実装と純粋な全域関数が前提です。対象は下記の検証付き演算で、
+任意の結合クロージャから等値条件を推定することはありません。
+
+```rust
+use persist_collections::{Auto, egraph::Limits, logical::typed::{
+    attributes::{CheckedRows, column}, graph::Action,
+}};
+let departments = [vec![20, 2], vec![10, 1]];
+let employees = [vec![10], vec![20], vec![10]];
+let d = CheckedRows::new(2, &departments).unwrap()
+    .with_fd(&[0], &[1]).unwrap().with_key(&[1]).unwrap();
+let e = CheckedRows::new(1, &employees).unwrap();
+assert!(d.is_unique(&[0]).unwrap());
+let distinct = d.project(&[0]).unwrap().distinct();
+let groups = d.group_by(&[0]).unwrap();
+let joined = e.join_project(&d, &[0], &[0], vec![column(0)]).unwrap();
+let g = Auto.saturate_typed(&joined, 3, Limits::default()).unwrap();
+assert!(g.rules().any(|a| a == Action::SkipJoin));
+g.visit(|p| assert_eq!(p.execute(), employees));
+```
+
 #### 属性の有限集合による依存関係
 
 同じ型の列を持つ `Vec<T>` 行では `plan()` の前に `typed::attributes` を使えます。

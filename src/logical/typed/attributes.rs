@@ -3,6 +3,8 @@
 use super::{Action, Builder, Execution, Expression, Kind, Plan};
 use std::{collections::BTreeSet, rc::Rc};
 
+mod functional;
+pub use functional::{CheckedRows, FunctionalDependency};
 pub type Support = BTreeSet<usize>;
 type Eval<'a, T, U> = dyn Fn(&dyn Fn(usize) -> T) -> U + 'a;
 
@@ -87,6 +89,9 @@ impl<'a, T: 'a, U: 'a> Scalar<'a, T, U> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum SchemaError {
     Width,
+    InvalidDependency,
+    DuplicateKey,
+    KeyArity,
     Column(usize),
 }
 

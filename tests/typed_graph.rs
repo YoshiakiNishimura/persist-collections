@@ -294,3 +294,65 @@ fn shifted_repeated_occurrences() {
     assert_eq!(q.execute(), vec![1]);
     assert!(matches!(Relation::rows(2, &wide), Err(SchemaError::Width)));
 }
+
+#[test]
+fn fd_closure_and_elimination() {
+    use persist_collections::logical::typed::attributes::*;
+    let data = [vec![2, 12, 102], vec![1, 11, 101]];
+    let table = CheckedRows::new(3, &data)
+        .unwrap()
+        .with_fd(&[1], &[2])
+        .unwrap()
+        .with_fd(&[0], &[1])
+        .unwrap()
+        .with_key(&[2])
+        .unwrap();
+    assert!(table.is_unique(&[0]).unwrap());
+    let projected = table.project(&[0]).unwrap().distinct();
+    assert_eq!(check(&projected), 2);
+    let groups = table.group_by(&[0]).unwrap();
+    assert_eq!(check(&groups), 2);
+    assert_eq!(groups.execute()[0].0, vec![1]);
+    let ls = [vec![1], vec![2], vec![1]];
+    let left = CheckedRows::new(1, &ls).unwrap();
+    let j = left
+        .join_project(&table, &[0], &[0], vec![column(0).map(|x: i32| x + 1)])
+        .unwrap();
+    assert_eq!(check(&j), 2);
+    assert_eq!(j.execute(), vec![vec![2], vec![3], vec![2]]);
+    assert!(
+        Auto.saturate_typed(&j, 8, Limits::default())
+            .unwrap()
+            .rules()
+            .any(|x| x == SkipJoin)
+    );
+    let right = left
+        .join_project(&table, &[0], &[0], vec![column(2)])
+        .unwrap();
+    assert_eq!(check(&right), 1);
+    let miss = [vec![3]];
+    let missing = CheckedRows::new(1, &miss)
+        .unwrap()
+        .join_project(&table, &[0], &[0], vec![column(0)])
+        .unwrap();
+    assert_eq!(check(&missing), 1);
+    assert!(missing.execute().is_empty());
+    let dup = [vec![1, 2], vec![1, 2]];
+    let raw = || CheckedRows::new(2, &dup).unwrap();
+    assert!(matches!(
+        raw().with_key(&[0]),
+        Err(SchemaError::DuplicateKey)
+    ));
+    let repeated = raw().with_fd(&[0], &[1]).unwrap();
+    assert_eq!(check(&repeated.project(&[0]).unwrap().distinct()), 1);
+    assert_eq!(check(&repeated.group_by(&[0]).unwrap()), 1);
+    let many = repeated
+        .join_project(&repeated, &[0], &[0], vec![column(0)])
+        .unwrap();
+    assert_eq!(check(&many), 1);
+    assert_eq!(many.execute().len(), 4);
+    assert!(matches!(
+        CheckedRows::new(3, &data).unwrap().with_fd(&[], &[1]),
+        Err(SchemaError::InvalidDependency)
+    ));
+}

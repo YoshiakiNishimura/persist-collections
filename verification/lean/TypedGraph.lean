@@ -193,8 +193,89 @@ end Attributes
 
 open Attributes
 
-/-- Heterogeneous child types are allowed, but both representatives
-    of a class have the exact same output type. -/
+namespace Functional
+
+def Determines (xs : List (Row A)) (s t : Finset Nat) :=
+  ∀ x ∈ xs, ∀ y ∈ xs, (∀ i ∈ s, x i = y i) → ∀ i ∈ t, x i = y i
+
+/-- A finite trace of successful applications in any order. -/
+inductive Closure (xs : List (Row A)) (s : Finset Nat) : Finset Nat → Prop
+  | start : Closure xs s s
+  | step {k u v} : Closure xs s k → u ⊆ k → Determines xs u v → Closure xs s (k ∪ v)
+
+theorem close {xs : List (Row A)} {s t : Finset Nat} (h : Closure xs s t) :
+    Determines xs s t := by
+  induction h with
+  | start => exact fun _ _ _ _ e => e
+  | step _ sub fd ih =>
+    intro x hx y hy e i hi
+    have known := ih x hx y hy e
+    rcases Finset.mem_union.mp hi with hk | hv
+    · exact known i hk
+    · exact fd x hx y hy (fun j hj => known j (sub hj)) i hv
+
+theorem unique {xs : List (Row A)} {s t : Finset Nat} (h : Closure xs s t)
+    (key : Row A → K) (q : Row A → B)
+    (nd : (xs.map key).Nodup) (reads : Supported t key)
+    (reflects : ∀ x y, q x = q y → ∀ i ∈ s, x i = y i) :
+    (xs.map q).Nodup := by
+  unfold List.Nodup at *
+  rw [List.pairwise_map] at *
+  exact nd.imp_of_mem fun hx hy ne eq =>
+    ne (reads _ _ (close h _ hx _ hy (reflects _ _ eq)))
+
+theorem single [DecidableEq K] (xs : List A) (k : A → K) (x : A)
+    (nd : (xs.map k).Nodup) (hx : x ∈ xs) :
+    xs.filter (fun y => decide (k y = k x)) = [x] := by
+  induction xs with
+  | nil => simp at hx
+  | cons a xs ih =>
+    simp only [List.map_cons,List.nodup_cons] at nd
+    rcases List.mem_cons.mp hx with rfl | hm
+    · have e : xs.filter (fun y => decide (k y = k x)) = [] := by
+        rw [List.filter_eq_nil_iff]
+        exact fun y hy he => nd.1 (List.mem_map.mpr ⟨y,hy,of_decide_eq_true he⟩)
+      simp [e]
+    · have ne : k a ≠ k x := fun e => nd.1 (List.mem_map.mpr ⟨x,hm,e.symm⟩)
+      simp [ne,ih nd.2 hm]
+
+def singletonGroups [LinearOrder K] (xs : List A) (k : A → K) :=
+  (xs.mergeSort (fun a b => decide (k a ≤ k b))).map fun x => (k x,[x])
+
+theorem groups [LinearOrder K] (xs : List A) (k : A → K) (nd : (xs.map k).Nodup) :
+    Typed.groups k xs = singletonGroups xs k := by
+  unfold Typed.groups singletonGroups
+  rw [nd.dedup, ← List.map_mergeSort (r := fun a b => decide (k a ≤ k b))
+    (fun _ _ _ _ => rfl), List.map_map]
+  apply List.map_congr_left
+  intro x hx
+  simp [single xs k x nd (List.mem_mergeSort.mp hx)]
+
+theorem lookup [DecidableEq K] (xs : List A) (ys : List B) (l : A → K) (r : B → K)
+    (nd : (ys.map r).Nodup) (covered : ∀ x ∈ xs, l x ∈ ys.map r)
+    (f : A × B → C) (g : A → C) (locality : ∀ x y, f (x,y) = g x) :
+    (Joining.pairs xs ys (fun a b => decide (l a = r b))).map f = xs.map g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨y,hy,e⟩ := List.mem_map.mp (covered x (by simp))
+    have tail := ih fun a ha => covered a (by simp [ha])
+    have one : (ys.map (Prod.mk x)).filter (fun z => decide (l z.1 = r z.2)) = [(x,y)] := by
+      rw [List.filter_map]
+      have eq : (fun z : A × B => decide (l z.1 = r z.2)) ∘ Prod.mk x =
+          fun b => decide (r b = r y) := by funext b; simp [e,eq_comm]
+      rw [eq,single ys r y nd hy]; rfl
+    unfold Joining.pairs Joining.cross at *
+    rw [List.flatMap_cons,List.filter_append,one,List.map_append,tail]
+    simp [locality]
+
+theorem localProjection (w : Nat) {s : Finset Nat} {f : Row A → B}
+    (h : Supported s f) (side : ∀ i ∈ s, i < w) (x y : Row A) :
+    f (cat w (x,y)) = f x := h _ _ fun i hi => by simp [cat,side i hi]
+
+end Functional
+
+/-- Each class preserves the exact output type, even with heterogeneous children. -/
 inductive Alternative : {X : Type} → List X → List X → Prop where
   | written {A : Type} (xs : List A) : Alternative xs xs
   | context {A B : Type} (f : List A → List B) {x y} :
@@ -245,8 +326,19 @@ inductive Alternative : {X : Type} → List X → List X → Prop where
       {p : Attributes.Row A → Bool} (h : Supported s p) (side : ∀ i ∈ s, w ≤ i) :
       Alternative ((joined w xs ys r).filter p) (joined w xs (ys.filter (shift w p)) r)
 
+  | singletonKeys {A K : Type} [LinearOrder K] (xs : List A) (k : A → K)
+      (nd : (xs.map k).Nodup) :
+      Alternative (Typed.groups k xs) (Functional.singletonGroups xs k)
+  | skipLookup {A B C K : Type} [DecidableEq K] (xs : List A) (ys : List B)
+      (l : A → K) (r : B → K) (nd : (ys.map r).Nodup)
+      (covered : ∀ x ∈ xs, l x ∈ ys.map r)
+      (f : A × B → C) (g : A → C) (locality : ∀ x y, f (x,y) = g x) :
+      Alternative ((Joining.pairs xs ys (fun a b => decide (l a = r b))).map f) (xs.map g)
+
 theorem sound {x y : List A} (h : Alternative x y) : x = y := by
   induction h with
+  | singletonKeys xs k nd => exact Functional.groups xs k nd
+  | skipLookup xs ys l r nd cov f g loc => exact Functional.lookup xs ys l r nd cov f g loc
   | written => rfl
   | context _ _ ih => rw [ih]
   | trans _ _ a b => exact a.trans b
@@ -283,6 +375,30 @@ theorem deriveChain (xs : List A) (ys : List B) (zs : List C)
     let s := fun b => edge (a,b)
     have e : edge = fun ab c => s ab.2 c := funext fun ab => h ab (a,ab.2) rfl
     exact ⟨s, by rw [e]; exact Alternative.chain _ _ _ _ _⟩
+
+/-- One closure certificate enables both unary eliminations. -/
+theorem deriveKeys [LinearOrder B] {xs : List (Row A)} {s t : Finset Nat}
+    (h : Functional.Closure xs s t) (key : Row A → K) (q : Row A → B)
+    (nd : (xs.map key).Nodup) (reads : Supported t key)
+    (reflects : ∀ x y, q x = q y → ∀ i ∈ s, x i = y i) :
+    Alternative (stableDistinct (xs.map q)) (xs.map q) ∧
+    Alternative (Typed.groups q xs) (Functional.singletonGroups xs q) := by
+  have u := Functional.unique h key q nd reads reflects
+  have fact : Sound ⟨true,false,false⟩ (xs.map q) := by
+    constructor <;> simp [u]
+  exact ⟨Alternative.distinct fact rfl,Alternative.singletonKeys xs q u⟩
+
+theorem deriveLookup [DecidableEq B] {xs ys : List (Row A)} {s t d : Finset Nat}
+    (h : Functional.Closure ys s t) (key : Row A → K) (l r : Row A → B)
+    (nd : (ys.map key).Nodup) (reads : Supported t key)
+    (reflects : ∀ x y, r x = r y → ∀ i ∈ s, x i = y i)
+    (covered : ∀ x ∈ xs, l x ∈ ys.map r) (w : Nat) (f : Row A → C)
+    (support : Supported d f) (side : ∀ i ∈ d, i < w) :
+    Alternative ((joined w xs ys (fun a b => decide (l a = r b))).map f) (xs.map f) := by
+  unfold joined
+  rw [List.map_map]
+  exact Alternative.skipLookup xs ys l r (Functional.unique h key r nd reads reflects)
+    covered _ f (Functional.localProjection w support side)
 
 theorem interchangeable {root x y : List A} (a : Alternative root x)
     (b : Alternative root y) : x = y := (sound a).symm.trans (sound b)

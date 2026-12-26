@@ -1056,3 +1056,13 @@ filter exchange and both join edges extend `Alternative`. Induction via
 `sound` covers finite compositions under contexts, preserving ordered lists.
 Schema checks, preorder offsets, callback execution and cost estimates remain
 Rust-side obligations tested in typed_graph.rs.
+
+In TypedGraph, `Functional.Closure` records any finite sequence of sound
+FD applications. `Functional.unique` transfers occurrence uniqueness from
+a known key read within that closure to a projection that reflects equality
+on the seed columns. `deriveKeys` licenses distinct elimination and sorted
+singleton groups. `deriveLookup` combines this certificate with coverage
+and finite left-only support. Both feed `Alternative` and `interchangeable`.
+Theorems assume verified input facts, correct column projections and lawful
+ordering. Rust's snapshot validators, fixed-point loop and action dispatch
+are tested separately, not extracted into Lean.

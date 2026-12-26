@@ -1288,6 +1288,39 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Functional dependencies
+
+On an immutable snapshot, `CheckedRows::with_fd(X,Y)` verifies that equal X
+values imply equal Y values. Identical rows are allowed. `with_key` separately
+checks occurrence uniqueness. Closure repeatedly adds determined columns.
+When it contains a key, a raw projection can skip distinct and grouping
+can sort by key and wrap singleton groups without building buckets.
+
+For a projected inner equijoin, `join_project` additionally checks coverage
+of left keys and uses scalar supports to exclude right-hand reads. Each
+left occurrence must match exactly once. Validation scans the inputs during
+construction and is outside candidate costs. Revalidate after updates.
+Use lawful, stable Ord values and pure, total callbacks. These rules apply
+to the checked operators below. Arbitrary join closures remain opaque.
+
+```rust
+use persist_collections::{Auto, egraph::Limits, logical::typed::{
+    attributes::{CheckedRows, column}, graph::Action,
+}};
+let departments = [vec![20, 2], vec![10, 1]];
+let employees = [vec![10], vec![20], vec![10]];
+let d = CheckedRows::new(2, &departments).unwrap()
+    .with_fd(&[0], &[1]).unwrap().with_key(&[1]).unwrap();
+let e = CheckedRows::new(1, &employees).unwrap();
+assert!(d.is_unique(&[0]).unwrap());
+let distinct = d.project(&[0]).unwrap().distinct();
+let groups = d.group_by(&[0]).unwrap();
+let joined = e.join_project(&d, &[0], &[0], vec![column(0)]).unwrap();
+let g = Auto.saturate_typed(&joined, 3, Limits::default()).unwrap();
+assert!(g.rules().any(|a| a == Action::SkipJoin));
+g.visit(|p| assert_eq!(p.execute(), employees));
+```
+
 #### Finite attribute dependencies
 
 For uniform `Vec<T>` rows, use `typed::attributes` before calling `plan()`.
