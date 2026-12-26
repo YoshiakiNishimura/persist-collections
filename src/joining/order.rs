@@ -30,19 +30,6 @@ pub struct JoinStep {
     pub strategy: JoinStrategy,
 }
 
-impl JoinStep {
-    fn work(self) -> u64 {
-        match self.strategy {
-            JoinStrategy::NestedLoop => self.costs.nested,
-            JoinStrategy::Merge => self.costs.merge.unwrap(),
-            JoinStrategy::Index => self.costs.index.unwrap(),
-            JoinStrategy::Hash => self.costs.hash.unwrap(),
-            JoinStrategy::Auto => unreachable!(),
-        }
-        .work_units
-    }
-}
-
 /// An immutable plan tied to the snapshots whose capabilities were checked.
 pub struct JoinOrder<'a, K, R> {
     tables: &'a [JoinTable<K, R>],
@@ -231,7 +218,7 @@ fn plan<'a, K: Ord + Hash + Clone, R>(
                 strategy: costs.cheapest(),
                 costs,
             };
-            let work = before.saturating_add(step.work());
+            let work = before.saturating_add(step.costs.minimum_work());
             if best[mask].is_none_or(|(old, _)| work < old) {
                 best[mask] = Some((work, step));
             }

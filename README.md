@@ -923,6 +923,29 @@ assert!(plan.estimated_work() < fixed.estimated_work());
 assert!(plan.execute().is_empty());
 ```
 
+#### Join graphs and bushy trees
+
+```rust
+use persist_collections::{Auto, JoinGraph, JoinTree::Leaf};
+
+let mut graph = JoinGraph::new([2, 3, 2, 2]).unwrap();
+graph.connect(0, [7, 9], 1, [7, 9, 7]).unwrap();
+graph.connect(1, ["tea", "tea", "milk"], 2, ["milk", "tea"]).unwrap();
+graph.connect(2, [true, false], 3, [false, true]).unwrap();
+
+let plan = Auto.plan_graph(&graph);
+let bushy = Leaf(0).join(Leaf(1)).join(Leaf(2).join(Leaf(3)));
+let fixed = Auto.graph_with_tree(&graph, bushy).unwrap();
+assert_eq!(plan.positions(), fixed.positions());
+assert_eq!(plan.positions(), vec![vec![0,0,1,0], vec![0,2,0,1], vec![1,1,1,0]]);
+```
+
+Declare 2–10 input lengths. Each edge supplies two key columns in the original row order. Their key types must agree within the edge. Different edges can use unrelated types. Columns are encoded immediately, so use the same source snapshots when reading payloads via the zero-based tuples from `positions()`. Declare separate slots for self joins.
+
+Every branch compares **all** edges crossing its cut as one composite key. Parallel edges and cycles add conditions. A cut without edges forms a Cartesian product, which can be large. Original row positions distinguish repeated values. Execution materializes intermediates and sorts the final tuples in declaration order.
+
+`Auto.plan_graph` compares all binary partitions using subset dynamic programming (O(3ⁿ) split visits). It multiplies live input lengths by per-edge match fractions computed from full key frequencies. Correlation among edges can bias this independence estimate. `steps()` lists binary costs in postorder. Graph intermediates carry no guaranteed ordering or reusable index, so keyed cuts use the existing NestedLoop or Hash cost model. Unkeyed cuts use NestedLoop. `estimated_work()` excludes dictionary construction, tuple copies and the final sort. Manual trees must include every input exactly once.
+
 ### Compose restrict, map and fold
 
 `map` transforms each selected occurrence on demand. The two copies of 2 below both contribute to the total. Include the original address in the returned tuple if later steps need it.

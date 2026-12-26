@@ -70,8 +70,8 @@ pub use durable_bplus_tree::{
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;
 pub use joining::{
-    JoinOrder, JoinOrderError, JoinPlan, JoinProperties, JoinStep, JoinStrategy, JoinTable,
-    UnsupportedJoin, choose_join, join, join_with,
+    GraphError, GraphPlan, JoinGraph, JoinOrder, JoinOrderError, JoinPlan, JoinProperties,
+    JoinStep, JoinStrategy, JoinTable, JoinTree, UnsupportedJoin, choose_join, join, join_with,
 };
 pub use maintenance::{Maintained, Maintenance};
 pub use mapping::map;

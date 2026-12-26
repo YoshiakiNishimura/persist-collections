@@ -255,6 +255,17 @@ pub struct JoinCosts {
 }
 
 impl JoinCosts {
+    pub fn minimum_work(self) -> u64 {
+        match self.cheapest() {
+            JoinStrategy::NestedLoop => self.nested,
+            JoinStrategy::Merge => self.merge.unwrap(),
+            JoinStrategy::Index => self.index.unwrap(),
+            JoinStrategy::Hash => self.hash.unwrap(),
+            JoinStrategy::Auto => unreachable!(),
+        }
+        .work_units
+    }
+
     pub fn cheapest(&self) -> JoinStrategy {
         let work = |c: CostVector| c.work_units;
         persist_collections_proof_kernel::joining::cheapest(

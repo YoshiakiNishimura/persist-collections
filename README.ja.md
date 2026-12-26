@@ -747,6 +747,29 @@ assert!(plan.estimated_work() < fixed.estimated_work());
 assert!(plan.execute().is_empty());
 ```
 
+#### 結合グラフと Bushy Tree
+
+```rust
+use persist_collections::{Auto, JoinGraph, JoinTree::Leaf};
+
+let mut graph = JoinGraph::new([2, 3, 2, 2]).unwrap();
+graph.connect(0, [7, 9], 1, [7, 9, 7]).unwrap();
+graph.connect(1, ["tea", "tea", "milk"], 2, ["milk", "tea"]).unwrap();
+graph.connect(2, [true, false], 3, [false, true]).unwrap();
+
+let plan = Auto.plan_graph(&graph);
+let bushy = Leaf(0).join(Leaf(1)).join(Leaf(2).join(Leaf(3)));
+let fixed = Auto.graph_with_tree(&graph, bushy).unwrap();
+assert_eq!(plan.positions(), fixed.positions());
+assert_eq!(plan.positions(), vec![vec![0,0,1,0], vec![0,2,0,1], vec![1,1,1,0]]);
+```
+
+2〜10表の件数を宣言し、各辺に左右のキー列を元の行順で渡します。1本の辺の左右は同じ型にそろえ、辺ごとに異なる型を使えます。キー列は登録時に符号化します。`positions()` が返す0始まりの位置で元の行を読むときは、登録時と同じ版を使ってください。自己結合には同じ表を別々の入力として登録します。
+
+各分岐で、左右をまたぐ**すべての辺**を1つの複合キーとして比較します。閉路や同じ2表間の複数条件も扱えます。辺のない分割は直積となり、結果が大きくなる場合があります。同じ値の行も元の位置で区別し、中間結果をメモリに保持して最後に入力宣言順の位置の組で辞書順に整列します。
+
+`Auto.plan_graph` は部分集合の動的計画法で全二分割を比較します。分割の探索回数は O(3ⁿ) です。実件数の積に、キーの全件頻度から計算した各辺の一致率を掛けます。辺同士の相関が強いと独立性を仮定した推定に偏りが出ます。`steps()` は左右の子、親の順で各段階のコストを返します。グラフの中間結果では整列や再利用できる索引を仮定せず、キーのある分割は既存の NestedLoop と Hash を比較し、直積は NestedLoop を使います。`estimated_work()` は辞書作成・行の複製・最終整列を含みません。手動の木には各表をちょうど1回ずつ指定します。
+
 ### restrict・map・fold の合成
 
 `map` は次の要素が必要になった時点で変換します。この例では2が2回現れ、どちらも合計に含まれます。後続の処理で元のアドレスを使う場合は、変換結果の組に含めます。

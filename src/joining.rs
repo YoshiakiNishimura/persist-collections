@@ -1,4 +1,6 @@
 //! A relation on two occurrence streams, evaluated in left-major order.
+mod graph;
+pub use graph::{GraphError, GraphPlan, JoinGraph, JoinTree};
 mod order;
 use crate::{folding::Input, mapping::Test};
 pub use order::{JoinOrder, JoinOrderError, JoinStep};

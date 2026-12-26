@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Join graphs | [JoinGraph.lean](lean/JoinGraph.lean) proves occurrence-level equivalence across legal binary trees and leaf permutations. |
 | Join ordering | [JoinOrder.lean](lean/JoinOrder.lean) proves exact ordered occurrence tuples for all permutations of a shared-key inner join. |
 | Join optimizer | [JoinOptimizer.lean](lean/JoinOptimizer.lean) proves minimum eligible work and invariance under arbitrary score changes. |
 | Join strategies | [JoinStrategy.lean](lean/JoinStrategy.lean) connects the extracted chooser to ordered list equivalence for four execution models. |
@@ -854,3 +855,9 @@ The proof abstracts the estimates as unrestricted u64 values. Sampling, the Rust
 Each input occurrence carries a shared key and its position in its own table. The first row binds the key. `binary_step` uses the costed binary result theorem to show that expanding an intermediate and completing its suffix agrees with recursive enumeration. `exchange` swaps independent iterations up to list permutation. `invariant` handles adjacent swaps of distinct table slots, then arbitrary permutations. `same_result` sorts by the position vector in declaration order and proves list equality including multiplicities.
 
 This proof covers any valid order, regardless of statistics. Rust subset DP, plan reconstruction, capability checks, and the concrete tuple sorter are tested separately. The four-table differential test checks all 24 orders against a Cartesian filter and compares the optimizer with exhaustive cost minimization.
+
+### Graph joins
+
+The graph model labels each pair of distinct slots with the conjunction of its edge predicates, taking missing conditions as true. A row is an assignment of original occurrence positions, zero outside the subtree. At each branch the model combines the child product and checks conditions in both directions across the cut. `composite` characterizes equality of projected key vectors, and `unique_pair` proves that combining disjoint child assignments is injective. `complete` proves membership exactly when every position is in bounds and every internal condition holds. `same_ordered_output` compares canonical position lists for any legal trees over the same leaves.
+
+The Rust dictionary encoding, cut construction, optimizer and physical execution are outside that model. Tests compare 120 ordered four-leaf trees against a Cartesian oracle with a cycle, parallel conditions and a disconnected table. They also check the minimum estimated cost and a case favoring a balanced tree.
