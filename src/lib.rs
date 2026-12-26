@@ -30,6 +30,7 @@ pub use aggregation::{Aggregation, AggregationTree, Maximum, Minimum, Rope, ViaM
 mod cost;
 mod database;
 mod durable_bplus_tree;
+pub mod egraph;
 mod folding;
 mod hash_index;
 mod incremental;

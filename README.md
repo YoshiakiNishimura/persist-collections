@@ -1174,6 +1174,44 @@ assert_eq!(result, query.execute());
 assert!(trace.rewrites.contains(&Rewrite::ReorderRestrict));
 ```
 
+#### Equality saturation for ordered unary pipelines
+
+Use `Auto.saturate` explicitly for zero or more restrictions followed by
+one map and a left fold. The usual typed planner keeps its local rewrites.
+`RuleSet` is a set of `Exchange`, `FuseRestrict` and `FuseMapFold`.
+Start with `all_rules()` and remove any unwanted rules. Predicate IDs are
+positions in written order. Only independent neighbors can exchange.
+Use pure total functions and the same predicate definitions throughout.
+An ordered test acts as a barrier. The reducer never changes row order.
+
+The e-graph shares intermediate classes by the subset of applied tests.
+It stops when no new nodes appear. `extract` scores every complete expression
+against the supplied objective and inclusive constraints, retaining the
+first minimum. The default estimate uses rejects per 1000 rows, eight-byte
+slots for row references and projected values, and zero disk traffic.
+Use `extract_with` for a custom whole-expression estimate.
+The search can grow factorially. Limits default to 8192 nodes, 64 rounds
+and 100000 complete expressions, with at most 64 predicates. Exceeding a
+limit returns an error instead of certifying a partial result. `visit`
+may already have emitted a prefix when it reports an expression limit.
+
+```rust
+use persist_collections::{Auto, Constraints, Objective, rewrite::PredicateCost,
+    egraph::{all_rules, Limits, Test}};
+let tests = [
+    Test::Independent(PredicateCost { work: 10, rejects: 50 }),
+    Test::Independent(PredicateCost { work: 1, rejects: 500 }),
+];
+let graph = Auto.saturate(&tests, &all_rules(), Limits::default()).unwrap();
+let plan = graph.extract(1_000, Objective::Cpu, Constraints::default()).unwrap();
+assert_eq!(plan.evaluated, 8);
+assert_eq!(plan.expression.groups(), [vec![1, 0]]);
+let answer = plan.expression.execute(&[1, 2, 2, 3, 4],
+    |id, &x| if id == 0 { x > 1 } else { x % 2 == 0 },
+    |&x| x * 2, 0, |sum, x| sum + x);
+assert_eq!(answer, 16);
+```
+
 ### Logical query plans
 
 ```rust

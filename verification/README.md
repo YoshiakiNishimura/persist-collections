@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Equality saturation | [EGraph.lean](lean/EGraph.lean) proves class semantics, interchangeability and minimum feasible extraction. |
 | Local rewrites | [Rewrite.lean](lean/Rewrite.lean) proves restriction fusion, reordering and map/fold fusion, including optimizer decisions. |
 | Optimizer composition | [Optimization.lean](lean/Optimization.lean) connects the kernel pipeline to stable frontier selection and incumbent membership. |
 | Shared adaptive controller | [Adaptive.lean](lean/Adaptive.lean) proves decision safety and ordered answer traces across changing capabilities. |
@@ -994,3 +995,16 @@ accumulator, including the scored winner and incumbent flag. The proof
 assumes deterministic total functions and abstracts the cost arithmetic.
 It does not extract the Rust typed planner or prove a speedup. See
 `tests/rewrite.rs` and `tests/optimization.rs` for differential checks.
+
+### Equality saturation
+
+[EGraph.lean](lean/EGraph.lean) interprets a row class as a set of predicate
+occurrences. `edge_mask` proves the class invariant for seed edges, exchange
+and concatenation. `rows_eq` covers arbitrary reuse of child representatives.
+`interchangeable` compares expressions from the same root across different
+enabled rule sets, including fused and separate folds. `optimal` proves
+minimum score among the supplied feasible expressions for any scoring function.
+Predicates, projection and reducer are total and pure. The proof does not
+establish extraction of Rust graph construction, completeness of enumeration,
+or accuracy of cost estimates. [Rust tests](../tests/egraph.rs) check all
+eight rule subsets on three filters, barriers, custom costs and limits.

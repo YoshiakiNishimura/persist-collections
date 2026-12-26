@@ -984,6 +984,40 @@ assert_eq!(result, query.execute());
 assert!(trace.rewrites.contains(&Rewrite::ReorderRestrict));
 ```
 
+#### E-Graphによる等式飽和
+
+0個以上の条件に1回の写像と左畳み込みが続く式で、明示的に `Auto.saturate` を使えます。
+通常の型付き計画では引き続き局所的な書き換えを使います。
+`RuleSet` は条件交換・条件融合・写像と畳み込みの融合を表す規則の集合です。
+`all_rules()` から不要な規則を除けます。条件IDは記述順の添字です。
+すべての候補で同じ純粋かつ全域的な関数を使ってください。
+隣り合う独立した条件だけを交換し、順序を固定した条件を飛び越えません。
+行の順序と畳み込み順は保持されます。
+
+適用済みの条件集合ごとに途中式を共有し、新しいノードが増えなくなるまで規則を適用します。
+`extract` は完成した各式を採点し、制約を満たす最小値のうち最初の式を返します。
+既定の推定では1000行あたりの除外数を使い、行参照と写像結果は各8バイト、ディスクI/Oはゼロとします。
+式全体の見積もりは `extract_with` で差し替えられます。
+候補数は階乗規模に増え得ます。条件は最大64個、既定の上限は8192ノード、64ラウンド、10万式です。
+上限超過はエラーです。`visit` は式数の上限に達する前に一部の式を返している場合があります。
+
+```rust
+use persist_collections::{Auto, Constraints, Objective, rewrite::PredicateCost,
+    egraph::{all_rules, Limits, Test}};
+let tests = [
+    Test::Independent(PredicateCost { work: 10, rejects: 50 }),
+    Test::Independent(PredicateCost { work: 1, rejects: 500 }),
+];
+let graph = Auto.saturate(&tests, &all_rules(), Limits::default()).unwrap();
+let plan = graph.extract(1_000, Objective::Cpu, Constraints::default()).unwrap();
+assert_eq!(plan.evaluated, 8);
+assert_eq!(plan.expression.groups(), [vec![1, 0]]);
+let answer = plan.expression.execute(&[1, 2, 2, 3, 4],
+    |id, &x| if id == 0 { x > 1 } else { x % 2 == 0 },
+    |&x| x * 2, 0, |sum, x| sum + x);
+assert_eq!(answer, 16);
+```
+
 ### 論理クエリ計画
 
 ```rust
