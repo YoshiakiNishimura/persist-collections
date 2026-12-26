@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Logical plans | [LogicalPlan.lean](lean/LogicalPlan.lean) proves recursive filter pushdown, projection fusion and ordered equivalence under cost-based binary execution. |
 | Join graphs | [JoinGraph.lean](lean/JoinGraph.lean) proves occurrence-level equivalence across legal binary trees and leaf permutations. |
 | Join ordering | [JoinOrder.lean](lean/JoinOrder.lean) proves exact ordered occurrence tuples for all permutations of a shared-key inner join. |
 | Join optimizer | [JoinOptimizer.lean](lean/JoinOptimizer.lean) proves minimum eligible work and invariance under arbitrary score changes. |
@@ -861,3 +862,9 @@ This proof covers any valid order, regardless of statistics. Rust subset DP, pla
 The graph model labels each pair of distinct slots with the conjunction of its edge predicates, taking missing conditions as true. A row is an assignment of original occurrence positions, zero outside the subtree. At each branch the model combines the child product and checks conditions in both directions across the cut. `composite` characterizes equality of projected key vectors, and `unique_pair` proves that combining disjoint child assignments is injective. `complete` proves membership exactly when every position is in bounds and every internal condition holds. `same_ordered_output` compares canonical position lists for any legal trees over the same leaves.
 
 The Rust dictionary encoding, cut construction, optimizer and physical execution are outside that model. Tests compare 120 ordered four-leaf trees against a Cartesian oracle with a cycle, parallel conditions and a disconnected table. They also check the minimum estimated cost and a case favoring a balanced tree.
+
+### Logical expression equivalence
+
+The model represents validated rows as column functions and projections as source indices paired with scalar functions. `left_filter` and `right_filter` track concatenation offsets. `push_correct`, `fuse_correct` and `optimize_correct` preserve lists, including repeated occurrences. The fold case accepts any fixed partition function and any pure left-fold step. Global aggregation uses a singleton partition. Separate lemmas cover combined filters and wrapping affine composition on 64-bit patterns.
+
+`costed_correct` instantiates the binary backend with the existing costed join proof for arbitrary estimates. `graph_context` lifts equivalent legal trees of a given graph into an enclosing expression. Rust plan construction, conversion of nested column offsets into graph edges, scalar representation and the concrete executor are outside the extraction boundary. Differential tests compare reference and optimized execution, including overflow, emptiness and grouped folds.

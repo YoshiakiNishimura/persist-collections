@@ -25,6 +25,7 @@ mod durable_bplus_tree;
 mod folding;
 mod hash_index;
 mod joining;
+pub mod logical;
 mod maintenance;
 mod mapping;
 mod operations;

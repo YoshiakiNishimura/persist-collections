@@ -660,6 +660,35 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` は1本の配列から各グループのスライスを返します。`into_values()` はグループ順に並んだ全要素を取り出します。`frequencies` は要素自身をキーにし、サイズ0の値を使う特殊形です。[Leanで分割と重複度の保存を証明しています](verification/lean/Grouping.lean)。
 
+### 論理クエリ計画
+
+```rust
+use persist_collections::{Auto, logical::{
+    Aggregate::Sum, Column, Compare::Gt, LogicalPlan, PlanError,
+}};
+
+let orders = LogicalPlan::source(2, [vec![1, 2], vec![2, 0], vec![1, 3]])?;
+let products = LogicalPlan::source(2, [vec![1, 10], vec![2, 20]])?;
+let query = orders.join(products, 0, 0)?
+    .map([Column::new(3), Column::new(1).affine(2, 0)])?
+    .restrict(1, Gt, 0)?
+    .group_by(0)?
+    .fold(Sum(1))?;
+
+let plan = Auto.optimize(&query);
+let (rows, decisions) = plan.execute_with_trace();
+assert_eq!(rows, vec![vec![10, 10]]);
+assert_eq!(rows, query.execute());
+assert_eq!(decisions.len(), 1);
+# Ok::<(), PlanError>(())
+```
+
+符号付き64ビット整数の行から式を組み立てます。入力は固定し、空でも列数を指定します。列番号は0始まりで、構築時に検証します。例の注文は商品IDと数量、商品は商品IDとカテゴリです。正の数量を2倍し、カテゴリ別に合計します。
+
+元の式の `execute()` は指定された木をそのまま実行します。`Auto.optimize` は連続する列変換と条件をそれぞれまとめ、条件が参照する列を追って結合前まで移します。集計の境界は越えません。書き換えた式は `plan.logical()` で確認できます。実行時には絞り込み後のデータで二項結合の戦略を選びます。連続する等値結合の入力が3〜10表なら結合グラフを使い、それを超えるときは根で二項結合を使って各部分木を再帰的に最適化します。実行履歴から二項結合のコスト、または結合木と推定作業量を確認できます。
+
+結合は左の行順を優先し、左右の列を連結します。`Column::new(i).affine(m,b)` は m×x+b を計算します。整数演算は64ビットで折り返します。全体の `Count` と `Sum(i)` は空入力でも0の1行を返します。グループ集計はキー昇順で［キー、集計値］を返し、空入力なら0行です。`group_by` 直後の `execute()` で各グループの行も取得できます。中間結果はメモリに保持します。[Leanの同値性証明](verification/lean/LogicalPlan.lean)も参照してください。
+
 ### 2つの集合の結合
 
 `join(left, right, relation)` は任意の二項述語を使う内部結合です。左の各要素について条件を満たす右の要素を入力順に返します。条件に合う値が左にm回、右にn回現れると、その組はm × n回現れます。

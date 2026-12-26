@@ -836,6 +836,35 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` borrows slices of a single flat buffer. `into_values()` consumes the partition in group order. `frequencies` uses the same operation with identity keys and a zero-sized payload. [Lean proves the partition and multiplicity laws](verification/lean/Grouping.lean).
 
+### Logical query plans
+
+```rust
+use persist_collections::{Auto, logical::{
+    Aggregate::Sum, Column, Compare::Gt, LogicalPlan, PlanError,
+}};
+
+let orders = LogicalPlan::source(2, [vec![1, 2], vec![2, 0], vec![1, 3]])?;
+let products = LogicalPlan::source(2, [vec![1, 10], vec![2, 20]])?;
+let query = orders.join(products, 0, 0)?
+    .map([Column::new(3), Column::new(1).affine(2, 0)])?
+    .restrict(1, Gt, 0)?
+    .group_by(0)?
+    .fold(Sum(1))?;
+
+let plan = Auto.optimize(&query);
+let (rows, decisions) = plan.execute_with_trace();
+assert_eq!(rows, vec![vec![10, 10]]);
+assert_eq!(rows, query.execute());
+assert_eq!(decisions.len(), 1);
+# Ok::<(), PlanError>(())
+```
+
+Build a pure expression over immutable rows of signed 64-bit integers. Supply the width even for empty sources. Column numbers start at zero and are checked at construction. In the example, orders contain a product ID and quantity, products contain an ID and category. The result gives doubled positive quantities per category.
+
+The reference `execute()` follows the declared tree. `Auto.optimize` composes adjacent projections, combines filters and moves single-column tests through projections and onto the correct join input. A fold is a boundary. `plan.logical()` exposes the rewritten expression. During execution, the binary optimizer sees the filtered data. Contiguous equijoin regions with 3–10 inputs use the join graph optimizer. Larger regions use binary execution at the root and optimize their children recursively. The trace records binary costs or graph trees and estimated work in execution order.
+
+Joins concatenate columns in left-major order. `Column::new(i).affine(m,b)` computes m×x+b. Arithmetic wraps at 64 bits. A global `Count` or `Sum(i)` produces one row, zero on empty input. Grouped folds return [key, result] in ascending key order, with no rows for empty input. Calling `execute()` directly on a partition returns the grouped rows. Intermediate results are materialized. See the [logical equivalence proof](verification/lean/LogicalPlan.lean).
+
 ### Joining two collections
 
 `join(left, right, relation)` is an inner join for any binary predicate. Each left occurrence is paired with every matching right occurrence in input order. A matching pair with multiplicities m and n occurs m × n times.
