@@ -10,7 +10,7 @@ rev = "b434e6e83413c88a359dd15a2068885ccc4744c2"
 
 [[lean_lib]]
 name = "PersistCollectionsRustProof"
-roots = ["Generated.Types", "Generated.Funs", "ProofKernel", "Maintenance", "Walk", "OuterLoop", "Collections", "PageRead", "PageWrite", "Allocator", "Repeated", "Updates", "Origins", "Routing", "LeafSearch", "Recursive", "PointGet", "RangeVisit", "SearchStrategy", "Optimizer", "Statistics", "HashLookup", "IndexMaintenance", "IndexRecovery", "Composition", "Persistence", "Planner", "CostProof"]
+roots = ["Generated.Types", "Generated.Funs", "ProofKernel", "Maintenance", "Walk", "OuterLoop", "Collections", "PageRead", "PageWrite", "Allocator", "Repeated", "Updates", "Origins", "Routing", "LeafSearch", "Recursive", "PointGet", "RangeVisit", "SearchStrategy", "Optimizer", "Statistics", "HashLookup", "IndexMaintenance", "IndexRecovery", "Composition", "Persistence", "Planner", "CostProof", "Histogram"]
 
 [[lean_lib]]
 name = "MaintenanceModel"

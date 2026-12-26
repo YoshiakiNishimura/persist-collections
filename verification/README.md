@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Histogram generation | [Histogram.lean](lean/Histogram.lean) connects both extracted bucket loops and clipping to candidate estimation, planning and recovery. |
 | Cost and cardinality | [CostProof.lean](lean/CostProof.lean) derives planner inputs from observations and connects the extracted arithmetic to recovery. |
 | Strategy selection | [Planner.lean](lean/Planner.lean) connects extracted policy decisions to the integrated query and recovery model. |
 | Cross-backend recovery | [Persistence.lean](lean/Persistence.lean) connects successful native reads from whole snapshots, WAL and COW to a common logical version. See [cross-backend recovery](#cross-backend-recovery). |
@@ -645,7 +646,34 @@ these samples, including empty summaries and rescaling to the live size.
 Hit estimates do not affect path selection.
 
 The Lean fold and orchestration compose extracted scalar routines.
-The Rust iterator, clipping, histogram construction, frequency lookup,
+The Rust iterator, frequency lookup,
 exact partition ranks, metadata, predicate bounds and posting observations
 remain adapter contracts. The general CostFormula interpreter, query execution
 and filesystem I/O are outside this arithmetic proof.
+
+
+### From ordered input to a query plan
+
+[Histogram.lean](lean/Histogram.lean) instantiates the extracted
+`HistogramStream` with a model of a fused ordered iterator and a bucket
+sink. Ghost members record which rows contributed to each bucket.
+`fill` and `drain` prove termination and the `Blocks` specification for
+both production loops. Each bucket consumes the next ceil(n / 64) entries
+or the shorter remaining suffix. Empty input emits nothing.
+`partition` recovers the original sequence and the actual iterator length.
+The declared length must agree with this length for the 64-bucket bound.
+
+`analyze_to_plan` derives sample validity from strictly increasing u64 IDs,
+checks extracted clipping, and supplies the historical total to
+`histogram_inputs`. It proves path equality and the same conditional
+recovery result as `measured_restart`. The historical iterator can differ
+from the current rows. Live cardinality, predicate endpoints, posting
+length, reachable cache and successful native read remain explicit inputs.
+
+`frequencies` checks the extracted increment pointwise over bucket members.
+`average` checks ceiling division of the discarded frequency sum.
+The standard HashMap, iterator adapter, string ordering, top-16 partition
+and summation of discarded counts remain Rust contracts. The reference
+test in [statistics.rs](../src/statistics.rs) independently sorts all
+distinct texts by descending frequency and ascending text, including
+ties at the cutoff. These frequencies only affect reported hit estimates.

@@ -229,3 +229,50 @@ pub fn bucket_count(first: u64, last: u64, count: u64, lo: u64, hi: u64) -> u64 
     let interior = ((hi as u128) + 1 - (lo as u128) - (ends as u128)) as u64;
     ends + scale_count(count - 2, interior, last - first - 1)
 }
+
+/// Ordered input. Each successful read includes its text in the pending
+/// frequency table. Emitting a bucket consumes that table.
+pub trait HistogramStream {
+    fn read_id(&mut self) -> Option<u64>;
+    fn emit(&mut self, first: u64, last: u64, count: u64);
+}
+
+fn fill_bucket<S: HistogramStream>(stream: &mut S, depth: u64, first: u64) {
+    let mut count = 1;
+    let mut last = first;
+    while count < depth {
+        match stream.read_id() {
+            None => break,
+            Some(id) => {
+                last = id;
+                count += 1;
+            }
+        }
+    }
+    stream.emit(first, last, count);
+}
+
+pub fn analyze<S: HistogramStream>(stream: &mut S, entries: u64) {
+    let depth = entries.div_ceil(64);
+    while let Some(first) = stream.read_id() {
+        fill_bucket(stream, depth, first);
+    }
+}
+
+pub fn clip_bucket(first: u64, last: u64, start: u64, end: u64) -> (u64, u64) {
+    let lo = if first < start { start } else { first };
+    let hi = if end < last { end } else { last };
+    (lo, hi)
+}
+
+pub fn frequency_increment(previous: u64) -> u64 {
+    previous + 1
+}
+
+pub fn tail_average(sum: u64, distinct: u64) -> u64 {
+    if distinct == 0 {
+        0
+    } else {
+        sum.div_ceil(distinct)
+    }
+}

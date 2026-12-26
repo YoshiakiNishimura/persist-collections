@@ -268,4 +268,11 @@ inductive planner.IterationOrder where
 | AscendingKey : planner.IterationOrder
 | Unspecified : planner.IterationOrder
 
+/-- Trait declaration: [persist_collections_proof_kernel::planner::HistogramStream]
+    Source: 'src/planner.rs', lines 235:0-238:1
+    Visibility: public -/
+structure planner.HistogramStream (Self : Type _) where
+  read_id : Self → Result ((Option Std.U64) × Self)
+  emit : Self → Std.U64 → Std.U64 → Std.U64 → Result Self
+
 end PersistCollectionsProofKernel

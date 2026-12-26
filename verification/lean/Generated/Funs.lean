@@ -1871,4 +1871,115 @@ def planner.bucket_count
       let i9 ← planner.scale_count i6 interior i8
       ends + i9
 
+/-- [persist_collections_proof_kernel::planner::fill_bucket]: loop body 0:
+    Source: 'src/planner.rs', lines 243:4-251:5 -/
+@[rust_loop_body]
+def planner.fill_bucket_loop.body
+  {S : Type _} (HistogramStreamInst : planner.HistogramStream S)
+  (depth : Std.U64) (stream : S) (count : Std.U64) (last : Std.U64) :
+  Result (ControlFlow (S × Std.U64 × Std.U64) (S × Std.U64 × Std.U64))
+  := do
+  if count < depth
+  then
+    let (o, stream1) ← HistogramStreamInst.read_id stream
+    match o with
+    | none => ok (done (stream1, count, last))
+    | some id => let count1 ← count + 1#u64
+                 ok (cont (stream1, count1, id))
+  else ok (done (stream, count, last))
+
+/-- [persist_collections_proof_kernel::planner::fill_bucket]: loop 0:
+    Source: 'src/planner.rs', lines 243:4-251:5 -/
+@[rust_loop]
+def planner.fill_bucket_loop
+  {S : Type _} (HistogramStreamInst : planner.HistogramStream S) (stream : S)
+  (depth : Std.U64) (count : Std.U64) (last : Std.U64) :
+  Result (S × Std.U64 × Std.U64)
+  := do
+  loop
+    (fun (stream1, count1, last1) => planner.fill_bucket_loop.body
+      HistogramStreamInst depth stream1 count1 last1)
+    (stream, count, last)
+
+/-- [persist_collections_proof_kernel::planner::fill_bucket]:
+    Source: 'src/planner.rs', lines 240:0-253:1 -/
+def planner.fill_bucket
+  {S : Type _} (HistogramStreamInst : planner.HistogramStream S) (stream : S)
+  (depth : Std.U64) (first : Std.U64) :
+  Result S
+  := do
+  let (stream1, count, last) ←
+    planner.fill_bucket_loop HistogramStreamInst stream depth 1#u64 first
+  HistogramStreamInst.emit stream1 first last count
+
+/-- [persist_collections_proof_kernel::planner::analyze]: loop body 0:
+    Source: 'src/planner.rs', lines 257:4-259:5
+    Visibility: public -/
+@[rust_loop_body]
+def planner.analyze_loop.body
+  {S : Type _} (HistogramStreamInst : planner.HistogramStream S)
+  (depth : Std.U64) (stream : S) :
+  Result (ControlFlow S S)
+  := do
+  let (o, stream1) ← HistogramStreamInst.read_id stream
+  match o with
+  | none => ok (done stream1)
+  | some first =>
+    let stream2 ← planner.fill_bucket HistogramStreamInst stream1 depth first
+    ok (cont stream2)
+
+/-- [persist_collections_proof_kernel::planner::analyze]: loop 0:
+    Source: 'src/planner.rs', lines 257:4-259:5
+    Visibility: public -/
+@[rust_loop]
+def planner.analyze_loop
+  {S : Type _} (HistogramStreamInst : planner.HistogramStream S) (stream : S)
+  (depth : Std.U64) :
+  Result S
+  := do
+  loop
+    (fun stream1 => planner.analyze_loop.body HistogramStreamInst depth
+      stream1)
+    stream
+
+/-- [persist_collections_proof_kernel::planner::analyze]:
+    Source: 'src/planner.rs', lines 255:0-260:1
+    Visibility: public -/
+def planner.analyze
+  {S : Type _} (HistogramStreamInst : planner.HistogramStream S) (stream : S)
+  (entries : Std.U64) :
+  Result S
+  := do
+  let depth ← core.num.U64.div_ceil entries 64#u64
+  planner.analyze_loop HistogramStreamInst stream depth
+
+/-- [persist_collections_proof_kernel::planner::clip_bucket]:
+    Source: 'src/planner.rs', lines 262:0-266:1
+    Visibility: public -/
+def planner.clip_bucket
+  (first : Std.U64) (last : Std.U64) (start : Std.U64) («end» : Std.U64) :
+  Result (Std.U64 × Std.U64)
+  := do
+  let lo ← if first < start
+             then ok start
+             else ok first
+  if «end» < last
+  then ok (lo, «end»)
+  else ok (lo, last)
+
+/-- [persist_collections_proof_kernel::planner::frequency_increment]:
+    Source: 'src/planner.rs', lines 268:0-270:1
+    Visibility: public -/
+def planner.frequency_increment (previous : Std.U64) : Result Std.U64 := do
+  previous + 1#u64
+
+/-- [persist_collections_proof_kernel::planner::tail_average]:
+    Source: 'src/planner.rs', lines 272:0-278:1
+    Visibility: public -/
+def planner.tail_average
+  (sum : Std.U64) (distinct : Std.U64) : Result Std.U64 := do
+  if distinct = 0#u64
+  then ok 0#u64
+  else core.num.U64.div_ceil sum distinct
+
 end PersistCollectionsProofKernel

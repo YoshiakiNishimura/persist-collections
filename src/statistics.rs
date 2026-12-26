@@ -1,6 +1,6 @@
 //! Optional distribution estimates, separate from the live counts in QueryStats.
 use crate::{QueryStats, RecordPredicate};
-use persist_collections_proof_kernel::planner::{bucket_count, scale_count};
+use persist_collections_proof_kernel::planner::{self, bucket_count, scale_count};
 use std::collections::HashMap;
 
 /// Estimated rows read by an ID range and rows surviving the full predicate.
@@ -26,7 +26,6 @@ impl<T> Statistics<T> for NoStatistics {
     }
 }
 
-const BUCKETS: usize = 64;
 const TOP: usize = 16;
 
 struct Bucket {
@@ -43,50 +42,60 @@ pub struct Histogram {
     buckets: Vec<Bucket>,
 }
 
+struct Builder<'a, I> {
+    rows: I,
+    counts: HashMap<&'a str, u64>,
+    buckets: Vec<Bucket>,
+}
+
+impl<'a, I: Iterator<Item = (u64, &'a str)>> planner::HistogramStream for Builder<'a, I> {
+    fn read_id(&mut self) -> Option<u64> {
+        let (id, text) = self.rows.next()?;
+        let count = self.counts.entry(text).or_default();
+        *count = planner::frequency_increment(*count);
+        Some(id)
+    }
+
+    fn emit(&mut self, first: u64, last: u64, count: u64) {
+        let mut values: Vec<_> = self.counts.drain().collect();
+        let mut other_average = 0;
+        if values.len() > TOP {
+            values.select_nth_unstable_by(TOP, |(a, x), (b, y)| y.cmp(x).then_with(|| a.cmp(b)));
+            let rest = &values[TOP..];
+            other_average =
+                planner::tail_average(rest.iter().map(|(_, n)| n).sum(), rest.len() as u64);
+            values.truncate(TOP);
+        }
+        let frequent = values.into_iter().map(|(s, n)| (s.to_owned(), n)).collect();
+        self.buckets.push(Bucket {
+            first,
+            last,
+            count,
+            frequent,
+            other_average,
+        });
+    }
+}
+
 impl Histogram {
     /// One ordered pass. Retains at most 64 buckets with 16 text values each.
     pub fn analyze<C: QueryStats>(collection: &C) -> Self
     where
         C::Item: AsRef<str>,
     {
-        let entries = collection.entry_count();
-        let depth = entries.div_ceil(BUCKETS).max(1);
-        let mut rows = collection.entries().peekable();
-        let mut buckets = Vec::new();
-        while let Some(&(first, _)) = rows.peek() {
-            let mut counts = HashMap::new();
-            let mut last = first;
-            let mut count = 0u64;
-            for (id, value) in rows.by_ref().take(depth) {
-                *counts.entry(value.as_ref()).or_insert(0u64) += 1;
-                last = id;
-                count += 1;
-            }
-            let mut values: Vec<_> = counts.into_iter().collect();
-            let mut other_average = 0;
-            if values.len() > TOP {
-                values
-                    .select_nth_unstable_by(TOP, |(a, x), (b, y)| y.cmp(x).then_with(|| a.cmp(b)));
-                let rest = &values[TOP..];
-                other_average = rest
-                    .iter()
-                    .map(|(_, n)| n)
-                    .sum::<u64>()
-                    .div_ceil(rest.len() as u64);
-                values.truncate(TOP);
-            }
-            let frequent = values.into_iter().map(|(s, n)| (s.to_owned(), n)).collect();
-            buckets.push(Bucket {
-                first,
-                last,
-                count,
-                frequent,
-                other_average,
-            });
-        }
+        let entries = collection.entry_count() as u64;
+        let mut builder = Builder {
+            rows: collection
+                .entries()
+                .map(|(id, value)| (id, value.as_ref()))
+                .fuse(),
+            counts: HashMap::new(),
+            buckets: Vec::new(),
+        };
+        planner::analyze(&mut builder, entries);
         Self {
-            entries: entries as u64,
-            buckets,
+            entries,
+            buckets: builder.buckets,
         }
     }
 }
@@ -112,8 +121,7 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
         let text = equality(predicate);
         let (mut candidates, mut matches) = (0u64, 0u64);
         for b in &self.buckets {
-            let lo = b.first.max(*bounds.start());
-            let hi = b.last.min(*bounds.end());
+            let (lo, hi) = planner::clip_bucket(b.first, b.last, *bounds.start(), *bounds.end());
             let k = bucket_count(b.first, b.last, b.count, lo, hi);
             if k == 0 {
                 continue;
@@ -131,5 +139,55 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
             candidates: scale(candidates),
             matches: scale(matches),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AssociateKey, PersistentBPlusTree};
+
+    #[test]
+    fn generated_buckets_match_sorted_reference() -> std::io::Result<()> {
+        // Sparse keys, a short tail, ties across the top-16 cutoff, and
+        // a nonintegral mean among the discarded values.
+        for n in [0usize, 1, 63, 64, 65, 127, 128, 129, 4095] {
+            let mut tree = PersistentBPlusTree::new();
+            let rows: Vec<_> = (0..n)
+                .map(|i| {
+                    let key = i as u64 * 11;
+                    let text = format!("t{:02}", (i % 64) % 23);
+                    (key, text)
+                })
+                .collect();
+            for (key, text) in &rows {
+                tree.associate_key(*key, text.clone())?;
+            }
+            let h = Histogram::analyze(&tree);
+            let chunks = rows.chunks(n.div_ceil(64).max(1));
+            assert_eq!(h.entries, n as u64);
+            assert_eq!(h.buckets.len(), chunks.len());
+            for (b, chunk) in h.buckets.iter().zip(chunks) {
+                assert_eq!(
+                    (b.first, b.last, b.count),
+                    (chunk[0].0, chunk.last().unwrap().0, chunk.len() as u64)
+                );
+                let mut counts = std::collections::BTreeMap::new();
+                for (_, text) in chunk {
+                    *counts.entry(text.clone()).or_insert(0u64) += 1;
+                }
+                let mut sorted: Vec<_> = counts.into_iter().collect();
+                sorted.sort_by_key(|(text, n)| (std::cmp::Reverse(*n), text.clone()));
+                let tail = &sorted[16.min(sorted.len())..];
+                let avg = tail
+                    .iter()
+                    .map(|(_, n)| n)
+                    .sum::<u64>()
+                    .div_ceil(tail.len().max(1) as u64);
+                assert_eq!(b.other_average, avg);
+                assert_eq!(b.frequent, sorted.into_iter().take(16).collect());
+            }
+        }
+        Ok(())
     }
 }

@@ -798,6 +798,8 @@ assert_eq!(restrict(&tree, p.using(Auto.with_statistics(&stats))).count(), 3);
 # Ok::<(), std::io::Error>(())
 ```
 
+[The Lean proof](verification/lean/Histogram.lean) follows the extracted Rust loops from ordered input through bucket formation, candidate estimation and path selection. The sampled version may be older than the query. Text frequencies affect the reported match estimate. Path selection uses range candidates and the live posting length.
+
 Call `Histogram::analyze` explicitly to collect or refresh a summary in one ordered pass. It retains up to 64 roughly equal-depth buckets, each with its first and last keys and up to 16 frequent text values. Collection temporarily counts distinct texts in one bucket. Partial ranges interpolate interior keys uniformly. Untracked values use the average remaining frequency, or zero if all values were tracked. Counts scale to the current size.
 
 `QueryStats` supplies live cardinality. Implement `Statistics<T>` for other estimators. The planner caps estimated range candidates at the live width bound. Only this count affects seek versus scan cost because the ID index still reads all candidates before filtering text. An empty summary or missing estimate falls back to plain `Auto`. [Stale statistics](verification/lean/Statistics.lean) may increase work or buffering, even when estimating zero. They never change the bounds, predicate or version read.
