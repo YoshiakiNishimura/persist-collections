@@ -1,5 +1,6 @@
 //! Evidence for rewrites. Only sealed laws, never caller-supplied flags,
 //! authorize skipping an operation.
+use super::graph::{Action, Builder, Kind};
 use super::{Execution, Expression, Plan, collect};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -214,8 +215,13 @@ impl<E: Expression<Item: Ord>> Expression for Sort<E> {
             ..self.0.properties()
         }
     }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Sort, self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, emit: impl FnMut(Self::Item)) {
-        if run.optimized && self.0.properties().ascending {
+        let skip = run.action() == Some(Action::SkipSort);
+        if (skip || run.optimized) && self.0.properties().ascending {
             run.report.rewrites.push(Rewrite::SkipSort);
             self.0.visit(run, emit)
         } else {
@@ -234,8 +240,13 @@ impl<E: Expression<Item: Ord + Clone>> Expression for Distinct<E> {
             ..self.0.properties()
         }
     }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Distinct, self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
-        if run.optimized && self.0.properties().unique {
+        let skip = run.action() == Some(Action::SkipDistinct);
+        if (skip || run.optimized) && self.0.properties().unique {
             run.report.rewrites.push(Rewrite::SkipDistinct);
             self.0.visit(run, emit)
         } else {
@@ -251,8 +262,20 @@ impl<E: Expression<Item: Ord + Clone>> Expression for Distinct<E> {
 struct Covers<E>(E);
 impl<E: Expression<Item: Finite>> Expression for Covers<E> {
     type Item = bool;
+    fn properties(&self) -> crate::logical::typed::laws::Properties {
+        crate::logical::typed::laws::Properties {
+            ascending: true,
+            unique: true,
+            complete: false,
+        }
+    }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Coverage, self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(bool)) {
-        if run.optimized && self.0.properties().complete {
+        let skip = run.action() == Some(Action::KnownCoverage);
+        if (skip || run.optimized) && self.0.properties().complete {
             run.report.rewrites.push(Rewrite::KnownCoverage);
             emit(true)
         } else {
@@ -325,13 +348,37 @@ impl Monoid<u64> for WrappingSum {
 struct Reduce<E, O>(E, O);
 impl<E: Expression, O: Monoid<E::Item>> Expression for Reduce<E, O> {
     type Item = E::Item;
+    fn properties(&self) -> crate::logical::typed::laws::Properties {
+        crate::logical::typed::laws::Properties {
+            ascending: true,
+            unique: true,
+            complete: false,
+        }
+    }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(
+            Kind::Reduce(std::any::TypeId::of::<O>(), O::Order::COMMUTATIVE, O::WORK),
+            self.properties(),
+            vec![c],
+        )
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
-        if run.optimized
+        let action = run.action();
+        if (run.optimized || action == Some(Action::FoldBeforeMap))
             && let Some(result) = self.0.try_reduce::<O>(run)
         {
             return emit(result);
         }
-        emit(reduce_rows::<_, O>(collect(&self.0, run), run))
+        let rows = collect(&self.0, run);
+        if matches!(action, Some(Action::OrderedBlocks | Action::Interleaved)) {
+            run.optimized = true;
+            let value = reduce_rows::<_, O>(rows, run);
+            run.optimized = false;
+            emit(value)
+        } else {
+            emit(reduce_rows::<_, O>(rows, run))
+        }
     }
     fn try_map<F: Mapping<Self::Item>>(&self, f: &F, run: &mut Execution) -> Option<F::Output> {
         let proof = F::homomorphism()?;
@@ -374,8 +421,17 @@ impl<E: Expression, F: Mapping<E::Item>> Expression for Mapped<E, F> {
             complete: p.complete && F::SURJECTIVE,
         }
     }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(
+            Kind::Certified(F::homomorphism().map(|h| h.signature())),
+            self.properties(),
+            vec![c],
+        )
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
-        if run.optimized
+        let action = run.action();
+        if (run.optimized || action == Some(Action::MapBeforeFold))
             && let Some(result) = self.0.try_map(&self.1, run)
         {
             return emit(result);

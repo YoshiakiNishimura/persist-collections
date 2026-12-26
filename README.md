@@ -1245,6 +1245,41 @@ assert_eq!(plan.expression.execute(), [vec![1, 10], vec![2, 8]]);
 assert_eq!(plan.expression.execute(), q.execute());
 ```
 
+#### Property-driven typed e-graphs
+
+`Auto.saturate_typed` builds an acyclic graph over a borrowed typed plan
+without executing the query. Each operator occurrence owns a class with
+the original Rust output type. Children are closed before parents in one
+pass. `rules()` lists available alternatives per occurrence. `visit` enumerates
+complete candidates, and the shared `extract` or `extract_with` selects a
+feasible plan. `actions()` gives its execution choices in preorder.
+
+Monotone, injective and surjective mappings propagate order, uniqueness
+and coverage respectively when the input already has those properties.
+An opaque map drops these facts. A filter drops coverage. Grouped keys and
+singletons prove order and uniqueness. Homomorphisms must match the exact
+monoids. Only commutative reductions can interleave. Independent predicates
+may exchange. Joins can reverse probing while restoring occurrence order,
+and ordered keys permit the existing physical planner. Grouping can use
+ordered buckets. Arbitrary closures do not reveal column dependencies,
+so the typed graph does not reassociate joins or move predicates across them.
+
+The row hint is per stage. Predicate rejects are estimated per 1000 rows.
+Costs are heuristic, with eight-byte slots and no disk traffic. Use
+`extract_with` to score complete candidates yourself. Callbacks must be
+pure, deterministic and total. Unchanged limits bound nodes and candidates.
+
+```rust
+use persist_collections::{Auto, Constraints, Objective, egraph::Limits,
+    logical::typed::{graph::Action, laws::{Identity, domain}}};
+let q = domain::<u8>().map_with(Identity).sort().distinct().covers_domain();
+let graph = Auto.saturate_typed(&q, 256, Limits::default()).unwrap();
+assert!(graph.rules().any(|r| r == Action::SkipSort));
+let plan = graph.extract(Objective::Cpu, Constraints::default()).unwrap();
+assert_eq!(plan.expression.actions(), [Action::KnownCoverage]);
+assert_eq!(plan.expression.execute(), q.execute());
+```
+
 ### Logical query plans
 
 ```rust

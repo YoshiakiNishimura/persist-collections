@@ -49,6 +49,15 @@ impl<A, B> Homomorphism<A, B> {
             map_work: 1,
         }
     }
+    pub(super) fn signature(&self) -> (TypeId, TypeId, u64, u64, u64) {
+        (
+            self.source.id,
+            self.target.id,
+            self.source.work,
+            self.target.work,
+            self.map_work,
+        )
+    }
     pub(super) fn then<C>(self, next: Homomorphism<B, C>) -> Option<Homomorphism<A, C>> {
         (self.target.id == next.source.id).then(|| Homomorphism {
             source: self.source,
@@ -71,7 +80,13 @@ impl<A, B> Homomorphism<A, B> {
         run: &mut Execution,
     ) -> B {
         let rows = collect(input, run);
-        let decision = Auto.explain_map_fold(self, rows.len() as u64, requested);
+        let mut decision = Auto.explain_map_fold(self, rows.len() as u64, requested);
+        if run.script.is_some() {
+            decision.chosen = match requested {
+                MapFoldOrder::FoldThenMap => MapFoldOrder::MapThenFold,
+                MapFoldOrder::MapThenFold => MapFoldOrder::FoldThenMap,
+            };
+        }
         run.report.map_folds.push(decision);
         match decision.chosen {
             MapFoldOrder::MapThenFold => {

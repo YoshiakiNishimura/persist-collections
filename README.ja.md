@@ -1048,6 +1048,36 @@ assert_eq!(plan.expression.execute(), [vec![1, 10], vec![2, 8]]);
 assert_eq!(plan.expression.execute(), q.execute());
 ```
 
+#### 型と性質から導くE-Graph
+
+`Auto.saturate_typed` は型付き計画を借用し、クエリを実行せずに非巡回のグラフを組み立てます。
+演算の出現ごとに元のRustの出力型を保つ同値類を作り、子から親へ一度たどって候補を導きます。
+`rules()` は演算ごとの候補、`visit` は式全体の候補を列挙します。共通の
+`extract` または `extract_with` で選択し、`actions()` で親から子の順に実行方法を確認できます。
+
+入力の昇順性・一意性・全域の網羅性は、それぞれ単調・単射・全射の証拠を持つ写像で引き継ぎます。
+通常の写像ではこれらを引き継がず、条件で絞ると網羅性を解除します。
+グループ化の結果と単一行の集計結果には昇順性と一意性があります。
+準同型は演算の型まで照合し、可換な場合だけ要素を交互に振り分けて集計します。
+独立した条件は順序を交換できます。Joinは照合順序を逆にして元の出現順を復元でき、
+順序付きキーなら既存の実行戦略も選べます。GroupByでは順序付きマップも候補になります。
+任意のクロージャから参照列は分からないため、型付き版ではJoinの再結合やJoinを越える条件移動は行いません。
+
+件数は各段階の推定値、条件の除外件数は1000行当たりです。メモリは1枠8バイトで概算し、
+ディスクI/Oはゼロとします。式全体のコストは `extract_with` で変更できます。
+関数は副作用がなく、入力ごとに結果が一意に定まり、すべての対象入力で正常に終了する必要があります。
+
+```rust
+use persist_collections::{Auto, Constraints, Objective, egraph::Limits,
+    logical::typed::{graph::Action, laws::{Identity, domain}}};
+let q = domain::<u8>().map_with(Identity).sort().distinct().covers_domain();
+let graph = Auto.saturate_typed(&q, 256, Limits::default()).unwrap();
+assert!(graph.rules().any(|r| r == Action::SkipSort));
+let plan = graph.extract(Objective::Cpu, Constraints::default()).unwrap();
+assert_eq!(plan.expression.actions(), [Action::KnownCoverage]);
+assert_eq!(plan.expression.execute(), q.execute());
+```
+
 ### 論理クエリ計画
 
 ```rust

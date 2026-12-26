@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Typed equality saturation | [TypedGraph.lean](lean/TypedGraph.lean) proves fact transfer, typed substitution and feasible extraction. |
 | Relational equality saturation | [Relational.lean](lean/Relational.lean) proves ordered join substitution, key-only pushdown, grouped accumulation and extraction. |
 | Equality saturation | [EGraph.lean](lean/EGraph.lean) proves class semantics, interchangeability and minimum feasible extraction. |
 | Local rewrites | [Rewrite.lean](lean/Rewrite.lean) proves restriction fusion, reordering and map/fold fusion, including optimizer decisions. |
@@ -1024,3 +1025,16 @@ uses the shared minimum theorem conditional on candidate derivations.
 The model assumes the graph encoding and decoder, key enumeration and valid
 columns. It does not extract Rust graph generation, prove exhaustive enumeration
 or certify cost estimates. See [relational tests](../tests/relational.rs).
+
+### Typed equality saturation
+
+[TypedGraph.lean](lean/TypedGraph.lean) derives the map guards from input
+facts and function laws. `group_facts` assumes lexicographic tuple order.
+`groups_eq` and `commute` model ordered buckets and per-left-occurrence
+probing. `Alternative` closes typed rule applications under substitution in
+arbitrary deterministic contexts and transitivity. `interchangeable`
+compares two derivations at the same output type. `extracted` reuses
+minimum feasible selection, assuming every supplied candidate has a valid
+derivation. The Rust builder, type ID checks, action interpreter and cost
+arithmetic are not extracted. Tests in [typed_graph.rs](../tests/typed_graph.rs)
+execute all representatives of small graphs and check negative capability cases.

@@ -2,10 +2,12 @@
 //! collections. Use deterministic, total callbacks with no observable effects:
 //! optimized pipelines interleave operators instead of buffering each stage.
 //! Keys must obey the ordinary equality, ordering and hashing laws.
+pub mod graph;
 pub mod laws;
 use super::Optimizable;
 use crate::rewrite::{Order, PredicateCost};
 use crate::{Collection, JoinCosts, JoinStrategy, JoinTable, OrderedAddresses};
+use graph::{Action, Builder, Kind};
 use std::{hash::Hash, ops::RangeBounds};
 
 /// Execution evidence in postorder. Equality-only joins have no cost alternatives.
@@ -20,12 +22,23 @@ pub struct Report {
 #[doc(hidden)]
 pub struct Execution {
     optimized: bool,
+    script: Option<std::vec::IntoIter<Action>>,
     report: Report,
+}
+
+impl Execution {
+    fn action(&mut self) -> Option<Action> {
+        self.script.as_mut().map(|s| s.next().expect("typed node"))
+    }
 }
 
 /// Each node has a concrete output type. Operators are statically dispatched.
 pub trait Expression {
     type Item;
+    #[doc(hidden)]
+    fn describe(&self, b: &mut Builder) -> usize {
+        b.add(Kind::Source, self.properties(), vec![])
+    }
     fn properties(&self) -> laws::Properties {
         laws::Properties::default()
     }
@@ -100,6 +113,7 @@ impl<E: Expression> Prepared<'_, E> {
     pub fn execute_with_trace(&self) -> (Vec<E::Item>, Report) {
         let mut run = Execution {
             optimized: true,
+            script: None,
             report: Report::default(),
         };
         (collect(&self.0.0, &mut run), run.report)
@@ -135,14 +149,23 @@ pub fn rows<T>(xs: &[T]) -> Plan<impl Expression<Item = &T>> {
 struct Projection<E, F>(E, F);
 impl<E: Expression, T, F: Fn(E::Item) -> T> Expression for Projection<E, F> {
     type Item = T;
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Map, self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(T)) {
+        run.action();
         stage(&self.0, run, |x| emit((self.1)(x)))
     }
     fn fold_into<A>(&self, run: &mut Execution, init: A, step: impl Fn(A, T) -> A) -> A {
         run.report.rewrites.push(laws::Rewrite::FuseMapFold);
         run.report.fused_stages += 1;
-        self.0
-            .fold_into(run, init, crate::rewrite::mapped_step(&self.1, step))
+        let mapped = crate::rewrite::mapped_step(&self.1, step);
+        if run.script.is_some() {
+            fold_stage(&self.0, run, init, mapped)
+        } else {
+            self.0.fold_into(run, init, mapped)
+        }
     }
 }
 
@@ -155,7 +178,16 @@ impl<E: Expression, F: Fn(&E::Item) -> bool> Expression for Filter<E, F> {
             ..self.0.properties()
         }
     }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Filter(self.2), self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
+        match run.action() {
+            Some(Action::FuseRestrict) => return self.0.visit_where(run, &self.1, None, emit),
+            Some(Action::Exchange) => return self.0.visit_where(run, &self.1, self.2, emit),
+            _ => {}
+        }
         if run.optimized {
             self.0.visit_where(run, &self.1, self.2, emit)
         } else {
@@ -173,6 +205,25 @@ impl<E: Expression, F: Fn(&E::Item) -> bool> Expression for Filter<E, F> {
         cost: Option<PredicateCost>,
         emit: impl FnMut(Self::Item),
     ) {
+        if run.script.is_some() {
+            run.report.rewrites.push(laws::Rewrite::FuseRestrict);
+            let mut emit = emit;
+            if cost.is_some() {
+                run.report.rewrites.push(laws::Rewrite::ReorderRestrict);
+                stage(&self.0, run, |x| {
+                    if p(&x) && (self.1)(&x) {
+                        emit(x)
+                    }
+                });
+            } else {
+                stage(&self.0, run, |x| {
+                    if (self.1)(&x) && p(&x) {
+                        emit(x)
+                    }
+                });
+            }
+            return;
+        }
         let order = match (self.2, cost) {
             (Some(a), Some(b)) => Order::Independent(a, b),
             _ => Order::Written,
@@ -205,8 +256,20 @@ fn fold_stage<E: Expression, A>(
 struct Reduction<E, A, F>(E, A, F);
 impl<E: Expression, A: Clone, F: Fn(A, E::Item) -> A> Expression for Reduction<E, A, F> {
     type Item = A;
+    fn properties(&self) -> crate::logical::typed::laws::Properties {
+        crate::logical::typed::laws::Properties {
+            ascending: true,
+            unique: true,
+            complete: false,
+        }
+    }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Fold, self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(A)) {
-        emit(if run.optimized {
+        let fuse = run.action() == Some(Action::FuseMapFold);
+        emit(if run.optimized || fuse {
             self.0.fold_into(run, self.1.clone(), &self.2)
         } else {
             fold_stage(&self.0, run, self.1.clone(), &self.2)
@@ -216,23 +279,66 @@ impl<E: Expression, A: Clone, F: Fn(A, E::Item) -> A> Expression for Reduction<E
 struct Groups<E, F>(E, F);
 impl<E: Expression, K: Ord, F: Fn(&E::Item) -> K> Expression for Groups<E, F> {
     type Item = (K, Vec<E::Item>);
+    fn properties(&self) -> crate::logical::typed::laws::Properties {
+        crate::logical::typed::laws::Properties {
+            ascending: true,
+            unique: true,
+            complete: false,
+        }
+    }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let c = self.0.describe(b);
+        b.add(Kind::Group, self.properties(), vec![c])
+    }
     fn visit(&self, run: &mut Execution, emit: impl FnMut(Self::Item)) {
+        if run.action() == Some(Action::GroupBuckets) {
+            let mut buckets = std::collections::BTreeMap::new();
+            self.0.visit(run, |x| {
+                buckets.entry((self.1)(&x)).or_insert_with(Vec::new).push(x)
+            });
+            buckets.into_iter().for_each(emit);
+            return;
+        }
         crate::group_by(collect(&self.0, run), &self.1)
             .into_groups()
             .for_each(emit)
     }
 }
 
-struct Combine<L, R, F>(L, R, F);
+fn commuted<X: Clone, Y: Clone, K: Eq>(
+    xs: &[X],
+    ys: &[Y],
+    l: impl Fn(&X) -> K,
+    r: impl Fn(&Y) -> K,
+) -> Vec<(X, Y)> {
+    // Restore original left-major order by occurrence, not payload equality.
+    let mut buckets: Vec<Vec<_>> = (0..xs.len()).map(|_| Vec::new()).collect();
+    for y in ys {
+        let key = r(y);
+        for (i, x) in xs.iter().enumerate() {
+            if l(x) == key {
+                buckets[i].push((x.clone(), y.clone()));
+            }
+        }
+    }
+    buckets.into_iter().flatten().collect()
+}
+struct Combine<L, R, F>(L, R, F, bool);
 impl<L: Expression, R: Expression, F> Expression for Combine<L, R, F>
 where
-    F: Fn(Vec<L::Item>, Vec<R::Item>, &mut Execution) -> Vec<(L::Item, R::Item)>,
+    F: Fn(Vec<L::Item>, Vec<R::Item>, &mut Execution, Option<Action>) -> Vec<(L::Item, R::Item)>,
 {
     type Item = (L::Item, R::Item);
     fn visit(&self, run: &mut Execution, emit: impl FnMut(Self::Item)) {
+        let action = run.action();
         let x = collect(&self.0, run);
         let y = collect(&self.1, run);
-        (self.2)(x, y, run).into_iter().for_each(emit)
+        (self.2)(x, y, run, action).into_iter().for_each(emit)
+    }
+    fn describe(&self, b: &mut Builder) -> usize {
+        let l = self.0.describe(b);
+        let r = self.1.describe(b);
+        b.add(Kind::Join(self.3), self.properties(), vec![l, r])
     }
 }
 
@@ -242,6 +348,7 @@ impl<E: Expression> Plan<E> {
             &self.0,
             &mut Execution {
                 optimized: false,
+                script: None,
                 report: Report::default(),
             },
         )
@@ -310,10 +417,15 @@ impl<E: Expression> Plan<E> {
         Plan(Combine(
             self.0,
             right.0,
-            move |x: Vec<E::Item>, y: Vec<R::Item>, run: &mut Execution| {
+            move |x: Vec<E::Item>, y: Vec<R::Item>, run: &mut Execution, action: Option<Action>| {
+                if action == Some(Action::CommuteJoin) {
+                    run.report.joins.push((JoinStrategy::NestedLoop, None));
+                    return commuted(&x, &y, &l, &r);
+                }
                 run.report.joins.push((JoinStrategy::NestedLoop, None));
                 crate::join(x, y, |a, b| l(a) == r(b)).collect::<Vec<_>>()
             },
+            false,
         ))
     }
 
@@ -372,8 +484,13 @@ impl<E: Expression> Plan<E> {
         Plan(Combine(
             self.0,
             right.0,
-            move |x: Vec<E::Item>, y: Vec<R::Item>, run: &mut Execution| {
-                if !run.optimized {
+            move |x: Vec<E::Item>, y: Vec<R::Item>, run: &mut Execution, action: Option<Action>| {
+                if action == Some(Action::CommuteJoin) {
+                    run.report.joins.push((JoinStrategy::NestedLoop, None));
+                    return commuted(&x, &y, &l, &r);
+                }
+                if !run.optimized && action != Some(Action::PhysicalJoin) {
+                    run.report.joins.push((JoinStrategy::NestedLoop, None));
                     return crate::join(x, y, |a, b| l(a) == r(b)).collect::<Vec<_>>();
                 }
                 let table = JoinTable::new(y, &r);
@@ -381,6 +498,7 @@ impl<E: Expression> Plan<E> {
                 run.report.joins.push((p.strategy(), p.costs().copied()));
                 p.iter().map(|(a, b)| (a.clone(), b.clone())).collect()
             },
+            true,
         ))
     }
 }
