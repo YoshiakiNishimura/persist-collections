@@ -835,13 +835,13 @@ fn recursive_reachability() {
     assert_eq!(flow.inferred().bounds(0).unwrap(), Some(&(0, 2)));
     let q = flow.restrict_range(0, 0, 2).unwrap().distinct().plan();
     assert_eq!(q.execute(), vec![vec![0], vec![1], vec![2]]);
-    assert_eq!(check(&q), 4);
+    assert_eq!(check(&q), 8);
     let (flow, report) = c
         .reachable(0, 0, 1, 0, Policy { ascending: 0, ..p })
         .unwrap();
     assert!(report.fallback);
     let q = flow.restrict_range(0, 2, 4).unwrap().plan();
-    assert_eq!(check(&q), 1);
+    assert_eq!(check(&q), 2);
     assert_eq!(q.execute(), vec![vec![2]]);
     let empty = Catalog::<i32>::new(vec![(2, &[])], []).unwrap();
     assert_eq!(
@@ -929,4 +929,43 @@ fn feedback_through_cyclic_inclusions() {
             Interval::closed(0, 50)
         );
     }
+}
+
+#[test]
+fn compositional_mu() {
+    use persist_collections::logical::typed::{mu, recursion::variable};
+    let inc = variable::<u8>()
+        .restrict(|x| *x < 8)
+        .map(|x| u16::from(x) + 1)
+        .then(variable::<u16>().map(|x| x as u8));
+    let branch = variable::<u8>().expand(|x| vec![x, 99, x]);
+    let q = mu((0..=5).collect(), [1, 3].into(), inc.union(branch)).unwrap();
+    assert_eq!(q.execute(), vec![1, 2, 3, 4, 5]);
+    assert_eq!(check(&q), 2);
+    assert_eq!(check(&q.distinct().sort()), 8);
+    assert!(mu([0].into(), [1].into(), variable::<u8>()).is_err());
+    let empty = mu([0].into(), [].into(), variable::<u8>()).unwrap();
+    assert!(empty.execute().is_empty());
+    assert_eq!(check(&empty), 2);
+}
+
+#[test]
+fn nonlinear_mu_keeps_old_new_pairs() {
+    use persist_collections::logical::typed::{mu, recursion::variable};
+    let x = || variable::<(u8, u8)>();
+    let compose = x().join(x(), |&(a, b), &(c, d)| (b == c).then_some((a, d)));
+    let domain = (0..4).flat_map(|a| (0..4).map(move |b| (a, b))).collect();
+    let q = mu(domain, [(0, 1), (1, 2), (2, 3)].into(), compose).unwrap();
+    assert_eq!(
+        q.execute(),
+        vec![(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
+    );
+    assert_eq!(check(&q), 1);
+    assert!(
+        !Auto
+            .saturate_typed(&q, 4, Limits::default())
+            .unwrap()
+            .rules()
+            .any(|x| x == DeltaMu)
+    );
 }

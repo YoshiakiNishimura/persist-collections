@@ -1132,3 +1132,17 @@ alternatives for ordered distinct and range elimination. Rust uses a stack
 and BTreeSet; the semantic model does not extract these containers, callback
 termination or machine instructions. Tests enumerate all three-vertex
 directed graphs under two widening schedules.
+
+### Least fixed point
+
+[LeastFixedPoint.lean](lean/LeastFixedPoint.lean) models μ on a finite
+universe with positive typed rule combinators. The termination measure
+is the number of unseen domain elements. loopCorrect proves closure,
+support by the defining equation, and containment in every pre-fixed
+point. outstanding accounts for all consequences of older frontiers.
+derived and extractedRule use the compositional additivity guard for
+ordered full/delta equivalence under any deterministic parent. reachable
+identifies indexed expansion with the earlier finite saturation model.
+Rust tests include a nonlinear path join, out-of-domain feedback and
+all directed three-vertex graphs. The proof models finite sets and total
+functions. It does not extract Rust callbacks, containers or action dispatch.

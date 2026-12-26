@@ -1088,6 +1088,31 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 最小固定点 μ
+
+`typed::mu(U, S, rule)` は有限集合上で `X = S ∪ (U ∩ rule(X))` の最小解を計算します。
+初期集合SがUの外に要素を持つ場合はエラーです。途中の型は変更でき、反復に戻すときだけ
+Uに制限します。要素が増える反復は最大 |U| − |S| 回です。結果は昇順で重複がなく、
+通常の型付き計画として後続の集計などに渡せます。
+
+`variable`、`then`、`map`、`restrict`、`expand`、`union` を合成した式では、新しく得た
+要素だけを使う差分評価も候補になります。`join` は同じ再帰変数を使う2式の組から
+Optionを返す関数で結合します。既存の行と新しい行の組を取りこぼさないよう全体評価を使います。
+E-Graphでは各μを1演算として扱います。関数は停止し、純粋で、等しい入力を同じように
+扱う必要があります。再帰内の否定や集計は対象外です。到達可能性検索は隣接索引を使った
+展開とμで計算し、抽象解析の反復上限はμの評価に適用しません。
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::{mu, recursion::variable, graph::Action}};
+let successor = variable::<u8>().restrict(|x| *x < 10).map(|x| x + 1);
+let even = successor.then(variable::<u8>().map(|x| x + 1));
+let q = mu((0..=6).collect(), [0].into(), even).unwrap();
+let graph = Auto.saturate_typed(&q, 7, Limits::default()).unwrap();
+assert!(graph.rules().any(|a| a == Action::DeltaMu));
+graph.visit(|e| assert_eq!(e.execute(), vec![0, 2, 4, 6]));
+```
+
 #### 固定点計算と再帰的な到達可能性検索
 
 `Catalog::reachable(集合番号, 始点列, 終点列, 開始値, 設定)` は有限の辺集合で反射推移閉包を

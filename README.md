@@ -1288,6 +1288,35 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Least fixed point μ
+
+`typed::mu(U, S, rule)` computes the least solution of
+`X = S ∪ (U ∩ rule(X))` in finite set semantics. Seeds outside U are
+rejected. Intermediate types may change. Only feedback is clipped to U.
+Each productive round adds at least one new element, so at most |U| − |S|
+rounds can add elements. Results are sorted and duplicate-free. Ordinary
+typed operators, including aggregation, can consume the resulting plan.
+
+Build a positive body with `variable`, `then`, `map`, `restrict`, `expand`
+and `union`. The graph can evaluate these on the new frontier only.
+`join` combines two expressions over the same recursive input with a
+pair callback returning Option. It uses full evaluation so mixed old/new
+pairs survive. The graph treats each μ as one operator. Callbacks must
+terminate, be pure and respect equality. Negative recursion and recursive
+aggregation are outside this API. Catalog reachability uses μ with an
+indexed successor expansion. Its abstract range budgets never limit μ.
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::{mu, recursion::variable, graph::Action}};
+let successor = variable::<u8>().restrict(|x| *x < 10).map(|x| x + 1);
+let even = successor.then(variable::<u8>().map(|x| x + 1));
+let q = mu((0..=6).collect(), [0].into(), even).unwrap();
+let graph = Auto.saturate_typed(&q, 7, Limits::default()).unwrap();
+assert!(graph.rules().any(|a| a == Action::DeltaMu));
+graph.visit(|e| assert_eq!(e.execute(), vec![0, 2, 4, 6]));
+```
+
 #### Fixed points and recursive reachability
 
 `Catalog::reachable(table, from, to, seed, policy)` computes reflexive

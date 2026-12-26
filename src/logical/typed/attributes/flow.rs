@@ -324,7 +324,8 @@ impl<T: Clone + Ord> Expression for Flow<'_, T> {
     }
     fn describe(&self, b: &mut Builder) -> usize {
         let (kind, children) = match &self.op {
-            Op::Scan(..) | Op::Reach(_) => (Kind::Source, vec![]),
+            Op::Scan(..) => (Kind::Source, vec![]),
+            Op::Reach(_) => (Kind::Mu(true), vec![]),
             Op::Filter(x, _) => (Kind::AttributeFilter(0), vec![x.describe(b)]),
             Op::Range(x, _, _, _, all) => (
                 Kind::Range(*all, self.facts.known_empty()),
@@ -347,14 +348,18 @@ impl<T: Clone + Ord> Expression for Flow<'_, T> {
     }
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
         use super::super::collect;
-        let action = if matches!(self.op, Op::Scan(..) | Op::Reach(_)) {
+        let action = if matches!(self.op, Op::Scan(..)) {
             None
         } else {
             run.action()
         };
         match &self.op {
             Op::Scan(_, xs) => xs.iter().cloned().for_each(emit),
-            Op::Reach(q) => q.execute().into_iter().map(|x| vec![x]).for_each(emit),
+            Op::Reach(q) => q
+                .execute(action != Some(Action::Written))
+                .into_iter()
+                .map(|x| vec![x])
+                .for_each(emit),
             Op::Filter(x, p) => collect(x.as_ref(), run)
                 .into_iter()
                 .filter(|r| p.read(r))

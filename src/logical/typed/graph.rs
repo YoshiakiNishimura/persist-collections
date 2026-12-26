@@ -12,6 +12,7 @@ use std::any::TypeId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Written,
+    DeltaMu,
     SkipSort,
     SkipDistinct,
     KnownCoverage,
@@ -37,6 +38,7 @@ pub enum Action {
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Source,
+    Mu(bool),
     Filter(Option<PredicateCost>),
     Map,
     Fold,
@@ -120,6 +122,12 @@ impl Builder {
             };
             let (work, slots) = match class.kind {
                 Source => (0, 0),
+                Mu(linear) => {
+                    if linear {
+                        alt(DeltaMu, vec![], n, n.saturating_mul(2));
+                    }
+                    (n.saturating_mul(n), n)
+                }
                 Sort | Distinct | Coverage => {
                     match class.kind {
                         Sort if facts.ascending => alt(SkipSort, input.clone(), 0, 0),

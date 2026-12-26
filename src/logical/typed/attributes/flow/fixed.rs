@@ -123,26 +123,19 @@ impl<T: Ord + Clone> Reach<'_, T> {
             policy,
         )
     }
-    pub(super) fn execute(&self) -> BTreeSet<T> {
-        let mut outgoing = std::collections::BTreeMap::<&T, Vec<&T>>::new();
+    pub(super) fn execute(&self, delta: bool) -> BTreeSet<T> {
+        use crate::logical::typed::recursion::{closure, variable};
+        let mut domain = BTreeSet::from([self.seed.clone()]);
+        let mut outgoing = std::collections::BTreeMap::<&T, Vec<T>>::new();
         for row in self.edges {
+            domain.insert(row[self.to].clone());
             outgoing
                 .entry(&row[self.from])
                 .or_default()
-                .push(&row[self.to]);
+                .push(row[self.to].clone());
         }
-        let mut seen = BTreeSet::from([self.seed.clone()]);
-        let mut pending = vec![&self.seed];
-        while let Some(x) = pending.pop() {
-            if let Some(ys) = outgoing.get(x) {
-                for &y in ys {
-                    if seen.insert(y.clone()) {
-                        pending.push(y)
-                    }
-                }
-            }
-        }
-        seen
+        let successors = variable::<T>().expand(|v| outgoing.get(&v).cloned().unwrap_or_default());
+        closure(domain, self.seed.clone(), successors, delta)
     }
 }
 impl<'a, T: Ord + Clone> Catalog<'a, T> {
