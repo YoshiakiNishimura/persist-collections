@@ -1326,6 +1326,12 @@ On `SaveOutcomeUnknown`, drop the session and reopen before retrying.
 Recovery syncs the selector directory before removing inactive images.
 [Protocol proof](verification/lean/MigrationCTL.lean)
 
+[The Rust-to-Lean proof](verification/lean/MigrationBridge.lean) covers the
+production migration driver and the comparison of ordered rows and next ID.
+It relates each completed command prefix to the CTL disk model under the
+documented I/O contracts. The operating system and filesystem adapter remain
+outside extraction.
+
 #### Repeated updates and recovery
 
 [RepeatedRecoveryCTL.lean](verification/lean/RepeatedRecoveryCTL.lean) proves

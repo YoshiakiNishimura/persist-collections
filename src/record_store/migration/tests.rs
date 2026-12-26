@@ -1,7 +1,7 @@
 use super::*;
 use crate::{IdRecord, SaveOutcomeUnknown, logical::typed::modal::recovery::RecoveryGraph};
 use Persistence::*;
-use std::process::Command;
+use std::process::Command as Process;
 
 const KINDS: [Persistence; 3] = [Snapshot, Wal, CowBTree];
 type Db = RecordStore<Json>;
@@ -59,6 +59,15 @@ pub(super) fn inject_copy_fault(data: &Path, kind: Persistence) -> io::Result<()
     Ok(())
 }
 
+pub(super) fn interrupt_before(c: Command) -> bool {
+    matches!(
+        (std::env::var("PC_MIGRATION_STOP").as_deref(), c),
+        (Ok("copy-error"), Command::Copy)
+            | (Ok("stage-error"), Command::Sync)
+            | (Ok("rename-error"), Command::Publish)
+    )
+}
+
 #[test]
 fn child() {
     let Some(root) = std::env::var_os("PC_MIGRATION_ROOT") else {
@@ -70,7 +79,26 @@ fn child() {
         .unwrap();
     let mut db = Db::open_managed(root).unwrap();
     let before = view(&db);
+    let original = db.options().persistence;
     let result = db.migrate(target);
+    match std::env::var("PC_MIGRATION_STOP").as_deref() {
+        Ok("copy-error" | "stage-error" | "rename-error") => {
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "injected before publication"
+            );
+            assert_eq!(db.options().persistence, original);
+            assert_eq!(view(&db), before);
+            std::process::exit(87);
+        }
+        Ok("cleanup-error") => {
+            result.unwrap();
+            assert_eq!(db.options().persistence, target);
+            assert_eq!(view(&db), before);
+            std::process::exit(87);
+        }
+        _ => {}
+    }
     if std::env::var("PC_MIGRATION_STOP").as_deref() == Ok("mismatch") {
         assert_eq!(
             result.unwrap_err().to_string(),
@@ -93,7 +121,7 @@ fn child() {
 }
 
 fn stop(root: &Path, to: Persistence, cut: &str) {
-    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    let mut cmd = Process::new(std::env::current_exe().unwrap());
     cmd.args(["--exact", "record_store::migration::tests::child"])
         .env("PC_MIGRATION_ROOT", root)
         .env("PC_MIGRATION_TARGET", kind_name(to))
@@ -118,16 +146,20 @@ fn all_directions_and_cuts() -> io::Result<()> {
         for to in KINDS.into_iter().filter(|k| *k != from) {
             let mut observations = vec![];
             let mut cuts = vec![
+                "copy-error",
                 "allocated",
                 "partial-image",
                 "mismatch",
                 "copied",
                 "verified",
+                "stage-error",
                 "selector-written",
                 "selector-synced",
+                "rename-error",
                 "published",
                 "sync-error",
                 "confirmed",
+                "cleanup-error",
                 "cleaned",
             ];
             if to == CowBTree {
@@ -164,7 +196,10 @@ fn all_directions_and_cuts() -> io::Result<()> {
                     }
                     let mut db = Db::open_managed(root)?;
                     let switched = !keep_old
-                        && matches!(cut, "published" | "sync-error" | "confirmed" | "cleaned");
+                        && matches!(
+                            cut,
+                            "published" | "sync-error" | "confirmed" | "cleanup-error" | "cleaned"
+                        );
                     assert_eq!(db.options().persistence, if switched { to } else { from });
                     assert_eq!(view(&db), expected, "{from:?}/{to:?}/{cut}");
                     outcomes.push(view(&db));

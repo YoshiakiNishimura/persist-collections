@@ -402,6 +402,25 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         self.write_with(data, true, |_| Ok(()))
     }
 
+    // Also used by the extracted migration driver, which separates
+    // selector sync, atomic publication and the directory barrier.
+    fn prepare<T: Serialize + ?Sized>(
+        parent: &Path,
+        data: &T,
+        mut checkpoint: impl FnMut(SavePoint) -> io::Result<()>,
+    ) -> io::Result<tempfile::NamedTempFile> {
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        {
+            let mut writer = BufWriter::new(temp.as_file_mut());
+            F::encode(&mut writer, data)?;
+            writer.flush()?;
+        }
+        checkpoint(SavePoint::Written)?;
+        temp.as_file().sync_all()?;
+        checkpoint(SavePoint::FileSynced)?;
+        Ok(temp)
+    }
+
     fn write_with<T: Serialize + ?Sized>(
         &self,
         data: &T,
@@ -416,15 +435,7 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         })?;
         #[cfg(unix)]
         let directory = File::open(parent)?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        {
-            let mut writer = BufWriter::new(temp.as_file_mut());
-            F::encode(&mut writer, data)?;
-            writer.flush()?;
-        }
-        checkpoint(SavePoint::Written)?;
-        temp.as_file().sync_all()?;
-        checkpoint(SavePoint::FileSynced)?;
+        let temp = Self::prepare(parent, data, &mut checkpoint)?;
         if replace {
             temp.persist(&self.path).map_err(|error| error.error)?;
         } else {

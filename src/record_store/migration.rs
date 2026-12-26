@@ -2,6 +2,8 @@
 //! Individual backends continue using their own commit and replay protocols.
 use super::{Persistence, RecordStore, StoreLock, StoreOptions, Tree, WalFormat, lock};
 use crate::{Checked, FileSnapshot, IdRecords, IndexRecovery, Json, SavePoint, wal::Wal};
+use crate::{IdRecord, SaveOutcomeUnknown};
+use persist_collections_proof_kernel::migration::{self, Command, Effects, Outcome, Rows};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -69,14 +71,41 @@ fn kind_name(kind: Persistence) -> &'static str {
         Persistence::CowBTree => "cow",
     }
 }
-fn same(a: &IdRecords, b: &IdRecords) -> bool {
-    let rows = |s: &IdRecords| s.restrict(..).len();
-    a.next_id() == b.next_id()
-        && rows(a) == rows(b)
-        && a.restrict(..)
-            .iter()
-            .zip(b.restrict(..))
-            .all(|(x, y)| x.id() == y.id() && x.text() == y.text())
+struct Scan<'a>(std::slice::Iter<'a, IdRecord>);
+impl<'a> Rows for Scan<'a> {
+    type Text = &'a str;
+    fn next_row(&mut self) -> Option<(u64, Self::Text)> {
+        self.0.next().map(|row| (row.id(), row.text()))
+    }
+    fn equal(a: Self::Text, b: Self::Text) -> bool {
+        a == b
+    }
+}
+
+struct Image<F: WalFormat> {
+    db: RecordStore<F>,
+    active: Selector,
+    temp: tempfile::TempDir,
+}
+
+impl<F: WalFormat> Image<F> {
+    fn verify(&self, rows: &IdRecords) -> io::Result<()> {
+        let copy = self.db.rows()?.source();
+        if !migration::matches(
+            rows.next_id(),
+            copy.next_id(),
+            Scan(rows.restrict(..).iter()),
+            Scan(copy.restrict(..).iter()),
+        ) {
+            return Err(invalid("migration verification failed"));
+        }
+        stage("verified");
+        Ok(())
+    }
+    fn sync(&self, root: &Path) -> io::Result<()> {
+        sync(self.temp.path())?;
+        sync(&root.join("images"))
+    }
 }
 
 impl Session {
@@ -136,7 +165,15 @@ impl<F: WalFormat> RecordStore<F> {
         }
         fs::create_dir(root.join("images"))?;
         sync(&root)?;
-        let (mut store, active) = Self::stage_image(&root, options, rows, 0)?;
+        let image = Self::copy_image(&root, options, rows, 0)?;
+        image.verify(rows)?;
+        image.sync(&root)?;
+        let Image {
+            db: mut store,
+            active,
+            temp,
+        } = image;
+        let _ = temp.keep();
         SelectorFile::new(root.join("active"))?.create_value(&active)?;
         store.managed = Some(Session {
             _lock: guard,
@@ -200,12 +237,12 @@ impl<F: WalFormat> RecordStore<F> {
         Ok(store)
     }
 
-    fn stage_image(
+    fn copy_image(
         root: &Path,
         options: StoreOptions,
         rows: &IdRecords,
         epoch: u64,
-    ) -> io::Result<(Self, Selector)> {
+    ) -> io::Result<Image<F>> {
         let images = root.join("images");
         let temp = tempfile::Builder::new()
             .prefix("image-")
@@ -224,12 +261,6 @@ impl<F: WalFormat> RecordStore<F> {
         tests::inject_copy_fault(&data, kind)?;
         stage("copied");
         let store = Self::open(&data, options)?;
-        if !same(rows, store.rows()?.source()) {
-            return Err(invalid("migration verification failed"));
-        }
-        stage("verified");
-        sync(dir)?;
-        sync(&images)?;
         let image = dir.file_name().unwrap().to_string_lossy().into_owned();
         if !is_image(&image) {
             return Err(invalid("invalid staging name"));
@@ -242,15 +273,17 @@ impl<F: WalFormat> RecordStore<F> {
             epoch,
             installed_cursor: rows.next_id(),
         };
-        // The selector may become visible even if publication returns an error.
-        let _ = temp.keep();
-        Ok((store, selector))
+        Ok(Image {
+            db: store,
+            active: selector,
+            temp,
+        })
     }
 
     /// Switch persistence while retaining this session. WAL-only delta
     /// recovery becomes rebuild when leaving WAL. Reopen on SaveOutcomeUnknown.
     pub fn migrate(&mut self, target: Persistence) -> io::Result<()> {
-        let rows = self.rows()?.source();
+        self.rows()?;
         let session = self
             .managed
             .as_ref()
@@ -268,31 +301,118 @@ impl<F: WalFormat> RecordStore<F> {
             .epoch
             .checked_add(1)
             .ok_or_else(|| invalid("migration epoch exhausted"))?;
-        let selector = SelectorFile::new(session.root.join("active"))?;
-        let (mut next, active) = Self::stage_image(&session.root, options, rows, epoch)?;
-        let session = self.managed.as_mut().unwrap();
-        selector.write_with(&active, true, |point| {
-            match point {
-                SavePoint::Written => stage("selector-written"),
-                SavePoint::FileSynced => stage("selector-synced"),
-                SavePoint::Published => {
-                    session.uncertain = true;
-                    stage("published");
-                    #[cfg(test)]
-                    if std::env::var("PC_MIGRATION_STOP").as_deref() == Ok("sync-error") {
-                        return Err(io::Error::other("injected directory sync failure"));
-                    }
-                }
+        let mut io = Transfer {
+            root: session.root.clone(),
+            db: self,
+            options,
+            epoch,
+            image: None,
+            selector: None,
+            ready: None,
+            error: None,
+        };
+        match migration::run(&mut io) {
+            Outcome::Installed => Ok(()),
+            Outcome::Aborted => Err(io.error.unwrap()),
+            Outcome::Uncertain => Err(io::Error::other(SaveOutcomeUnknown::new(io.error.unwrap()))),
+        }
+    }
+}
+
+// The driver is extracted. This adapter implements one filesystem effect
+// at a time. Publication consumes TempDir before rename so Drop can never
+// delete an image that might be named by a surviving selector.
+struct Transfer<'a, F: WalFormat> {
+    root: PathBuf,
+    db: &'a mut RecordStore<F>,
+    options: StoreOptions,
+    epoch: u64,
+    image: Option<Image<F>>,
+    selector: Option<tempfile::NamedTempFile>,
+    ready: Option<(RecordStore<F>, Selector)>,
+    error: Option<io::Error>,
+}
+
+impl<F: WalFormat> Effects for Transfer<'_, F> {
+    fn perform(&mut self, command: Command) -> bool {
+        #[cfg(all(test, unix))]
+        if tests::interrupt_before(command) {
+            self.error = Some(io::Error::other("injected before publication"));
+            return false;
+        }
+        match self.execute(command) {
+            Ok(()) => true,
+            Err(e) => {
+                self.error = Some(e);
+                false
             }
-            Ok(())
-        })?;
-        stage("confirmed");
-        session.active = active;
-        session.uncertain = false;
-        next.managed = self.managed.take();
-        *self = next;
-        self.managed.as_ref().unwrap().cleanup();
-        stage("cleaned");
+        }
+    }
+}
+
+impl<F: WalFormat> Transfer<'_, F> {
+    fn execute(&mut self, command: Command) -> io::Result<()> {
+        match command {
+            Command::Copy => {
+                self.image = Some(RecordStore::copy_image(
+                    &self.root,
+                    self.options,
+                    self.db.rows()?.source(),
+                    self.epoch,
+                )?);
+            }
+            Command::Verify => self
+                .image
+                .as_ref()
+                .unwrap()
+                .verify(self.db.rows()?.source())?,
+            Command::Sync => {
+                let image = self.image.as_ref().unwrap();
+                image.sync(&self.root)?;
+                self.selector = Some(SelectorFile::prepare(&self.root, &image.active, |point| {
+                    match point {
+                        SavePoint::Written => stage("selector-written"),
+                        SavePoint::FileSynced => stage("selector-synced"),
+                        SavePoint::Published => unreachable!(),
+                    }
+                    Ok(())
+                })?);
+            }
+            Command::Publish => {
+                let Image { db, active, temp } = self.image.take().unwrap();
+                let _ = temp.keep();
+                self.ready = Some((db, active));
+                self.selector
+                    .take()
+                    .unwrap()
+                    .persist(self.root.join("active"))
+                    .map_err(|e| e.error)?;
+                self.db.managed.as_mut().unwrap().uncertain = true;
+                stage("published");
+            }
+            Command::Confirm => {
+                #[cfg(test)]
+                if std::env::var("PC_MIGRATION_STOP").as_deref() == Ok("sync-error") {
+                    return Err(io::Error::other("injected directory sync failure"));
+                }
+                sync(&self.root)?;
+                stage("confirmed");
+            }
+            Command::Cleanup => {
+                let (mut next, active) = self.ready.take().unwrap();
+                let mut session = self.db.managed.take().unwrap();
+                session.active = active;
+                session.uncertain = false;
+                next.managed = Some(session);
+                *self.db = next;
+                #[cfg(all(test, unix))]
+                if std::env::var("PC_MIGRATION_STOP").as_deref() == Ok("cleanup-error") {
+                    return Err(io::Error::other("injected after activation"));
+                }
+                self.db.managed.as_ref().unwrap().cleanup();
+                stage("cleaned");
+            }
+        }
         Ok(())
     }
 }

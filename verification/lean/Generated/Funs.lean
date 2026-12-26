@@ -1362,6 +1362,113 @@ def mapping.Restricted.Insts.Persist_collections_proof_kernelFoldingSource {S :
     foldingSourceInst TestInst
 }
 
+/-- [persist_collections_proof_kernel::migration::{impl core::clone::Clone for persist_collections_proof_kernel::migration::Command}::clone]:
+    Source: 'src/migration.rs', lines 3:9-3:14
+    Visibility: public -/
+def migration.Command.Insts.CoreCloneClone.clone
+  (self : migration.Command) : Result migration.Command := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::migration::{impl core::clone::Clone for persist_collections_proof_kernel::migration::Command}]
+    Source: 'src/migration.rs', lines 3:9-3:14 -/
+@[reducible]
+def migration.Command.Insts.CoreCloneClone : core.clone.Clone migration.Command
+  := {
+  clone := migration.Command.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::migration::{impl core::marker::Copy for persist_collections_proof_kernel::migration::Command}]
+    Source: 'src/migration.rs', lines 3:16-3:20 -/
+@[reducible]
+def migration.Command.Insts.CoreMarkerCopy : core.marker.Copy migration.Command
+  := {
+  cloneInst := migration.Command.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::migration::run]:
+    Source: 'src/migration.rs', lines 23:0-42:1
+    Visibility: public -/
+def migration.run
+  {E : Type _} (EffectsInst : migration.Effects E) (io : E) :
+  Result (migration.Outcome × E)
+  := do
+  let (b, io1) ← EffectsInst.perform io migration.Command.Copy
+  if b
+  then
+    let (b1, io2) ← EffectsInst.perform io1 migration.Command.Verify
+    if b1
+    then
+      let (b2, io3) ← EffectsInst.perform io2 migration.Command.Sync
+      if b2
+      then
+        let (b3, io4) ← EffectsInst.perform io3 migration.Command.Publish
+        if b3
+        then
+          let (b4, io5) ← EffectsInst.perform io4 migration.Command.Confirm
+          if b4
+          then
+            let (_, io6) ← EffectsInst.perform io5 migration.Command.Cleanup
+            ok (migration.Outcome.Installed, io6)
+          else ok (migration.Outcome.Uncertain, io5)
+        else ok (migration.Outcome.Aborted, io4)
+      else ok (migration.Outcome.Aborted, io3)
+    else ok (migration.Outcome.Aborted, io2)
+  else ok (migration.Outcome.Aborted, io1)
+
+/-- [persist_collections_proof_kernel::migration::matches]: loop body 0:
+    Source: 'src/migration.rs', lines 55:4-65:5
+    Visibility: public -/
+@[rust_loop_body]
+def migration.matches_loop.body
+  {R : Type _} {Clause0_Text : Type _} (RowsInst : migration.Rows R
+  Clause0_Text) (src : R) (dst : R) :
+  Result (ControlFlow (R × R) Bool)
+  := do
+  let (o, src1) ← RowsInst.next_row src
+  let (o1, dst1) ← RowsInst.next_row dst
+  match o with
+  | none => match o1 with
+            | none => ok (done true)
+            | some _ => ok (done false)
+  | some p =>
+    match o1 with
+    | none => ok (done false)
+    | some p1 =>
+      let (i, a) := p
+      let (j, b) := p1
+      if i != j
+      then ok (done false)
+      else
+        let b1 ← RowsInst.equal a b
+        if b1
+        then ok (cont (src1, dst1))
+        else ok (done false)
+
+/-- [persist_collections_proof_kernel::migration::matches]: loop 0:
+    Source: 'src/migration.rs', lines 55:4-65:5
+    Visibility: public -/
+@[rust_loop]
+def migration.matches_loop
+  {R : Type _} {Clause0_Text : Type _} (RowsInst : migration.Rows R
+  Clause0_Text) (src : R) (dst : R) :
+  Result Bool
+  := do
+  loop
+    (fun (src1, dst1) => migration.matches_loop.body RowsInst src1 dst1)
+    (src, dst)
+
+/-- [persist_collections_proof_kernel::migration::matches]:
+    Source: 'src/migration.rs', lines 51:0-66:1
+    Visibility: public -/
+def migration.matches
+  {R : Type _} {Clause0_Text : Type _} (RowsInst : migration.Rows R
+  Clause0_Text) (cursor : Std.U64) (other : Std.U64) (src : R) (dst : R) :
+  Result Bool
+  := do
+  if cursor != other
+  then ok false
+  else migration.matches_loop RowsInst src dst
+
 /-- [persist_collections_proof_kernel::planner::{impl core::clone::Clone for persist_collections_proof_kernel::planner::Persistence}::clone]:
     Source: 'src/planner.rs', lines 3:9-3:14
     Visibility: public -/

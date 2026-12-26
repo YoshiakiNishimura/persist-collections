@@ -1126,6 +1126,11 @@ WALを離れる際は WalDelta を Rebuild に切り替えます。
 復旧時は保存先情報のディレクトリを同期した後で、使用しないデータを回収します。
 [移行プロトコルの証明](verification/lean/MigrationCTL.lean)
 
+[Rustから抽出した処理の証明](verification/lean/MigrationBridge.lean)では、
+移行の制御と、ID順の全行・次のIDの照合を検証しています。各入出力操作が
+規定の契約を満たすとき、処理の各段階がCTLのディスクモデルに対応します。
+OSとファイル操作の実装は抽出対象外です。
+
 #### 更新と復旧を何度も繰り返す場合
 
 [Leanの帰納証明](verification/lean/RepeatedRecoveryCTL.lean)では、各方式で更新・確定・

@@ -1300,3 +1300,45 @@ after an unconfirmed rename. A post-rename sync error blocks the session.
 Further interruptions cover restart before and after pinning. The tests
 exercise process termination and constructed disk images. They do not
 simulate real hardware power loss or prove Rust-to-Lean refinement.
+
+### Extracted migration driver and validation
+
+[The managed store](../src/record_store/migration.rs) calls
+[migration::run and migration::matches](../proof-kernel/src/migration.rs).
+Charon and Aeneas generate the definitions imported by
+[MigrationBridge.lean](lean/MigrationBridge.lean). Run
+`sh verification/regenerate.sh --check` to compare both generated files.
+
+| Successful command | Model phase | Possible selector |
+| --- | --- | --- |
+| None | pinned | source |
+| Copy | copying | source |
+| Verify | validated | source |
+| Sync | synced | source |
+| Publish | switching | source or target |
+| Confirm | activated | target |
+| Cleanup | cleanup | target |
+
+* `verify` proves exact equality of the two ordered record streams and
+  allocation cursors, including exhaustion on both sides. The scan adapter
+  models the slice iterator, unsigned IDs and exact string equality.
+* `driver` equals a list interpreter for arbitrary Aeneas effects.
+  `recorded` and `erase` relate the uninstrumented result and state to the
+  completed command prefix for total callbacks. `witness` realizes every
+  prefix length. Failure before publication aborts, a failed confirmation
+  is uncertain, and cleanup failure leaves the installation committed.
+* `transfer` composes validation, error handling, `diskRefinement` and
+  MigrationCTL.diskRecovery. A rejected comparison stops before publication.
+  For a matching target each prefix preserves the repeated AG/EX condition
+  from any legal starting trace, including after previous migrations.
+
+The adapter must supply the actual source and decoded target streams,
+gate Verify on the extracted comparison, and implement the six disk effects.
+Copying may leave arbitrary private contents. Before selector publication
+the private store is unreachable. The abstract validated image describes
+the intended data, with durability required before publication. Interruption
+inside rename is represented by the adjacent cuts. The proof assumes
+atomic replacement, a working directory barrier, private image isolation,
+and exclusive access. It does not extract std::fs, serialization, Drop,
+unwinding, locking, or the session's error-to-API translation. The selector
+epoch counts installations. Logical revisions remain proof-only.

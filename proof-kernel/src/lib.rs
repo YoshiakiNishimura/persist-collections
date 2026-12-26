@@ -822,6 +822,7 @@ mod tests {
 pub mod folding;
 pub mod joining;
 pub mod mapping;
+pub mod migration;
 pub mod planner;
 pub mod ranking;
 pub mod sorting;

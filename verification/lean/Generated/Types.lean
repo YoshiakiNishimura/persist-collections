@@ -278,6 +278,40 @@ structure mapping.Restricted (S : Type _) (P : Type _) where
   input : S
   predicate : P
 
+/-- [persist_collections_proof_kernel::migration::Command]
+    Source: 'src/migration.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive migration.Command where
+| Copy : migration.Command
+| Verify : migration.Command
+| Sync : migration.Command
+| Publish : migration.Command
+| Confirm : migration.Command
+| Cleanup : migration.Command
+
+/-- [persist_collections_proof_kernel::migration::Outcome]
+    Source: 'src/migration.rs', lines 13:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive migration.Outcome where
+| Aborted : migration.Outcome
+| Uncertain : migration.Outcome
+| Installed : migration.Outcome
+
+/-- Trait declaration: [persist_collections_proof_kernel::migration::Effects]
+    Source: 'src/migration.rs', lines 19:0-21:1
+    Visibility: public -/
+structure migration.Effects (Self : Type _) where
+  perform : Self → migration.Command → Result (Bool × Self)
+
+/-- Trait declaration: [persist_collections_proof_kernel::migration::Rows]
+    Source: 'src/migration.rs', lines 45:0-49:1
+    Visibility: public -/
+structure migration.Rows (Self : Type _) (Self_Text : Type _) where
+  next_row : Self → Result ((Option (Std.U64 × Self_Text)) × Self)
+  equal : Self_Text → Self_Text → Result Bool
+
 /-- [persist_collections_proof_kernel::planner::Persistence]
     Source: 'src/planner.rs', lines 4:0-8:1
     Visibility: public -/
