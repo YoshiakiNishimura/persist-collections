@@ -402,12 +402,10 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         self.write_with(data, true, |_| Ok(()))
     }
 
-    // Also used by the extracted migration driver, which separates
-    // selector sync, atomic publication and the directory barrier.
-    fn prepare<T: Serialize + ?Sized>(
+    // Migration separates writing the temporary selector from its barrier.
+    fn write_temp<T: Serialize + ?Sized>(
         parent: &Path,
         data: &T,
-        mut checkpoint: impl FnMut(SavePoint) -> io::Result<()>,
     ) -> io::Result<tempfile::NamedTempFile> {
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         {
@@ -415,9 +413,6 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
             F::encode(&mut writer, data)?;
             writer.flush()?;
         }
-        checkpoint(SavePoint::Written)?;
-        temp.as_file().sync_all()?;
-        checkpoint(SavePoint::FileSynced)?;
         Ok(temp)
     }
 
@@ -435,7 +430,10 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         })?;
         #[cfg(unix)]
         let directory = File::open(parent)?;
-        let temp = Self::prepare(parent, data, &mut checkpoint)?;
+        let temp = Self::write_temp(parent, data)?;
+        checkpoint(SavePoint::Written)?;
+        temp.as_file().sync_all()?;
+        checkpoint(SavePoint::FileSynced)?;
         if replace {
             temp.persist(&self.path).map_err(|error| error.error)?;
         } else {

@@ -21,6 +21,48 @@ set_option maxRecDepth 2048
 
 namespace PersistCollectionsProofKernel
 
+/-- [persist_collections_proof_kernel::filesystem::Op]
+    Source: 'src/filesystem.rs', lines 6:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive filesystem.Op where
+| WriteImage : filesystem.Op
+| VerifyImage : filesystem.Op
+| SyncFiles : filesystem.Op
+| SyncImage : filesystem.Op
+| SyncParent : filesystem.Op
+| WriteTemp : filesystem.Op
+| SyncTemp : filesystem.Op
+| Rename : filesystem.Op
+| SyncRoot : filesystem.Op
+| Activate : filesystem.Op
+| Remove : filesystem.Op
+| SyncRemoval : filesystem.Op
+
+/-- Trait declaration: [persist_collections_proof_kernel::filesystem::Files]
+    Source: 'src/filesystem.rs', lines 21:0-23:1
+    Visibility: public -/
+structure filesystem.Files (Self : Type _) where
+  execute : Self → filesystem.Op → Result (Bool × Self)
+
+/-- [persist_collections_proof_kernel::migration::Command]
+    Source: 'src/migration.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive migration.Command where
+| Copy : migration.Command
+| Verify : migration.Command
+| Sync : migration.Command
+| Publish : migration.Command
+| Confirm : migration.Command
+| Cleanup : migration.Command
+
+/-- Trait declaration: [persist_collections_proof_kernel::migration::Effects]
+    Source: 'src/migration.rs', lines 19:0-21:1
+    Visibility: public -/
+structure migration.Effects (Self : Type _) where
+  perform : Self → migration.Command → Result (Bool × Self)
+
 /-- Trait declaration: [persist_collections_proof_kernel::folding::Source]
     Source: 'src/folding.rs', lines 2:0-5:1
     Visibility: public -/
@@ -278,18 +320,6 @@ structure mapping.Restricted (S : Type _) (P : Type _) where
   input : S
   predicate : P
 
-/-- [persist_collections_proof_kernel::migration::Command]
-    Source: 'src/migration.rs', lines 4:0-11:1
-    Visibility: public -/
-@[discriminant isize]
-inductive migration.Command where
-| Copy : migration.Command
-| Verify : migration.Command
-| Sync : migration.Command
-| Publish : migration.Command
-| Confirm : migration.Command
-| Cleanup : migration.Command
-
 /-- [persist_collections_proof_kernel::migration::Outcome]
     Source: 'src/migration.rs', lines 13:0-17:1
     Visibility: public -/
@@ -298,12 +328,6 @@ inductive migration.Outcome where
 | Aborted : migration.Outcome
 | Uncertain : migration.Outcome
 | Installed : migration.Outcome
-
-/-- Trait declaration: [persist_collections_proof_kernel::migration::Effects]
-    Source: 'src/migration.rs', lines 19:0-21:1
-    Visibility: public -/
-structure migration.Effects (Self : Type _) where
-  perform : Self → migration.Command → Result (Bool × Self)
 
 /-- Trait declaration: [persist_collections_proof_kernel::migration::Rows]
     Source: 'src/migration.rs', lines 45:0-49:1

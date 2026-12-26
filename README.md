@@ -1329,8 +1329,11 @@ Recovery syncs the selector directory before removing inactive images.
 [The Rust-to-Lean proof](verification/lean/MigrationBridge.lean) covers the
 production migration driver and the comparison of ordered rows and next ID.
 It relates each completed command prefix to the CTL disk model under the
-documented I/O contracts. The operating system and filesystem adapter remain
-outside extraction.
+documented I/O contracts. [The filesystem proof](verification/lean/FileSystem.lean) also checks the
+extracted adapter's ordering. At every cut before rename the old installation
+is selected. Either can survive until the root directory sync succeeds.
+After that, even interrupted cleanup selects the new installation. Atomic
+rename and successful file and directory barriers are platform assumptions.
 
 #### Repeated updates and recovery
 

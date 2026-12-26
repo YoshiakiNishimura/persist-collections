@@ -819,6 +819,7 @@ mod tests {
     }
 }
 
+pub mod filesystem;
 pub mod folding;
 pub mod joining;
 pub mod mapping;

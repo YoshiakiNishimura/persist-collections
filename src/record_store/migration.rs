@@ -1,9 +1,10 @@
 //! A stable lock protects the selector and every private installation.
 //! Individual backends continue using their own commit and replay protocols.
 use super::{Persistence, RecordStore, StoreLock, StoreOptions, Tree, WalFormat, lock};
-use crate::{Checked, FileSnapshot, IdRecords, IndexRecovery, Json, SavePoint, wal::Wal};
+use crate::{Checked, FileSnapshot, IdRecords, IndexRecovery, Json, wal::Wal};
 use crate::{IdRecord, SaveOutcomeUnknown};
-use persist_collections_proof_kernel::migration::{self, Command, Effects, Outcome, Rows};
+use persist_collections_proof_kernel::filesystem::{Files, Op, retire};
+use persist_collections_proof_kernel::migration::{self, Outcome, Rows};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -64,6 +65,13 @@ fn data_path(dir: &Path, kind: Persistence) -> PathBuf {
         _ => dir.into(),
     }
 }
+fn primary_files(kind: Persistence) -> &'static [&'static str] {
+    match kind {
+        Persistence::Snapshot => &["records"],
+        Persistence::Wal => &["format", "checkpoint"],
+        Persistence::CowBTree => &["root", "pages"],
+    }
+}
 fn kind_name(kind: Persistence) -> &'static str {
     match kind {
         Persistence::Snapshot => "snapshot",
@@ -111,21 +119,20 @@ impl<F: WalFormat> Image<F> {
 impl Session {
     // Called only under the stable lock after validating and pinning the
     // selected directory. Cleanup failures do not undo a confirmed switch.
-    fn cleanup(&self) {
-        let images = self.root.join("images");
-        let Ok(entries) = fs::read_dir(&images) else {
-            return;
-        };
-        for entry in entries.flatten() {
+    fn cleanup(&self) -> io::Result<()> {
+        for entry in fs::read_dir(self.root.join("images"))? {
+            let entry = entry?;
             let name = entry.file_name();
-            if name
-                .to_str()
-                .is_some_and(|n| is_image(n) && n != self.active.image)
-                && entry.file_type().is_ok_and(|t| t.is_dir())
-            {
-                let _ = fs::remove_dir_all(entry.path());
+            let Some(name) = name.to_str() else { continue };
+            if retire(
+                entry.file_type()?.is_dir(),
+                is_image(name),
+                name == self.active.image,
+            ) {
+                fs::remove_dir_all(entry.path())?;
             }
         }
+        Ok(())
     }
 }
 
@@ -209,12 +216,7 @@ impl<F: WalFormat> RecordStore<F> {
             }
         }
         // A selected backend is never an uninitialized store.
-        let required: &[&str] = match kind {
-            Persistence::Snapshot => &["records"],
-            Persistence::Wal => &["format", "checkpoint"],
-            Persistence::CowBTree => &["root", "pages"],
-        };
-        for file in required {
+        for file in primary_files(kind) {
             if !fs::symlink_metadata(dir.join(file))?.is_file() {
                 return Err(invalid("missing primary image"));
             }
@@ -232,7 +234,9 @@ impl<F: WalFormat> RecordStore<F> {
             active,
             uncertain: false,
         };
-        session.cleanup();
+        let _ = session
+            .cleanup()
+            .and_then(|_| sync(&session.root.join("images")));
         store.managed = Some(session);
         Ok(store)
     }
@@ -333,14 +337,14 @@ struct Transfer<'a, F: WalFormat> {
     error: Option<io::Error>,
 }
 
-impl<F: WalFormat> Effects for Transfer<'_, F> {
-    fn perform(&mut self, command: Command) -> bool {
+impl<F: WalFormat> Files for Transfer<'_, F> {
+    fn execute(&mut self, command: Op) -> bool {
         #[cfg(all(test, unix))]
         if tests::interrupt_before(command) {
             self.error = Some(io::Error::other("injected before publication"));
             return false;
         }
-        match self.execute(command) {
+        match self.primitive(command) {
             Ok(()) => true,
             Err(e) => {
                 self.error = Some(e);
@@ -351,9 +355,9 @@ impl<F: WalFormat> Effects for Transfer<'_, F> {
 }
 
 impl<F: WalFormat> Transfer<'_, F> {
-    fn execute(&mut self, command: Command) -> io::Result<()> {
+    fn primitive(&mut self, command: Op) -> io::Result<()> {
         match command {
-            Command::Copy => {
+            Op::WriteImage => {
                 self.image = Some(RecordStore::copy_image(
                     &self.root,
                     self.options,
@@ -361,24 +365,38 @@ impl<F: WalFormat> Transfer<'_, F> {
                     self.epoch,
                 )?);
             }
-            Command::Verify => self
+            Op::VerifyImage => self
                 .image
                 .as_ref()
                 .unwrap()
                 .verify(self.db.rows()?.source())?,
-            Command::Sync => {
+            Op::SyncFiles => {
                 let image = self.image.as_ref().unwrap();
-                image.sync(&self.root)?;
-                self.selector = Some(SelectorFile::prepare(&self.root, &image.active, |point| {
-                    match point {
-                        SavePoint::Written => stage("selector-written"),
-                        SavePoint::FileSynced => stage("selector-synced"),
-                        SavePoint::Published => unreachable!(),
-                    }
-                    Ok(())
-                })?);
+                for name in primary_files(self.options.persistence) {
+                    sync(&image.temp.path().join(name))?;
+                }
+                stage("files-synced");
             }
-            Command::Publish => {
+            Op::SyncImage => {
+                sync(self.image.as_ref().unwrap().temp.path())?;
+                stage("image-synced");
+            }
+            Op::SyncParent => {
+                sync(&self.root.join("images"))?;
+                stage("parent-synced");
+            }
+            Op::WriteTemp => {
+                self.selector = Some(SelectorFile::write_temp(
+                    &self.root,
+                    &self.image.as_ref().unwrap().active,
+                )?);
+                stage("selector-written");
+            }
+            Op::SyncTemp => {
+                self.selector.as_ref().unwrap().as_file().sync_all()?;
+                stage("selector-synced");
+            }
+            Op::Rename => {
                 let Image { db, active, temp } = self.image.take().unwrap();
                 let _ = temp.keep();
                 self.ready = Some((db, active));
@@ -390,7 +408,7 @@ impl<F: WalFormat> Transfer<'_, F> {
                 self.db.managed.as_mut().unwrap().uncertain = true;
                 stage("published");
             }
-            Command::Confirm => {
+            Op::SyncRoot => {
                 #[cfg(test)]
                 if std::env::var("PC_MIGRATION_STOP").as_deref() == Ok("sync-error") {
                     return Err(io::Error::other("injected directory sync failure"));
@@ -398,18 +416,25 @@ impl<F: WalFormat> Transfer<'_, F> {
                 sync(&self.root)?;
                 stage("confirmed");
             }
-            Command::Cleanup => {
+            Op::Activate => {
                 let (mut next, active) = self.ready.take().unwrap();
                 let mut session = self.db.managed.take().unwrap();
                 session.active = active;
                 session.uncertain = false;
                 next.managed = Some(session);
                 *self.db = next;
+                stage("activated");
+            }
+            Op::Remove => {
                 #[cfg(all(test, unix))]
                 if std::env::var("PC_MIGRATION_STOP").as_deref() == Ok("cleanup-error") {
                     return Err(io::Error::other("injected after activation"));
                 }
-                self.db.managed.as_ref().unwrap().cleanup();
+                self.db.managed.as_ref().unwrap().cleanup()?;
+                stage("removed");
+            }
+            Op::SyncRemoval => {
+                sync(&self.root.join("images"))?;
                 stage("cleaned");
             }
         }

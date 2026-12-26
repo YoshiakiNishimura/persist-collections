@@ -59,12 +59,16 @@ pub(super) fn inject_copy_fault(data: &Path, kind: Persistence) -> io::Result<()
     Ok(())
 }
 
-pub(super) fn interrupt_before(c: Command) -> bool {
+pub(super) fn interrupt_before(c: Op) -> bool {
     matches!(
         (std::env::var("PC_MIGRATION_STOP").as_deref(), c),
-        (Ok("copy-error"), Command::Copy)
-            | (Ok("stage-error"), Command::Sync)
-            | (Ok("rename-error"), Command::Publish)
+        (Ok("copy-error"), Op::WriteImage)
+            | (Ok("stage-error"), Op::SyncFiles)
+            | (Ok("image-error"), Op::SyncImage)
+            | (Ok("parent-error"), Op::SyncParent)
+            | (Ok("temp-error"), Op::SyncTemp)
+            | (Ok("removal-sync-error"), Op::SyncRemoval)
+            | (Ok("rename-error"), Op::Rename)
     )
 }
 
@@ -82,7 +86,10 @@ fn child() {
     let original = db.options().persistence;
     let result = db.migrate(target);
     match std::env::var("PC_MIGRATION_STOP").as_deref() {
-        Ok("copy-error" | "stage-error" | "rename-error") => {
+        Ok(
+            "copy-error" | "stage-error" | "image-error" | "parent-error" | "temp-error"
+            | "rename-error",
+        ) => {
             assert_eq!(
                 result.unwrap_err().to_string(),
                 "injected before publication"
@@ -91,7 +98,7 @@ fn child() {
             assert_eq!(view(&db), before);
             std::process::exit(87);
         }
-        Ok("cleanup-error") => {
+        Ok("cleanup-error" | "removal-sync-error") => {
             result.unwrap();
             assert_eq!(db.options().persistence, target);
             assert_eq!(view(&db), before);
@@ -153,13 +160,22 @@ fn all_directions_and_cuts() -> io::Result<()> {
                 "copied",
                 "verified",
                 "stage-error",
+                "files-synced",
+                "image-error",
+                "image-synced",
+                "parent-error",
+                "parent-synced",
                 "selector-written",
+                "temp-error",
                 "selector-synced",
                 "rename-error",
                 "published",
                 "sync-error",
                 "confirmed",
+                "activated",
                 "cleanup-error",
+                "removed",
+                "removal-sync-error",
                 "cleaned",
             ];
             if to == CowBTree {
@@ -198,7 +214,14 @@ fn all_directions_and_cuts() -> io::Result<()> {
                     let switched = !keep_old
                         && matches!(
                             cut,
-                            "published" | "sync-error" | "confirmed" | "cleanup-error" | "cleaned"
+                            "published"
+                                | "sync-error"
+                                | "confirmed"
+                                | "activated"
+                                | "cleanup-error"
+                                | "removed"
+                                | "removal-sync-error"
+                                | "cleaned"
                         );
                     assert_eq!(db.options().persistence, if switched { to } else { from });
                     assert_eq!(view(&db), expected, "{from:?}/{to:?}/{cut}");

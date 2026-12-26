@@ -1342,3 +1342,34 @@ atomic replacement, a working directory barrier, private image isolation,
 and exclusive access. It does not extract std::fs, serialization, Drop,
 unwinding, locking, or the session's error-to-API translation. The selector
 epoch counts installations. Logical revisions remain proof-only.
+
+### Filesystem refinement of migration
+
+[filesystem.rs](../proof-kernel/src/filesystem.rs) implements the six effects
+using twelve operations. [FileSystem.lean](lean/FileSystem.lean) checks the
+extracted adapter against short-circuit sequencing for arbitrary handlers
+(`adapter`) and the cleanup guard against its Boolean specification (`retire`).
+
+The model separates live data from durable data and file contents from
+directory entries. Primary files form one image. An unsynced write can leave
+any fragment, including no file. Each pending name can independently survive
+or revert. Verification observes live data and establishes no durability.
+The root barrier pins the selector before any old image can be removed.
+An interrupted deletion may leave unreachable files.
+
+`observed` runs the extracted driver and adapter with a handler that stops
+after k completed operations (0 through 12). This models crash prefixes,
+not the return of a crashed process. `complete` derives the selected image
+for arbitrary loss choices. `refines` compares the selector and decoded
+version, ignoring unreachable bytes. `rustRecovery` connects each prefix
+to the repeated CTL guarantee and a restart trace at or above the last
+confirmed revision. A failed root sync gives an uncertain outcome.
+Cleanup errors after that barrier cannot undo the installation.
+
+The model starts with a durable source and uses the matching target from
+the migration window. It assumes correct encoding, isolated fresh paths,
+atomic same-directory replacement, successful sync semantics and no
+damage to previously durable unrelated data. Failed private writes are
+unreachable. A failed barrier is not retried within the move. The Rust
+dispatch to std::fs, individual backend writes and OS behavior remain
+outside extraction. Process interruption tests do not simulate power loss.

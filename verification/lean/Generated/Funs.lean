@@ -22,6 +22,87 @@ set_option maxRecDepth 2048
 
 namespace PersistCollectionsProofKernel
 
+/-- [persist_collections_proof_kernel::filesystem::{impl core::clone::Clone for persist_collections_proof_kernel::filesystem::Op}::clone]:
+    Source: 'src/filesystem.rs', lines 5:9-5:14
+    Visibility: public -/
+def filesystem.Op.Insts.CoreCloneClone.clone
+  (self : filesystem.Op) : Result filesystem.Op := do
+  ok self
+
+/-- Trait implementation: [persist_collections_proof_kernel::filesystem::{impl core::clone::Clone for persist_collections_proof_kernel::filesystem::Op}]
+    Source: 'src/filesystem.rs', lines 5:9-5:14 -/
+@[reducible]
+def filesystem.Op.Insts.CoreCloneClone : core.clone.Clone filesystem.Op := {
+  clone := filesystem.Op.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [persist_collections_proof_kernel::filesystem::{impl core::marker::Copy for persist_collections_proof_kernel::filesystem::Op}]
+    Source: 'src/filesystem.rs', lines 5:16-5:20 -/
+@[reducible]
+def filesystem.Op.Insts.CoreMarkerCopy : core.marker.Copy filesystem.Op := {
+  cloneInst := filesystem.Op.Insts.CoreCloneClone
+}
+
+/-- [persist_collections_proof_kernel::filesystem::{impl persist_collections_proof_kernel::migration::Effects for T}::perform]:
+    Source: 'src/filesystem.rs', lines 26:4-44:5
+    Visibility: public -/
+def migration.Effects.Blanket.perform
+  {T : Type _} (FilesInst : filesystem.Files T) (self : T)
+  (command : migration.Command) :
+  Result (Bool × T)
+  := do
+  match command with
+  | migration.Command.Copy => FilesInst.execute self filesystem.Op.WriteImage
+  | migration.Command.Verify =>
+    FilesInst.execute self filesystem.Op.VerifyImage
+  | migration.Command.Sync =>
+    let (b, self1) ← FilesInst.execute self filesystem.Op.SyncFiles
+    if b
+    then
+      let (b1, self2) ← FilesInst.execute self1 filesystem.Op.SyncImage
+      if b1
+      then
+        let (b2, self3) ← FilesInst.execute self2 filesystem.Op.SyncParent
+        if b2
+        then
+          let (b3, self4) ← FilesInst.execute self3 filesystem.Op.WriteTemp
+          if b3
+          then FilesInst.execute self4 filesystem.Op.SyncTemp
+          else ok (false, self4)
+        else ok (false, self3)
+      else ok (false, self2)
+    else ok (false, self1)
+  | migration.Command.Publish => FilesInst.execute self filesystem.Op.Rename
+  | migration.Command.Confirm => FilesInst.execute self filesystem.Op.SyncRoot
+  | migration.Command.Cleanup =>
+    let (b, self1) ← FilesInst.execute self filesystem.Op.Activate
+    if b
+    then
+      let (b1, self2) ← FilesInst.execute self1 filesystem.Op.Remove
+      if b1
+      then FilesInst.execute self2 filesystem.Op.SyncRemoval
+      else ok (false, self2)
+    else ok (false, self1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::filesystem::{impl persist_collections_proof_kernel::migration::Effects for T}]
+    Source: 'src/filesystem.rs', lines 25:0-45:1 -/
+@[reducible]
+def migration.Effects.Blanket {T : Type _} (FilesInst : filesystem.Files T) :
+  migration.Effects T := {
+  perform := migration.Effects.Blanket.perform FilesInst
+}
+
+/-- [persist_collections_proof_kernel::filesystem::retire]:
+    Source: 'src/filesystem.rs', lines 48:0-50:1
+    Visibility: public -/
+def filesystem.retire
+  (directory : Bool) (owned : Bool) (active : Bool) : Result Bool := do
+  if directory
+  then if owned
+       then ok (¬ active)
+       else ok false
+  else ok false
+
 /-- [persist_collections_proof_kernel::folding::fold]: loop body 0:
     Source: 'src/folding.rs', lines 12:4-14:5
     Visibility: public -/
