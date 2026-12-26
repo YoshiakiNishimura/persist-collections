@@ -1288,6 +1288,41 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Reduced product of six domains
+
+`attributes::domain::Lattice` provides meet, join and precision comparison
+for a fixed logical schema. Meet intersects possibilities and combines
+guarantees. Join unions cardinalities, takes interval hulls and retains
+common guarantee atoms. Keys, FDs, ordered tuple inclusions and structural
+support certificates use reverse set inclusion. A support is sufficient,
+not necessarily minimal. Never intersect two sets of read positions to
+infer a smaller support.
+
+`Product::reduce` propagates inclusion bounds to stability, converts
+support to FDs, closes constants under FDs and narrows cardinality when
+a key becomes constant. At most one row guarantees the empty key.
+An impossible range allows only empty rows; a conflicting nonempty
+cardinality yields BOTTOM. This is a finite rule set, not complete
+logical implication. Use `Inferred::logical_columns` to interpret the IDs
+in `inferred().reduced()`. Only combine states from the same witness
+namespace. Manually built products express assumptions and cannot be
+injected into a Flow. Catalog inclusions between snapshots stay scoped
+to the catalog. Flow carries local equalities as bidirectional inclusions.
+
+```rust
+use persist_collections::logical::typed::attributes::{
+    analysis::Cardinality, domain::{Inclusion, Interval, Lattice, Product, Reads},
+};
+let mut a = Product::<i32>::top();
+a.inclusions.0.insert(Inclusion(vec![(0, 1)]));
+a.ranges.constrain(1, Interval::closed(7, 7));
+let mut b = Product::top();
+b.supports.0.insert(Reads { inputs: [0].into(), output: 2 });
+b.keys.0.insert([2].into());
+let result = a.reduce().meet(&b.reduce());
+assert_eq!(result.facts().card, Cardinality::AT_MOST_ONE);
+```
+
 #### Abstract interpretation
 
 The same transfers used by Flow can run on facts alone, without rows or
@@ -1302,7 +1337,7 @@ them. EMPTY is a possible zero-row execution. BOTTOM represents no
 execution. The abstract product also tracks keys, dependencies, origins
 and bounds. A constant key implies at most one row and vice versa at most
 one row makes every projection unique. The general state has semantic
-precision in Lean. Rust exposes lattice operations on cardinality only.
+precision in Lean. Rust exposes component and product lattices in the domain module.
 Analysis is feed-forward over finite plans, with no recursive query loops.
 
 ```rust

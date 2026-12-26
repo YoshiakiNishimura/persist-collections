@@ -3,7 +3,9 @@
 use super::super::laws::Properties;
 use super::*;
 pub mod analysis;
+pub mod domain;
 use analysis::{Cardinality, Transfer};
+use domain::{Inclusion, Interval, Product, Reads, Reduced};
 
 #[derive(Clone)]
 pub struct Inferred<T> {
@@ -14,6 +16,8 @@ pub struct Inferred<T> {
     // One entry per source occurrence, including self joins.
     origins: Vec<(usize, Vec<usize>)>,
     card: Cardinality,
+    links: BTreeSet<Inclusion>,
+    reads: BTreeSet<Reads>,
 }
 impl<T: Ord + Clone> Inferred<T> {
     pub fn unknown(width: usize) -> Self {
@@ -23,8 +27,43 @@ impl<T: Ord + Clone> Inferred<T> {
             fds: vec![],
             keys: vec![],
             origins: vec![],
+            links: BTreeSet::new(),
+            reads: BTreeSet::new(),
             card: Cardinality::TOP,
         }
+    }
+    /// Logical IDs are scoped to this operator, including hidden witnesses.
+    pub fn logical_columns(&self) -> &[usize] {
+        &self.cols
+    }
+    pub fn reduced(&self) -> Reduced<T> {
+        let mut p = Product::top();
+        p.card = self.card;
+        p.keys.0.extend(self.keys.iter().cloned());
+        p.fds.0.extend(self.fds.iter().cloned());
+        p.inclusions.0 = self.links.clone();
+        p.supports.0 = self.reads.clone();
+        for (i, b) in self.ranges.iter().enumerate() {
+            if let Some((l, h)) = b {
+                p.ranges
+                    .constrain(i, Interval::closed(l.clone(), h.clone()));
+            }
+        }
+        p.reduce()
+    }
+    fn normalize(mut self) -> Self {
+        let p = self.reduced().into_inner();
+        self.card = p.card;
+        self.keys = p.keys.0.into_iter().collect();
+        self.fds = p.fds.0.into_iter().collect();
+        for (i, b) in self.ranges.iter_mut().enumerate() {
+            *b = p
+                .ranges
+                .get(i)
+                .endpoints()
+                .map(|(l, h)| (l.clone(), h.clone()));
+        }
+        self
     }
     pub fn cardinality(&self) -> Cardinality {
         if self.unique(&[]) {
@@ -37,7 +76,7 @@ impl<T: Ord + Clone> Inferred<T> {
         self.cols.len()
     }
     pub fn known_empty(&self) -> bool {
-        self.cardinality().refines(Cardinality::EMPTY)
+        self.cardinality() == Cardinality::EMPTY
     }
     fn id(&self, i: usize) -> Result<usize, SchemaError> {
         self.cols.get(i).copied().ok_or(SchemaError::Column(i))
@@ -111,6 +150,17 @@ impl<T: Ord + Clone> Inferred<T> {
         for (t, v) in &other.origins {
             self.origins.push((*t, v.iter().map(|i| i + n).collect()))
         }
+        for link in &other.links {
+            self.links.insert(Inclusion(
+                link.0.iter().map(|(x, y)| (x + n, y + n)).collect(),
+            ));
+        }
+        for read in &other.reads {
+            self.reads.insert(Reads {
+                inputs: shift(&read.inputs),
+                output: read.output + n,
+            });
+        }
         let left = std::mem::take(&mut self.keys);
         for a in left {
             for b in &other.keys {
@@ -152,6 +202,8 @@ impl<'a, T: Clone + Ord> Catalog<'a, T> {
             fds: t.dependencies.clone(),
             keys: vec![],
             origins: vec![(table, cols)],
+            links: BTreeSet::new(),
+            reads: BTreeSet::new(),
             card: Cardinality::of(t.rows.len()),
         };
         for k in &t.keys {
@@ -162,7 +214,7 @@ impl<'a, T: Clone + Ord> Catalog<'a, T> {
         }
         Ok(Flow {
             catalog: self,
-            facts,
+            facts: facts.normalize(),
             op: Op::Scan(table, t.rows),
         })
     }

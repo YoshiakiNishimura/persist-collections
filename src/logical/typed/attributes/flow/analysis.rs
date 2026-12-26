@@ -90,7 +90,7 @@ pub fn identity<T>() -> impl Transfer<T, T> {
 pub fn restrict<T: Ord + Clone>() -> impl Transfer<Inferred<T>, Inferred<T>> {
     |mut a: Inferred<T>| {
         a.card = a.cardinality().filtered();
-        Ok(a)
+        Ok(a.normalize())
     }
 }
 pub fn range<T: Ord + Clone>(i: usize, l: T, h: T) -> impl Transfer<Inferred<T>, Inferred<T>> {
@@ -103,7 +103,7 @@ pub fn range<T: Ord + Clone>(i: usize, l: T, h: T) -> impl Transfer<Inferred<T>,
             a.card = a.cardinality().filtered()
         }
         a.tighten(id, l.clone(), h.clone());
-        Ok(a)
+        Ok(a.normalize())
     }
 }
 pub fn map<T: Ord + Clone>(
@@ -121,12 +121,15 @@ pub fn map<T: Ord + Clone>(
                 a.id(*i)?
             } else {
                 let id = a.fresh();
-                a.determine(deps, [id].into());
+                a.reads.insert(Reads {
+                    inputs: deps,
+                    output: id,
+                });
                 id
             })
         }
         a.cols = cols;
-        Ok(a)
+        Ok(a.normalize())
     }
 }
 type Inputs<T> = (Inferred<T>, Inferred<T>);
@@ -144,18 +147,17 @@ pub fn join<T: Ord + Clone>(
         let n = a.ranges.len();
         a.card = a.cardinality().paired(b.cardinality());
         a.merge(&b);
-        for (x, y) in l.into_iter().zip(r) {
-            let y = y + n;
+        // Only pointwise equalities survive row selection. Arbitrary
+        // cross-table inclusions remain in the validated catalog.
+        let eq: Vec<_> = l.into_iter().zip(r.into_iter().map(|i| i + n)).collect();
+        for &(x, y) in &eq {
             a.determine([x].into(), [y].into());
             a.determine([y].into(), [x].into());
-            if let Some((lo, hi)) = a.ranges[x].clone() {
-                a.tighten(y, lo, hi)
-            }
-            if let Some((lo, hi)) = a.ranges[y].clone() {
-                a.tighten(x, lo, hi)
-            }
         }
-        Ok(a)
+        a.links
+            .insert(Inclusion(eq.iter().map(|&(x, y)| (y, x)).collect()));
+        a.links.insert(Inclusion(eq));
+        Ok(a.normalize())
     }
 }
 pub fn distinct<T: Ord + Clone>() -> impl Transfer<Inferred<T>, Inferred<T>> {
@@ -164,7 +166,7 @@ pub fn distinct<T: Ord + Clone>() -> impl Transfer<Inferred<T>, Inferred<T>> {
             a.card = a.cardinality().grouped()
         }
         a.add_key(a.cols.iter().copied().collect());
-        Ok(a)
+        Ok(a.normalize())
     }
 }
 pub fn group_by<T: Ord + Clone>(
@@ -183,7 +185,7 @@ pub fn group_by<T: Ord + Clone>(
         a.cols.push(id);
         a.keys.clear();
         a.add_key(keys.into_iter().collect());
-        Ok(a)
+        Ok(a.normalize())
     }
 }
 pub fn fold<T: Ord + Clone>() -> impl Transfer<Inferred<T>, Inferred<T>> {
@@ -191,6 +193,6 @@ pub fn fold<T: Ord + Clone>() -> impl Transfer<Inferred<T>, Inferred<T>> {
         let mut result = Inferred::unknown(1);
         result.card = a.cardinality().folded();
         result.add_key(Support::new());
-        Ok(result)
+        Ok(result.normalize())
     }
 }

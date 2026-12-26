@@ -681,3 +681,91 @@ fn cardinality_lattice() {
         }
     }
 }
+
+#[test]
+fn reduced_domains() {
+    use persist_collections::logical::typed::attributes::{
+        FunctionalDependency, analysis::Cardinality as C, domain::*,
+    };
+    fn laws<D: Lattice + std::fmt::Debug>(states: &[D]) {
+        for a in states {
+            for b in states {
+                assert_eq!(a.meet(b), b.meet(a));
+                assert_eq!(a.join(b), b.join(a));
+                assert_eq!(a.join(&a.meet(b)), *a);
+                assert_eq!(a.meet(&a.join(b)), *a);
+                for c in states {
+                    assert_eq!(a.meet(&b.meet(c)), a.meet(b).meet(c));
+                    assert_eq!(a.join(&b.join(c)), a.join(b).join(c));
+                }
+            }
+        }
+    }
+    laws(&[
+        Interval::any(),
+        Interval::empty(),
+        Interval::closed(-1, 2),
+        Interval::closed(1, 4),
+        Interval::closed(5, 5),
+    ]);
+    let mut p = Product::<i32>::top();
+    p.supports.0.insert(Reads {
+        inputs: [0].into(),
+        output: 1,
+    });
+    p.fds.0.insert(FunctionalDependency {
+        determinant: [1].into(),
+        dependent: [2].into(),
+    });
+    p.keys.0.insert([2].into());
+    let mut q = Product::top();
+    q.inclusions.0.insert(Inclusion(vec![(0, 3)]));
+    q.inclusions.0.insert(Inclusion(vec![(3, 4)]));
+    q.ranges.constrain(4, Interval::closed(7, 7));
+    let raw = p.meet(&q);
+    let reduced = raw.clone().reduce();
+    let facts = reduced.facts();
+    assert_eq!(facts.card, C::AT_MOST_ONE);
+    assert!(facts.refines(&raw));
+    assert_eq!(facts.ranges.get(0), Interval::closed(7, 7));
+    assert_eq!(facts.clone().reduce(), reduced);
+    assert_eq!(p.clone().reduce().meet(&q.clone().reduce()), reduced);
+    let mut impossible = raw.clone();
+    impossible.card = C::MANY;
+    assert_eq!(impossible.clone().reduce().facts().card, C::BOTTOM);
+    let mut empty = Product::top();
+    empty.ranges.constrain(4, Interval::closed(4, 3));
+    assert_eq!(empty.clone().reduce().facts().card, C::EMPTY);
+    let a = [Product::top(), p, q, raw, impossible, empty];
+    laws(&a);
+    laws(&a.map(Product::reduce));
+}
+#[test]
+fn repeated_equality_reaches_fixed_point() {
+    use persist_collections::logical::typed::attributes::{
+        Catalog, Constraint::*, analysis::Cardinality as C,
+    };
+    let a = [vec![7, 1], vec![7, 2]];
+    let b = [vec![7, 7], vec![8, 7]];
+    let c = Catalog::new(
+        vec![(2, &a), (2, &b)],
+        [Range {
+            table: 1,
+            column: 1,
+            low: 7,
+            high: 7,
+        }],
+    )
+    .unwrap();
+    for right in [[0, 1], [1, 0]] {
+        let j = c
+            .query(0)
+            .unwrap()
+            .join(c.query(1).unwrap(), &[0, 0], &right)
+            .unwrap();
+        assert_eq!(j.inferred().bounds(2).unwrap(), Some(&(7, 7)));
+        let q = j.restrict_range(2, 8, 9).unwrap();
+        assert_eq!(q.inferred().cardinality(), C::EMPTY);
+        assert_eq!(check(&q.plan()), 2);
+    }
+}

@@ -1100,3 +1100,19 @@ skipDistinct and skipEmpty justify cardinality guards. This model uses
 logical size predicates. It does not extract the Rust masks, hidden column
 identifiers, catalog checks or scripts. Rust tests enumerate all eight masks
 and compare composed analysis with Flow on a join and grouped projection.
+
+### Reduced product
+
+[ReducedProduct.lean](lean/ReducedProduct.lean) interprets the six components
+on a shared ordered witness list. mustLattice covers reverse inclusion for
+keys, FDs, ordered inclusions and support certificates. intervals and
+endpoints justify hull and intersection. meetExact and joinSound connect
+component operations to concretization. `preserves` (in namespace
+Reduced) proves equivalence for finite reduction traces.
+Support, inclusion, constant closure, key and cardinality rules license
+these steps. reducedGroup and skipProjectedDistinct justify rewrites,
+and optimize transports the reduced facts through typed alternatives.
+The proof assumes valid input facts and matching attribute IDs. It does
+not extract Rust's fixed-point loops or establish completeness of the
+rule set. Tests check lattice identities, reduction idempotence and
+order-independent propagation across repeated equijoin positions.

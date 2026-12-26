@@ -1088,6 +1088,36 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 6領域の縮約直積
+
+同じ論理スキーマ上で `attributes::domain::Lattice` の `meet`、`join`、`refines` を使えます。
+meetは可能性の共通部分を取り、保証を合わせます。joinは件数の和集合、値域を両方とも含む
+最小の区間、両方で保証される事実を取ります。一意キー・関数従属性・順序付き列の包含・
+属性依存性の証拠は集合の逆包含順です。参照列の組は十分条件なので、異なる証拠から
+参照列の共通部分だけで計算できるとは推論しません。
+
+`Product::reduce` は包含による値域伝播を変化がなくなるまで繰り返し、属性依存性を
+関数従属性に変換します。定数列の閉包がキーを含めば最大1行となり、空のキーが成立します。
+空の値域なら0行しか許されず、非空の件数制約と矛盾するとBOTTOMです。
+有限の規則で導ける範囲を扱います。論理IDは `Inferred::logical_columns` で確認し、
+`inferred().reduced()` は同じ論理ID体系の中だけで合成します。手動で構築した直積は
+仮定を表し、Flowへ注入できません。集合間の包含はカタログで管理し、Flow内の等値条件は
+双方向の包含として扱います。
+
+```rust
+use persist_collections::logical::typed::attributes::{
+    analysis::Cardinality, domain::{Inclusion, Interval, Lattice, Product, Reads},
+};
+let mut a = Product::<i32>::top();
+a.inclusions.0.insert(Inclusion(vec![(0, 1)]));
+a.ranges.constrain(1, Interval::closed(7, 7));
+let mut b = Product::top();
+b.supports.0.insert(Reads { inputs: [0].into(), output: 2 });
+b.keys.0.insert([2].into());
+let result = a.reduce().meet(&b.reduce());
+assert_eq!(result.facts().card, Cardinality::AT_MOST_ONE);
+```
+
 #### 抽象解釈
 
 Flowと同じ変換関数を、行データやコールバックを評価せずに実行できます。列数だけが
@@ -1099,7 +1129,7 @@ Flowと同じ変換関数を、行データやコールバックを評価せず�
 `meet` は共通部分、`join` は和集合です。EMPTYは0行の結果、BOTTOMは実現可能な
 結果がない状態です。キー・従属性・出典・値域と組み合わせ、キーが定数なら最大1行、
 最大1行なら任意の射影が一意と推論します。全体の精度順序はLeanで意味論的に定義し、
-Rustで束演算を公開しているのは件数領域です。有限の計画を入力から出力へ解析します。
+Rustでは各領域と直積の束演算を公開しています。有限の計画を入力から出力へ解析します。
 
 ```rust
 use persist_collections::logical::typed::attributes::{

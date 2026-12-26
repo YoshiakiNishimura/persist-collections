@@ -6,7 +6,7 @@ use crate::logical::typed::laws::Properties;
 pub use constraints::{Catalog, Columns, Constraint};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FunctionalDependency {
     pub determinant: Support,
     pub dependent: Support,
