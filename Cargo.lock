@@ -124,6 +124,7 @@ dependencies = [
  "persist-collections-proof-kernel",
  "postcard",
  "rmp-serde",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

@@ -37,7 +37,10 @@ mod replication;
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
 pub use record_store::ReplicatedStore;
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
-pub use replication::{ReplicatedBytes, Replication, ReplicationUnit};
+pub use replication::{
+    ReplicatedBytes, Replication, ReplicationCost, ReplicationPlan, ReplicationTuning,
+    ReplicationUnit,
+};
 mod cost;
 mod database;
 mod durable_bplus_tree;

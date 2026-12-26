@@ -134,6 +134,16 @@ impl<F: WalFormat> ReplicatedStore<F> {
             failed: false,
         })
     }
+    /// Automatically plan the next update, checkpoint or migration.
+    pub fn enable_adaptive(&mut self, tuning: crate::ReplicationTuning) {
+        self.replicas.enable_adaptive(tuning);
+    }
+    pub fn disable_adaptive(&mut self) {
+        self.replicas.disable_adaptive();
+    }
+    pub fn replication_plan(&self) -> Option<&crate::ReplicationPlan> {
+        self.replicas.replication_plan()
+    }
     pub fn unit(&self) -> ReplicationUnit {
         self.replicas.unit()
     }

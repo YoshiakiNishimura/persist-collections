@@ -1592,3 +1592,21 @@ Run `cargo test --test replication` and `cargo test --lib replication::`.
 Tests cover all 24 combinations of backend, width and unit, separate
 faults per part, missing majorities, byte insertions and deletions,
 rebase, slot identity, repair, migration and publication crashes.
+
+### Adaptive replication
+
+[AdaptiveReplication.lean](lean/AdaptiveReplication.lean) models the
+[Rust optimizer](../src/replication/optimizer.rs) at the decision boundary.
+A forecast supplies a feasible winner and incumbent eligibility. The controller
+waits for two consecutive wins when the incumbent still fits. A rejected
+write can stutter. Restart resumes from the published layout with fresh
+observations.
+
+`contents` shows that the chosen representation reconstructs the requested
+bytes. `erase` maps every finite adaptive history to the existing
+`RepeatedRecoveryCTL.Trace`, so `always` inherits its AG condition.
+`adaptiveRecovery` and `restartSafety` connect surviving replicas to a
+complete version at or above the last acknowledgement and permit further
+updates and crashes. This uses the existing replica survival, validation
+and atomic publication assumptions. Forecasts may be inaccurate. The proof
+does not certify Rust cost arithmetic, disk space availability or optimality.

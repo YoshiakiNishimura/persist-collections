@@ -1441,6 +1441,51 @@ for the manifest and for each part separately. Unchanged parts can reuse
 verified same-slot hard links. No prior directory is needed on restart.
 This can reduce bytes written but still reads and compares complete images.
 
+#### Adaptive replication
+
+Enable this per session on either replicated type. The last published
+layout survives reopen. Re-enable adaptation to start a fresh observation
+window. A successful manual `set_unit` disables automatic selection.
+
+```rust
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# fn demo() -> std::io::Result<()> {
+use persist_collections::{ReplicatedBytes, Replication, ReplicationTuning};
+use std::time::Duration;
+let dir = tempfile::tempdir()?;
+let mut bytes = vec![0; 256 * 1024];
+let mut db = ReplicatedBytes::create(dir.path(), Replication::Majority3, &bytes)?;
+db.enable_adaptive(ReplicationTuning {
+    horizon: Duration::from_secs(2),
+    recovery_weight: 2,
+    reserve_bytes: 1024 * 1024,
+    staging_limit: None,
+});
+bytes[20] = 1;
+db.write(&bytes)?;
+let plan = db.replication_plan().unwrap();
+assert_eq!(plan.changed_pages, 1);
+println!("{:?} {:?}", plan.selected, plan.candidates);
+# Ok(())
+# }
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# demo().unwrap();
+```
+
+The shared optimizer estimates 1–32 writes over the horizon using a
+smoothed interval. It measures the contiguous edit, changed pages, current
+log depth and base-relative patch. Scores include the initial layout change,
+future writes, sync overhead and weighted recovery work. Scores are relative
+estimates, not elapsed time. The controller waits for two successive wins
+before switching unless the current layout is infeasible.
+
+The space filter uses filesystem availability minus the reserve, capped
+by the optional staging limit. This is an estimate, not a reservation.
+If no candidate fits, publication stops with `StorageFull`. After an update
+error reopen a managed store. The previous plan advances only on successful
+publication. The planner reads the full prior image in addition to normal
+publication work. Explicit repair and manual switches bypass the planner.
+
 #### Choosing undo redundancy
 
 With Unix, `json` and `checksum`, close the store and select a policy on

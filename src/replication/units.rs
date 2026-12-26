@@ -9,8 +9,8 @@ use std::{
     path::Path,
 };
 
-const PAGE: usize = 4096;
-const MAX_EDITS: usize = 32;
+pub(super) const PAGE: usize = 4096;
+pub(super) const MAX_EDITS: usize = 32;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum ReplicationUnit {
@@ -142,7 +142,7 @@ pub(super) fn read(dir: &Path, g: Generation, envelope: Vec<u8>) -> io::Result<V
     }
 }
 
-fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
+pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
     let left = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let right = old[left..]
         .iter()
@@ -224,4 +224,41 @@ pub(super) fn stage(
         _ => emit(0, 0, bytes)?,
     }
     Ok(serde_json::to_vec(&plan)?)
+}
+
+/// Measure the actual contiguous edit, touched pages, and retained base/log.
+pub(super) fn observe(
+    dir: &Path,
+    g: Generation,
+    envelope: Vec<u8>,
+    next: &[u8],
+) -> io::Result<super::optimizer::Sample> {
+    let (old, delta, history, depth) = match g.unit {
+        ReplicationUnit::Whole => (envelope, None, 0, 0),
+        unit => {
+            let image = decode(dir, g, &envelope)?;
+            let delta = (unit == ReplicationUnit::Differential && !image.blocks[0].is_empty())
+                .then(|| (image.blocks[0].len(), edit(&image.blocks[0], next).2.len()));
+            let history = image.blocks.iter().map(Vec::len).sum();
+            (image.bytes, delta, history, image.blocks.len())
+        }
+    };
+    let (start, _, body) = edit(&old, next);
+    let touched = next
+        .chunks(PAGE)
+        .enumerate()
+        .filter(|(i, page)| {
+            let pos = i * PAGE;
+            old.get(pos..).and_then(|tail| tail.chunks(PAGE).next()) != Some(*page)
+        })
+        .count();
+    Ok(super::optimizer::Sample {
+        size: next.len(),
+        start,
+        span: body.len(),
+        touched,
+        delta,
+        history,
+        depth,
+    })
 }

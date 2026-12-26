@@ -180,3 +180,120 @@ fn bounded_log_and_base_relative_delta() -> io::Result<()> {
     }
     Ok(())
 }
+
+use persist_collections::ReplicationTuning;
+use std::time::Duration;
+fn fast() -> ReplicationTuning {
+    ReplicationTuning {
+        horizon: Duration::from_secs(3600),
+        recovery_weight: 0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn adaptive_frequency_locality_and_recovery() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut data = vec![0; 256 * 1024];
+    let mut db = ReplicatedBytes::create(tmp.path(), Majority3, &data)?;
+    db.enable_adaptive(ReplicationTuning {
+        horizon: Duration::ZERO,
+        ..fast()
+    });
+    data[17] = 1;
+    db.write(&data)?;
+    assert_eq!(db.replication_plan().unwrap().forecast_writes, 1);
+    assert_eq!(db.replication_plan().unwrap().pending, None);
+    db.enable_adaptive(fast());
+    for n in 2..=3 {
+        data[17] = n;
+        db.write(&data)?;
+        let plan = db.replication_plan().unwrap();
+        assert_eq!(plan.changed_span, 1);
+        assert_eq!(plan.changed_pages, 1);
+        if n == 2 {
+            assert_eq!(plan.pending, Some(Differential), "{plan:?}");
+            assert_eq!(db.unit(), Whole);
+        }
+    }
+    assert_eq!(db.unit(), Differential);
+    for n in 4..=7 {
+        data[if n % 2 == 0 { 250000 } else { 17 }] = n;
+        db.write(&data)?;
+    }
+    assert_eq!(db.unit(), Log, "{:?}", db.replication_plan());
+    for n in 8..=11 {
+        data[250000] = n;
+        data[17] = n;
+        db.write(&data)?;
+    }
+    assert_eq!(db.unit(), Page, "{:?}", db.replication_plan());
+    assert!(db.replication_plan().unwrap().switches >= 3);
+    db.enable_adaptive(ReplicationTuning {
+        recovery_weight: 1000,
+        ..fast()
+    });
+    for n in 12..=13 {
+        data[17] = n;
+        db.write(&data)?;
+    }
+    assert_eq!(db.unit(), Whole, "{:?}", db.replication_plan());
+    drop(db);
+    assert_eq!(ReplicatedBytes::open(tmp.path())?.read()?, data);
+    Ok(())
+}
+
+#[test]
+fn adaptive_capacity_failure_preserves_head() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let mut db = ReplicatedBytes::create_with_unit(root, Majority3, Page, b"old")?;
+    db.enable_adaptive(ReplicationTuning {
+        staging_limit: Some(18000),
+        ..fast()
+    });
+    db.write(b"new")?;
+    assert_eq!(db.unit(), Whole);
+    assert_eq!(db.replication_plan().unwrap().switches, 1);
+    let head = db.generation();
+    db.enable_adaptive(ReplicationTuning {
+        reserve_bytes: u64::MAX,
+        ..fast()
+    });
+    assert_eq!(
+        db.write(b"not published").unwrap_err().kind(),
+        io::ErrorKind::StorageFull
+    );
+    assert_eq!(db.generation(), head);
+    assert!(db.replication_plan().is_none());
+    assert_eq!(db.read()?, b"new");
+    db.disable_adaptive();
+    db.write(b"ok")?;
+    assert_eq!(db.unit(), Whole);
+    Ok(())
+}
+
+#[test]
+fn adaptive_managed_recovery() -> io::Result<()> {
+    for kind in [Snapshot, Wal, CowBTree] {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let mut db = ReplicatedStore::<Json>::create(root, StoreOptions::new(kind), Majority3)?;
+        db.enable_adaptive(fast());
+        db.insert("one".into())?;
+        db.insert("two".into())?;
+        assert_eq!(db.replication_plan().unwrap().selected, db.unit());
+        db.enable_adaptive(ReplicationTuning {
+            staging_limit: Some(0),
+            ..fast()
+        });
+        assert!(db.delete(1).is_err());
+        assert!(db.view().is_err());
+        drop(db);
+        fs::remove_file(latest(root).join("0"))?;
+        let db = ReplicatedStore::<Json>::open(root)?;
+        assert_eq!(db.view()?.restrict(TextEq("one"))?[0].id(), 1);
+        assert_eq!(db.view()?.restrict(TextEq("two"))?[0].id(), 2);
+    }
+    Ok(())
+}

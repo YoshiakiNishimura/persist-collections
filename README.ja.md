@@ -1226,6 +1226,38 @@ assert_eq!(names.read()?, b"schema-v1");
 ハードリンクを使える場合は再利用します。復元に旧世代のディレクトリは不要です。
 書き込み量を減らせる一方で、更新時にも全体の読み込みと比較が必要です。
 
+#### 複製単位の自動選択
+
+`ReplicatedStore` と `ReplicatedBytes` のどちらでもセッションごとに有効化できます。
+再起動すると最後に公開した方式が復元されます。自動選択を続ける場合は再度有効化します。
+手動の `set_unit` が成功すると自動選択は解除されます。
+
+```rust
+use persist_collections::ReplicationTuning;
+use std::time::Duration;
+
+db.enable_adaptive(ReplicationTuning {
+    horizon: Duration::from_secs(2),
+    recovery_weight: 2,
+    reserve_bytes: 1024 * 1024,
+    staging_limit: None,
+});
+db.insert("next".into())?;
+let plan = db.replication_plan().unwrap();
+println!("{:?} {:?}", plan.selected, plan.candidates);
+```
+
+更新間隔を平滑化し、予測期間内の更新回数を1〜32回の範囲で見積もります。
+変更範囲、変更ページ数、ログの深さ、基準版との差分を測り、切り替え時の書き直し、
+後続の書き込み、同期、復旧の推定コストを比較します。スコアは比較用の値です。
+現在の方式が容量条件を満たしていれば、同じ候補が2回続けて選ばれてから切り替えます。
+
+空き容量から確保したい余裕を引き、指定があれば作業領域の上限も適用します。
+これは見積もりで、実際の空き容量の予約は行いません。全候補が予算を超えた場合は
+`StorageFull` で公開を中止します。管理ストアは更新エラー後に開き直してください。
+公開が成功した場合だけ選択結果を記録します。計画のために旧版全体の追加読み取りが
+発生します。明示的な修復や手動の方式変更はこの自動選択の対象外です。
+
 #### 退避コピーの数を選ぶ
 
 Unixで `json` と `checksum` を有効にし、ストアを閉じた状態でWALまたはCOWの

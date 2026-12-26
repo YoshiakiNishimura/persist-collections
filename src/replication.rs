@@ -1,3 +1,5 @@
+mod optimizer;
+pub use optimizer::{ReplicationCost, ReplicationPlan, ReplicationTuning};
 mod units;
 use crate::record_store::{StoreLock, lock};
 use serde::{Deserialize, Serialize};
@@ -104,6 +106,7 @@ pub struct ReplicatedBytes {
     root: PathBuf,
     current: Generation,
     failed: bool,
+    optimizer: Option<optimizer::Optimizer>,
 }
 
 impl ReplicatedBytes {
@@ -157,6 +160,7 @@ impl ReplicatedBytes {
                 unit,
             },
             failed: false,
+            optimizer: None,
         };
         set.write(bytes)?;
         Ok(set)
@@ -171,6 +175,7 @@ impl ReplicatedBytes {
             root,
             current: current.ok_or_else(invalid)?,
             failed: false,
+            optimizer: None,
         };
         let bytes = store.read()?;
         Ok((store, bytes))
@@ -235,11 +240,40 @@ impl ReplicatedBytes {
             .to_vec())
     }
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.publish(bytes, self.unit(), false)
+        let Some(mut optimizer) = self.optimizer.take() else {
+            return self.publish(bytes, self.unit(), false);
+        };
+        let result = (|| {
+            let sample = units::observe(
+                &self.root.join(self.current.name()),
+                self.current,
+                self.envelope()?,
+                bytes,
+            )?;
+            let available = optimizer.available(&self.root)?;
+            optimizer.install(sample, self.policy().width(), available, |unit| {
+                self.publish(bytes, unit, false)
+            })
+        })();
+        self.optimizer = Some(optimizer);
+        result
+    }
+    /// Start a fresh, session-local observation stream on subsequent writes.
+    pub fn enable_adaptive(&mut self, tuning: ReplicationTuning) {
+        self.optimizer = Some(optimizer::Optimizer::new(self.unit(), tuning));
+    }
+    pub fn disable_adaptive(&mut self) {
+        self.optimizer = None;
+    }
+    /// The last successfully published plan. Scores are estimates.
+    pub fn replication_plan(&self) -> Option<&ReplicationPlan> {
+        self.optimizer.as_ref()?.plan.as_ref()
     }
     /// Publish a fresh, independent generation. Reopen discovers its layout.
     pub fn set_unit(&mut self, unit: ReplicationUnit) -> io::Result<()> {
-        self.publish(&self.read()?, unit, true)
+        self.publish(&self.read()?, unit, true)?;
+        self.disable_adaptive();
+        Ok(())
     }
     fn publish(&mut self, bytes: &[u8], unit: ReplicationUnit, fresh: bool) -> io::Result<()> {
         if self.failed {
@@ -324,9 +358,52 @@ mod tests {
     #[test]
     fn child() {
         if let Some(root) = std::env::var_os("PC_REPLICA_PATH") {
-            ReplicatedBytes::open(root).unwrap().write(b"new").unwrap();
+            let mut db = ReplicatedBytes::open(root).unwrap();
+            if std::env::var_os("PC_AUTO_REPLICA").is_some() {
+                db.enable_adaptive(ReplicationTuning {
+                    staging_limit: Some(18000),
+                    ..Default::default()
+                });
+            }
+            db.write(b"new").unwrap();
             panic!("missed crash");
         }
+    }
+    #[test]
+    fn crash_during_automatic_switch() -> io::Result<()> {
+        for (point, committed) in [
+            ("partial", false),
+            ("staged", false),
+            ("renamed", true),
+            ("synced", true),
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path();
+            drop(ReplicatedBytes::create_with_unit(
+                root,
+                Replication::Majority3,
+                ReplicationUnit::Page,
+                b"old",
+            )?);
+            let child = Command::new(std::env::current_exe()?)
+                .args(["--exact", "replication::tests::child"])
+                .env("PC_REPLICA_PATH", root)
+                .env("PC_AUTO_REPLICA", "1")
+                .env("PC_REPLICA_CUT", point)
+                .output()?;
+            assert_eq!(child.status.code(), Some(82));
+            let db = ReplicatedBytes::open(root)?;
+            assert_eq!(
+                db.unit(),
+                if committed {
+                    ReplicationUnit::Whole
+                } else {
+                    ReplicationUnit::Page
+                }
+            );
+            assert_eq!(db.read()?, if committed { b"new" } else { b"old" });
+        }
+        Ok(())
     }
     #[test]
     fn recovery_at_publication_barriers() -> io::Result<()> {
