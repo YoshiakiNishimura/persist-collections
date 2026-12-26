@@ -112,9 +112,7 @@ impl<C: DeltaSource, F: Mapping<C::Value, Output = u64>> Incremental<C, F> {
     }
 
     pub fn apply(&mut self, change: C::Change) -> io::Result<()> {
-        let (old, new) = self.source.delta(&change);
-        let term = |v: Option<&C::Value>| v.map_or(0, |x| self.mapping.apply_ref(x));
-        let next = self.total.wrapping_sub(term(old)).wrapping_add(term(new));
+        let next = staged_total(&self.source, &self.mapping, self.total, &change);
         self.source.apply(change)?;
         self.total = next;
         Ok(())
@@ -267,4 +265,15 @@ impl<T: Clone, F: Mapping<T, Output = u64>, const N: usize> crate::ReplacePositi
     fn replace_position(&mut self, at: usize, value: T) -> io::Result<()> {
         self.apply(ArrayChange::Replace { at, value })
     }
+}
+
+pub(crate) fn staged_total<C: DeltaSource, F: Mapping<C::Value, Output = u64>>(
+    source: &C,
+    mapping: &F,
+    total: u64,
+    change: &C::Change,
+) -> u64 {
+    let (old, new) = source.delta(change);
+    let term = |v: Option<&C::Value>| v.map_or(0, |x| mapping.apply_ref(x));
+    total.wrapping_sub(term(old)).wrapping_add(term(new))
 }

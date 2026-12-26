@@ -1,0 +1,323 @@
+//! Costed aggregate maintenance for positional collections.
+use crate::{
+    Aggregation, AggregationTree, Auto, Collection, CollectionShape, CostVector, DeltaSource,
+    Length, Maximum, Minimum, VecChange, ViaMonoid,
+    logical::typed::laws::{Concat, Mapping, Monoid, OrderPolicy, WrappingSum},
+};
+use persist_collections_proof_kernel::planner::seek_cost;
+use std::{io, sync::Arc};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AggregateStrategy {
+    Full,
+    Delta,
+    Tree,
+}
+
+/// Counts over the same forecast window. Shifts are a subset of updates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AggregateWorkload {
+    pub reads: u64,
+    pub updates: u64,
+    pub shifts: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AggregatePlan {
+    pub entries: usize,
+    pub workload: AggregateWorkload,
+    pub full: CostVector,
+    pub delta: Option<CostVector>,
+    pub tree: CostVector,
+    pub strategy: AggregateStrategy,
+}
+
+mod sealed {
+    pub trait Input {}
+    impl<T> Input for Vec<T> {}
+    impl<T, const N: usize> Input for [T; N] {}
+    pub trait Spec<T> {}
+}
+
+/// Both supported input families have a stable traversal order.
+pub trait AggregateInput: sealed::Input + CollectionShape + IntoIterator {
+    fn entries_len(&self) -> usize;
+}
+impl<T> AggregateInput for Vec<T> {
+    fn entries_len(&self) -> usize {
+        self.len()
+    }
+}
+impl<T, const N: usize> AggregateInput for [T; N] {
+    fn entries_len(&self) -> usize {
+        N
+    }
+}
+
+/// Sealed capability for inverse updates. The tree only requires the
+/// ordered monoid contract of Aggregation.
+pub trait AggregateSpec<T>: sealed::Spec<T> + Aggregation<T> + Clone {
+    fn full(&self, rows: &[T]) -> Self::Summary;
+    #[doc(hidden)]
+    fn delta_allowed(&self) -> bool {
+        false
+    }
+    #[doc(hidden)]
+    fn next_total(&self, _: &Vec<T>, _: &Self::Summary, _: &VecChange<T>) -> Option<Self::Summary> {
+        None
+    }
+}
+
+impl<T: Ord + Clone> sealed::Spec<T> for Minimum {}
+impl<T: Ord + Clone> AggregateSpec<T> for Minimum {
+    fn full(&self, rows: &[T]) -> Option<T> {
+        rows.iter().min().cloned()
+    }
+}
+impl<T: Ord + Clone> sealed::Spec<T> for Maximum {}
+impl<T: Ord + Clone> AggregateSpec<T> for Maximum {
+    fn full(&self, rows: &[T]) -> Option<T> {
+        rows.iter().rev().max().cloned()
+    }
+}
+impl sealed::Spec<String> for Concat {}
+impl AggregateSpec<String> for Concat {
+    fn full(&self, rows: &[String]) -> crate::Rope {
+        self.lift(&Arc::new(rows.concat()))
+    }
+}
+impl<T: Clone, O: Monoid<T> + Clone> sealed::Spec<T> for ViaMonoid<O> {}
+impl<T: Clone, O: Monoid<T> + Clone> AggregateSpec<T> for ViaMonoid<O> {
+    fn delta_allowed(&self) -> bool {
+        O::Order::COMMUTATIVE && O::inverse().is_some()
+    }
+    fn next_total(&self, rows: &Vec<T>, total: &T, c: &VecChange<T>) -> Option<T> {
+        let undo = O::inverse()?;
+        let (old, new) = rows.delta(c);
+        let mut next = total.clone();
+        if let Some(x) = old {
+            next = O::combine(next, undo(x.clone()));
+        }
+        if let Some(x) = new {
+            next = O::combine(next, x.clone());
+        }
+        Some(next)
+    }
+    fn full(&self, rows: &[T]) -> T {
+        rows.iter().cloned().fold(O::identity(), O::combine)
+    }
+}
+
+/// Sum of per-occurrence contributions. Only a certified map into
+/// WrappingSum can enable subtraction of an old contribution.
+#[derive(Clone)]
+pub struct MappedSum<F>(pub F);
+impl<T: Clone, F: Mapping<T, Output = u64>> Aggregation<T> for MappedSum<F> {
+    type Summary = u64;
+    fn empty(&self) -> u64 {
+        0
+    }
+    fn lift(&self, x: &Arc<T>) -> u64 {
+        self.0.apply_ref(x)
+    }
+    fn combine(&self, l: &u64, r: &u64) -> u64 {
+        l.wrapping_add(*r)
+    }
+}
+impl<T: Clone, F: Mapping<T, Output = u64> + Clone> sealed::Spec<T> for MappedSum<F> {}
+impl<T: Clone, F: Mapping<T, Output = u64> + Clone> AggregateSpec<T> for MappedSum<F> {
+    fn full(&self, rows: &[T]) -> u64 {
+        rows.iter()
+            .fold(0u64, |a, x| a.wrapping_add(self.0.apply_ref(x)))
+    }
+    fn delta_allowed(&self) -> bool {
+        F::homomorphism().is_some_and(|h| h.target_is::<WrappingSum>())
+    }
+    fn next_total(&self, rows: &Vec<T>, total: &u64, c: &VecChange<T>) -> Option<u64> {
+        Some(crate::incremental::staged_total(rows, &self.0, *total, c))
+    }
+}
+
+fn estimate(n: usize, fixed: bool, delta: bool, w: AggregateWorkload) -> AggregatePlan {
+    use AggregateStrategy::*;
+    let work = |work_units| CostVector {
+        work_units,
+        ..Default::default()
+    };
+    let count = n as u64;
+    let shifts = if fixed { 0 } else { w.shifts.min(w.updates) };
+    let edits = w.updates.saturating_add(shifts.saturating_mul(count / 2));
+    let full = work(edits.saturating_add(w.reads.saturating_mul(count.max(1))));
+    let delta = delta.then(|| {
+        work(
+            count
+                .saturating_add(edits)
+                .saturating_add(w.updates.saturating_mul(2))
+                .saturating_add(w.reads),
+        )
+    });
+    let tree = work(
+        count
+            .saturating_mul(2)
+            .saturating_add(w.updates.saturating_mul(1 + seek_cost(count)))
+            .saturating_add(w.reads),
+    );
+    let strategy = [(Full, Some(full)), (Delta, delta), (Tree, Some(tree))]
+        .into_iter()
+        .filter_map(|(s, c)| c.map(|cost| (s, cost.work_units)))
+        .min_by_key(|p| p.1)
+        .unwrap()
+        .0;
+    AggregatePlan {
+        entries: n,
+        workload: w,
+        full,
+        delta,
+        tree,
+        strategy,
+    }
+}
+
+enum Storage<T, O: Aggregation<T>> {
+    Full(Vec<T>),
+    Delta(Vec<T>, O::Summary),
+    Tree(AggregationTree<T, O>),
+}
+
+/// Owns the selected representation. A fixed-length source allows only replacement.
+pub struct AggregateView<T, O: AggregateSpec<T>> {
+    storage: Storage<T, O>,
+    op: O,
+    fixed: bool,
+    plan: AggregatePlan,
+}
+
+impl Auto {
+    pub fn explain_aggregate<C: AggregateInput, O: AggregateSpec<C::Item>>(
+        self,
+        source: &C,
+        op: &O,
+        w: AggregateWorkload,
+    ) -> AggregatePlan {
+        estimate(
+            source.entries_len(),
+            matches!(C::SHAPE.length, Length::Fixed(_)),
+            op.delta_allowed(),
+            w,
+        )
+    }
+    pub fn aggregate<C: AggregateInput<Item: Clone>, O: AggregateSpec<C::Item>>(
+        self,
+        source: C,
+        op: O,
+        w: AggregateWorkload,
+    ) -> AggregateView<C::Item, O> {
+        let plan = self.explain_aggregate(&source, &op, w);
+        AggregateView::build(
+            source.into_iter().collect(),
+            op,
+            matches!(C::SHAPE.length, Length::Fixed(_)),
+            plan,
+        )
+    }
+    pub fn aggregate_with<C: AggregateInput<Item: Clone>, O: AggregateSpec<C::Item>>(
+        self,
+        source: C,
+        op: O,
+        strategy: AggregateStrategy,
+    ) -> io::Result<AggregateView<C::Item, O>> {
+        let mut plan = self.explain_aggregate(&source, &op, AggregateWorkload::default());
+        if strategy == AggregateStrategy::Delta && plan.delta.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "delta requires a certified commutative inverse update",
+            ));
+        }
+        plan.strategy = strategy;
+        Ok(AggregateView::build(
+            source.into_iter().collect(),
+            op,
+            matches!(C::SHAPE.length, Length::Fixed(_)),
+            plan,
+        ))
+    }
+}
+impl<T: Clone, O: AggregateSpec<T>> AggregateView<T, O> {
+    fn build(rows: Vec<T>, op: O, fixed: bool, plan: AggregatePlan) -> Self {
+        let storage = match plan.strategy {
+            AggregateStrategy::Full => Storage::Full(rows),
+            AggregateStrategy::Delta => {
+                let total = op.full(&rows);
+                Storage::Delta(rows, total)
+            }
+            AggregateStrategy::Tree => Storage::Tree(AggregationTree::new(rows, op.clone())),
+        };
+        Self {
+            storage,
+            op,
+            fixed,
+            plan,
+        }
+    }
+    /// Estimates and cardinality at the last planning point.
+    pub fn plan(&self) -> &AggregatePlan {
+        &self.plan
+    }
+    pub fn len(&self) -> usize {
+        match &self.storage {
+            Storage::Full(v) | Storage::Delta(v, _) => v.len(),
+            Storage::Tree(t) => t.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub fn total(&self) -> O::Summary {
+        match &self.storage {
+            Storage::Full(v) => self.op.full(v),
+            Storage::Delta(_, total) => total.clone(),
+            Storage::Tree(t) => t.total(),
+        }
+    }
+    pub fn insert(&mut self, at: usize, value: T) -> io::Result<()> {
+        self.apply(VecChange::Insert { at, value })
+    }
+    pub fn delete(&mut self, at: usize) -> io::Result<()> {
+        self.apply(VecChange::Remove { at })
+    }
+    pub fn replace(&mut self, at: usize, value: T) -> io::Result<()> {
+        self.apply(VecChange::Replace { at, value })
+    }
+    pub fn apply(&mut self, c: VecChange<T>) -> io::Result<()> {
+        if self.fixed && !matches!(c, VecChange::Replace { .. }) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "fixed-length collection",
+            ));
+        }
+        match &mut self.storage {
+            Storage::Full(v) => v.apply(c),
+            Storage::Delta(v, total) => {
+                let next = self.op.next_total(v, total, &c).expect("certified inverse");
+                v.apply(c)?;
+                *total = next;
+                Ok(())
+            }
+            Storage::Tree(t) => t.apply(c),
+        }
+    }
+    /// Reconsider a changed workload at the current cardinality. Rebuild
+    /// only on a strategy change, before replacing the old representation.
+    pub fn replan(&mut self, w: AggregateWorkload) {
+        let next = estimate(self.len(), self.fixed, self.op.delta_allowed(), w);
+        if next.strategy == self.plan.strategy {
+            self.plan = next;
+            return;
+        }
+        let rows = match &self.storage {
+            Storage::Full(v) | Storage::Delta(v, _) => v.clone(),
+            Storage::Tree(t) => t.entries().map(|(_, x)| x.clone()).collect(),
+        };
+        *self = Self::build(rows, self.op.clone(), self.fixed, next);
+    }
+}

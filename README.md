@@ -981,6 +981,32 @@ Use `AggregationTree` as an in-memory sequence with zero-based positions. Leaves
 
 Construction takes O(n) nodes. AVL updates rebuild O(log n) nodes, sharing unaffected subtrees with older snapshots. Actual work depends on the cost of cloning and combining summaries. Reading the total clones one summary. Snapshots are in memory. The [Lean proof](verification/lean/AggregationTree.lean) covers ordered results after arbitrary edit histories.
 
+#### Choosing an aggregate strategy
+
+`Auto.aggregate` owns a Vec or fixed array in memory. Forecast reads, updates and
+the subset of updates shifting elements over one common interval. Arrays only
+allow replacement. `Auto.explain_aggregate` returns estimated work before construction.
+Ties favor recomputing on read (Full), then Delta, then the ordered Tree.
+Delta requires a certified mapping into wrapping sum or `ViaMonoid(WrappingSum)`.
+Min, max and concatenation use Full or Tree. `Auto.aggregate_with` rejects
+incompatible requests. Call `replan` explicitly to refresh the estimate with the
+current size. Switching strategies rebuilds from the current rows.
+
+```rust
+use persist_collections::{Auto, AggregateStrategy, AggregateWorkload, MappedSum,
+    logical::typed::laws::Scale};
+
+let mut v = Auto.aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    AggregateWorkload { reads: 500, updates: 10, shifts: 0 });
+assert_eq!(v.plan().strategy, AggregateStrategy::Delta);
+v.replace(0, 4)?;
+assert_eq!(v.total(), 262);
+v.replan(AggregateWorkload { reads: 10, updates: 200, shifts: 200 });
+assert_eq!(v.plan().strategy, AggregateStrategy::Tree);
+assert_eq!(v.total(), 262);
+# Ok::<(), std::io::Error>(())
+```
+
 ### Logical query plans
 
 ```rust

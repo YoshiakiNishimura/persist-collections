@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Aggregate planning | [AggregatePlan.lean](lean/AggregatePlan.lean) relates eligible strategies and replanning to full reduction. |
 | Aggregation tree | [AggregationTree.lean](lean/AggregationTree.lean) proves midpoint construction, cached counts, ordered rotations and full-fold equivalence across positional edit histories. |
 | Incremental computation | [Incremental.lean](lean/Incremental.lean) proves equality with rebuilding a wrapping sum after arbitrary insert, delete, replacement and rejected edits. |
 | Homomorphisms | [Homomorphism.lean](lean/Homomorphism.lean) proves map/fold interchange for matching source and target monoids. |
@@ -903,3 +904,16 @@ The model represents a successful keyed operation as an edit at its traversal po
 `Models` connects every internal size and cached aggregate to the corresponding list of occurrences. `build_ok` handles initial midpoint construction. `rotations` allows either single or double rotation or no rotation, independently of the height heuristic. `route` and `edit_ok` connect positional updates to a separate list implementation. Invalid edits are modeled by an unchanged list. `rebuilt_eq` compares the root after any finite history with full optimized reduction. Minimum and maximum use optional values, and concatenation uses the ordered string monoid.
 
 The model proves result preservation for any rotation decision. It does not certify the AVL height bound, allocation, sharing, or the concrete Rust rope. Rust tests check balance and size at every node, count recombinations, compare against flat sequences, and retain snapshots across edits.
+
+### Aggregate planning
+
+`edit_rows` and `history_rows` align positional edits in the incremental and tree models.
+`all_three` instantiates the delta law for homomorphisms into wrapping sum.
+`automatic` and `replanning` establish equality with ordered reduction for arbitrary
+scores and successive windows, including fixed-size filtering. `minimum` checks
+selection among eligible scores. Scores are inputs to the proof. Rust estimates
+saturating work units for n entries, r reads, u updates and s shifting edits.
+With e = u + s floor(n/2), Full costs e + r max(n,1), Delta n + e + 2u + r,
+and Tree 2n + u (1 + seek_cost(n)) + r. These estimates omit payload sizes and
+migration overhead. The proof covers the mathematical strategies. Rust cost
+arithmetic, physical state migration and error handling are tested separately.

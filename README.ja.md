@@ -807,6 +807,31 @@ Minimum と Maximum は空入力では None、同値なら最初の要素を返�
 
 初期構築のノード数は O(n) です。AVL木の更新時には O(log n) 個のノードを作り直し、変更のない部分木を旧版と共有します。実際の処理時間は集計値の複製や結合のコストに依存します。total() は集計値を1つ複製します。旧版の保持はメモリ上に限ります。[Leanの証明](verification/lean/AggregationTree.lean)では任意の更新列で順序を含む結果を検証しています。
 
+#### 集計方式の自動選択
+
+`Auto.aggregate` は Vec または固定長配列をメモリ上で所有します。同じ期間の読み取り回数、
+更新回数、そのうち要素移動を伴う更新回数を指定します。配列は置換だけが可能です。
+`Auto.explain_aggregate` で構築前に推定コストを比較できます。同点なら読み取り時の全件再計算、
+差分更新、順序を保つ集計木の順に優先します。差分更新はラップ加算への準同型が確認できる写像と
+`ViaMonoid(WrappingSum)` に対応します。最小値・最大値・文字列連結は全件再計算か集計木を使います。
+`Auto.aggregate_with` は非対応の方式を拒否します。現在の件数で再評価するには明示的に
+`replan` を呼びます。方式が変わると現在の全要素から再構築します。
+
+```rust
+use persist_collections::{Auto, AggregateStrategy, AggregateWorkload, MappedSum,
+    logical::typed::laws::Scale};
+
+let mut v = Auto.aggregate(vec![1_u64; 128], MappedSum(Scale(2)),
+    AggregateWorkload { reads: 500, updates: 10, shifts: 0 });
+assert_eq!(v.plan().strategy, AggregateStrategy::Delta);
+v.replace(0, 4)?;
+assert_eq!(v.total(), 262);
+v.replan(AggregateWorkload { reads: 10, updates: 200, shifts: 200 });
+assert_eq!(v.plan().strategy, AggregateStrategy::Tree);
+assert_eq!(v.total(), 262);
+# Ok::<(), std::io::Error>(())
+```
+
 ### 論理クエリ計画
 
 ```rust

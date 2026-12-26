@@ -76,6 +76,7 @@ impl<A> Mapping<A> for Identity {
         x
     }
 }
+#[derive(Clone, Copy)]
 pub struct Widen;
 impl sealed::Map<u32> for Widen {}
 impl Mapping<u32> for Widen {
@@ -281,6 +282,10 @@ pub trait Monoid<T>: sealed::Op<T> + 'static {
     /// Relative work per combine, excluding common input preparation.
     const WORK: u64;
     type Order: OrderPolicy;
+    /// Optional two-sided inverse. Positional delta updates also require commutativity.
+    fn inverse() -> Option<fn(T) -> T> {
+        None
+    }
     fn identity() -> T;
     fn combine(a: T, b: T) -> T;
 }
@@ -298,9 +303,13 @@ impl Monoid<String> for Concat {
         a
     }
 }
+#[derive(Clone, Copy)]
 pub struct WrappingSum;
 impl sealed::Op<u64> for WrappingSum {}
 impl Monoid<u64> for WrappingSum {
+    fn inverse() -> Option<fn(u64) -> u64> {
+        Some(u64::wrapping_neg)
+    }
     const WORK: u64 = 1;
     type Order = Commutative;
     fn identity() -> u64 {
@@ -411,6 +420,7 @@ impl<E: Expression> Plan<E> {
 
 /// Multiplication modulo 2^64, with identity 1. This is a different
 /// operation from WrappingSum even though both have the same carrier.
+#[derive(Clone, Copy)]
 pub struct WrappingProduct;
 impl sealed::Op<u64> for WrappingProduct {}
 impl Monoid<u64> for WrappingProduct {
