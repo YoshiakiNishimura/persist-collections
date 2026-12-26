@@ -22,6 +22,7 @@ pub use record_store::{Persistence, RecordStore, SearchMode, StatisticsMode, Sto
 mod cost;
 mod database;
 mod durable_bplus_tree;
+mod folding;
 mod hash_index;
 mod maintenance;
 mod operations;
@@ -64,6 +65,7 @@ pub use durable_bplus_tree::{
     DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
     StoredCollectionRoot, WholeValueDurableDatabaseSystem,
 };
+pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;
 pub use maintenance::{Maintained, Maintenance};
 pub use operations::{

@@ -22,6 +22,176 @@ set_option maxRecDepth 2048
 
 namespace PersistCollectionsProofKernel
 
+/-- [persist_collections_proof_kernel::folding::fold]: loop body 0:
+    Source: 'src/folding.rs', lines 12:4-14:5
+    Visibility: public -/
+@[rust_loop_body]
+def folding.fold_loop.body
+  {S : Type _} {A : Type _} {F : Type _} {Clause0_Item : Type _} (SourceInst :
+  folding.Source S Clause0_Item) (StepInst : folding.Step F Clause0_Item A)
+  (f : F) (input : S) (acc : A) :
+  Result (ControlFlow (S × A) A)
+  := do
+  let (o, input1) ← SourceInst.next_item input
+  match o with
+  | none => ok (done acc)
+  | some item =>
+    let acc1 ← StepInst.apply f acc item
+    ok (cont (input1, acc1))
+
+/-- [persist_collections_proof_kernel::folding::fold]: loop 0:
+    Source: 'src/folding.rs', lines 12:4-14:5
+    Visibility: public -/
+@[rust_loop]
+def folding.fold_loop
+  {S : Type _} {A : Type _} {F : Type _} {Clause0_Item : Type _} (SourceInst :
+  folding.Source S Clause0_Item) (StepInst : folding.Step F Clause0_Item A)
+  (input : S) (acc : A) (f : F) :
+  Result A
+  := do
+  loop
+    (fun (input1, acc1) => folding.fold_loop.body SourceInst StepInst f input1
+      acc1)
+    (input, acc)
+
+/-- [persist_collections_proof_kernel::folding::fold]:
+    Source: 'src/folding.rs', lines 11:0-16:1
+    Visibility: public -/
+@[reducible]
+def folding.fold
+  {S : Type _} {A : Type _} {F : Type _} {Clause0_Item : Type _} (SourceInst :
+  folding.Source S Clause0_Item) (StepInst : folding.Step F Clause0_Item A)
+  (input : S) (acc : A) (f : F) :
+  Result A
+  := do
+  folding.fold_loop SourceInst StepInst input acc f
+
+/-- [persist_collections_proof_kernel::folding::add]:
+    Source: 'src/folding.rs', lines 21:0-26:1 -/
+def folding.add
+  (acc : Option Std.U64) (n : Std.U64) : Result (Option Std.U64) := do
+  match acc with
+  | none => ok none
+  | some a => ok (U64.checked_add a n)
+
+/-- [persist_collections_proof_kernel::folding::{impl persist_collections_proof_kernel::folding::Step<T, core::option::Option<u64>> for persist_collections_proof_kernel::folding::Count}::apply]:
+    Source: 'src/folding.rs', lines 29:4-31:5
+    Visibility: public -/
+def
+  folding.Count.Insts.Persist_collections_proof_kernelFoldingStepTOptionU64.apply
+  {T : Type _} (self : folding.Count) (acc : Option Std.U64) (t : T) :
+  Result (Option Std.U64)
+  := do
+  folding.add acc 1#u64
+
+/-- Trait implementation: [persist_collections_proof_kernel::folding::{impl persist_collections_proof_kernel::folding::Step<T, core::option::Option<u64>> for persist_collections_proof_kernel::folding::Count}]
+    Source: 'src/folding.rs', lines 28:0-32:1 -/
+@[reducible]
+def folding.Count.Insts.Persist_collections_proof_kernelFoldingStepTOptionU64
+  (T : Type _) : folding.Step folding.Count T (Option Std.U64) := {
+  apply :=
+    folding.Count.Insts.Persist_collections_proof_kernelFoldingStepTOptionU64.apply
+}
+
+/-- [persist_collections_proof_kernel::folding::{impl persist_collections_proof_kernel::folding::Step<u64, core::option::Option<u64>> for persist_collections_proof_kernel::folding::Sum}::apply]:
+    Source: 'src/folding.rs', lines 35:4-37:5
+    Visibility: public -/
+def
+  folding.Sum.Insts.Persist_collections_proof_kernelFoldingStepU64OptionU64.apply
+  (self : folding.Sum) (acc : Option Std.U64) (item : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  folding.add acc item
+
+/-- Trait implementation: [persist_collections_proof_kernel::folding::{impl persist_collections_proof_kernel::folding::Step<u64, core::option::Option<u64>> for persist_collections_proof_kernel::folding::Sum}]
+    Source: 'src/folding.rs', lines 34:0-38:1 -/
+@[reducible]
+def folding.Sum.Insts.Persist_collections_proof_kernelFoldingStepU64OptionU64 :
+  folding.Step folding.Sum Std.U64 (Option Std.U64) := {
+  apply :=
+    folding.Sum.Insts.Persist_collections_proof_kernelFoldingStepU64OptionU64.apply
+}
+
+/-- [persist_collections_proof_kernel::folding::count]:
+    Source: 'src/folding.rs', lines 40:0-42:1
+    Visibility: public -/
+def folding.count
+  {S : Type _} {Clause0_Item : Type _} (SourceInst : folding.Source S
+  Clause0_Item) (input : S) :
+  Result (Option Std.U64)
+  := do
+  folding.fold SourceInst
+    (folding.Count.Insts.Persist_collections_proof_kernelFoldingStepTOptionU64
+    Clause0_Item) input (some 0#u64) ()
+
+/-- [persist_collections_proof_kernel::folding::sum]:
+    Source: 'src/folding.rs', lines 44:0-46:1
+    Visibility: public -/
+def folding.sum
+  {S : Type _} (SourceSU64Inst : folding.Source S Std.U64) (input : S) :
+  Result (Option Std.U64)
+  := do
+  folding.fold SourceSU64Inst
+    folding.Sum.Insts.Persist_collections_proof_kernelFoldingStepU64OptionU64
+    input (some 0#u64) ()
+
+/-- [persist_collections_proof_kernel::folding::{impl persist_collections_proof_kernel::folding::Step<T, core::option::Option<T>> for persist_collections_proof_kernel::folding::Extreme<C>}::apply]:
+    Source: 'src/folding.rs', lines 58:4-74:5
+    Visibility: public -/
+def
+  folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption.apply
+  {T : Type _} {C : Type _} (CompareInst : folding.Compare C T)
+  (self : folding.Extreme C) (acc : Option T) (item : T) :
+  Result (Option T)
+  := do
+  match acc with
+  | none => ok (some item)
+  | some old =>
+    let replace ←
+      if self.greatest
+      then CompareInst.less self.order old item
+      else CompareInst.less self.order item old
+    if replace
+    then ok (some item)
+    else ok acc
+
+/-- Trait implementation: [persist_collections_proof_kernel::folding::{impl persist_collections_proof_kernel::folding::Step<T, core::option::Option<T>> for persist_collections_proof_kernel::folding::Extreme<C>}]
+    Source: 'src/folding.rs', lines 57:0-75:1 -/
+@[reducible]
+def folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption {T
+  : Type _} {C : Type _} (CompareInst : folding.Compare C T) : folding.Step
+  (folding.Extreme C) T (Option T) := {
+  apply :=
+    folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption.apply
+    CompareInst
+}
+
+/-- [persist_collections_proof_kernel::folding::min]:
+    Source: 'src/folding.rs', lines 77:0-86:1
+    Visibility: public -/
+def folding.min
+  {S : Type _} {C : Type _} {Clause0_Item : Type _} (SourceInst :
+  folding.Source S Clause0_Item) (CompareInst : folding.Compare C Clause0_Item)
+  (input : S) (order : C) :
+  Result (Option Clause0_Item)
+  := do
+  folding.fold SourceInst
+    (folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption
+    CompareInst) input none { order, greatest := false }
+
+/-- [persist_collections_proof_kernel::folding::max]:
+    Source: 'src/folding.rs', lines 88:0-97:1
+    Visibility: public -/
+def folding.max
+  {S : Type _} {C : Type _} {Clause0_Item : Type _} (SourceInst :
+  folding.Source S Clause0_Item) (CompareInst : folding.Compare C Clause0_Item)
+  (input : S) (order : C) :
+  Result (Option Clause0_Item)
+  := do
+  folding.fold SourceInst
+    (folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption
+    CompareInst) input none { order, greatest := true }
+
 /-- [persist_collections_proof_kernel::{impl core::clone::Clone for persist_collections_proof_kernel::GenerationError}::clone]:
     Source: 'src/lib.rs', lines 4:9-4:14
     Visibility: public -/

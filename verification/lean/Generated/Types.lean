@@ -21,6 +21,43 @@ set_option maxRecDepth 2048
 
 namespace PersistCollectionsProofKernel
 
+/-- Trait declaration: [persist_collections_proof_kernel::folding::Source]
+    Source: 'src/folding.rs', lines 2:0-5:1
+    Visibility: public -/
+structure folding.Source (Self : Type _) (Self_Item : Type _) where
+  next_item : Self → Result ((Option Self_Item) × Self)
+
+/-- Trait declaration: [persist_collections_proof_kernel::folding::Step]
+    Source: 'src/folding.rs', lines 7:0-9:1
+    Visibility: public -/
+structure folding.Step (Self : Type _) (T : Type _) (A : Type _) where
+  apply : Self → A → T → Result A
+
+/-- [persist_collections_proof_kernel::folding::Count]
+    Source: 'src/folding.rs', lines 18:0-18:17
+    Visibility: public -/
+@[reducible]
+def folding.Count := Unit
+
+/-- [persist_collections_proof_kernel::folding::Sum]
+    Source: 'src/folding.rs', lines 19:0-19:15
+    Visibility: public -/
+@[reducible]
+def folding.Sum := Unit
+
+/-- Trait declaration: [persist_collections_proof_kernel::folding::Compare]
+    Source: 'src/folding.rs', lines 48:0-50:1
+    Visibility: public -/
+structure folding.Compare (Self : Type _) (T : Type _) where
+  less : Self → T → T → Result Bool
+
+/-- [persist_collections_proof_kernel::folding::Extreme]
+    Source: 'src/folding.rs', lines 52:0-55:1
+    Visibility: public -/
+structure folding.Extreme (C : Type _) where
+  order : C
+  greatest : Bool
+
 /-- [persist_collections_proof_kernel::GenerationError]
     Source: 'src/lib.rs', lines 5:0-9:1
     Visibility: public -/

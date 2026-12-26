@@ -819,6 +819,7 @@ mod tests {
     }
 }
 
+pub mod folding;
 pub mod planner;
 pub mod ranking;
 pub mod sorting;

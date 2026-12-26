@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Left fold | [Folding.lean](lean/Folding.lean) verifies the common loop, four aggregates, grouped folds and retained histogram mass. |
 | Equivalence classes | [Grouping.lean](lean/Grouping.lean) proves the stable partition and its count-only specialization. |
 | Stable sort | [Sorting.lean](lean/Sorting.lean) proves the extracted merge sort preserves multiplicities and tie order, and supplies sorted input for grouping. |
 | Frequencies and Top-K | [Ranking.lean](lean/Ranking.lean) proves exact run counts and bounded ranking for every emitted bucket. |
@@ -693,8 +694,8 @@ the extracted run counter and ranking operations with `Histogram.average`.
 
 The earlier pointwise tally remains a reference specification. The new
 implementation replaces the counting HashMap and selection partition with
-sorted runs and bounded insertion. The next proof supplies the sorted permutation. Key comparison, iterator and Vec cursor adapters, caller fold
-and retained-score summation are modeled in Lean, without extracting their
+sorted runs and bounded insertion. The next proof supplies the sorted permutation. Key comparison, iterator and Vec cursor adapters and the caller fold
+are modeled in Lean, without extracting their
 standard-library internals. [Tests](../tests/ranking.rs) compare against
 a BTreeMap and full sorting. The histogram reference test also checks
 the cutoff and discarded average.
@@ -748,3 +749,31 @@ corresponding linear order, unzip by two list projections, and split_at
 by take/drop. Rust iterator and allocation internals remain outside the
 extraction. [Tests](../tests/group_by.rs) check stable class membership,
 repeated values, non-Clone types, skipped slices and projection counts.
+
+
+### Left fold and per-class aggregates
+
+[Folding.lean](lean/Folding.lean) interprets the extracted
+[production loop and reducers](../proof-kernel/src/folding.rs) over finite
+lists. `run` proves termination and equality with List.foldl for a total,
+pure step. `append` permits continuing a fold across contiguous chunks.
+`perm` permits reordering when steps commute on every accumulator.
+
+- `count`, `sum` and `overflow` model natural-number totals. The extracted
+  result is absent exactly above u64::MAX. The public wrapper maps absence
+  to FoldOverflow. Empty inputs give zero.
+- `min_spec` and `max_spec` match the optional extrema of a linear order.
+  `first_best` proves first-on-ties for a total transitive preference,
+  including distinct records tied on a projection. Reversing preference
+  gives the other extremum.
+- `grouped`, `grouped_sum` and `grouped_extrema` connect the extracted
+  group_by to stable filtering and folding. Counts match the stored
+  multiplicities. A sum over all classes flattened together agrees with
+  the original sum, including overflow. Individual sums can all fit even
+  when the total overflows.
+- `retained_sum` proves the checked sum in Histogram::emit always succeeds
+  for a valid bucket and supplies the retained weight to the tail average.
+
+Iterator adapters, closure behavior, group traversal and Rust comparison
+are modeled by their list and function contracts. The Rust type Fn alone
+does not guarantee purity. See [fold tests](../tests/folding.rs).

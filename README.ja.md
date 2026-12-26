@@ -660,6 +660,29 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` は1本の配列から各グループのスライスを返します。`into_values()` はグループ順に並んだ全要素を取り出します。`frequencies` は要素自身をキーにし、サイズ0の値を使う特殊形です。[Leanで分割と重複度の保存を証明しています](verification/lean/Grouping.lean)。
 
+### 左畳み込みとグループ別集計
+
+`fold` は入力順に重複も含めて各要素を処理し、空入力では初期値を返します。`Grouped::fold_groups` はキーごとに初期値を作り、各グループ内の入力順を保ちます。
+
+```rust
+use persist_collections::{count, fold, group_by, max, min, sum, FoldOverflow};
+
+let xs = [3_u64, 2, 3, 4, 1];
+assert_eq!(fold(xs, 0, |a, x| a * 10 + x), 32341);
+assert_eq!(count(xs), Ok(5));
+assert_eq!(sum(xs), Ok(13));
+assert_eq!(sum([u64::MAX, 1]), Err(FoldOverflow));
+assert_eq!((min(xs), max(xs)), (Some(1), Some(4)));
+
+let groups = group_by(xs, |x| x % 2);
+let digits: Vec<_> = groups.fold_groups(|_| 0, |a, x| a * 10 + x).collect();
+assert_eq!(digits, [(&0, 24), (&1, 331)]);
+let totals: Vec<_> = groups.iter().map(|(_, vs)| sum(vs.iter().copied())).collect();
+assert_eq!(totals, [Ok(6), Ok(7)]);
+```
+
+`count` と符号なし整数用の `sum` は、空なら `Ok(0)`、u64 の上限を超えると `Err(FoldOverflow)` を返します。どちらも有限の入力を最後まで消費します。`min` と `max` は空なら `None`、同順位なら最初の要素を返します。[Leanの証明](verification/lean/Folding.lean)では、各グループの集計がキーで絞ってから畳み込んだ結果と一致します。更新操作が可換なら、並べ替えても結果は変わりません。
+
 ### 頻度集計と上位K件の選択
 
 `frequencies` は等しいキーをまとめて数えます。`top_k` は各組をスコア降順、同点ならキー昇順で選びます。同じ組が複数あれば重複を保ちます。どちらも順序を持つキーのイテレータで使えます。[Leanで全件整列の先頭K件と一致することを証明しています](verification/lean/Ranking.lean)。

@@ -836,6 +836,29 @@ assert_eq!(groups.next(), Some((&3, &["tea", "cat"][..])));
 
 `iter()` borrows slices of a single flat buffer. `into_values()` consumes the partition in group order. `frequencies` uses the same operation with identity keys and a zero-sized payload. [Lean proves the partition and multiplicity laws](verification/lean/Grouping.lean).
 
+### Left folds and per-class aggregation
+
+`fold` visits each occurrence in iteration order and returns the initial value on empty input. `Grouped::fold_groups` creates a fresh accumulator per key. Within each class it preserves the original order.
+
+```rust
+use persist_collections::{count, fold, group_by, max, min, sum, FoldOverflow};
+
+let xs = [3_u64, 2, 3, 4, 1];
+assert_eq!(fold(xs, 0, |a, x| a * 10 + x), 32341);
+assert_eq!(count(xs), Ok(5));
+assert_eq!(sum(xs), Ok(13));
+assert_eq!(sum([u64::MAX, 1]), Err(FoldOverflow));
+assert_eq!((min(xs), max(xs)), (Some(1), Some(4)));
+
+let groups = group_by(xs, |x| x % 2);
+let digits: Vec<_> = groups.fold_groups(|_| 0, |a, x| a * 10 + x).collect();
+assert_eq!(digits, [(&0, 24), (&1, 331)]);
+let totals: Vec<_> = groups.iter().map(|(_, vs)| sum(vs.iter().copied())).collect();
+assert_eq!(totals, [Ok(6), Ok(7)]);
+```
+
+`count` and the unsigned `sum` return `Ok(0)` for empty input and `Err(FoldOverflow)` above u64::MAX. Both consume the entire finite iterator. `min` and `max` return `None` on empty input and keep the first representative on ties. [Lean proves](verification/lean/Folding.lean) that each grouped fold matches filtering then folding. Reordering is safe when updates commute.
+
 ### Grouping and Top-K
 
 `frequencies` counts equal keys. `top_k` ranks individual (key, score) pairs by descending score, then ascending key. Duplicate pairs are preserved. Both accept iterators over ordered keys. [Lean proves](verification/lean/Ranking.lean) that the bounded result equals the first K entries of a fully sorted permutation.

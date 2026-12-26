@@ -59,7 +59,8 @@ impl<'a, I: Iterator<Item = (u64, &'a str)>> planner::HistogramStream for Builde
         let counts = frequencies(std::mem::take(&mut self.texts));
         let distinct = counts.len();
         let best = top_k(counts, TOP);
-        let retained = best.iter().map(|(_, n)| *n).sum::<u64>();
+        let retained = crate::sum(best.iter().map(|(_, n)| *n))
+            .expect("retained frequencies are bounded by the bucket count");
         let other_average = planner::tail_average(count - retained, (distinct - best.len()) as u64);
         let frequent = best.into_iter().map(|(s, n)| (s.to_owned(), n)).collect();
         self.buckets.push(Bucket {
