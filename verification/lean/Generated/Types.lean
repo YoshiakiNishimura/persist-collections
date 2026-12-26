@@ -275,4 +275,21 @@ structure planner.HistogramStream (Self : Type _) where
   read_id : Self → Result ((Option Std.U64) × Self)
   emit : Self → Std.U64 → Std.U64 → Std.U64 → Result Self
 
+/-- Trait declaration: [persist_collections_proof_kernel::ranking::Runs]
+    Source: 'src/ranking.rs', lines 4:0-8:1
+    Visibility: public -/
+structure ranking.Runs (Self : Type _) where
+  start : Self → Result (Bool × Self)
+  consume_equal : Self → Result (Bool × Self)
+  emit : Self → Std.U64 → Result Self
+
+/-- Trait declaration: [persist_collections_proof_kernel::ranking::Ranking]
+    Source: 'src/ranking.rs', lines 26:0-31:1
+    Visibility: public -/
+structure ranking.Ranking (Self : Type _) where
+  current : Self → Result (Option (Std.U64 × Bool))
+  advance : Self → Result Self
+  insert : Self → Result Self
+  remove_last : Self → Result Self
+
 end PersistCollectionsProofKernel

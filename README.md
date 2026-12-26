@@ -800,9 +800,23 @@ assert_eq!(restrict(&tree, p.using(Auto.with_statistics(&stats))).count(), 3);
 
 [The Lean proof](verification/lean/Histogram.lean) follows the extracted Rust loops from ordered input through bucket formation, candidate estimation and path selection. The sampled version may be older than the query. Text frequencies affect the reported match estimate. Path selection uses range candidates and the live posting length.
 
-Call `Histogram::analyze` explicitly to collect or refresh a summary in one ordered pass. It retains up to 64 roughly equal-depth buckets, each with its first and last keys and up to 16 frequent text values. Collection temporarily counts distinct texts in one bucket. Partial ranges interpolate interior keys uniformly. Untracked values use the average remaining frequency, or zero if all values were tracked. Counts scale to the current size.
+Call `Histogram::analyze` explicitly to collect or refresh a summary in one ordered pass. It retains up to 64 roughly equal-depth buckets, each with its first and last keys and up to 16 frequent text values. Each bucket temporarily stores and sorts a reference per text. Partial ranges interpolate interior keys uniformly. Untracked values use the average remaining frequency, or zero if all values were tracked. Counts scale to the current size.
 
 `QueryStats` supplies live cardinality. Implement `Statistics<T>` for other estimators. The planner caps estimated range candidates at the live width bound. Only this count affects seek versus scan cost because the ID index still reads all candidates before filtering text. An empty summary or missing estimate falls back to plain `Auto`. [Stale statistics](verification/lean/Statistics.lean) may increase work or buffering, even when estimating zero. They never change the bounds, predicate or version read.
+
+### Grouping and Top-K
+
+`frequencies` counts equal keys. `top_k` ranks individual (key, score) pairs by descending score, then ascending key. Duplicate pairs are preserved. Both accept iterators over ordered keys. [Lean proves](verification/lean/Ranking.lean) that the bounded result equals the first K entries of a fully sorted permutation.
+
+```rust
+use persist_collections::{frequencies, top_k};
+
+let counts = frequencies(["pear", "apple", "pear", "plum", "apple"]);
+assert_eq!(counts, [("apple", 2), ("pear", 2), ("plum", 1)]);
+assert_eq!(top_k(counts, 2), [("apple", 2), ("pear", 2)]);
+```
+
+For n entries in one bucket, grouping uses O(n log n) time and O(n) temporary space. Ranking d distinct keys uses O(d × (K + 1)) time and O(K) extra space. Histograms use K = 16.
 
 ### Hash lookup by exact text
 

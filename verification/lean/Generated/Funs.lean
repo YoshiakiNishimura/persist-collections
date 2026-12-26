@@ -1982,4 +1982,118 @@ def planner.tail_average
   then ok 0#u64
   else core.num.U64.div_ceil sum distinct
 
+/-- [persist_collections_proof_kernel::ranking::count_run]: loop body 0:
+    Source: 'src/ranking.rs', lines 12:4-14:5 -/
+@[rust_loop_body]
+def ranking.count_run_loop.body
+  {S : Type _} (RunsInst : ranking.Runs S) (s : S) (count : Std.U64) :
+  Result (ControlFlow (S × Std.U64) (S × Std.U64))
+  := do
+  let (b, s1) ← RunsInst.consume_equal s
+  if b
+  then let count1 ← count + 1#u64
+       ok (cont (s1, count1))
+  else ok (done (s1, count))
+
+/-- [persist_collections_proof_kernel::ranking::count_run]: loop 0:
+    Source: 'src/ranking.rs', lines 12:4-14:5 -/
+@[rust_loop]
+def ranking.count_run_loop
+  {S : Type _} (RunsInst : ranking.Runs S) (s : S) (count : Std.U64) :
+  Result (S × Std.U64)
+  := do
+  loop
+    (fun (s1, count1) => ranking.count_run_loop.body RunsInst s1 count1)
+    (s, count)
+
+/-- [persist_collections_proof_kernel::ranking::count_run]:
+    Source: 'src/ranking.rs', lines 10:0-16:1 -/
+def ranking.count_run
+  {S : Type _} (RunsInst : ranking.Runs S) (s : S) : Result S := do
+  let (s1, count) ← ranking.count_run_loop RunsInst s 1#u64
+  RunsInst.emit s1 count
+
+/-- [persist_collections_proof_kernel::ranking::frequencies]: loop body 0:
+    Source: 'src/ranking.rs', lines 19:4-21:5
+    Visibility: public -/
+@[rust_loop_body]
+def ranking.frequencies_loop.body
+  {S : Type _} (RunsInst : ranking.Runs S) (s : S) :
+  Result (ControlFlow S S)
+  := do
+  let (b, s1) ← RunsInst.start s
+  if b
+  then let s2 ← ranking.count_run RunsInst s1
+       ok (cont s2)
+  else ok (done s1)
+
+/-- [persist_collections_proof_kernel::ranking::frequencies]: loop 0:
+    Source: 'src/ranking.rs', lines 19:4-21:5
+    Visibility: public -/
+@[rust_loop]
+def ranking.frequencies_loop
+  {S : Type _} (RunsInst : ranking.Runs S) (s : S) : Result S := do
+  loop
+    (fun s1 => ranking.frequencies_loop.body RunsInst s1)
+    s
+
+/-- [persist_collections_proof_kernel::ranking::frequencies]:
+    Source: 'src/ranking.rs', lines 18:0-22:1
+    Visibility: public -/
+@[reducible]
+def ranking.frequencies
+  {S : Type _} (RunsInst : ranking.Runs S) (s : S) : Result S := do
+  ranking.frequencies_loop RunsInst s
+
+/-- [persist_collections_proof_kernel::ranking::offer]: loop body 0:
+    Source: 'src/ranking.rs', lines 34:4-39:5
+    Visibility: public -/
+@[rust_loop_body]
+def ranking.offer_loop.body
+  {R : Type _} (RankingInst : ranking.Ranking R) (score : Std.U64) (r : R) :
+  Result (ControlFlow R R)
+  := do
+  let o ← RankingInst.current r
+  match o with
+  | none => ok (done r)
+  | some p =>
+    let (other, key_le) := p
+    if score > other
+    then ok (done r)
+    else
+      if score = other
+      then
+        if key_le
+        then ok (done r)
+        else let r1 ← RankingInst.advance r
+             ok (cont r1)
+      else let r1 ← RankingInst.advance r
+           ok (cont r1)
+
+/-- [persist_collections_proof_kernel::ranking::offer]: loop 0:
+    Source: 'src/ranking.rs', lines 34:4-39:5
+    Visibility: public -/
+@[rust_loop]
+def ranking.offer_loop
+  {R : Type _} (RankingInst : ranking.Ranking R) (r : R) (score : Std.U64) :
+  Result R
+  := do
+  loop
+    (fun r1 => ranking.offer_loop.body RankingInst score r1)
+    r
+
+/-- [persist_collections_proof_kernel::ranking::offer]:
+    Source: 'src/ranking.rs', lines 33:0-44:1
+    Visibility: public -/
+def ranking.offer
+  {R : Type _} (RankingInst : ranking.Ranking R) (r : R) (score : Std.U64)
+  (len : Std.Usize) (k : Std.Usize) :
+  Result R
+  := do
+  let r1 ← ranking.offer_loop RankingInst r score
+  let r2 ← RankingInst.insert r1
+  if len = k
+  then RankingInst.remove_last r2
+  else ok r2
+
 end PersistCollectionsProofKernel

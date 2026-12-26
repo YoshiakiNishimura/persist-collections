@@ -1,7 +1,7 @@
 //! Optional distribution estimates, separate from the live counts in QueryStats.
 use crate::{QueryStats, RecordPredicate};
+use crate::{frequencies, top_k};
 use persist_collections_proof_kernel::planner::{self, bucket_count, scale_count};
-use std::collections::HashMap;
 
 /// Estimated rows read by an ID range and rows surviving the full predicate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,7 +32,7 @@ struct Bucket {
     first: u64,
     last: u64,
     count: u64,
-    frequent: HashMap<String, u64>,
+    frequent: Vec<(String, u64)>,
     other_average: u64,
 }
 
@@ -44,29 +44,24 @@ pub struct Histogram {
 
 struct Builder<'a, I> {
     rows: I,
-    counts: HashMap<&'a str, u64>,
+    texts: Vec<&'a str>,
     buckets: Vec<Bucket>,
 }
 
 impl<'a, I: Iterator<Item = (u64, &'a str)>> planner::HistogramStream for Builder<'a, I> {
     fn read_id(&mut self) -> Option<u64> {
         let (id, text) = self.rows.next()?;
-        let count = self.counts.entry(text).or_default();
-        *count = planner::frequency_increment(*count);
+        self.texts.push(text);
         Some(id)
     }
 
     fn emit(&mut self, first: u64, last: u64, count: u64) {
-        let mut values: Vec<_> = self.counts.drain().collect();
-        let mut other_average = 0;
-        if values.len() > TOP {
-            values.select_nth_unstable_by(TOP, |(a, x), (b, y)| y.cmp(x).then_with(|| a.cmp(b)));
-            let rest = &values[TOP..];
-            other_average =
-                planner::tail_average(rest.iter().map(|(_, n)| n).sum(), rest.len() as u64);
-            values.truncate(TOP);
-        }
-        let frequent = values.into_iter().map(|(s, n)| (s.to_owned(), n)).collect();
+        let counts = frequencies(std::mem::take(&mut self.texts));
+        let distinct = counts.len();
+        let best = top_k(counts, TOP);
+        let retained = best.iter().map(|(_, n)| *n).sum::<u64>();
+        let other_average = planner::tail_average(count - retained, (distinct - best.len()) as u64);
+        let frequent = best.into_iter().map(|(s, n)| (s.to_owned(), n)).collect();
         self.buckets.push(Bucket {
             first,
             last,
@@ -89,7 +84,7 @@ impl Histogram {
                 .entries()
                 .map(|(id, value)| (id, value.as_ref()))
                 .fuse(),
-            counts: HashMap::new(),
+            texts: Vec::new(),
             buckets: Vec::new(),
         };
         planner::analyze(&mut builder, entries);
@@ -129,7 +124,12 @@ impl<T: AsRef<str>> Statistics<T> for Histogram {
             candidates += k;
             let frequency = match text {
                 Ok(None) => b.count,
-                Ok(Some(t)) => b.frequent.get(t).copied().unwrap_or(b.other_average),
+                Ok(Some(t)) => b
+                    .frequent
+                    .iter()
+                    .find(|(s, _)| s == t)
+                    .map(|(_, n)| *n)
+                    .unwrap_or(b.other_average),
                 Err(()) => 0,
             };
             matches += scale_count(frequency, k, b.count);
@@ -185,7 +185,7 @@ mod tests {
                     .sum::<u64>()
                     .div_ceil(tail.len().max(1) as u64);
                 assert_eq!(b.other_average, avg);
-                assert_eq!(b.frequent, sorted.into_iter().take(16).collect());
+                assert_eq!(b.frequent, sorted.into_iter().take(16).collect::<Vec<_>>());
             }
         }
         Ok(())

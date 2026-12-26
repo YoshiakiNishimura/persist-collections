@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Frequencies and Top-K | [Ranking.lean](lean/Ranking.lean) proves exact run counts and bounded ranking for every emitted bucket. |
 | Histogram generation | [Histogram.lean](lean/Histogram.lean) connects both extracted bucket loops and clipping to candidate estimation, planning and recovery. |
 | Cost and cardinality | [CostProof.lean](lean/CostProof.lean) derives planner inputs from observations and connects the extracted arithmetic to recovery. |
 | Strategy selection | [Planner.lean](lean/Planner.lean) connects extracted policy decisions to the integrated query and recovery model. |
@@ -670,10 +671,29 @@ recovery result as `measured_restart`. The historical iterator can differ
 from the current rows. Live cardinality, predicate endpoints, posting
 length, reachable cache and successful native read remain explicit inputs.
 
-`frequencies` checks the extracted increment pointwise over bucket members.
-`average` checks ceiling division of the discarded frequency sum.
-The standard HashMap, iterator adapter, string ordering, top-16 partition
-and summation of discarded counts remain Rust contracts. The reference
-test in [statistics.rs](../src/statistics.rs) independently sorts all
-distinct texts by descending frequency and ascending text, including
-ties at the cutoff. These frequencies only affect reported hit estimates.
+### Frequencies and Top-K
+
+[Ranking.lean](lean/Ranking.lean) uses the same `Blocks` witness produced
+by `analyze_to_plan`. For every emitted bucket, `bucket_top_k` composes
+the extracted run counter and ranking operations with `Histogram.average`.
+
+- `group_loop` returns strictly increasing keys with positive multiplicities.
+  Expanding the table reproduces the sorted input. `occurrences` equates
+  each count with its multiplicity in the original collection via permutation.
+- `offer` models one cursor insertion and eviction. `trim` proves that
+  keeping only K entries after each insertion preserves the final prefix.
+  `top_k` proves the fold equals the prefix of a sorted permutation for any
+  K, with ties broken by ascending key. The fold consumes inputs in Rust
+  order through a reversed list and tail-first recursion.
+- `summary` shows that subtracting retained mass and distinct count gives
+  the sum and length of the discarded suffix. The histogram uses K = 16.
+  Text frequency only affects reported hit estimates.
+
+The earlier pointwise tally remains a reference specification. The new
+implementation replaces the counting HashMap and selection partition with
+sorted runs and bounded insertion. The standard sort must return a sorted
+permutation. Key comparison, iterator and Vec cursor adapters, caller fold
+and retained-score summation are modeled in Lean, without extracting their
+standard-library internals. [Tests](../tests/ranking.rs) compare against
+a BTreeMap and full sorting. The histogram reference test also checks
+the cutoff and discarded average.
