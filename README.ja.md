@@ -1088,6 +1088,27 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### 3方式に共通のCTL復旧条件
+
+`RecoveryGraph` は各段階に実行中・クラッシュ・復旧済みの状態を作ります。
+復旧しうる結果をすべて列挙し、参照履歴の「最後の確定版から公開可能な最新版まで」を
+両端を含む添字の組で指定します。次のIDも含めて一版全体を比較します。
+独自の判定には `from_cuts` を使い、読み取り失敗も不正な結果として渡します。
+復旧候補が空なら復旧可能性を満たさず、候補が一つでも不正なら安全性を満たしません。
+
+例はスナップショットの非公開書き込み、置き換えの結果不明、ディレクトリ同期の順です。
+WALでは末尾の欠損やチェックポイント公開前後の再生を、COWでは複数の未確定ルートを扱います。
+実ファイルの検査は `cargo test --test recovery_ctl` と
+`cargo test --lib restart_at_each_barrier` で実行できます。[Lean証明](verification/lean/RecoveryCTL.lean)
+
+```rust
+use persist_collections::logical::typed::modal::recovery::RecoveryGraph;
+let versions = [(2, "a"), (3, "ab")];
+let cuts = [vec![versions[0]], versions.to_vec(), vec![versions[1]]];
+let graph = RecoveryGraph::from_versions(&cuts, &versions, &[(0,0), (0,1), (1,1)]).unwrap();
+assert!(graph.verified());
+```
+
 #### CTLによるCOW B+木の障害復旧の検証
 
 `cargo run --example cow_recovery_ctl` で、1回の更新の各段階を検証できます。

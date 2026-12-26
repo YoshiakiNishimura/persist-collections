@@ -1,7 +1,6 @@
 //! Run with cargo run --example cow_recovery_ctl.
 //! One publication window, including earlier unconfirmed roots.
-use persist_collections::logical::typed::modal::{Model, ctl::Formula::*};
-use std::collections::BTreeSet;
+use persist_collections::logical::typed::modal::recovery::RecoveryGraph;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Phase {
@@ -14,15 +13,6 @@ enum Phase {
     Confirmed,
 }
 use Phase::*;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Mode {
-    Running,
-    Crashed,
-    Recovered(usize),
-}
-use Mode::*;
-type Node = (Phase, Mode);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Fault {
@@ -37,15 +27,9 @@ fn verify(pending: usize, fault: Fault) -> bool {
     let phases = [
         Ready, Allocated, Writing, Written, Synced, Renamed, Confirmed,
     ];
-    let mut edges = Vec::new();
-    let mut states = BTreeSet::new();
-    for (i, &phase) in phases.iter().enumerate() {
-        let live = (phase, Running);
-        let crash = (phase, Crashed);
-        states.extend([live, crash]);
-        edges.extend([(live, crash), (crash, crash)]);
-        if let Some(&next) = phases.get(i + 1) {
-            edges.push((live, (next, Running)));
+    let cuts = phases.map(|phase| {
+        if fault == Fault::MissingRecovery && phase == Allocated {
+            return vec![];
         }
         // A rename can survive power loss even before directory sync.
         let first = if phase == Confirmed && fault != Fault::Rollback {
@@ -58,45 +42,15 @@ fn verify(pending: usize, fault: Fault) -> bool {
         } else {
             pending
         };
-        for generation in first..=last {
-            let recovered = (phase, Recovered(generation));
-            states.insert(recovered);
-            if !(fault == Fault::MissingRecovery && phase == Allocated) {
-                edges.push((crash, recovered));
-            }
-            edges.push((recovered, crash));
-        }
-    }
-    let model = Model::new(states, edges).unwrap();
-    let label = |test: fn(Node) -> bool| {
-        Box::new(Atom(
-            model
-                .states()
-                .iter()
-                .copied()
-                .filter(|&s| test(s))
-                .collect(),
-        ))
-    };
-    let crash = label(|(_, s)| s == Crashed);
-    let recovered = label(|(_, s)| matches!(s, Recovered(_)));
-    // Check the floor and page durability independently of the survivor edges.
-    let good = Box::new(Atom(
-        model
-            .states()
-            .iter()
-            .copied()
-            .filter(|&(phase, s)| {
-                let Recovered(v) = s else { return false };
-                let floor = if phase == Confirmed { new } else { 0 };
-                v >= floor && (v < new || (v == new && phase >= Synced))
-            })
-            .collect(),
-    ));
-    let progress = Or(Box::new(Not(crash)), Box::new(EX(recovered.clone())));
-    let safety = Or(Box::new(Not(recovered)), good);
-    let property = AG(Box::new(And(Box::new(progress), Box::new(safety))));
-    model.ctl(&property).unwrap().contains(&(Ready, Running))
+        (first..=last).collect()
+    });
+    RecoveryGraph::from_cuts(&cuts, |i, &v| {
+        let phase = phases[i];
+        let floor = if phase == Confirmed { new } else { 0 };
+        v >= floor && (v < new || (v == new && phase >= Synced))
+    })
+    .unwrap()
+    .verified()
 }
 
 fn main() {

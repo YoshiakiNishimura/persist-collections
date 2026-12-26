@@ -1203,3 +1203,27 @@ and sync contracts. The proof is parametric in one update after any valid
 history. The executable example uses relative generation numbers and a
 durability flag derived from phase. Its graph construction and the actual
 filesystem are not formally extracted. Re-crash is allowed indefinitely.
+
+### One recovery property for three protocols
+
+[RecoveryCTL.lean](lean/RecoveryCTL.lean) defines a finite `Protocol` with
+publication cuts, normal transitions, restart outcomes and a predicate on
+whole versions. `coverage` characterizes crash-to-recovery edges exactly.
+`Sound` requires a nonempty set of outcomes and safety of **every** outcome.
+`verified` proves the same AG formula at all nodes via CTL.correct, and
+`allStrategies` instantiates it independently for each backend.
+
+* Snapshot uses Persistence.snapshot_read with an arbitrary private byte
+  prefix, atomic rename and a directory confirmation barrier.
+* WAL starts at a valid checkpoint and an arbitrary consecutive accepted
+  history. One more change may be absent, torn or complete before confirmation.
+  Wal.decoded covers all index policies, including a checkpoint retaining
+  the entire old log or trimming it. Complete corrupt frames, sequence gaps
+  and arbitrary non-prefix damage are outside the successful replay model.
+* COW uses CowCTL.safe and cowCoverage for each permitted restart after a
+  maintained history, including earlier pending generations.
+
+These are per-publication proofs under the existing storage contracts.
+They allow infinite re-crashes and do not guarantee a recovery deadline.
+The finite Rust tests sample disk images and compare rows plus the next ID.
+Neither real filesystem durability nor Rust graph construction is extracted.

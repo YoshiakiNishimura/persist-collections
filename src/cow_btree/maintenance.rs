@@ -569,36 +569,6 @@ mod tests {
         }
     }
 
-    // A separate branch for each measured crash cut. Multiple disk outcomes
-    // share the cut. Keep the direct assertions for precise failure diagnostics.
-    fn check_observations(cuts: &[Vec<bool>]) {
-        use crate::logical::typed::modal::{Model, ctl::Formula::*};
-        use std::collections::BTreeSet;
-        let mut edges = Vec::new();
-        let mut recovered = BTreeSet::new();
-        let mut good = BTreeSet::new();
-        let mut next = cuts.len() + 1;
-        for (i, outcomes) in cuts.iter().enumerate() {
-            let crash = i + 1;
-            edges.extend([(0, crash), (crash, crash)]);
-            for &ok in outcomes {
-                edges.extend([(crash, next), (next, crash)]);
-                recovered.insert(next);
-                if ok {
-                    good.insert(next);
-                }
-                next += 1;
-            }
-        }
-        let model = Model::new((0..next).collect(), edges).unwrap();
-        let crash = Box::new(Atom((1..=cuts.len()).collect()));
-        let done = Box::new(Atom(recovered));
-        let progress = Or(Box::new(Not(crash)), Box::new(EX(done.clone())));
-        let safety = Or(Box::new(Not(done)), Box::new(Atom(good)));
-        let property = AG(Box::new(And(Box::new(progress), Box::new(safety))));
-        assert!(model.ctl(&property).unwrap().contains(&0));
-    }
-
     #[test]
     fn restart_at_each_barrier() -> io::Result<()> {
         let template = tempfile::tempdir()?;
@@ -619,14 +589,19 @@ mod tests {
             if op == "delete" {
                 expected.1.remove(0);
             }
-            let mut stages = vec!["pages-synced", "before-root", "after-root"];
+            let mut stages = Vec::new();
             if op != "reclaim" {
                 stages.extend(["frame-header", "frame-partial", "branch-partial"]);
             }
             if op == "compact" {
-                stages.extend(["copy-synced", "cleanup"]);
+                stages.push("copy-synced");
+            }
+            stages.extend(["pages-synced", "before-root", "after-root"]);
+            if op == "compact" {
+                stages.push("cleanup");
             }
             let mut cuts = Vec::new();
+            let mut bounds = Vec::new();
             for stage in stages {
                 let tmp = tempfile::tempdir()?;
                 let dir = tmp.path();
@@ -642,12 +617,13 @@ mod tests {
                 assert_eq!(status.status.code(), Some(86), "{op}/{stage}: {status:?}");
                 let published = matches!(stage, "after-root" | "cleanup");
                 let observed = rows(dir);
-                let mut outcomes = vec![observed == before || (published && observed == expected)];
+                bounds.push((usize::from(stage == "cleanup"), usize::from(published)));
                 assert_eq!(
                     &observed,
                     if published { &expected } else { &before },
                     "{op}/{stage}"
                 );
+                let mut outcomes = vec![observed];
                 if matches!(op, "insert" | "delete") && stage == "frame-partial" {
                     let bytes = fs::read(dir.join(PAGES))?;
                     assert_eq!(bytes.len(), original.len());
@@ -669,7 +645,7 @@ mod tests {
                 }
                 let recovered = rows(dir);
                 if matches!(stage, "frame-partial" | "after-root") {
-                    outcomes.push(recovered == before);
+                    outcomes.push(recovered.clone());
                 }
                 cuts.push(outcomes);
                 open(dir).reclaim()?;
@@ -689,9 +665,15 @@ mod tests {
                 } else {
                     assert!(open(tmp.path()).delete(1)?);
                 }
-                cuts.push(vec![rows(tmp.path()) == expected]);
+                cuts.push(vec![rows(tmp.path())]);
+                bounds.push((1, 1));
             }
-            check_observations(&cuts);
+            use crate::logical::typed::modal::recovery::RecoveryGraph;
+            assert!(
+                RecoveryGraph::from_versions(&cuts, &[before.clone(), expected], &bounds)
+                    .unwrap()
+                    .verified()
+            );
         }
         Ok(())
     }

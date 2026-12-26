@@ -7,6 +7,7 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod ctl;
+pub mod recovery;
 
 type Set<A> = BTreeSet<A>;
 

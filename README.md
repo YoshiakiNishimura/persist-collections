@@ -1288,6 +1288,29 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
+#### Shared CTL recovery contract
+
+`RecoveryGraph` builds running, crashed and recovered states for each publication
+cut. Each cut lists every possible restart outcome. The inclusive bounds are
+the last confirmed and latest publishable indices in the reference history.
+Compare the entire version, including the allocation cursor. Use `from_cuts`
+for custom checks and include failed reads as unsafe outcomes.
+An empty outcome list fails availability. A single bad result fails safety.
+
+The example models private writes, uncertain rename and directory sync.
+WAL uses incomplete or complete final frames and replay across checkpoint
+publication. COW can retain several pending roots. Run `cargo test --test recovery_ctl`
+and `cargo test --lib restart_at_each_barrier` for file-backed checks.
+[Lean proof](verification/lean/RecoveryCTL.lean)
+
+```rust
+use persist_collections::logical::typed::modal::recovery::RecoveryGraph;
+let versions = [(2, "a"), (3, "ab")];
+let cuts = [vec![versions[0]], versions.to_vec(), vec![versions[1]]];
+let graph = RecoveryGraph::from_versions(&cuts, &versions, &[(0,0), (0,1), (1,1)]).unwrap();
+assert!(graph.verified());
+```
+
 #### Checking COW B+ tree recovery with CTL
 
 Run `cargo run --example cow_recovery_ctl` to check one publication window.
