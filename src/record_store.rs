@@ -12,6 +12,8 @@ use std::{
 };
 
 mod migration;
+#[cfg(unix)]
+pub use migration::replicated::ReplicatedStore;
 
 pub use persist_collections_proof_kernel::planner::{Persistence, SearchMode, StatisticsMode};
 

@@ -1369,6 +1369,52 @@ later corruption of unrelated durable sectors. Other platforms keep the
 previous write path. A damaged complete WAL frame without a journal still
 causes an error.
 
+#### Replicating a complete store or separate metadata
+
+On Unix with `json` and `checksum`, use an existing, dedicated empty directory
+for each replica set. This is opt-in. Plain `RecordStore` retains its usual
+write path.
+
+```rust
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# fn demo() -> std::io::Result<()> {
+use persist_collections::{Json, Persistence, ReplicatedBytes, ReplicatedStore,
+    Replication, StoreOptions};
+let dir = tempfile::tempdir()?;
+let mut db = ReplicatedStore::<Json>::create(
+    dir.path(), StoreOptions::new(Persistence::Wal), Replication::Majority3)?;
+db.insert("first".into())?;
+db.migrate(Persistence::CowBTree)?;
+drop(db);
+let mut db = ReplicatedStore::<Json>::open(dir.path())?;
+assert_eq!(db.view()?.options().persistence, Persistence::CowBTree);
+db.repair()?; // Re-publish the winning bytes as a new generation.
+
+let meta = tempfile::tempdir()?;
+let names = ReplicatedBytes::create(meta.path(), Replication::Majority5, b"schema-v1")?;
+assert_eq!(names.read()?, b"schema-v1");
+# Ok(())
+# }
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# demo().unwrap();
+```
+
+`view()` exposes read-only access to the existing query API. Each mutation,
+checkpoint or migration publishes a complete managed image, including the
+selector and the backend's physical files. Standalone metadata has its own
+commit boundary. The two directories do not provide a joint transaction.
+As with managed stores, reopen uses default query settings.
+
+[Replication](verification/lean/Replication.lean) requires identical bytes
+in 2 of 3 or 3 of 5 slots in the highest published generation. Missing
+slots still count. Without a majority, open fails even if an older generation
+is readable. After an update error, drop the session and reopen. Repair
+needs a surviving majority. The generation names and parent directory must
+survive. All slots share a filesystem and cannot tolerate loss of that
+device. Each write rewrites all copies, even for a WAL append. Reads and
+repairs can hold several full images in memory. Process crashes may leave
+private work directories, staging directories or old generations.
+
 #### Choosing undo redundancy
 
 With Unix, `json` and `checksum`, close the store and select a policy on

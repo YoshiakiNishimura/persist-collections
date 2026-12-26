@@ -1166,6 +1166,42 @@ WALの追記とCOWの通常更新では、旧ファイル長と既存データ�
 無関係な確定済み区画の経年破損は対象外です。Unix以外は従来の書き込み経路です。
 退避情報がない状態で完全長のWALフレームが壊れていればエラーになります。
 
+#### ストア全体と独立したメタデータの冗長化
+
+Unixで `json` と `checksum` を有効にし、専用の空ディレクトリを用意します。
+通常の `RecordStore` の書き込み方法は変わりません。
+
+```rust
+use persist_collections::{Json, Persistence, ReplicatedBytes, ReplicatedStore,
+    Replication, StoreOptions};
+
+let mut db = ReplicatedStore::<Json>::create(
+    "db", StoreOptions::new(Persistence::Wal), Replication::Majority3)?;
+db.insert("first".into())?;
+db.migrate(Persistence::CowBTree)?;
+drop(db);
+let mut db = ReplicatedStore::<Json>::open("db")?;
+db.repair()?; // 過半数が一致する内容を新しい世代として再公開
+
+let names = ReplicatedBytes::create("metadata", Replication::Majority5, b"schema-v1")?;
+assert_eq!(names.read()?, b"schema-v1");
+```
+
+`view()` で既存の検索APIを読み取り専用で使えます。更新・チェックポイント・方式移行の
+たびに、切り替え情報と本体の物理ファイルを一つにまとめて公開します。独立した
+メタデータは別に確定され、二つのディレクトリをまたぐ取引は行いません。
+再オープン時の検索設定は管理ストアと同じく既定値です。
+
+[共通の冗長化証明](verification/lean/Replication.lean)では、最新の公開世代で
+3個中2個または5個中3個の完全一致を求めます。消失したコピーも母数に含めます。
+過半数が一致しなければ、古い世代が読めても復旧を停止します。更新エラー後は
+セッションを閉じて開き直してください。修復にも過半数の一致が必要です。
+
+世代名と親ディレクトリの健全性が前提です。全コピーが同じファイルシステム上にあり、
+装置全体の消失は対象外です。WALへの追記でも全体を複製し、読み込み時や修復時には
+複数の完全なコピーがメモリに載ります。プロセスの異常停止で作業ディレクトリや
+古い世代が残る場合があります。
+
 #### 退避コピーの数を選ぶ
 
 Unixで `json` と `checksum` を有効にし、ストアを閉じた状態でWALまたはCOWの

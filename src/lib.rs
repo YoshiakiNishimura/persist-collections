@@ -32,6 +32,12 @@ pub use aggregate_plan::{
 pub use aggregation::{Aggregation, AggregationTree, Maximum, Minimum, Rope, ViaMonoid};
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
 pub use sector::UndoStrategy;
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
+mod replication;
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
+pub use record_store::ReplicatedStore;
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
+pub use replication::{ReplicatedBytes, Replication};
 mod cost;
 mod database;
 mod durable_bplus_tree;

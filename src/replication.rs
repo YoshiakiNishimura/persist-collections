@@ -1,0 +1,313 @@
+use crate::record_store::{StoreLock, lock};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{self, Read},
+    path::{Path, PathBuf},
+};
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid replica set")
+}
+/// Strict byte majority for one immutable payload. Missing slots still count.
+#[derive(Clone, Copy, Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Replication {
+    /// Two identical copies out of three. Tolerates one faulty slot.
+    #[default]
+    Majority3,
+    /// Three identical copies out of five. Tolerates two faulty slots.
+    Majority5,
+}
+
+impl Replication {
+    pub fn width(self) -> usize {
+        match self {
+            Self::Majority3 => 3,
+            Self::Majority5 => 5,
+        }
+    }
+
+    pub fn select(self, slots: &[Option<Vec<u8>>]) -> io::Result<&[u8]> {
+        if slots.len() != self.width() {
+            return Err(invalid());
+        }
+        slots
+            .iter()
+            .flatten()
+            .find(|candidate| {
+                slots
+                    .iter()
+                    .flatten()
+                    .filter(|other| other == candidate)
+                    .count()
+                    > self.width() / 2
+            })
+            .map(Vec::as_slice)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "no identical majority for replicated payload",
+                )
+            })
+    }
+}
+
+// A published name is the commit record. Width is bound to each generation.
+#[derive(Clone, Copy)]
+struct Generation {
+    number: u64,
+    policy: Replication,
+}
+impl Generation {
+    fn name(self) -> String {
+        format!("gen-{:020}-{}", self.number, self.policy.width())
+    }
+    fn parse(name: &str) -> io::Result<Self> {
+        let (number, width) = name
+            .strip_prefix("gen-")
+            .and_then(|s| s.split_once('-'))
+            .ok_or_else(invalid)?;
+        let generation = Self {
+            number: number.parse().map_err(|_| invalid())?,
+            policy: match width {
+                "3" => Replication::Majority3,
+                "5" => Replication::Majority5,
+                _ => return Err(invalid()),
+            },
+        };
+        if generation.name() != name || generation.number == 0 {
+            return Err(invalid());
+        }
+        Ok(generation)
+    }
+}
+
+/// Exclusive, generation-based replication of an opaque byte string (e.g. metadata).
+/// Use a dedicated existing directory. One write publishes one complete generation.
+pub struct ReplicatedBytes {
+    _lock: StoreLock,
+    root: PathBuf,
+    current: Generation,
+    failed: bool,
+}
+
+impl ReplicatedBytes {
+    fn acquire(path: &Path) -> io::Result<(StoreLock, PathBuf, Option<Generation>)> {
+        let root = fs::canonicalize(path)?;
+        let guard = lock(&root.join("replicas"), false)?;
+        File::open(&root)?.sync_all()?;
+        let mut latest: Option<Generation> = None;
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_str().ok_or_else(invalid)?;
+            if name == "replicas.lock" || name.starts_with(".replica-") {
+                continue;
+            }
+            if !entry.file_type()?.is_dir() {
+                return Err(invalid());
+            }
+            let g = Generation::parse(name)?;
+            if let Some(old) = latest
+                && (old.policy != g.policy || old.number == g.number)
+            {
+                return Err(invalid());
+            }
+            if latest.is_none_or(|old| old.number < g.number) {
+                latest = Some(g)
+            }
+        }
+        Ok((guard, root, latest))
+    }
+    pub fn create(path: impl AsRef<Path>, policy: Replication, bytes: &[u8]) -> io::Result<Self> {
+        let (guard, root, existing) = Self::acquire(path.as_ref())?;
+        if existing.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let mut set = Self {
+            _lock: guard,
+            root,
+            current: Generation { number: 0, policy },
+            failed: false,
+        };
+        set.write(bytes)?;
+        Ok(set)
+    }
+    pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::open_with_bytes(path.as_ref()).map(|(store, _)| store)
+    }
+    pub(crate) fn open_with_bytes(path: &Path) -> io::Result<(Self, Vec<u8>)> {
+        let (guard, root, current) = Self::acquire(path)?;
+        let store = Self {
+            _lock: guard,
+            root,
+            current: current.ok_or_else(invalid)?,
+            failed: false,
+        };
+        let bytes = store.read()?;
+        Ok((store, bytes))
+    }
+    pub fn generation(&self) -> u64 {
+        self.current.number
+    }
+    pub fn policy(&self) -> Replication {
+        self.current.policy
+    }
+    pub fn read(&self) -> io::Result<Vec<u8>> {
+        if self.failed {
+            return Err(io::Error::other("reopen after uncertain publication"));
+        }
+        let dir = self.root.join(self.current.name());
+        // A single corrupt sparse file must not determine the allocation size.
+        let sizes: Vec<_> = (0..self.policy().width())
+            .map(|i| {
+                let meta = fs::symlink_metadata(dir.join(i.to_string())).ok()?;
+                meta.is_file().then_some(meta.len())
+            })
+            .collect();
+        let size = *sizes
+            .iter()
+            .flatten()
+            .find(|n| sizes.iter().flatten().filter(|m| m == n).count() > sizes.len() / 2)
+            .ok_or_else(invalid)?;
+        let slots: Vec<_> = sizes
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| {
+                if n != Some(size) {
+                    return None;
+                }
+                let mut data = Vec::new();
+                File::open(dir.join(i.to_string()))
+                    .ok()?
+                    .take(size)
+                    .read_to_end(&mut data)
+                    .ok()?;
+                Some(data)
+            })
+            .collect();
+        let envelope = self.policy().select(&slots)?;
+        let (content, crc) = envelope.split_last_chunk::<4>().ok_or_else(invalid)?;
+        if crc32fast::hash(content) != u32::from_le_bytes(*crc) {
+            return Err(invalid());
+        }
+        Ok(content
+            .strip_prefix(self.current.name().as_bytes())
+            .ok_or_else(invalid)?
+            .to_vec())
+    }
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.failed {
+            return Err(io::Error::other("reopen after uncertain publication"));
+        }
+        let next = Generation {
+            number: self.generation().checked_add(1).ok_or_else(invalid)?,
+            policy: self.policy(),
+        };
+        let staging = tempfile::Builder::new()
+            .prefix(".replica-stage-")
+            .tempdir_in(&self.root)?;
+        let name = next.name();
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(name.as_bytes());
+        crc.update(bytes);
+        let trailer = crc.finalize().to_le_bytes();
+        for i in 0..self.policy().width() {
+            let mut slot = File::create_new(staging.path().join(i.to_string()))?;
+            crate::byte_writer::exact(&mut slot, name.as_bytes())?;
+            #[cfg(test)]
+            cut("partial");
+            crate::byte_writer::exact(&mut slot, bytes)?;
+            crate::byte_writer::exact(&mut slot, &trailer)?;
+            slot.sync_all()?;
+        }
+        File::open(staging.path())?.sync_all()?;
+        #[cfg(test)]
+        cut("staged");
+        let parent = File::open(&self.root)?;
+        let target = self.root.join(name);
+        if target.try_exists()? {
+            return Err(invalid());
+        }
+        fs::rename(staging.path(), target)?;
+        #[cfg(test)]
+        cut("renamed");
+        self.failed = true;
+        parent
+            .sync_all()
+            .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
+        #[cfg(test)]
+        cut("synced");
+        self.failed = false;
+        let old = std::mem::replace(&mut self.current, next);
+        if old.number != 0 {
+            let _ = fs::remove_dir_all(self.root.join(old.name()));
+        }
+        Ok(())
+    }
+    /// Repair lost copies by publishing a fresh generation, never by patching live slots.
+    pub fn repair(&mut self) -> io::Result<()> {
+        self.write(&self.read()?)
+    }
+}
+
+#[cfg(test)]
+fn cut(point: &str) {
+    if std::env::var("PC_REPLICA_CUT").as_deref() == Ok(point) {
+        std::process::exit(82)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    #[test]
+    fn child() {
+        if let Some(root) = std::env::var_os("PC_REPLICA_PATH") {
+            ReplicatedBytes::open(root).unwrap().write(b"new").unwrap();
+            panic!("missed crash");
+        }
+    }
+    #[test]
+    fn recovery_at_publication_barriers() -> io::Result<()> {
+        for point in ["partial", "staged", "renamed", "synced"] {
+            for reverted in [false, true] {
+                if reverted && point != "renamed" {
+                    continue;
+                }
+                let tmp = tempfile::tempdir()?;
+                let root = tmp.path();
+                drop(ReplicatedBytes::create(
+                    root,
+                    Replication::Majority3,
+                    b"old",
+                )?);
+                let status = Command::new(std::env::current_exe()?)
+                    .args(["--exact", "replication::tests::child"])
+                    .env("PC_REPLICA_PATH", root)
+                    .env("PC_REPLICA_CUT", point)
+                    .output()?;
+                assert_eq!(status.status.code(), Some(82));
+                let next = Generation {
+                    number: 2,
+                    policy: Replication::Majority3,
+                };
+                if reverted {
+                    fs::rename(root.join(next.name()), root.join(".replica-stage-reverted"))?;
+                }
+                let published = matches!(point, "renamed" | "synced") && !reverted;
+                let head = Generation {
+                    number: if published { 2 } else { 1 },
+                    ..next
+                };
+                fs::remove_file(root.join(head.name()).join("1"))?;
+                let mut db = ReplicatedBytes::open(root)?;
+                assert_eq!(db.read()?, if published { b"new" } else { b"old" });
+                db.repair()?;
+                drop(db);
+                assert_eq!(ReplicatedBytes::open(root)?.generation(), head.number + 1);
+            }
+        }
+        Ok(())
+    }
+}

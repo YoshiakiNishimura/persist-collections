@@ -1,5 +1,7 @@
 //! A stable lock protects the selector and every private installation.
 //! Individual backends continue using their own commit and replay protocols.
+#[cfg(unix)]
+pub(super) mod replicated;
 use super::{Persistence, RecordStore, StoreLock, StoreOptions, Tree, WalFormat, lock};
 use crate::{Checked, FileSnapshot, IdRecords, IndexRecovery, Json, wal::Wal};
 use crate::{IdRecord, SaveOutcomeUnknown};

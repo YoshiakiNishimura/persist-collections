@@ -1510,3 +1510,44 @@ and directory operations are modeled manually, not extracted. Tests cover
 all 1,088 three- and five-slot patterns over three values and absence,
 damaged primary data with simultaneous replica faults, a conflicting valid
 encoding, legacy recovery and refusal without a majority.
+
+### Common replication, including physical metadata
+
+[Replication.lean](lean/Replication.lean) now owns the vote used by
+[UndoReplicas.lean](lean/UndoReplicas.lean). The corresponding Rust policy
+is [Replication](../src/replication.rs). The earlier UndoStrategy name is
+retained for compatibility. The undo setting and outer generation width
+are independent.
+
+* `majority` and `refuse` cover exact byte voting. `size_majority` proves
+  that the encoded length itself has a majority before Rust reads slots.
+  `whole` recovers an arbitrary typed payload from its winning envelope.
+  `repair` permits different damage patterns in successive copies.
+* `latest_eq` bounds the effect of leftover generations. The published
+  directory name, including its width, is part of the trusted namespace.
+  The parent is pinned under an exclusive lock before opening. Only after
+  choosing the highest generation does the implementation vote. A failed
+  vote cannot cause a fallback to an older revision.
+* `recovery` instantiates the generic vote with a bundle containing the
+  physical media and metadata for the same side of a MigrationCTL window.
+  During an uncertain rename either side can be the highest. After durable
+  publication only the new side is possible. The proof returns the decoded
+  metadata and complete state, validity, the last acknowledgement bound,
+  AG safety and the restart trace. The logical revision is a proof variable,
+  distinct from the archive generation. Checkpoint and repair preserve
+  logical content. Standalone metadata uses `whole` with its own boundary.
+
+[ReplicatedStore](../src/record_store/migration/replicated.rs) archives a
+quiescent working image into fixed file slots, including the managed selector,
+WAL format/checkpoint/log or COW root/page files. Each replica is a separate
+file in one filesystem. The guarantee assumes a faithful codec and capture,
+a valid working image, exclusive access, correct sync and atomic rename,
+intact generation names and at most k faulty slots out of 2k+1 in whichever
+generation survives. The proof models the Rust protocol manually. It does
+not extract the filesystem adapter or cover device loss, external deletion
+of a generation directory or a faulty majority. Staging and private working
+directories never participate in voting. Cleanup follows parent sync.
+
+Run `cargo test --test replication` and `cargo test --lib replication::`
+for damaged copies, mixed generations, refusal, migrations, repair and
+process termination at publication boundaries.

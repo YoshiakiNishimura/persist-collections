@@ -1,3 +1,4 @@
+import Replication
 import SectorRecovery
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.UndoReplicas
@@ -7,70 +8,7 @@ open SectorRecovery (HistoryOn Gap noGaps saved restore)
 open scoped Classical
 noncomputable section
 
-abbrev Slots := List (Option Physical.Bytes)
-
--- Scan present candidates, counting exact bytes against the original width.
-def scan (slots : Slots) : Slots → Option Physical.Bytes
-  | [] => none
-  | none :: rest => scan slots rest
-  | some x :: rest =>
-    if slots.length / 2 < slots.count (some x) then some x else scan slots rest
-
-def select (width : Nat) (slots : Slots) :=
-  if slots.length = width then scan slots slots else none
-
-theorem disjoint (s : Slots) {x y : Physical.Bytes} (ne : x ≠ y) :
-    s.count (some x) + s.count (some y) ≤ s.length := by
-  induction s with
-  | nil => simp
-  | cons z zs ih =>
-    by_cases hx : z = some x
-    · subst z; simp [ne]; omega
-    by_cases hy : z = some y
-    · subst z; simp [Ne.symm ne]; omega
-    simp [hx,hy]; omega
-
-theorem wins (s : Slots) (x : Physical.Bytes) (maj : s.length / 2 < s.count (some x))
-    (rest : Slots) (mem : some x ∈ rest) : scan s rest = some x := by
-  induction rest with
-  | nil => simp at mem
-  | cons a more ih =>
-    cases a with
-    | none => exact ih (by simpa using mem)
-    | some y =>
-      by_cases h : x = y
-      · subst y; simp [scan,maj]
-      have bound := disjoint s h
-      have low : ¬ s.length / 2 < s.count (some y) := by omega
-      simp only [scan,low,ite_false]
-      exact ih (by simpa [h] using mem)
-
-theorem majority {s : Slots} {k : Nat} {x : Physical.Bytes}
-    (width : s.length = 2*k+1)
-    (budget : s.length - s.count (some x) ≤ k) :
-    select (2*k+1) s = some x := by
-  simp only [select,width,ite_true]
-  apply wins _ _ (by omega)
-  by_contra absent
-  have := List.count_eq_zero_of_not_mem absent
-  omega
-
-theorem refuse {s : Slots} {width : Nat}
-    (no : ∀ x : Physical.Bytes, s.count (some x) ≤ width / 2) :
-    select width s = none := by
-  unfold select
-  split
-  · rename_i h
-    suffices ∀ rest, scan s rest = none from this s
-    intro rest
-    induction rest with
-    | nil => rfl
-    | cons a more ih =>
-      cases a with
-      | none => exact ih
-      | some y => simp [scan,h,not_lt.mpr (no y),ih]
-  · rfl
-
+open Replication (Slots select majority)
 
 /-- Only the old length and boundary bytes need to be encoded. -/
 structure Journal where

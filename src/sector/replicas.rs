@@ -2,21 +2,14 @@
 //! while their directory can still be selected by recovery.
 use super::{Checked, File, FileSnapshot, Json, Path, Undo, fs, invalid, io};
 use crate::SnapshotFormat;
-use serde::{Deserialize, Serialize};
+
 use std::io::{Read, Write};
 
-/// Persistent undo policy for a physical Unix WAL or COW store directory.
-#[derive(Clone, Copy, Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub enum UndoStrategy {
-    /// Two identical copies out of three. Tolerates one faulty slot.
-    #[default]
-    Majority3,
-    /// Three identical copies out of five. Tolerates two faulty slots.
-    Majority5,
-}
+/// Compatibility name for the undo journal policy.
+pub type UndoStrategy = crate::Replication;
 
 impl UndoStrategy {
-    /// Select the policy for future updates. Close the store first.
+    /// Select the undo journal policy for future updates. Close the store first.
     /// An active recovery always uses the width published with its journal.
     pub fn configure(self, directory: impl AsRef<Path>) -> io::Result<()> {
         let dir = directory.as_ref();
@@ -32,36 +25,6 @@ impl UndoStrategy {
             Err(e) => Err(e),
             _ => Err(invalid()),
         }
-    }
-    fn width(self) -> usize {
-        match self {
-            Self::Majority3 => 3,
-            Self::Majority5 => 5,
-        }
-    }
-
-    fn select(self, slots: &[Option<Vec<u8>>]) -> io::Result<&[u8]> {
-        if slots.len() != self.width() {
-            return Err(invalid());
-        }
-        slots
-            .iter()
-            .flatten()
-            .find(|candidate| {
-                slots
-                    .iter()
-                    .flatten()
-                    .filter(|other| other == candidate)
-                    .count()
-                    > self.width() / 2
-            })
-            .map(Vec::as_slice)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "no identical majority for active sector undo",
-                )
-            })
     }
 }
 
