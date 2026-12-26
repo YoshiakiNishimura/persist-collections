@@ -849,6 +849,41 @@ The index includes sorted keys and text postings for exact statistics. Reopening
 
 The primary checkpoint and contiguous WAL prefix determine the recovered version. An incomplete tail is ignored. Invalid complete frames and sequence gaps fail recovery. A complete unacknowledged change can be present. [Lean proof](verification/lean/IndexRecovery.lean) assumes decoded frames and a valid published checkpoint. Tests simulate truncated files and publication boundaries. This API covers ID records in WAL stores.
 
+### Combining policies across restart
+
+The WAL model covers 108 requests (4 search choices × 3 statistics choices × 3 maintenance policies × 3 index recovery policies). Manual search ignores estimates. Use `Auto` for live counts, `Auto.with_statistics(&histogram)` for advisory estimates or `Auto.with_statistics(&NoStatistics)` for the range width bound. The posting length remains available on a clean index.
+
+Maintenance starts in immediate mode on every open. Call `set_maintenance` for subsequent writes. While deferred edits are pending, exact counts are unavailable and hash requests fall back to a scan. `flush_index()` refreshes memory only. Saved mode flushes before each index publication, effectively ending deferral at every commit. WAL delta mode flushes at checkpoint publication. Rebuild mode writes no index. For the same primary replay outcome, switching policies preserves the entire ordered result. See the [composition theorem](verification/lean/Composition.lean).
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{Auto, IndexRecovery, IndexedWal, Json, Maintenance,
+                          NoStatistics, RecordPredicate, restrict};
+
+let dir = tempfile::tempdir()?;
+let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::WalDelta)?;
+db.set_maintenance(Maintenance::Deferred)?;
+db.insert("note".into())?;
+db.checkpoint()?;
+db.insert("note".into())?;
+let p = RecordPredicate::TextEq("note");
+assert_eq!(Auto.explain(db.records()?, &p).hash_candidates, None);
+assert_eq!(restrict(db.records()?, p.clone().using(Auto)).count(), 2);
+drop(db);
+
+let db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+let query = p.using(Auto.with_statistics(&NoStatistics));
+assert_eq!(restrict(db.records()?, query).count(), 2);
+# Ok(())
+# }
+# fn main() -> std::io::Result<()> {
+# #[cfg(all(feature="json",feature="checksum"))]
+# example()?;
+# Ok(())
+# }
+```
+
 ## Share a snapshot through a local daemon
 
 On Linux, macOS, or WSL, start a daemon in one terminal. Use a new private directory on the local Unix filesystem:

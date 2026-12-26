@@ -73,7 +73,7 @@ pub use persistent_zip_zip_tree::{PersistentZipZipTree, ZipZipTreeIter, ZipZipTr
 pub use predicate::{FullScan, OrderedRange, RecordPredicate, Search, SearchStrategy};
 pub use records::{IdChange, IdRecord, IdRecords};
 pub use shape::{Addressing, CollectionShape, IdAllocation, IterationOrder, Length, Shape};
-pub use statistics::{Estimate, Histogram, Statistics};
+pub use statistics::{Estimate, Histogram, NoStatistics, Statistics};
 
 /// A standard collection paired with a storage backend.
 pub struct Stored<C, B = Memory> {

@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Policy composition | [Composition.lean](lean/Composition.lean) derives eligible paths and clean publication, connects a fold of maintained writes to recovery, and proves equality across policies and disk images. See [the mathematical contract](#policy-composition). |
 | Index recovery | [IndexRecovery.lean](lean/IndexRecovery.lean) proves equality to primary replay, torn-tail and checkpoint transitions, and restriction after restart. Assumes atomic primary checkpoint publication, correctly classified WAL frames and exact image validation. It does not verify filesystem durability, Rust deserialization or CRC code. |
 | Index maintenance | [IndexMaintenance.lean](lean/IndexMaintenance.lean) proves safety for histories of single-ID changes, deferred refresh and rebuild. Connects successful Model.apply operations to local edits. Ordered posting expansion is modeled by membership over the current row list. Physical vector edits, map internals, and statistics arithmetic are outside this proof. |
 | Hash lookup | [HashLookup.lean](lean/HashLookup.lean) proves ordered posting construction, equality-key soundness and equivalence of all three paths under arbitrary estimates. Models an exact text dictionary on one stable version. Rust HashMap internals and borrowing are outside the proof. |
@@ -518,3 +519,32 @@ and the proof makes no collision-freedom claim. Static tree assumptions
 include ordered keys, fence keys, backward links, representable fields,
 unique reachable offsets and globally ordered IDs. The overlap check and
 durability assumptions remain in force.
+
+## Policy composition
+
+For WAL-backed ID records, the request space is
+$Q = S \times T \times M \times R$.
+
+| Axis | Domain |
+|---|---|
+| S | scan, ordered ID range, exact-text hash, automatic |
+| T | no distribution estimate, arbitrary histogram, current exact counts |
+| M | immediate, deferred, rebuild after each change |
+| R | saved final index, rebuild on open, checkpoint index plus WAL suffix |
+
+There are 108 requests. Several compile to the same plan. Statistics only affect automatic selection. The ordered path on ID records uses the sorted slice. The abstract range law also describes B+ tree traversal. This theorem does not add a WAL backend for arbitrary tree values.
+
+For rows $L$, cache $C$, pending IDs $D$ and predicate $p$, the effective plan is admissible when the cache is reachable, hash execution implies $D=\varnothing$ and an equality conjunct exists, and exact statistics are suppressed while $D\ne\varnothing$. A valid initial state supplies ordered bounded IDs. The planner establishes these guards for every request. Even stale histogram estimates can only affect cost. A manual hash request that fails the guard scans instead. The model makes an unguarded hash miss observable, so correctness depends on proving eligibility.
+
+The cache invariant equates membership with the source for every ID outside $D$. The write fold preserves primary state and cache reachability. Flushing repairs every pending ID before publication. A saved image represents the final rows, a WAL base image represents the checkpoint, and rebuilding requires no image. Interrupted publication may supply any image. Recovery validates it against the corresponding state or rebuilds.
+
+Let $P(d)$ denote primary replay of the accepted contiguous frames in disk state $d$. The specification is
+$A(q,d,p)=\operatorname{map}(L\mapsto\operatorname{restrict}(L,p),P(d))$,
+where failure is represented by None, distinct from an empty successful result. For any two settings and disk states with equal primary outcome, the results agree, including order, values and multiplicity. This does not equate two different outcomes of an unacknowledged write.
+
+- `compatible` and `published_image` establish eligibility and correctness before recovery-time repairs.
+- `composition` compares maintained execution at the accepted commit boundary to a separately configured restart.
+- `restart_spec` and `all_combinations` cover direct restart with arbitrary cache images, costs and primary failures.
+- `torn_equivalent` proves invariance under an incomplete trailing frame.
+
+The model assumes decoded frames, atomic publication of a valid primary checkpoint, stable text and exact relation validation. It abstracts costs, vector operations and file I/O. Rust integration tests exercise all maintenance and writer/reader recovery choices against full scans.

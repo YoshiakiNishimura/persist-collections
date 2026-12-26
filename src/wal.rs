@@ -414,7 +414,24 @@ impl<F: WalFormat> IndexedWal<F> {
         Ok(&self.rows)
     }
 
+    /// Select maintenance for subsequent writes in this session. Switching
+    /// policies flushes pending IDs. Recovery always starts with a clean index.
+    pub fn set_maintenance(&mut self, policy: Maintenance) -> io::Result<()> {
+        self.records()?;
+        self.rows.set_policy(policy);
+        Ok(())
+    }
+
+    /// Refresh only the in-memory index. No WAL or checkpoint writes.
+    pub fn flush_index(&mut self) -> io::Result<()> {
+        self.records()?;
+        self.rows.flush();
+        Ok(())
+    }
+
     fn cache(&mut self, name: &str) {
+        // A persisted image never includes an outstanding maintenance queue.
+        self.rows.flush();
         self.index_error = FileSnapshot::<Checked<F>>::new(self.wal.directory.join(name))
             .and_then(|f| {
                 f.save_value(&Image {

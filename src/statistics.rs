@@ -14,6 +14,17 @@ pub trait Statistics<T> {
     fn estimate(&self, predicate: &RecordPredicate<T>, live_entries: u64) -> Option<Estimate>;
 }
 
+/// Use only the range-width bound for planning. Index availability and
+/// the exact length of a hash posting remain properties of the access path.
+#[derive(Clone, Copy, Debug)]
+pub struct NoStatistics;
+
+impl<T> Statistics<T> for NoStatistics {
+    fn estimate(&self, _: &RecordPredicate<T>, _: u64) -> Option<Estimate> {
+        None
+    }
+}
+
 const BUCKETS: usize = 64;
 const TOP: usize = 16;
 

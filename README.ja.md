@@ -673,6 +673,41 @@ persist-collections --strategy wal --index-recovery wal-delta wal-demo query sec
 
 復旧する版は本体のチェックポイントと連続したWALで決まります。書きかけの末尾は無視し、完全なフレームの破損や連番の欠落はエラーにします。応答前にクラッシュした更新が含まれる場合もあります。[Leanの証明](verification/lean/IndexRecovery.lean)では、デコード済みのフレームと有効な公開済みチェックポイントを前提にしています。テストではファイルの切断や公開前後の状態を再現します。対象はWAL方式のID付きレコードです。
 
+### 再起動をまたぐ戦略の組み合わせ
+
+WALモデルの指定は検索4通り × 統計3通り × 維持管理3通り × 索引復旧3通りの108通りです。手動検索は統計を参照しません。自動選択では `Auto` で現在の正確な件数、`Auto.with_statistics(&histogram)` で推定値、`Auto.with_statistics(&NoStatistics)` でID範囲の幅による上限を使います。反映済みの索引では本文別のID列の長さも参照できます。
+
+オープン時の維持方式は毎回即時更新です。以降の更新には `set_maintenance` で方式を指定できます。保留中は正確な件数を使わず、明示されたハッシュ検索は全件走査に戻ります。`flush_index()` はメモリだけに反映します。Savedでは索引公開前に反映するので、遅延できるのは各コミットまでです。WalDeltaではチェックポイント時に反映し、Rebuildでは索引を保存しません。本体の復旧結果が同じなら、設定を変更しても検索結果は順序まで一致します。[統合証明](verification/lean/Composition.lean)を参照してください。
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{Auto, IndexRecovery, IndexedWal, Json, Maintenance,
+                          NoStatistics, RecordPredicate, restrict};
+
+let dir = tempfile::tempdir()?;
+let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::WalDelta)?;
+db.set_maintenance(Maintenance::Deferred)?;
+db.insert("note".into())?;
+db.checkpoint()?;
+db.insert("note".into())?;
+let p = RecordPredicate::TextEq("note");
+assert_eq!(Auto.explain(db.records()?, &p).hash_candidates, None);
+assert_eq!(restrict(db.records()?, p.clone().using(Auto)).count(), 2);
+drop(db);
+
+let db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+let query = p.using(Auto.with_statistics(&NoStatistics));
+assert_eq!(restrict(db.records()?, query).count(), 2);
+# Ok(())
+# }
+# fn main() -> std::io::Result<()> {
+# #[cfg(all(feature="json",feature="checksum"))]
+# example()?;
+# Ok(())
+# }
+```
+
 ## ファイル形式を選ぶ
 
 CLIの既定はJSONです。CLIのビルドには、既定で有効になる `json`、`msgpack`、`postcard`、`checksum` のCargo機能が必要です。ファイルの拡張子は保存形式の選択に影響しません。ファイルを開くたびに同じ形式を `--format` で指定してください。`list` の出力形式はどの保存形式でもJSONです。
