@@ -1087,6 +1087,33 @@ g.visit(|e| assert_eq!(e.execute(), chain.execute()));
 assert_eq!(filtered.execute().len(), 1);
 ```
 
+
+#### 属性の有限集合による依存関係
+
+同じ型の列を持つ `Vec<T>` 行では `plan()` の前に `typed::attributes` を使えます。
+従来のタプルAPIも利用できます。列番号は各入力の先頭を0とします。依存集合は
+参照し得る列の上限です。定数は空集合、zipは和集合、合成では参照先の列ごとに
+定義式の依存集合を代入します。下の例では {0} → {1,2} → 右入力の {0,1} と伝播します。
+`PushThrough(d)` はmap・restrict・内部結合を計d段越える候補です。左右両方に依存する場合は
+その結合で止まり、空集合なら左へ進みます。除外される行でも関数は全域かつ純粋である必要があります。
+射影を再計算する場合があります。既定のCPU見積もりは同点で、メモリは絞り込み前の行を
+保持する段数が少ない候補を優先します。独自の評価には `extract_with` が使えます。
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::attributes::{Relation, column, constant}};
+let a = [vec![1u32], vec![2]];
+let b = [vec![3, 4], vec![0, 1]];
+let sum = column::<u32>(1).zip(column(2)).map(|(x,y)| x.saturating_add(y));
+assert_eq!(sum.dependencies(), &[1,2].into());
+let q = Relation::rows(1, &a).unwrap()
+    .join(Relation::rows(2, &b).unwrap(), constant(true)).unwrap()
+    .map(vec![sum]).unwrap()
+    .restrict(column(0).map(|x| x > 5)).unwrap().plan();
+let graph = Auto.saturate_typed(&q, 2, Limits::default()).unwrap();
+assert_eq!(graph.visit(|e| assert_eq!(e.execute(), vec![vec![7],vec![7]])), 3);
+```
+
 件数は各段階の推定値、条件の除外件数は1000行当たりです。メモリは1枠8バイトで概算し、
 ディスクI/Oはゼロとします。式全体のコストは `extract_with` で変更できます。
 関数は副作用がなく、入力ごとに結果が一意に定まり、すべての対象入力で正常に終了する必要があります。

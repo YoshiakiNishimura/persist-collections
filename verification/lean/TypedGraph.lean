@@ -113,6 +113,86 @@ theorem reassoc (xs : List A) (ys : List B) (zs : List C)
   | nil => rfl
   | cons c cs ih => cases g : s b c <;> simp [h,g,ih]
 
+namespace Attributes
+
+abbrev Row (T : Type) := Nat → T
+
+/-- Rows are extended outside their schema arbitrarily. Finite support
+    ensures that no such extension is observed. -/
+def Supported (s : Finset Nat) (f : Row A → B) :=
+  ∀ x y, (∀ i ∈ s, x i = y i) → f x = f y
+
+theorem column (i : Nat) : Supported {i} (fun x : Row A => x i) :=
+  fun _ _ h => h i (by simp)
+
+theorem constant (v : B) : Supported ∅ (fun _ : Row A => v) := fun _ _ _ => rfl
+
+variable {s t : Finset Nat} {f : Row A → B} {g : Row A → C}
+
+theorem map (h : Supported s f) (u : B → K) : Supported s (u ∘ f) :=
+  fun x y e => congrArg u (h x y e)
+
+theorem zip (h : Supported s f) (k : Supported t g) :
+    Supported (s ∪ t) (fun x => (f x,g x)) := by
+  intro x y e
+  dsimp only
+  rw [h x y (fun i hi => e i (Finset.mem_union_left _ hi)),
+      k x y (fun i hi => e i (Finset.mem_union_right _ hi))]
+
+theorem compose (h : Supported s f) (fields : Nat → Row K → A)
+    (deps : Nat → Finset Nat) (ok : ∀ i ∈ s, Supported (deps i) (fields i)) :
+    Supported (s.biUnion deps) (fun x => f (fun i => fields i x)) := by
+  intro x y e
+  apply h
+  intro i hi
+  exact ok i hi x y fun j hj => e j (Finset.mem_biUnion.mpr ⟨i,hi,hj⟩)
+
+def cat (w : Nat) (z : Row A × Row A) : Row A :=
+  fun i => if i < w then z.1 i else z.2 (i-w)
+
+def shift (w : Nat) (p : Row A → Bool) (y : Row A) := p (fun i => y (i-w))
+
+variable {p : Row A → Bool}
+
+theorem shifted (w : Nat) (h : Supported s p) :
+    Supported (s.image (fun i => i-w)) (shift w p) :=
+  fun _ _ e => h _ _ fun i hi => e _ (Finset.mem_image.mpr ⟨i,hi,rfl⟩)
+
+theorem project (xs : List A) (u : A → B) (q : B → Bool) :
+    (xs.map u).filter q = (xs.filter (q ∘ u)).map u := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => cases h : q (u x) <;> simp [h,ih]
+
+theorem exchange (xs : List A) (q r : A → Bool) :
+    (xs.filter q).filter r = (xs.filter r).filter q := by
+  simp only [List.filter_filter,Bool.and_comm]
+
+def joined (w : Nat) (xs ys : List (Row A)) (r : Row A → Row A → Bool) :=
+  (Joining.pairs xs ys r).map (cat w)
+
+theorem left (w : Nat) (xs ys : List (Row A)) (r : Row A → Row A → Bool)
+    (h : Supported s p) (locality : ∀ i ∈ s, i < w) :
+    (joined w xs ys r).filter p = joined w (xs.filter p) ys r := by
+  have e : p ∘ cat w = p ∘ Prod.fst := by
+    funext z
+    exact h _ _ fun i hi => by simp [cat,locality i hi]
+  unfold joined
+  rw [project,e,pushL]
+
+theorem right (w : Nat) (xs ys : List (Row A)) (r : Row A → Row A → Bool)
+    (h : Supported s p) (locality : ∀ i ∈ s, w ≤ i) :
+    (joined w xs ys r).filter p = joined w xs (ys.filter (shift w p)) r := by
+  have e : p ∘ cat w = shift w p ∘ Prod.snd := by
+    funext z
+    exact h _ _ fun i hi => by simp [cat,Nat.not_lt.mpr (locality i hi)]
+  unfold joined
+  rw [project,e,pushR]
+
+end Attributes
+
+open Attributes
+
 /-- Heterogeneous child types are allowed, but both representatives
     of a class have the exact same output type. -/
 inductive Alternative : {X : Type} → List X → List X → Prop where
@@ -152,6 +232,19 @@ inductive Alternative : {X : Type} → List X → List X → Prop where
         ((Joining.pairs xs (Joining.pairs ys zs s) (fun a bc => r a bc.1)).map
           (fun t => ((t.1,t.2.1),t.2.2)))
 
+  | throughMap {A B : Type} (xs : List A) (u : A → B) (q : B → Bool) :
+      Alternative ((xs.map u).filter q) ((xs.filter (q ∘ u)).map u)
+  | throughFilter {A : Type} (xs : List A) (q r : A → Bool) :
+      Alternative ((xs.filter q).filter r) ((xs.filter r).filter q)
+  | throughLeft {A : Type} (w : Nat) (xs ys : List (Attributes.Row A))
+      (r : Attributes.Row A → Attributes.Row A → Bool) {s : Finset Nat}
+      {p : Attributes.Row A → Bool} (h : Supported s p) (side : ∀ i ∈ s, i < w) :
+      Alternative ((joined w xs ys r).filter p) (joined w (xs.filter p) ys r)
+  | throughRight {A : Type} (w : Nat) (xs ys : List (Attributes.Row A))
+      (r : Attributes.Row A → Attributes.Row A → Bool) {s : Finset Nat}
+      {p : Attributes.Row A → Bool} (h : Supported s p) (side : ∀ i ∈ s, w ≤ i) :
+      Alternative ((joined w xs ys r).filter p) (joined w xs (ys.filter (shift w p)) r)
+
 theorem sound {x y : List A} (h : Alternative x y) : x = y := by
   induction h with
   | written => rfl
@@ -168,6 +261,10 @@ theorem sound {x y : List A} (h : Alternative x y) : x = y := by
   | join => rw [Typed.physical_correct]
   | localLeft => exact pushL _ _ _ _
   | localRight => exact pushR _ _ _ _
+  | throughMap => exact Attributes.project _ _ _
+  | throughFilter => exact Attributes.exchange _ _ _
+  | throughLeft w xs ys r h side => exact Attributes.left w xs ys r h side
+  | throughRight w xs ys r h side => exact Attributes.right w xs ys r h side
   | chain => exact reassoc _ _ _ _ _
   | exchange => rw [commute]
 

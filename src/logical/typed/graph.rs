@@ -28,6 +28,7 @@ pub enum Action {
     PushLeft,
     PushRight,
     Reassociate,
+    PushThrough(usize),
 }
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -39,6 +40,9 @@ pub(super) enum Kind {
     Join(bool),
     Local(bool),
     Chain,
+    AttributeFilter(usize),
+    AttributeJoin,
+    AttributeMap,
     Sort,
     Distinct,
     Coverage,
@@ -141,7 +145,7 @@ impl Builder {
                     }
                     (n, 1)
                 }
-                Map => (n.saturating_mul(2), n),
+                Map | AttributeMap => (n.saturating_mul(2), n),
                 Group => {
                     alt(
                         GroupBuckets,
@@ -150,6 +154,22 @@ impl Builder {
                         n.saturating_mul(2),
                     );
                     (n.saturating_mul(log + 1), n.saturating_mul(3))
+                }
+                AttributeJoin => (n.saturating_mul(n), n),
+                AttributeFilter(depth) => {
+                    if depth > limits.nodes - used {
+                        return Err(Error::NodeLimit);
+                    }
+                    for d in 1..=depth {
+                        // Approximate the remaining stages buffering unfiltered rows.
+                        alt(
+                            PushThrough(d),
+                            input.clone(),
+                            n,
+                            n.saturating_mul((depth - d + 1) as u64),
+                        );
+                    }
+                    (n, n.saturating_mul((depth + 1) as u64))
                 }
                 Local(left) => {
                     let pairs = n.saturating_mul(n);

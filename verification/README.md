@@ -1047,3 +1047,12 @@ arbitrary pure relations. The corresponding constructors participate
 in `sound` and
 `interchangeable`. These rules cover direct inner joins and a three-input
 chain, without inferring dependencies from arbitrary Rust code.
+
+The `Attributes` namespace in TypedGraph models uniform rows as Nat-indexed
+functions extended arbitrarily beyond their width. `Supported` limits reads
+to a Finset. `compose` uses indexed union, `shifted` translates right-side
+indices, and `left` / `right` justify the join guards. Map substitution,
+filter exchange and both join edges extend `Alternative`. Induction via
+`sound` covers finite compositions under contexts, preserving ordered lists.
+Schema checks, preorder offsets, callback execution and cost estimates remain
+Rust-side obligations tested in typed_graph.rs.

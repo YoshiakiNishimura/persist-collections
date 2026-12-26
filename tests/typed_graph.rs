@@ -203,3 +203,94 @@ fn dependency_edges() {
     let opaque = ab().restrict(|(a, b)| **a == b.0);
     assert_eq!(check(&opaque), 3);
 }
+
+#[test]
+fn finite_dependencies() {
+    use persist_collections::logical::typed::attributes::*;
+    let a = [vec![1], vec![1], vec![2]];
+    let b = [vec![2, 10, 4], vec![1, 3, 1], vec![1, 3, 2]];
+    let c = [vec![4], vec![2], vec![1]];
+    let eq = |i, j| column::<i32>(i).zip(column(j)).map(|(x, y)| x == y);
+    let f = column::<i32>(1).zip(column(2)).map(|(x, y)| x + y);
+    let p = column::<i32>(0).zip(column(1)).map(|(x, y)| x + y >= 8);
+    let sub = p.compose(&[f.clone(), column(1)]).unwrap();
+    assert_eq!(sub.dependencies(), &[1, 2].into());
+    let bc = Relation::rows(3, &b)
+        .unwrap()
+        .join(Relation::rows(1, &c).unwrap(), eq(2, 3))
+        .unwrap()
+        .map(vec![column(0), f, column(1)])
+        .unwrap();
+    let base = Relation::rows(1, &a)
+        .unwrap()
+        .join(bc, eq(0, 1))
+        .unwrap()
+        .restrict(eq(0, 1))
+        .unwrap()
+        .map(vec![column(2), column(3)])
+        .unwrap();
+    let q = base.restrict(p).unwrap().plan();
+    assert_eq!(q.execute(), vec![vec![5, 3], vec![5, 3], vec![14, 10]]);
+    assert_eq!(check(&q), 6);
+    let g = Auto.saturate_typed(&q, 3, Limits::default()).unwrap();
+    assert!(g.rules().any(|r| r == PushThrough(5)));
+    let blocked = Relation::rows(1, &a)
+        .unwrap()
+        .join(Relation::rows(1, &a).unwrap(), constant(true))
+        .unwrap()
+        .restrict(eq(0, 1))
+        .unwrap()
+        .plan();
+    assert_eq!(check(&blocked), 1);
+    assert!(matches!(
+        Relation::rows(1, &a).unwrap().restrict(eq(0, 1)),
+        Err(SchemaError::Column(1))
+    ));
+    let empty = Relation::rows(1, &a)
+        .unwrap()
+        .join(Relation::rows(1, &a).unwrap(), constant(true))
+        .unwrap()
+        .restrict(constant(false))
+        .unwrap()
+        .restrict(constant(true))
+        .unwrap()
+        .plan();
+    assert_eq!(check(&empty), 6);
+    assert!(empty.execute().is_empty());
+}
+
+#[test]
+fn shifted_repeated_occurrences() {
+    use persist_collections::logical::typed::attributes::*;
+    let data = [vec![1u8], vec![2], vec![1]];
+    let base = || Relation::rows(1, &data).unwrap();
+    let branch = || {
+        base()
+            .map(vec![column(0)])
+            .unwrap()
+            .restrict(column(0).map(|x| x == 1))
+            .unwrap()
+    };
+    let q = branch()
+        .join(branch(), constant(true))
+        .unwrap()
+        .restrict(column(1).map(|x| x == 1))
+        .unwrap()
+        .restrict(column(0).map(|x| x == 1))
+        .unwrap()
+        .plan();
+    assert_eq!(q.execute(), vec![vec![1, 1]; 4]);
+    assert_eq!(check(&q), 80);
+    let wide = [vec![3u8; 130]];
+    let q = Relation::rows(130, &wide)
+        .unwrap()
+        .map(vec![column(129)])
+        .unwrap()
+        .restrict(column(0).map(|v| v > 1))
+        .unwrap()
+        .plan()
+        .count();
+    assert_eq!(check(&q), 2);
+    assert_eq!(q.execute(), vec![1]);
+    assert!(matches!(Relation::rows(2, &wide), Err(SchemaError::Width)));
+}

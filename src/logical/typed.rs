@@ -2,6 +2,7 @@
 //! collections. Use deterministic, total callbacks with no observable effects:
 //! optimized pipelines interleave operators instead of buffering each stage.
 //! Keys must obey the ordinary equality, ordering and hashing laws.
+pub mod attributes;
 mod dependency;
 pub mod graph;
 pub use dependency::{Combine, JoinOps};

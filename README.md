@@ -1287,6 +1287,35 @@ g.visit(|e| assert_eq!(e.execute(), chain.execute()));
 assert_eq!(filtered.execute().len(), 1);
 ```
 
+
+#### Finite attribute dependencies
+
+For uniform `Vec<T>` rows, use `typed::attributes` before calling `plan()`.
+The tuple API remains available. Column positions start at zero in the
+current schema. A scalar's support is a conservative finite set. Constants
+read nothing, zip takes the union and composition substitutes each referenced
+field's support. The example reduces {0} to {1,2} and then {0,1} on the right.
+`PushThrough(d)` moves a filter across d maps, filters or inner joins.
+A mixed dependency stops at the join. Empty support follows the left branch.
+Callbacks must be total and pure even for discarded rows. Projected values
+may be recomputed. CPU estimates tie across placements, while memory estimates
+favor fewer stages buffering unfiltered rows. Use `extract_with` for custom costs.
+
+```rust
+use persist_collections::{Auto, egraph::Limits,
+    logical::typed::attributes::{Relation, column, constant}};
+let a = [vec![1u32], vec![2]];
+let b = [vec![3, 4], vec![0, 1]];
+let sum = column::<u32>(1).zip(column(2)).map(|(x,y)| x.saturating_add(y));
+assert_eq!(sum.dependencies(), &[1,2].into());
+let q = Relation::rows(1, &a).unwrap()
+    .join(Relation::rows(2, &b).unwrap(), constant(true)).unwrap()
+    .map(vec![sum]).unwrap()
+    .restrict(column(0).map(|x| x > 5)).unwrap().plan();
+let graph = Auto.saturate_typed(&q, 2, Limits::default()).unwrap();
+assert_eq!(graph.visit(|e| assert_eq!(e.execute(), vec![vec![7],vec![7]])), 3);
+```
+
 The row hint is per stage. Predicate rejects are estimated per 1000 rows.
 Costs are heuristic, with eight-byte slots and no disk traffic. Use
 `extract_with` to score complete candidates yourself. Callbacks must be
