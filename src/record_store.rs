@@ -11,6 +11,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod migration;
+
 pub use persist_collections_proof_kernel::planner::{Persistence, SearchMode, StatisticsMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,12 +92,13 @@ fn index_path(path: &Path, kind: Persistence) -> PathBuf {
 }
 
 /// Snapshot paths name a file. WAL and COW paths name existing directories.
-/// A concurrent session returns WouldBlock. Drop before changing persistence
-/// or recovery. All COW rows are read once on open for secondary maintenance.
+/// A concurrent session returns WouldBlock. For live migration, use create_managed
+/// or open_managed. All COW rows are read once on open for secondary maintenance.
 pub struct RecordStore<F: WalFormat = crate::Json> {
     options: StoreOptions,
     storage: Storage<F>,
     histogram: Option<Histogram>,
+    managed: Option<migration::Session>,
 }
 
 impl<F: WalFormat> RecordStore<F> {
@@ -148,6 +151,7 @@ impl<F: WalFormat> RecordStore<F> {
             options,
             storage,
             histogram: None,
+            managed: None,
         };
         store.refresh_statistics()?;
         Ok(store)
@@ -169,6 +173,7 @@ impl<F: WalFormat> RecordStore<F> {
         }
     }
     fn rows(&self) -> io::Result<&Maintained<IdRecords>> {
+        self.check_session()?;
         match &self.storage {
             Storage::Wal(db) => db.records(),
             Storage::Direct { failed: true, .. } => {
@@ -333,6 +338,7 @@ impl<F: WalFormat> RecordStore<F> {
         Ok(())
     }
     pub fn insert(&mut self, text: String) -> io::Result<u64> {
+        self.check_session()?;
         if let Storage::Wal(db) = &mut self.storage {
             return db.insert(text);
         }
@@ -344,6 +350,7 @@ impl<F: WalFormat> RecordStore<F> {
         Ok(id)
     }
     pub fn delete(&mut self, id: u64) -> io::Result<bool> {
+        self.check_session()?;
         if let Storage::Wal(db) = &mut self.storage {
             return db.delete(id);
         }

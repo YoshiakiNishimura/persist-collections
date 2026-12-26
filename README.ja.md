@@ -1088,15 +1088,43 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
-#### 永続化戦略の切り替えを扱うLeanモデル
+#### 実行時に永続化戦略を切り替える
 
-[MigrationCTL.lean](verification/lean/MigrationCTL.lean) は、スナップショット・WAL・
-COW B+木の間の任意回数の移行、更新、再クラッシュを扱います。
-移行中は書き込みを止め、非公開の移行先で全レコードと次のIDの一致を検証します。
-保存先と論理版を指す情報を原子的に置き換え、ディレクトリ同期までは両方の保存先を残します。
-復旧後は選ばれた保存先を固定してから書き込みを再開します。移行で論理版は進まず、
-結果不明の更新を確定扱いにすることもありません。
-今回は移行手順の形式モデルを追加しました。Rustの実行時移行APIは未実装です。
+`json` と `checksum` を有効にし、ロック・原子的な名前変更・ディレクトリ同期を
+保証するUnixのローカルファイルシステムで、専用の空ディレクトリを用意します。
+例では一時ディレクトリを使います。本番では永続的なパスを指定してください。
+
+```rust
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# {
+use persist_collections::{Json, Persistence::*, RecordStore, StoreOptions};
+let root = tempfile::tempdir()?;
+let mut db = RecordStore::<Json>::create_managed(root.path(), StoreOptions::new(Snapshot))?;
+let id = db.insert("first".into())?;
+db.migrate(Wal)?;
+db.delete(id)?;
+db.migrate(CowBTree)?;
+assert_eq!(db.insert("second".into())?, 2);
+db.migrate(Snapshot)?;
+drop(db);
+let db = RecordStore::<Json>::open_managed(root.path())?;
+assert_eq!(db.options().persistence, Snapshot);
+# }
+# Ok::<(), std::io::Error>(())
+```
+
+既存ストアは一度だけ `db.into_managed(empty_directory)?` で取り込みます。
+元データは独立したコピーとして残ります。以後は管理ディレクトリを使い、
+内部ファイルに直接アクセスしないでください。再オープン時には同じコーデックを指定します。
+保存方式は自動判定し、検索などの設定は既定値に戻ります。
+
+移行中は排他ロックの下で書き込みを止め、新旧両方の保存領域を使用します。
+全行と次のIDをコピーし、移行先を読み直して一致を確認してから同期し、
+チェックサム付きの保存先情報を原子的に置き換えます。WALは専用のチェックポイントから開始します。
+WALを離れる際は WalDelta を Rebuild に切り替えます。
+`SaveOutcomeUnknown` の場合はいったんストアを閉じて再オープンしてください。
+復旧時は保存先情報のディレクトリを同期した後で、使用しないデータを回収します。
+[移行プロトコルの証明](verification/lean/MigrationCTL.lean)
 
 #### 更新と復旧を何度も繰り返す場合
 

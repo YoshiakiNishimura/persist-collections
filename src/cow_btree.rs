@@ -130,6 +130,36 @@ impl<'a, F: SnapshotFormat> Tree<'a, F> {
         )
     }
 
+    /// Build a private tree under a single unpublished root. Preserve gaps,
+    /// including a deleted highest ID and a completely empty live set.
+    pub(crate) fn import(mut self, records: &crate::IdRecords) -> io::Result<()> {
+        if self.initialized {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "COW target exists",
+            ));
+        }
+        let mut pages = self.writer()?;
+        use crate::bptree::write;
+        use persist_collections_proof_kernel::FANOUT;
+        let mut level = Vec::new();
+        for chunk in records.restrict(..).chunks(FANOUT) {
+            let rows = chunk
+                .iter()
+                .map(|r| (r.id(), r.text().to_owned()))
+                .collect();
+            level.push(write(&mut pages, None, Page::Leaf(rows))?);
+        }
+        while level.len() > 1 {
+            level = level
+                .chunks(FANOUT)
+                .map(|children| write(&mut pages, None, Page::Branch(children.to_vec())))
+                .collect::<io::Result<_>>()?;
+        }
+        self.root.next_id = records.next_id();
+        self.publish(pages, level.pop())
+    }
+
     pub fn insert(mut self, text: String) -> io::Result<u64> {
         let id = self.root.next_id;
         let next_id = id

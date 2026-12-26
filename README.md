@@ -1288,17 +1288,43 @@ assert_eq!(filtered.execute().len(), 1);
 ```
 
 
-#### Switching persistence strategies in the Lean model
+#### Switching persistence strategies at runtime
 
-[MigrationCTL.lean](verification/lean/MigrationCTL.lean) permits arbitrary
-sequences of snapshot, WAL and COW installations, updates and re-crashes.
-Writes pause while a private copy is checked against the source rows and
-next ID. The selector names a store and its logical revision. Atomic rename
-may leave either copy selected until directory sync. Only then may cleanup
-remove the old store. Recovery pins the chosen copy before the next write.
-Migration keeps the logical revision and does not acknowledge an uncertain
-application update. This is a formal protocol design. The Rust library does
-not implement this live migration API.
+Use an existing empty directory on a local Unix filesystem with reliable
+locking, atomic rename and directory sync. Enable `json` and `checksum`.
+Use a permanent path in production. The example uses a temporary directory.
+
+```rust
+# #[cfg(all(unix, feature = "json", feature = "checksum"))]
+# {
+use persist_collections::{Json, Persistence::*, RecordStore, StoreOptions};
+let root = tempfile::tempdir()?;
+let mut db = RecordStore::<Json>::create_managed(root.path(), StoreOptions::new(Snapshot))?;
+let id = db.insert("first".into())?;
+db.migrate(Wal)?;
+db.delete(id)?;
+db.migrate(CowBTree)?;
+assert_eq!(db.insert("second".into())?, 2);
+db.migrate(Snapshot)?;
+drop(db);
+let db = RecordStore::<Json>::open_managed(root.path())?;
+assert_eq!(db.options().persistence, Snapshot);
+# }
+# Ok::<(), std::io::Error>(())
+```
+
+For an existing standalone store, call `db.into_managed(empty_directory)?`
+once. The original stays independent. Only use the managed root afterwards,
+and do not access its private images directly. Reopen with the same codec.
+The selector chooses the backend. Query options reset to defaults on reopen.
+
+`migrate` pauses writes under the session lock and needs space for both
+images. It copies rows and the next ID, reopens the new backend, checks
+equality and syncs the image before replacing the checked selector. A new
+WAL starts at a private checkpoint. Leaving WAL changes WalDelta to Rebuild.
+On `SaveOutcomeUnknown`, drop the session and reopen before retrying.
+Recovery syncs the selector directory before removing inactive images.
+[Protocol proof](verification/lean/MigrationCTL.lean)
 
 #### Repeated updates and recovery
 

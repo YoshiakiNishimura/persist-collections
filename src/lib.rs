@@ -406,7 +406,7 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         &self,
         data: &T,
         replace: bool,
-        checkpoint: impl Fn(SavePoint) -> io::Result<()>,
+        mut checkpoint: impl FnMut(SavePoint) -> io::Result<()>,
     ) -> io::Result<()> {
         let parent = self.path.parent().ok_or_else(|| {
             io::Error::new(
@@ -431,7 +431,7 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
             temp.persist_noclobber(&self.path)
                 .map_err(|error| error.error)?;
         }
-        let confirm_publication = || -> io::Result<()> {
+        let mut confirm_publication = || -> io::Result<()> {
             checkpoint(SavePoint::Published)?;
             #[cfg(unix)]
             directory.sync_all()?;

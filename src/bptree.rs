@@ -164,7 +164,7 @@ pub(super) fn validate_page<K: Copy + Ord, V, A>(page: &Page<K, V, A>, first: K)
     Ok(())
 }
 
-fn write<K: Copy, V, A: Copy>(
+pub(super) fn write<K: Copy, V, A: Copy>(
     pages: &mut impl WritePages<K, V, Address = A>,
     previous: Option<A>,
     page: Page<K, V, A>,

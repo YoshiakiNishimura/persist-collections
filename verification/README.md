@@ -1282,3 +1282,21 @@ directory sync before cleanup. A failed barrier may crash at the preceding
 cut. Pinning a survivor is an abstract durable handoff. The model does not
 implement Rust migration, prove filesystem primitives, model concurrent
 writes to the source, or promise completion under endless crashes.
+
+### Rust migration checks
+
+[RecordStore migration](../src/record_store/migration.rs) uses an exclusive
+managed root with private image directories. The checked selector records
+an installation epoch, backend, image name, codec and initial cursor. The
+epoch counts installations, not logical writes. The proof's logical revision
+is ghost state. Full rows and next ID are compared on read-back before
+switching. The selector is pinned by syncing its directory on reopen.
+
+Run `cargo test --lib record_store::migration` on Unix. The tests interrupt
+subprocesses in all six directions and feed the observed rows and cursor
+to RecoveryGraph. They simulate a partial private image, reject mismatched
+data, interrupt a COW frame write, and simulate either surviving selector
+after an unconfirmed rename. A post-rename sync error blocks the session.
+Further interruptions cover restart before and after pinning. The tests
+exercise process termination and constructed disk images. They do not
+simulate real hardware power loss or prove Rust-to-Lean refinement.
