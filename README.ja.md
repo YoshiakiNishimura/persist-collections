@@ -726,6 +726,33 @@ assert_eq!(Auto.optimize(&coverage).execute(), [true]);
 
 `addresses` は OrderedAddresses のアドレスを、`ordered_set` は BTreeSet のスナップショットを、`domain` は有限型の全値を使います。`Then(f, g)` は両方が保証する性質を引き継ぎます。Identity は3性質をすべて保ち、Widen は u32 を u64 に変換します。restrict 後は全域を含む保証を外し、通常の map 後は3つとも未確認に戻します。法則を備えた演算には `reduce_with` を使います。通常の fold は左から順に実行します。処理の分割による高速化は入力に依存します。
 
+#### 準同型による map と fold の順序選択
+
+```rust
+use persist_collections::{Auto, logical::typed::{rows, laws::{
+    Concat, MapFoldOrder, Scale, Utf8Bytes, WrappingSum,
+}}};
+
+let q = rows(&[2_u64, 3, 4]).map(|&x| x)
+    .map_with(Scale(5)).reduce_with(WrappingSum);
+let (result, trace) = Auto.optimize(&q).execute_with_trace();
+assert_eq!(result, [45]);
+assert_eq!(trace.map_folds[0].chosen, MapFoldOrder::FoldThenMap);
+assert_eq!(q.execute(), result);
+
+let text = rows(&["茶", "tea"]).map(|s| s.to_string())
+    .reduce_with(Concat).map_with(Utf8Bytes);
+let (length, trace) = Auto.optimize(&text).execute_with_trace();
+assert_eq!(length, [6]);
+assert_eq!(trace.map_folds[0].chosen, MapFoldOrder::MapThenFold);
+```
+
+モノイド準同型は演算と単位元の両方を保ちます。隣り合う `map_with` と `reduce_with` で、準同型が保証する演算の組が一致すると、Auto は両順序の推定作業量を比較します。最初の例では合計後に1回だけ定数倍し、次の例では文字列を連結せずにUTF-8のバイト数を合計します。
+
+`Scale(k)` は 2⁶⁴ を法とする定数倍で WrappingSum を保ちます。WrappingProduct にはこの保証がありません。`Utf8Bytes` は Concat から WrappingSum への準同型です。`Then(Utf8Bytes, Scale(3))` のように中間の演算が一致する場合は性質を合成できます。通常のクロージャや任意の初期値を取る `fold` は指定した順序を保ちます。
+
+入力をメモリに保持して実件数 n を取得します。写像の作業量を m、入力側の演算を s、出力側を t として、n×(m+t) と n×s+m を比較します。基本の写像と数値演算は各1、文字列連結は4、合成写像は各写像の合計です。推定値は u64 の上限で飽和し、同点なら指定した順序を保ちます。両方の推定値は実行履歴で確認できます。メモリ確保や文字列長を含まないため実時間の最短は保証しません。[Leanでの証明](verification/lean/Homomorphism.lean)も参照してください。
+
 ### 論理クエリ計画
 
 ```rust

@@ -1,7 +1,10 @@
 //! Evidence for rewrites. Only sealed laws, never caller-supplied flags,
 //! authorize skipping an operation.
-use super::{Execution, Expression, Plan, Transform, collect};
+use super::{Execution, Expression, Plan, collect};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod hom;
+pub use hom::{Homomorphism, MapFoldDecision, MapFoldOrder, Scale, Utf8Bytes};
 
 mod sealed {
     pub trait Domain {}
@@ -49,6 +52,10 @@ pub trait Mapping<A>: sealed::Map<A> {
     const SURJECTIVE: bool;
     /// Nondecreasing in the natural Ord of the input and output.
     const MONOTONE: bool;
+    /// Only certified maps can provide this witness.
+    fn homomorphism() -> Option<Homomorphism<A, Self::Output>> {
+        None
+    }
     fn apply(&self, x: A) -> Self::Output;
 }
 
@@ -82,6 +89,9 @@ impl<A, F: Mapping<A>, G: Mapping<F::Output>> Mapping<A> for Then<F, G> {
     const INJECTIVE: bool = F::INJECTIVE && G::INJECTIVE;
     const SURJECTIVE: bool = F::SURJECTIVE && G::SURJECTIVE;
     const MONOTONE: bool = F::MONOTONE && G::MONOTONE;
+    fn homomorphism() -> Option<Homomorphism<A, Self::Output>> {
+        F::homomorphism()?.then(G::homomorphism()?)
+    }
     fn apply(&self, x: A) -> Self::Output {
         self.1.apply(self.0.apply(x))
     }
@@ -254,7 +264,9 @@ impl OrderPolicy for Commutative {
 
 /// Associativity plus two-sided identity. Only a commutative monoid may
 /// accumulate even and odd positions independently.
-pub trait Monoid<T>: sealed::Op<T> {
+pub trait Monoid<T>: sealed::Op<T> + 'static {
+    /// Relative work per combine, excluding common input preparation.
+    const WORK: u64;
     type Order: OrderPolicy;
     fn identity() -> T;
     fn combine(a: T, b: T) -> T;
@@ -262,6 +274,7 @@ pub trait Monoid<T>: sealed::Op<T> {
 pub struct Concat;
 impl sealed::Op<String> for Concat {}
 impl Monoid<String> for Concat {
+    const WORK: u64 = 4;
     type Order = PreserveOrder;
     fn identity() -> String {
         String::new()
@@ -274,6 +287,7 @@ impl Monoid<String> for Concat {
 pub struct WrappingSum;
 impl sealed::Op<u64> for WrappingSum {}
 impl Monoid<u64> for WrappingSum {
+    const WORK: u64 = 1;
     type Order = Commutative;
     fn identity() -> u64 {
         0
@@ -286,26 +300,68 @@ struct Reduce<E, O>(E, O);
 impl<E: Expression, O: Monoid<E::Item>> Expression for Reduce<E, O> {
     type Item = E::Item;
     fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
-        let rows = collect(&self.0, run);
-        let reduce = |xs: Vec<Self::Item>| xs.into_iter().fold(O::identity(), O::combine);
-        if !run.optimized || rows.len() < 2 {
-            return emit(reduce(rows));
+        if run.optimized
+            && let Some(result) = self.0.try_reduce::<O>(run)
+        {
+            return emit(result);
         }
-        let out = if O::Order::COMMUTATIVE {
-            run.report.rewrites.push(Rewrite::Interleaved);
-            let (mut a, mut b) = (O::identity(), O::identity());
-            for x in rows {
-                (a, b) = (b, O::combine(a, x));
-            }
-            O::combine(a, b)
-        } else {
-            run.report.rewrites.push(Rewrite::OrderedBlocks);
-            let mid = rows.len() / 2;
-            let mut it = rows.into_iter();
-            let left = it.by_ref().take(mid).fold(O::identity(), O::combine);
-            O::combine(left, it.fold(O::identity(), O::combine))
-        };
-        emit(out)
+        emit(reduce_rows::<_, O>(collect(&self.0, run), run))
+    }
+    fn try_map<F: Mapping<Self::Item>>(&self, f: &F, run: &mut Execution) -> Option<F::Output> {
+        let proof = F::homomorphism()?;
+        if !proof.source_is::<O>() {
+            return None;
+        }
+        Some(proof.execute(&self.0, f, MapFoldOrder::FoldThenMap, run))
+    }
+}
+
+fn reduce_rows<T, O: Monoid<T>>(rows: Vec<T>, run: &mut Execution) -> T {
+    let reduce = |xs: Vec<T>| xs.into_iter().fold(O::identity(), O::combine);
+    if !run.optimized || rows.len() < 2 {
+        return reduce(rows);
+    }
+    if O::Order::COMMUTATIVE {
+        run.report.rewrites.push(Rewrite::Interleaved);
+        let (mut a, mut b) = (O::identity(), O::identity());
+        for x in rows {
+            (a, b) = (b, O::combine(a, x));
+        }
+        O::combine(a, b)
+    } else {
+        run.report.rewrites.push(Rewrite::OrderedBlocks);
+        let mid = rows.len() / 2;
+        let mut it = rows.into_iter();
+        let left = it.by_ref().take(mid).fold(O::identity(), O::combine);
+        O::combine(left, it.fold(O::identity(), O::combine))
+    }
+}
+
+struct Mapped<E, F>(E, F);
+impl<E: Expression, F: Mapping<E::Item>> Expression for Mapped<E, F> {
+    type Item = F::Output;
+    fn properties(&self) -> Properties {
+        let p = self.0.properties();
+        Properties {
+            ascending: p.ascending && F::MONOTONE,
+            unique: p.unique && F::INJECTIVE,
+            complete: p.complete && F::SURJECTIVE,
+        }
+    }
+    fn visit(&self, run: &mut Execution, mut emit: impl FnMut(Self::Item)) {
+        if run.optimized
+            && let Some(result) = self.0.try_map(&self.1, run)
+        {
+            return emit(result);
+        }
+        super::stage(&self.0, run, |x| emit(self.1.apply(x)))
+    }
+    fn try_reduce<O: Monoid<Self::Item>>(&self, run: &mut Execution) -> Option<Self::Item> {
+        let proof = F::homomorphism()?;
+        if !proof.target_is::<O>() {
+            return None;
+        }
+        Some(proof.execute(&self.0, &self.1, MapFoldOrder::MapThenFold, run))
     }
 }
 
@@ -314,16 +370,7 @@ impl<E: Expression> Plan<E> {
         self.0.properties()
     }
     pub fn map_with<F: Mapping<E::Item>>(self, f: F) -> Plan<impl Expression<Item = F::Output>> {
-        let p = self.properties();
-        Plan(Transform(
-            self.0,
-            move |x| Some(f.apply(x)),
-            Properties {
-                ascending: p.ascending && F::MONOTONE,
-                unique: p.unique && F::INJECTIVE,
-                complete: p.complete && F::SURJECTIVE,
-            },
-        ))
+        Plan(Mapped(self.0, f))
     }
     pub fn sort(self) -> Plan<impl Expression<Item = E::Item>>
     where
@@ -345,5 +392,20 @@ impl<E: Expression> Plan<E> {
     }
     pub fn reduce_with<O: Monoid<E::Item>>(self, op: O) -> Plan<impl Expression<Item = E::Item>> {
         Plan(Reduce(self.0, op))
+    }
+}
+
+/// Multiplication modulo 2^64, with identity 1. This is a different
+/// operation from WrappingSum even though both have the same carrier.
+pub struct WrappingProduct;
+impl sealed::Op<u64> for WrappingProduct {}
+impl Monoid<u64> for WrappingProduct {
+    const WORK: u64 = 1;
+    type Order = Commutative;
+    fn identity() -> u64 {
+        1
+    }
+    fn combine(a: u64, b: u64) -> u64 {
+        a.wrapping_mul(b)
     }
 }

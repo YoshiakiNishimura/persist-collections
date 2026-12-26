@@ -13,6 +13,7 @@ pub struct Report {
     pub joins: Vec<(JoinStrategy, Option<JoinCosts>)>,
     pub fused_stages: usize,
     pub rewrites: Vec<laws::Rewrite>,
+    pub map_folds: Vec<laws::MapFoldDecision>,
 }
 
 #[doc(hidden)]
@@ -26,6 +27,14 @@ pub trait Expression {
     type Item;
     fn properties(&self) -> laws::Properties {
         laws::Properties::default()
+    }
+    #[doc(hidden)]
+    fn try_reduce<O: laws::Monoid<Self::Item>>(&self, _: &mut Execution) -> Option<Self::Item> {
+        None
+    }
+    #[doc(hidden)]
+    fn try_map<F: laws::Mapping<Self::Item>>(&self, _: &F, _: &mut Execution) -> Option<F::Output> {
+        None
     }
     #[doc(hidden)]
     fn visit(&self, run: &mut Execution, emit: impl FnMut(Self::Item));

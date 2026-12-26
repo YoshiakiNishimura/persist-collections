@@ -73,6 +73,7 @@ extracted functions directly. The equality proofs distinguish a Rust
 | `queue_children` | `queue_exact` proves the recursive push order for every bounded prefix of a Rust slice. |
 | `live_frame` | `live_frame_exact` checks the nonempty frame lies within the published file length. |
 | `reclaim_gap` | `reclaim_exact` and `scan_exact` select the first 4,096 nonempty gaps between consecutive frame boundaries, including the EOF sentinel. |
+| Homomorphisms | [Homomorphism.lean](lean/Homomorphism.lean) proves map/fold interchange for matching source and target monoids. |
 | Function laws | [FunctionLaws.lean](lean/FunctionLaws.lean) proves finite map certification, property propagation, elimination and reduction schedules. |
 | Typed algebra | [TypedPlan.lean](lean/TypedPlan.lean) proves type-indexed ordered consumer fusion and costed binary join equivalence. |
 | Logical plans | [LogicalPlan.lean](lean/LogicalPlan.lean) proves recursive filter pushdown, projection fusion and ordered equivalence under cost-based binary execution. |
@@ -882,3 +883,9 @@ The model represents validated rows as column functions and projections as sourc
 `checked` derives map laws from exhaustive finite image sizes and sorted table values. `compose` combines evidence. Given sound source properties, `start` uses the typed plan theorem, and each `Certified` constructor retains both sound facts and equality of ordered lists. Stable distinct keeps the first occurrence. `coverage_correct` requires full image coverage. `plan_reduce_correct` permits ordered block reduction for monoids and alternating lanes only with commutativity. The String and UInt64 instances discharge the concrete reduction laws.
 
 These are semantic proofs. The correspondence between Rust sources and the assumed input facts, table construction, type dispatch, and library containers is tested separately. A false property flag carries no negative evidence.
+
+### Monoid homomorphisms
+
+`Homomorphism m n` requires identity and combination preservation. `accumulator` carries the mapped initial value through a left fold. `interchange` specializes to the identities. `any_schedule` accounts for the optimized reduction on either side, and `optimized_eq` composes with the typed consumer theorem for arbitrary cost estimates. `compose` requires matching middle operations. The examples cover wrapping multiplication by a constant, UTF-8 byte length and a counterexample for the wrong monoid.
+
+Rust uses sealed witnesses, operation type IDs and a local cost comparison. The semantic theorem quantifies over both schedules, without modeling the Rust type checks, buffers or cost arithmetic. Tests exercise both written orders, composition, Unicode, overflow, empty inputs, saturated estimates and rejected rewrites.

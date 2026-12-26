@@ -900,6 +900,33 @@ Use `map_with` for a sealed mapping. `Checked<A, B, I, S, M>` requests injectivi
 
 `addresses` uses OrderedAddresses, `ordered_set` snapshots a BTreeSet, and `domain` enumerates the entire finite type. `Then(f, g)` composes evidence conservatively. Identity preserves all three properties and Widen maps u32 into u64. Restriction drops coverage. An ordinary map forgets all three. Use `reduce_with` for the sealed monoids. Ordinary fold stays left-to-right. These schedules preserve results without guaranteeing faster execution.
 
+#### Homomorphisms and map/fold order
+
+```rust
+use persist_collections::{Auto, logical::typed::{rows, laws::{
+    Concat, MapFoldOrder, Scale, Utf8Bytes, WrappingSum,
+}}};
+
+let q = rows(&[2_u64, 3, 4]).map(|&x| x)
+    .map_with(Scale(5)).reduce_with(WrappingSum);
+let (result, trace) = Auto.optimize(&q).execute_with_trace();
+assert_eq!(result, [45]);
+assert_eq!(trace.map_folds[0].chosen, MapFoldOrder::FoldThenMap);
+assert_eq!(q.execute(), result);
+
+let text = rows(&["茶", "tea"]).map(|s| s.to_string())
+    .reduce_with(Concat).map_with(Utf8Bytes);
+let (length, trace) = Auto.optimize(&text).execute_with_trace();
+assert_eq!(length, [6]);
+assert_eq!(trace.map_folds[0].chosen, MapFoldOrder::MapThenFold);
+```
+
+A monoid homomorphism preserves both the operation and its identity. For adjacent `map_with` and `reduce_with` stages, Auto compares the two orders when the sealed witness matches the exact monoids. The first example scales the final wrapping sum once. The second sums UTF-8 byte counts without concatenating the strings.
+
+`Scale(k)` multiplies modulo 2⁶⁴ and preserves WrappingSum. It does not provide a law for WrappingProduct. `Utf8Bytes` maps Concat to WrappingSum. `Then(Utf8Bytes, Scale(3))` composes the witnesses through their common operation. Plain closures and arbitrary `fold` seeds keep their declared order.
+
+The optimizer buffers the input to measure its length n. With map work m, source combine work s and target combine work t, it compares n×(m+t) with n×s+m. Each primitive map and numeric combine costs one unit, concatenation costs four. Composition adds map costs. Estimates saturate at u64::MAX. Ties retain the written order. The trace reports both estimates. These weights omit allocation and byte lengths, so the cheaper estimate need not be faster. See the [Lean proof](verification/lean/Homomorphism.lean).
+
 ### Logical query plans
 
 ```rust
