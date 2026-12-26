@@ -1551,3 +1551,44 @@ directories never participate in voting. Cleanup follows parent sync.
 Run `cargo test --test replication` and `cargo test --lib replication::`
 for damaged copies, mixed generations, refusal, migrations, repair and
 process termination at publication boundaries.
+
+### Replication units
+
+[ReplicationUnits.lean](lean/ReplicationUnits.lean) composes the strict
+majority result with [the four Rust layouts](../src/replication/units.rs).
+The default format is unchanged. A suffix on the published generation
+name selects a different layout. Each part has an origin and position.
+The voted manifest orders the parts and records their lengths, checksums
+and edit boundaries. Each generation has all the names required to read it.
+
+* `splitCommon` and `spliceChange` prove that keeping the common prefix and
+  a disjoint common suffix and replacing the middle reconstructs the target.
+  Empty, shortened, extended and unchanged byte strings are included.
+* `pageJoin` and `logReplay` cover 4096-byte chunks and arbitrary finite
+  consecutive changes. A fresh base is a literal. Rust limits a chain to 32
+  edits and rebases on the next write. A differential is a single edit
+  against the base. `roundtrip` covers all four choices.
+* `verifiedReuse` models the check of an immutable tagged frame after linking
+  the same position and slot. A mismatch requires a fresh copy. Sharing
+  does not supply additional votes. Faults on a shared inode count in every
+  generation that references it.
+* `collect_ok`, `combine` and `load_ok` reconstruct the exact payload under
+  a strict majority per body and for the manifest. Faulty slot numbers can
+  differ across parts. The proof abstracts validated tags and checksums into
+  the group decoder. Whole copies and newly reset bases are modeled by
+  literal parts. `switch` preserves the payload across layouts.
+* `recovery` uses the highest visible generation, the managed bundle codec
+  and the MigrationCTL trace to return a valid complete version at or above
+  the acknowledgement floor, with the matching metadata and restart trace.
+
+The earlier filesystem and encoding assumptions apply. The Rust layout
+and hard-link operations are modeled manually. The proof assumes immutable
+published names, correct per-slot reads and successful barriers. It does
+not prove filesystem behavior, Rust parser equivalence, or tolerance of a
+lost generation directory. The implementation still captures the whole
+store in memory and may rewrite most of it for widely separated changes.
+
+Run `cargo test --test replication` and `cargo test --lib replication::`.
+Tests cover all 24 combinations of backend, width and unit, separate
+faults per part, missing majorities, byte insertions and deletions,
+rebase, slot identity, repair, migration and publication crashes.

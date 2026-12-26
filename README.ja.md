@@ -1173,11 +1173,13 @@ Unixで `json` と `checksum` を有効にし、専用の空ディレクトリ�
 
 ```rust
 use persist_collections::{Json, Persistence, ReplicatedBytes, ReplicatedStore,
-    Replication, StoreOptions};
+    Replication, ReplicationUnit, StoreOptions};
 
-let mut db = ReplicatedStore::<Json>::create(
-    "db", StoreOptions::new(Persistence::Wal), Replication::Majority3)?;
+let mut db = ReplicatedStore::<Json>::create_with_unit(
+    "db", StoreOptions::new(Persistence::Wal), Replication::Majority3,
+    ReplicationUnit::Page)?;
 db.insert("first".into())?;
+db.set_unit(ReplicationUnit::Log)?;
 db.migrate(Persistence::CowBTree)?;
 drop(db);
 let mut db = ReplicatedStore::<Json>::open("db")?;
@@ -1198,9 +1200,31 @@ assert_eq!(names.read()?, b"schema-v1");
 セッションを閉じて開き直してください。修復にも過半数の一致が必要です。
 
 世代名と親ディレクトリの健全性が前提です。全コピーが同じファイルシステム上にあり、
-装置全体の消失は対象外です。WALへの追記でも全体を複製し、読み込み時や修復時には
+装置全体の消失は対象外です。既定の全体複製ではWALの追記でも全体を複製します。読み込み時や修復時には
 複数の完全なコピーがメモリに載ります。プロセスの異常停止で作業ディレクトリや
 古い世代が残る場合があります。
+
+#### 複製単位を選ぶ
+
+`ReplicatedStore` と `ReplicatedBytes` の両方で、コピー数とは独立に
+`ReplicationUnit` を指定できます。`create` は従来形式の `Whole` を使います。
+`set_unit` は現在の内容を新しい世代に書き出します。再オープン時には自動判別します。
+
+| 方式 | 復元方法 |
+|---|---|
+| `Whole` | 完全なコピーを読み出す |
+| `Page` | 保存イメージを先頭から4096バイトずつに分け、順番に連結する |
+| `Log` | 基準版から各更新のバイト列の変更を順に再生する。32件の次の更新で基準版を作り直す |
+| `Differential` | 基準版と最新の一つの差分から復元する |
+
+ページは保存イメージ上の区画です。ログは複製用の変更履歴で、保存先のWALとは独立です。
+差分とログの各変更は共通の先頭と末尾を残し、その間を置換します。離れた場所が変わると
+置換範囲が広くなります。`repair()` は全コピーを新しく作り直し、基準版も更新します。
+
+[復元の証明](verification/lean/ReplicationUnits.lean)では、構成表と各部品について
+それぞれ過半数の一致を要求します。変更のない部品は同じコピー番号で内容を照合し、
+ハードリンクを使える場合は再利用します。復元に旧世代のディレクトリは不要です。
+書き込み量を減らせる一方で、更新時にも全体の読み込みと比較が必要です。
 
 #### 退避コピーの数を選ぶ
 

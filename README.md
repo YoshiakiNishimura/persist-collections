@@ -1379,11 +1379,13 @@ write path.
 # #[cfg(all(unix, feature = "json", feature = "checksum"))]
 # fn demo() -> std::io::Result<()> {
 use persist_collections::{Json, Persistence, ReplicatedBytes, ReplicatedStore,
-    Replication, StoreOptions};
+    Replication, ReplicationUnit, StoreOptions};
 let dir = tempfile::tempdir()?;
-let mut db = ReplicatedStore::<Json>::create(
-    dir.path(), StoreOptions::new(Persistence::Wal), Replication::Majority3)?;
+let mut db = ReplicatedStore::<Json>::create_with_unit(
+    dir.path(), StoreOptions::new(Persistence::Wal), Replication::Majority3,
+    ReplicationUnit::Page)?;
 db.insert("first".into())?;
+db.set_unit(ReplicationUnit::Log)?;
 db.migrate(Persistence::CowBTree)?;
 drop(db);
 let mut db = ReplicatedStore::<Json>::open(dir.path())?;
@@ -1411,9 +1413,33 @@ slots still count. Without a majority, open fails even if an older generation
 is readable. After an update error, drop the session and reopen. Repair
 needs a surviving majority. The generation names and parent directory must
 survive. All slots share a filesystem and cannot tolerate loss of that
-device. Each write rewrites all copies, even for a WAL append. Reads and
+device. The default whole layout rewrites all copies. Reads and
 repairs can hold several full images in memory. Process crashes may leave
 private work directories, staging directories or old generations.
+
+#### Choosing the replication unit
+
+Both `ReplicatedStore` and `ReplicatedBytes` accept a `ReplicationUnit`
+independently of the copy count. Existing `create` calls keep the original
+`Whole` format. `set_unit` publishes a new generation with the same contents.
+Reopen discovers its layout.
+
+| Unit | Reconstruction |
+|---|---|
+| `Whole` | Read a complete copy. |
+| `Page` | Join ordered 4096-byte chunks of the serialized image. |
+| `Log` | Replay ordered byte edits from a base. Rebase on the update after 32 edits. |
+| `Differential` | Apply one replacement relative to a fixed base. |
+
+Pages address the encoded image. The replication log is independent of
+backend WAL records. Each edit preserves a common prefix and suffix and
+replaces the middle. Distant edits can span most of the image. `repair()`
+writes fresh independent copies and resets the base.
+
+[Reconstruction](verification/lean/ReplicationUnits.lean) requires a majority
+for the manifest and for each part separately. Unchanged parts can reuse
+verified same-slot hard links. No prior directory is needed on restart.
+This can reduce bytes written but still reads and compares complete images.
 
 #### Choosing undo redundancy
 

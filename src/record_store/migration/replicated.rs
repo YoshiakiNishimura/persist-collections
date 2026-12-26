@@ -1,6 +1,6 @@
-//! One vote covers the selector, allocation cursor and every primary file.
+//! One generation covers the selector, allocation cursor and every primary file.
 use super::{Persistence, RecordStore, StoreOptions, WalFormat, invalid, is_image};
-use crate::{ReplicatedBytes, Replication};
+use crate::{ReplicatedBytes, Replication, ReplicationUnit};
 use std::{fs, io, path::Path};
 use tempfile::TempDir;
 
@@ -80,7 +80,7 @@ fn unpack(root: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// Full-generation replication of a managed store, including migration metadata.
+/// Generation-based replication of a managed store, including migration metadata.
 /// The working copy is private. Only a synced replica generation is acknowledged.
 pub struct ReplicatedStore<F: WalFormat = crate::Json> {
     db: RecordStore<F>,
@@ -101,10 +101,19 @@ impl<F: WalFormat> ReplicatedStore<F> {
         options: StoreOptions,
         policy: Replication,
     ) -> io::Result<Self> {
+        Self::create_with_unit(root, options, policy, ReplicationUnit::Whole)
+    }
+    /// Select the layout used for the entire managed image and its metadata.
+    pub fn create_with_unit(
+        root: impl AsRef<Path>,
+        options: StoreOptions,
+        policy: Replication,
+        unit: ReplicationUnit,
+    ) -> io::Result<Self> {
         let root = root.as_ref();
         let work = private(root)?;
         let db = RecordStore::create_managed(work.path(), options)?;
-        let replicas = ReplicatedBytes::create(root, policy, &capture(&db)?)?;
+        let replicas = ReplicatedBytes::create_with_unit(root, policy, unit, &capture(&db)?)?;
         Ok(Self {
             db,
             _work: work,
@@ -124,6 +133,17 @@ impl<F: WalFormat> ReplicatedStore<F> {
             replicas,
             failed: false,
         })
+    }
+    pub fn unit(&self) -> ReplicationUnit {
+        self.replicas.unit()
+    }
+    /// Rebase the current image in the chosen layout and publish it atomically.
+    pub fn set_unit(&mut self, unit: ReplicationUnit) -> io::Result<()> {
+        self.view()?;
+        self.failed = true;
+        self.replicas.set_unit(unit)?;
+        self.failed = false;
+        Ok(())
     }
     pub fn generation(&self) -> u64 {
         self.replicas.generation()
