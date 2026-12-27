@@ -2783,3 +2783,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Live namespace construction
 
 [liveListingCTL](lean/ReplicaLiveListing.lean) builds the baseline from Live, one lock and distinct staging tails. Induction proves positivity even after retirements and permutations. Canonical parsing gives distinct published names. Prefix separation and UTF-8 injectivity establish byte-level uniqueness. Claude highlighted that byte identity does not model OS case folding. The stated listing order premise still requires faithful enumeration of this namespace.
+
+### Generation allocation
+
+[nextGenerationCTL](lean/ReplicaNextGeneration.lean) derives freshness from the extracted newest fold over live public entries and the Aeneas checked addition model. As Claude suggested, firstNumber checks the empty baseline separately. nextSpec proves overflow exactly at u64 max. The wrapper models the current number by a scan. Production caches current, so cache consistency and the early return before IO remain separate obligations.

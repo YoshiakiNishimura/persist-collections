@@ -2295,3 +2295,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開時の列挙モデル](verification/lean/ReplicaListingCut.lean)では旧版の一覧に新版が現れる場合と現れない場合を扱い、列挙順に依存せず復旧できる条件を示します。
 
 [稼働中の世代一覧](verification/lean/ReplicaLiveListing.lean)では世代名の一意性とロック名・作業名との分離を証明しています。
+
+[世代番号の割り当て](verification/lean/ReplicaNextGeneration.lean)では最新番号の次の値が未使用で、u64 の上限で採番を拒否することを示します。

@@ -2522,3 +2522,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Atomic listing cut](verification/lean/ReplicaListingCut.lean) links old entries and an optional published name to restart selection under arbitrary enumeration order.
 
 [Live listing](verification/lean/ReplicaLiveListing.lean) derives distinct generation names and separation from lock and staging entries.
+
+[Generation allocation](verification/lean/ReplicaNextGeneration.lean) proves successor freshness and rejection at the u64 limit.
