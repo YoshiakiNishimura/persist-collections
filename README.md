@@ -2632,3 +2632,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Observed restart](verification/lean/ReplicaObservedBootCTL.lean) separates absent and visible first generations and covers a successful whole retry after a failed slot sync.
 
 [Second generation](verification/lean/ReplicaSecondBoot.lean) derives generation two and the inherited replica width from the first Whole open, with a selectable next layout.
+
+[Reopening after publication](verification/lean/ReplicaReopenCut.lean) blocks the uncertain handle. A fresh scan advances to generation three or retries generation two.
