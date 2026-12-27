@@ -2729,3 +2729,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ディスク状態を引き継ぐ反復修復](verification/lean/ReplicaRepairCarry.lean)では、修復を任意回繰り返しても旧版の保護領域と読み取り、確定記録の上限、CTL保証が維持されます。
 
 [修復間の追加破損](verification/lean/ReplicaRepairFaults.lean)を組み込み、任意の有限回の破損と修復について、復旧内容・確定記録・CTL保証を検証しました。
+
+[途中時点の復旧](verification/lean/ReplicaRepairResolved.lean)では、各操作後と破損バッチ途中について、その時点で残っている破損から旧版の読み取り条件を導出します。
