@@ -2375,3 +2375,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [非公開ディレクトリの変更](verification/lean/ReplicaPrivateRetry.lean)では、作業用ディレクトリの増減や列挙順の変化が再試行の判定に影響しないことを示しました。
 
 [障害を含む復旧媒体](verification/lean/ReplicaBootMedia.lean)では、3コピー中1個または5コピー中2個の故障を具体化し、正常なコピーのバイト列を容量検査から導きます。
+
+[復旧候補の構成](verification/lean/ReplicaBootAlternatives.lean)では、同じ結果不明の実行から公開あり・なしの両方を構成し、同期成功時は公開された内容を確認します。

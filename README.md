@@ -2602,3 +2602,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Private directory changes](verification/lean/ReplicaPrivateRetry.lean) preserve the retry decision even after repeated cleanup and reordered enumeration.
 
 [Damaged boot media](verification/lean/ReplicaBootMedia.lean) models one faulty slot out of three or two out of five with arbitrary bad rows.
+
+[Boot alternatives](verification/lean/ReplicaBootAlternatives.lean) construct both restart choices for one uncertain run and a visible vote for a synced run.
