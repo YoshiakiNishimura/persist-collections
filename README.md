@@ -2788,3 +2788,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Recovery with computed loads](verification/lean/ReplicaComputedLoads.lean) covers visible and hidden publication outcomes for a fixed placement.
 
 [Emission and recovery](verification/lean/ReplicaEmitGate.lean) derive ordered part writes from the publication gate.
+
+[Global fault bound](verification/lean/ReplicaGlobalCuts.lean) derives each local minority check from a single sufficient bound.
