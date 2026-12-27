@@ -2610,3 +2610,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Write events](verification/lean/ReplicaBootEvents.lean) construct a successful slot script from one full write per nonempty segment, preserving events for following segments.
 
 [Short-write recovery](verification/lean/ReplicaBootPartitions.lean) allows distinct positive write sizes and finite interruptions for every slot and segment.
+
+[Failed writes](verification/lean/ReplicaBootFailure.lean) exhibit the exact private prefix left by a zero-byte write or I/O error during the first slot's payload.
