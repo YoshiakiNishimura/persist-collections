@@ -2503,3 +2503,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [inodeからの部品復元](verification/lean/ReplicaNamedInode.lean)では、書き込み成功と正常なinodeへの配置、部品ごとの障害上限から保持条件を導出しました。
 
 [非公開領域への書き込み中断](verification/lean/ReplicaNamedPrefix.lean)では、選択された旧世代の部品データが途中のどの段階でも保持されることを示しました。
+
+[公開前の再起動](verification/lean/ReplicaNamedScan.lean)では、列挙で選んだ最新の公開世代を、世代名付きのマニフェスト投票と部品復元につなげました。

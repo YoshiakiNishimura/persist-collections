@@ -2730,3 +2730,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Inode-backed part reads](verification/lean/ReplicaNamedInode.lean) derive retention from successful writes, healthy inode placement and a separate fault budget for each part.
 
 [Interrupted staging](verification/lean/ReplicaNamedPrefix.lean) preserves the selected prior generation’s part data through every private staging prefix.
+
+[Restart before publication](verification/lean/ReplicaNamedScan.lean) connects the scanned winner to the generation-bound manifest vote and named part reconstruction.
