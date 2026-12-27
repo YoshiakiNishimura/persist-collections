@@ -2205,3 +2205,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [一時領域の保護](verification/lean/ReplicaPrivate.lean)では、リンク作成・削除・新規作成・部分書き込みをどこで中断しても、元世代のデータが変わらないことを示します。
 [スロットごとのファイル操作](verification/lean/ReplicaAttempt.lean)では、部分書き込みや同期失敗で残るバイト列と、抽出した処理の成否を対応付けます。
 [スロットの実行順序](verification/lean/ReplicaOrdered.lean)では、抽出したループと一時ファイル操作を接続し、最初に失敗したスロットより後の名前が変更されないことを示します。
+[パーツ間の実行順序](verification/lean/ReplicaPartsOrder.lean)では、成功した全パーツから最初の失敗までを接続し、元データと未処理のパスが保護されることを示します。

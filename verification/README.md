@@ -2392,3 +2392,14 @@ attempt's effects and leaves later names unchanged. The result is an
 existence proof for modeled operations with fresh objects outside the
 live set. Path separation and allocator behavior remain external.
 Next connect these runs across the parts of an edit emission.
+
+### Staging multiple parts
+
+[ReplicaPartsOrder](lean/ReplicaPartsOrder.lean) chains orderedSlots
+using injective (part, slot) paths as Claude recommended. From empty
+private names, stageFailure derives an execution through the successful
+prefix and the failing frame. It uses the same attempt stream and
+identifies the least failed slot. Later names remain absent. Live bytes
+are unchanged for any initial contents. This constructs a modeled
+execution, not uniqueness of observed OS effects. Next relate arbitrary
+executions to the same source guarantee independently of preflight reads.
