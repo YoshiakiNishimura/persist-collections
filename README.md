@@ -2980,3 +2980,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Raw directory iteration](verification/lean/ReplicaRawDirectory.lean) verifies navigation filtering and immediate propagation of directory errors in the modeled Linux scan.
 
 [Directory name validation and recovery](verification/lean/ReplicaStrictDirectory.lean) covers valid listings and rejection of malformed UTF-8.
+
+[Failed enumeration](verification/lean/ReplicaStrictDirectory.lean) prevents payload reads even when the listing is incomplete.

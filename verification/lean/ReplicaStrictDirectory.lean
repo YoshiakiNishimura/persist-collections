@@ -67,8 +67,8 @@ def validatePull : RawPull → RawPull
 
 def strictScan (xs : List RawPull) := rawScan (xs.map validatePull)
 
-theorem validatedInputs {xs : List RawPull} {rows}
-    (paired : List.Forall₂ MatchesDirent (xs.map asProbe) rows)
+theorem validatedNames {xs : List RawPull} {rows}
+    (paired : List.Forall₂ (fun p e => p.1 = e.1) (xs.map asProbe) rows)
     (valid : ∀ e ∈ rows, validEntry e) : xs.map validatePull = xs := by
   induction xs generalizing rows with
   | nil => rfl
@@ -81,7 +81,7 @@ theorem validatedInputs {xs : List RawPull} {rows}
       | ok pair =>
         obtain ⟨b,stat⟩ := pair
         have good : (raw b.val).toByteArray.IsValidUTF8 :=
-          valid _ (by exact List.mem_cons_self) _ h.1.symm
+          valid _ (by exact List.mem_cons_self) _ h.symm
         simp [validatePull,good]
 
 theorem malformedNotNavigation (b : Buffer) (bad : ¬ (raw b.val).toByteArray.IsValidUTF8) :
@@ -113,8 +113,42 @@ theorem strictOpen {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log
   refine ⟨minimum,eq,positive,?_⟩
   intro tails rows after xs walk changes paired slots other
   have valid := changesValid changes (fun e he => listingValid _ _ e ((DirectoryWalk.complete.mp walk).mem_iff.mp he))
-  rw [strictScan,validatedInputs paired valid,rawScanEq,codedReadEq]
+  rw [strictScan,validatedNames (paired.imp (fun _ _ h => h.1)) valid,rawScanEq,codedReadEq]
   exact openEq tails rows after _ walk changes paired slots other
+
+theorem strictFallibleOpen {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (pos : 0 < start.val) (prior : start.val ≤ s.recovered.round.head.val)
+    (tails : List String) {rows after} {xs : List RawPull}
+    (walk : DirectoryWalk (dirents t.recovered.generations tails) rows [])
+    (changes : PrivateChanges rows after) (paired : List.Forall₂ FallibleDirent (xs.map asProbe) after) :
+    ∃ minimum : Word, minimum.val = savedFloor start log ∧
+      (probeFailures (xs.map asProbe) → ∀ reader, readSelected minimum (strictScan xs) reader = ok ([],none)) ∧
+      ∀ slots other, (readSelected minimum (strictScan xs) (atHead t.recovered slots other) =
+        ok ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        ↔ ¬ probeFailures (xs.map asProbe)) := by
+  have valid := changesValid changes (fun e he => listingValid _ _ e ((DirectoryWalk.complete.mp walk).mem_iff.mp he))
+  have eq := validatedNames (xs := xs) (paired.imp (fun _ _ h => h.1)) valid
+  have reads (m : Word) (r : ImageReader) :
+      readSelected m (strictScan xs) r = readSelected m (probeScan (xs.map asProbe)) r := by
+    rw [strictScan,eq,rawScanEq,codedReadEq]
+  simp only [reads]
+  exact fallibleOpen run start pos prior tails walk changes paired
+
+theorem errorNoReads (xs : List RawPull) (code : Nat) (mem : .error code ∈ xs.map validatePull)
+    (m : Word) (r : ImageReader) : readSelected m (strictScan xs) r = ok ([],none) := by
+  have fail : probeFailures ((xs.map validatePull).map asProbe) :=
+    ⟨asProbe (.error code),List.mem_map_of_mem mem,rfl,code,rfl⟩
+  rw [strictScan,rawScanEq,codedReadEq]
+  rw [failedProbes fail]; simp [readSelected,afterAcquire]
+
+theorem malformedNoReads (xs : List RawPull) (b : Buffer) (stat : Unit → Except Nat Bool)
+    (mem : .ok (b,stat) ∈ xs) (bad : ¬ (raw b.val).toByteArray.IsValidUTF8)
+    (m : Word) (r : ImageReader) : readSelected m (strictScan xs) r = ok ([],none) :=
+  errorNoReads xs 0 (List.mem_map.mpr ⟨_,mem,by simp [validatePull,bad]⟩) m r
+
+theorem iteratorNoReads (xs : List RawPull) (code : Nat) (mem : .error code ∈ xs)
+    (m : Word) (r : ImageReader) : readSelected m (strictScan xs) r = ok ([],none) :=
+  errorNoReads xs code (List.mem_map.mpr ⟨_,mem,rfl⟩) m r
 
 end Reopened
 end HeldRoot
