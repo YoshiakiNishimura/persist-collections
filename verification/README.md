@@ -1989,3 +1989,14 @@ implementations, or protection against collisions. Tests compare the old
 and new wire formats across lengths and check a fixed independently
 calculated zlib fixture. The external slot survival and namespace
 conditions remain necessary.
+
+[ReplicaPublished.lean](lean/ReplicaPublished.lean) follows the slot damage
+model suggested in Claude's review. Each intact observation contains the output
+of a successful extracted stage_slot with the writer's trailer and accurate
+length. Faulty positions can report any size and bytes. stagedWire and surviving
+derive the identical-byte count by induction. publishedSize uses an intact
+vector to establish representability. publishedVote constructs both input slices
+and proves both votes and opening for the live generation under 2k < width.
+Publication, persistence of intact observations and the fault bound per read
+remain environmental conditions. No private write implies publication. The
+result covers the envelope body, with any inner decoding still separate.

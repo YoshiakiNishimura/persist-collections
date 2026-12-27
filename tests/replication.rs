@@ -297,3 +297,33 @@ fn adaptive_managed_recovery() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn arbitrary_minority_positions_preserve_published_bytes() -> io::Result<()> {
+    for (policy, width) in [(Majority3, 3), (Majority5, 5)] {
+        for mask in 0u32..1 << width {
+            if mask.count_ones() > width / 2 {
+                continue;
+            }
+            for mode in 0..3 {
+                let dir = tempfile::tempdir()?;
+                let root = dir.path();
+                drop(ReplicatedBytes::create(root, policy, b"published")?);
+                let active = latest(root);
+                for i in 0..width {
+                    if mask & (1 << i) == 0 {
+                        continue;
+                    }
+                    let path = active.join(i.to_string());
+                    match (mode + i) % 3 {
+                        0 => fs::remove_file(path)?,
+                        1 => fs::write(path, b"short")?,
+                        _ => fs::write(&path, vec![0; fs::read(&path)?.len()])?,
+                    }
+                }
+                assert_eq!(ReplicatedBytes::open(root)?.read()?, b"published");
+            }
+        }
+    }
+    Ok(())
+}
