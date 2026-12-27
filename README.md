@@ -2660,3 +2660,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Linked recovery](verification/lean/ReplicaLinkedHistory.lean) reconstructs each CTL history from one start and successive pins. The final read needs no future pin.
 
 [Codec continuity](verification/lean/ReplicaCodecCarry.lean) carries decoded metadata across restarts and proves the exact generation of the recovered body.
+
+[Selected payload](verification/lean/ReplicaSelectedCodec.lean) proves recovery of the old head without decoding the attempted update whenever the recorded parent retains the source.

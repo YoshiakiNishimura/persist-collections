@@ -2433,3 +2433,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧履歴の接続](verification/lean/ReplicaLinkedHistory.lean)では、初期状態と各回の固定操作からCTL履歴を構成します。最後の読み取りには次の固定操作を仮定しません。
 
 [デコード結果の引き継ぎ](verification/lean/ReplicaCodecCarry.lean)では、再起動後のメタデータと復旧した本体の世代番号を証明します。
+
+[復旧対象の選択](verification/lean/ReplicaSelectedCodec.lean)では、親ディレクトリが旧版を指す場合、新版のデコードを仮定せずに旧版の復旧を証明します。
