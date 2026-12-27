@@ -3000,3 +3000,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Interrupted walk recovery](verification/lean/ReplicaPartialWalk.lean) derives exact head coverage without assuming future successful directory reads.
 
 [Partial walk safety](verification/lean/ReplicaWalkGap.lean) allows an older saved minimum when no observed generation can cause rollback or the head is present.
+
+[Stale selection](verification/lean/ReplicaWalkGap.lean) gives necessary and sufficient conditions for accepting an older generation on an interrupted walk.
