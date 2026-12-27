@@ -2431,3 +2431,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開時の遷移](verification/lean/ReplicaPhasePath.lean)では、固定した開始状態から公開結果ごとの確定版と再起動経路を導きます。
 
 [復旧履歴の接続](verification/lean/ReplicaLinkedHistory.lean)では、初期状態と各回の固定操作からCTL履歴を構成します。最後の読み取りには次の固定操作を仮定しません。
+
+[デコード結果の引き継ぎ](verification/lean/ReplicaCodecCarry.lean)では、再起動後のメタデータと復旧した本体の世代番号を証明します。

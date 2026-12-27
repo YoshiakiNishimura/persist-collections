@@ -2658,3 +2658,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Publication paths](verification/lean/ReplicaPhasePath.lean) derive the acknowledgement and legal restart path for each outcome from a pinned window.
 
 [Linked recovery](verification/lean/ReplicaLinkedHistory.lean) reconstructs each CTL history from one start and successive pins. The final read needs no future pin.
+
+[Codec continuity](verification/lean/ReplicaCodecCarry.lean) carries decoded metadata across restarts and proves the exact generation of the recovered body.
