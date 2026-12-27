@@ -610,3 +610,26 @@ pub fn strip_frame<'a>(bytes: &'a [u8], tag: &[u8], length: usize) -> Option<&'a
     }
     Some(body)
 }
+
+/// Fixed-width little-endian origin and logical part index.
+pub fn frame_tag(origin: u64, index: usize) -> [u8; 16] {
+    let index = index as u64;
+    [
+        origin as u8,
+        (origin >> 8) as u8,
+        (origin >> 16) as u8,
+        (origin >> 24) as u8,
+        (origin >> 32) as u8,
+        (origin >> 40) as u8,
+        (origin >> 48) as u8,
+        (origin >> 56) as u8,
+        index as u8,
+        (index >> 8) as u8,
+        (index >> 16) as u8,
+        (index >> 24) as u8,
+        (index >> 32) as u8,
+        (index >> 40) as u8,
+        (index >> 48) as u8,
+        (index >> 56) as u8,
+    ]
+}

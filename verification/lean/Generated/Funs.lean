@@ -4042,4 +4042,45 @@ def replica.strip_frame
     then ok none
     else ok (some body)
 
+/-- [persist_collections_proof_kernel::replica::frame_tag]:
+    Source: 'src/replica.rs', lines 615:0-635:1
+    Visibility: public -/
+def replica.frame_tag
+  (origin : Std.U64) (index : Std.Usize) : Result (Array Std.U8 16#usize) := do
+  let index1 ← lift (UScalar.cast .U64 index)
+  let i ← lift (UScalar.cast .U8 origin)
+  let i1 ← origin >>> 8#i32
+  let i2 ← lift (UScalar.cast .U8 i1)
+  let i3 ← origin >>> 16#i32
+  let i4 ← lift (UScalar.cast .U8 i3)
+  let i5 ← origin >>> 24#i32
+  let i6 ← lift (UScalar.cast .U8 i5)
+  let i7 ← origin >>> 32#i32
+  let i8 ← lift (UScalar.cast .U8 i7)
+  let i9 ← origin >>> 40#i32
+  let i10 ← lift (UScalar.cast .U8 i9)
+  let i11 ← origin >>> 48#i32
+  let i12 ← lift (UScalar.cast .U8 i11)
+  let i13 ← origin >>> 56#i32
+  let i14 ← lift (UScalar.cast .U8 i13)
+  let i15 ← lift (UScalar.cast .U8 index1)
+  let i16 ← index1 >>> 8#i32
+  let i17 ← lift (UScalar.cast .U8 i16)
+  let i18 ← index1 >>> 16#i32
+  let i19 ← lift (UScalar.cast .U8 i18)
+  let i20 ← index1 >>> 24#i32
+  let i21 ← lift (UScalar.cast .U8 i20)
+  let i22 ← index1 >>> 32#i32
+  let i23 ← lift (UScalar.cast .U8 i22)
+  let i24 ← index1 >>> 40#i32
+  let i25 ← lift (UScalar.cast .U8 i24)
+  let i26 ← index1 >>> 48#i32
+  let i27 ← lift (UScalar.cast .U8 i26)
+  let i28 ← index1 >>> 56#i32
+  let i29 ← lift (UScalar.cast .U8 i28)
+  ok
+    (Array.make 16#usize [
+      i, i2, i4, i6, i8, i10, i12, i14, i15, i17, i19, i21, i23, i25, i27, i29
+      ])
+
 end PersistCollectionsProofKernel

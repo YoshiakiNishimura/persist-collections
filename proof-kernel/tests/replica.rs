@@ -337,3 +337,14 @@ fn strip_frame_matches_standard_slice() {
         }
     }
 }
+
+#[test]
+fn frame_tag_matches_wire_format() {
+    for origin in (0..64).map(|i| 1u64 << i).chain([0, u64::MAX]) {
+        for index in (0..usize::BITS).map(|i| 1usize << i).chain([0, usize::MAX]) {
+            let tag = frame_tag(origin, index);
+            assert_eq!(tag[..8], origin.to_le_bytes());
+            assert_eq!(tag[8..], (index as u64).to_le_bytes());
+        }
+    }
+}

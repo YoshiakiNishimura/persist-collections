@@ -1817,3 +1817,21 @@ models the Rust wiring, assuming the supplied tag encodes the origin and
 index. Checksum computation, frame construction and file I/O remain
 separate from extraction.
 For 64-bit indices, `tagInj` proves that equal modeled tags imply equal origins and indices.
+
+### Shared frame tag
+
+[ReplicaTag.lean](lean/ReplicaTag.lean) proves that the extracted
+`frame_tag` returns the 16 little-endian bytes of the generation and part
+index. The index is widened before shifting. `distinctTags` proves that
+different origin/index pairs cannot share a tag. The reader borrows the
+stack array and the writer extends its frame with the same bytes.
+Tests compare the wire format with Rust's native little-endian conversion
+for every single-bit position, zero and maximum values.
+
+`taggedReadIff` removes the encoded-tag premise of the previous decoder
+proof. `taggedPlan` connects per-index successful reads with replay, the
+optimizer and the conditional CTL guarantee. The composition models
+the calling code. `indexedLoad` constructs the payload list from per-index reads,
+deriving its length. The proof retains slot and manifest inputs, the history sum and publication
+conditions. It does not verify filesystem reads, JSON parsing, CRC
+implementation, Vec allocation or the final image validation.

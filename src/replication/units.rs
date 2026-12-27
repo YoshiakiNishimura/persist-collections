@@ -62,8 +62,7 @@ fn path(dir: &Path, i: usize, slot: usize) -> std::path::PathBuf {
 }
 fn frame(origin: u64, i: usize, data: &[u8]) -> Vec<u8> {
     let mut buf = Vec::with_capacity(16 + data.len());
-    buf.extend(origin.to_le_bytes());
-    buf.extend((i as u64).to_le_bytes());
+    buf.extend(replica::frame_tag(origin, i));
     buf.extend(data);
     buf
 }
@@ -120,9 +119,12 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         let slots: Vec<_> = (0..g.policy.width())
             .map(|s| load(&path(dir, i, s), len))
             .collect();
-        let block =
-            replica::strip_frame(g.policy.select(&slots)?, &frame(e.origin, i, &[]), e.length)
-                .ok_or_else(invalid)?;
+        let block = replica::strip_frame(
+            g.policy.select(&slots)?,
+            &replica::frame_tag(e.origin, i),
+            e.length,
+        )
+        .ok_or_else(invalid)?;
         if crc32fast::hash(block) != e.crc {
             return Err(invalid());
         }

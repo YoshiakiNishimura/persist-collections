@@ -2382,3 +2382,4 @@ The extracted manifest checks now establish that a base exists, the edit count i
 A strict majority of intact frames feeds the replay model. Without a majority the model rejects the frame.
 [Frame validation](verification/lean/ReplicaFrame.lean) proves exactly when a majority of framed bytes passes the modeled decoder, without assuming unique checksums.
 [Extracted frame checks](verification/lean/ReplicaStrip.lean) verify complete prefix matching and exact payload length after majority selection.
+[Shared frame tags](verification/lean/ReplicaTag.lean) prove the Rust writer and reader use the same 16-byte format and connect indexed reads to recovery.
