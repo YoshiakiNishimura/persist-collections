@@ -2884,3 +2884,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Shared fault mask](verification/lean/ReplicaSplicedMask.lean) combines faults in the backed part observations and fresh manifest reads on one modeled disk.
 
 [Fresh part faults](verification/lean/ReplicaRenewable.lean) cover new minority faults in both data and manifest copies on the constructed physical executions.
+
+[Changing fault masks](verification/lean/ReplicaReobserve.lean) allow different replicas to be unreadable on successive reads, within the minority budget for each observation.
