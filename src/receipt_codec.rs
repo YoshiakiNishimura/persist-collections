@@ -136,3 +136,25 @@ fn framing_edits_are_rejected_or_round_trip_exactly() {
         }
     }
 }
+
+#[test]
+fn output_order_and_failure_after_growth() {
+    let slots: Vec<_> = (1..=4096u64).map(|n| (n % 3 != 0).then_some(n)).collect();
+    let mut bytes = encode(&slots);
+    assert_eq!(decode(&bytes, slots.len()).unwrap(), slots);
+    assert!(decode(&bytes, slots.len() - 1).is_err());
+    bytes.pop();
+    bytes.push(2);
+    let mut cursor = Decoder {
+        remaining: receipt_header(&bytes).unwrap(),
+        out: Vec::new(),
+        error: None,
+    };
+    assert!(!receipt_body(&mut cursor, slots.len() + 1));
+    assert_eq!(cursor.out, slots);
+    assert!(cursor.error.is_none());
+    assert_eq!(
+        decode(&bytes, slots.len() + 1).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}

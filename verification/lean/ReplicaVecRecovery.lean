@@ -1,0 +1,119 @@
+import ReplicaVecOutput
+namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
+open Aeneas Aeneas.Std Result ReplicaVote ReplicaStorage
+open Adaptive.TypedGraph
+open ReplicationUnits (Edit Data literal header)
+open Planner.Folding (source)
+open scoped Classical
+noncomputable section
+open Adaptive.TypedGraph.AdaptiveReplication
+open PersistCollections RepeatedRecoveryCTL RecoveryCTL.Mode
+open MigrationCTL (Side engine)
+open Replication (chosen bundle)
+open ReplicaName ReplicaNamespace ReplicaAdapter ReplicaPipeline
+
+open ReplicaDecimal
+namespace HeldRoot
+
+namespace Reopened
+variable {diff : Bool}
+
+namespace ReceiptWire
+open Planner (limit bound)
+def vectorDecode (allow : CanPush) (fuel : Std.Usize) (input : Input) :
+    Result (Bool × Option SlotsOut) := do
+  let checked ← replica.receipt_header input
+  match checked with
+  | none => ok (false,none)
+  | some tail =>
+    let r ← replica.receipt_body (vectorCursor allow) ⟨tail.val,[],false⟩ fuel
+    ok (r.2.failed,visible r)
+
+theorem vectorDecodeEq (allow : CanPush) (fuel : Std.Usize) (input : Input) :
+    vectorDecode allow fuel input = decodeCursor allow fuel input.val := by
+  rw [← sliceDecodeEq,vectorDecode,sliceDecode]
+  simp only [vectorLoop]
+  rfl
+
+inductive OpenTrace where
+  | allocation
+  | invalidReceipt
+  | scanned (trace : List Gen × Option Data)
+
+def vectorOpen (allow : CanPush) (fuel : Std.Usize) (input : Input) (start : Word)
+    (front : List RawPull) (reader : ImageReader) : Result OpenTrace := do
+  let (failed,slots) ← vectorDecode allow fuel input
+  if failed then ok .allocation else
+    match slots with
+    | none => ok .invalidReceipt
+    | some xs =>
+      let window ← checkedReplay (start,start) xs
+      match window with
+      | none => ok .invalidReceipt
+      | some w =>
+        let trace ← exactRead w.2 front reader
+        ok (.scanned trace)
+
+theorem vectorOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) (allow : CanPush) :
+    ∃ slots final, encode slots = disk.val ∧
+      checkedReplay (start,start) slots = ok (some final) ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) ∧
+      ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ images other,
+      let result := vectorOpen allow fuel disk start front (atHead t.recovered images other)
+      (result = ok .allocation ∧ ∃ acc x, allow acc x = false) ∨
+      result = ok (if slots.length > fuel.val then .invalidReceipt else
+        .scanned (if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
+          final.2.val = t.recovered.round.head.val then
+          ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        else ([],none))) := by
+  obtain ⟨slots,read,_,final,replay,_,_,ctl,opened⟩ := fileCTL run start exactStart
+  refine ⟨slots,final,((canonical _ _ _).mp read).1,replay,ctl,?_⟩
+  intro front listing images other
+  dsimp only
+  rw [vectorOpen,vectorDecodeEq]
+  rcases cursorLaw allow fuel disk.val disk.property with normal|⟨fail,denied⟩
+  · right
+    have parsed := boundedRead fuel.val _ _ read id
+    simp only [withDecoded,Option.map_id,id_eq] at parsed
+    by_cases fits : slots.length ≤ fuel.val
+    · rw [ite_eq_left fits] at parsed
+      rw [normal,parsed]
+      simp [replay,opened front listing images other,Nat.not_lt.mpr fits]
+      split <;> simp
+    · rw [ite_eq_right fits] at parsed
+      simp [normal,parsed,Nat.lt_of_not_ge fits]
+  · exact .inl ⟨by simp [fail],denied⟩
+
+theorem vectorSuccess {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) (budget : disk.val.length ≤ fuel.val)
+    (front : List RawPull) (clean : ¬ ∃ x ∈ front, pullFault x)
+    (listed : ∃ rest, PartialListing t.recovered front rest)
+    (seen : observedDir front (roundGen diff t.recovered.round))
+    (tight : ∀ slots final, encode slots = disk.val →
+      checkedReplay (start,start) slots = ok (some final) →
+      final.2.val = t.recovered.round.head.val)
+    (images : Nat → ReplicaVote.Slots) (other : ImageReader) :
+    vectorOpen (fun _ _ => true) fuel disk start front (atHead t.recovered images other) =
+      ok (.scanned ([roundGen diff t.recovered.round],
+        some (raw (log.foldl advanceRead (readState s)).2.val))) := by
+  obtain ⟨slots,final,bytes,replay,_,all⟩ :=
+    vectorOpenCTL run start exactStart fuel (fun _ _ => true)
+  have size : slots.length ≤ fuel.val := by
+    rw [← bytes] at budget
+    have h := enough slots
+    simp [encode] at budget
+    omega
+  rcases all front (fun _ => listed) images other with ⟨_,_,_,bad⟩|answer
+  · contradiction
+  · rw [ite_eq_right (Nat.not_lt.mpr size),ite_eq_left ⟨clean,seen,tight _ _ bytes replay⟩] at answer
+    exact answer
+
+end ReceiptWire
+end Reopened
+end HeldRoot
+end
+end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal

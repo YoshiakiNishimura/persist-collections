@@ -2821,3 +2821,7 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [入力スライスから復旧までの証明](verification/lean/ReplicaSliceRecovery.lean)では、ループ継続時に残りバイト数と件数上限がともに減ること、失敗時の途中結果も含めてモデルと一致することを確認しました。
 
 [確認履歴の出力検証](verification/lean/ReplicaVecOutput.lean)では、Aeneas の Vec.push モデルを使い、追加順序と件数上限がデコーダーの仕様に一致することを確認しました。メモリ確保の成否は外部入力です。
+
+[Vector decoding and recovery](verification/lean/ReplicaVecRecovery.lean) separates receipt rejection from a completed scan without a payload read.
+
+[Vec 出力から復旧までの証明](verification/lean/ReplicaVecRecovery.lean)では、メモリ確保の失敗・確認履歴の拒否・走査後の読み取り拒否・最新世代の取得を区別しました。
