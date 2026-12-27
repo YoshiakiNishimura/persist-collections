@@ -2790,3 +2790,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Emission and recovery](verification/lean/ReplicaEmitGate.lean) derive ordered part writes from the publication gate.
 
 [Global fault bound](verification/lean/ReplicaGlobalCuts.lean) derives each local minority check from a single sufficient bound.
+
+[Manifest assembly](verification/lean/ReplicaEmittedPlan.lean) checks every descriptor field and the successful prefix on failure.
