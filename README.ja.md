@@ -2541,3 +2541,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェストの投票](verification/lean/ReplicaSharedMask.lean)では、更新先の投票結果を入力せず、受理された書き込みと故障数の上限から読み取り成功を導きます。
 
 [更新先の構築](verification/lean/ReplicaBootstrap.lean)では、公開が確認できた場合の投票結果と復旧履歴を同じ書き込みから導出します。
+
+[公開後の再起動証明](verification/lean/ReplicaBootstrap.lean)では、前版の読み取りと世代の増加を履歴から導き、確定版以降で全バイトが一致することを示します。

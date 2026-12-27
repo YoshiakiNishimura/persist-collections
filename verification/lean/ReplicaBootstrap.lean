@@ -15,20 +15,23 @@ open ReplicaName ReplicaNamespace ReplicaAdapter ReplicaPipeline
 open ReplicaDecimal
 namespace HeldRoot
 
+def recoveredPrior {diff history r last} (past : CrashRounds diff history r last)
+    (ghost : Nat → ReplicaVote.Slots) : PriorImage :=
+  (historyRead (crashInvariant past).1 ghost).2.choose
+
 theorem bootstrap {diff history r last}
     (past : CrashRounds diff history r last)
     (head : Word) (bytes : Buffer) (store : Storage)
     (alloc : cachedNext (roundGen diff r) false = some head)
     (same : store.five = r.store.five)
     (ghost : Nat → ReplicaVote.Slots)
-    {p : PriorImage} {xs : List DiskEdit}
-    (read : readNamedPrior r.files ghost r.vote r.head diff r.store = ok (some p))
-    (stage : typedStage diff p.headers p.blocks p.current bytes = ok (some xs))
-    (inc : r.head.val < head.val) (limit : bytes.val.length ≤ vecLimit)
+    {xs : List DiskEdit}
+    (stage : typedStage diff (recoveredPrior past ghost).headers (recoveredPrior past ghost).blocks (recoveredPrior past ghost).current bytes = ok (some xs))
+    (limit : bytes.val.length ≤ vecLimit)
     {live : Nat → Prop} {b : Blocks live store.five} {start final}
-    (steps : PartSteps b.toPartPaths store head p
+    (steps : PartSteps b.toPartPaths store head (recoveredPrior past ghost)
       (r.plan.parts.map Descriptor.origin) 0 xs start final)
-    (reads : InitialReads (d := store) b start.bytes head p
+    (reads : InitialReads (d := store) b start.bytes head (recoveredPrior past ghost)
       (r.plan.parts.map Descriptor.origin) 0 xs)
     (bad : List Nat) (damage : PartKey → ReplicaSize.Row) (fault : Nat → ReplicaSize.Row)
     (budget : ∀ i, i < xs.length →
@@ -41,7 +44,7 @@ theorem bootstrap {diff history r last}
     (inner : Payload → Option Manifest)
     (named : raw pre.val = ReplicaName.name (head,store.five,if diff then .diff else .log))
     (checked : inner (raw body.val) = some (writtenPlan store bytes
-      (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs))
+      (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 xs) xs))
     {a} (enc : replica.seal_trailer pairAdapter f pre body = ok a)
     (fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
     (run : replica.publish (barriers other (fun i => completed (attempt i) pre body
@@ -58,11 +61,21 @@ theorem bootstrap {diff history r last}
       next.group.envelope = wire f (raw pre.val) (raw body.val) ∧
       ReplicaVote.read next.vote = ok (some next.plan) ∧
       CompletedRound diff r next ∧ CrashRounds diff cut.2 next (acknowledged last x result) ∧
+      acknowledged last x result ≤ next.head.val ∧
+      (∀ slots, readNamedFull next.files slots next.vote next.head diff next.store =
+        ok (some (raw bytes.val))) ∧
       ∃ (len : Word) (size : Size) (slots : ReplicaVote.Slots),
         len.val = size.val ∧
         slots.val = ((List.range (width store.five).val).map rows).map (ReplicaSize.gated len) ∧
         next.vote.slots = exactSlots size slots := by
   intro x cut first out disk rows
+  let p := recoveredPrior past ghost
+  have read : readNamedPrior r.files ghost r.vote r.head diff r.store = ok (some p) :=
+    (historyRead (crashInvariant past).1 ghost).2.choose_spec.1
+  have cache := (crashInvariant past).2.1
+  have fresh := (nextSpec (cacheInvariant cache).1).2 head
+    (by rw [cachedEq ((cacheInvariant cache).2 rfl),alloc])
+  have inc : r.head.val < head.val := by omega
   have accepted : result ≠ .Rejected := by intro eq; simp [eq,firstVisible] at visible
   obtain ⟨_,stored⟩ := acceptedStore enc run accepted fits final.bytes first
   let plan := writtenPlan store bytes (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs
@@ -91,11 +104,14 @@ theorem bootstrap {diff history r last}
     rw [barrierCacheEq,← same,run]
     simp only [bind_ok]
     rfl
-  refine ⟨next,rfl,rfl,?_,voted,done,?_,len,size,slots,sz,io,actual⟩
-  · rw [named]; exact env
-  · apply CrashRounds.reboot (removed := removed) past alloc same cached
+  have reboot : CrashRounds diff cut.2 next (acknowledged last x result) := by
+    apply CrashRounds.reboot (removed := removed) past alloc same cached
     rw [visible]
     exact .shown rfl done
+  have inv := crashInvariant reboot
+  refine ⟨next,rfl,rfl,?_,voted,done,reboot,inv.2.2.2,
+    fun slots => (historyRead inv.1 slots).1,len,size,slots,sz,io,actual⟩
+  rw [named]; exact env
 
 end HeldRoot
 end

@@ -2768,3 +2768,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Manifest vote](verification/lean/ReplicaSharedMask.lean) derives a read from sealed writes before a round is supplied.
 
 [Bootstrap](verification/lean/ReplicaBootstrap.lean) constructs a visible successor and its vote from one publication.
+
+The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the prior image and generation growth from history and verifies the complete byte read above or at the acknowledged floor.
