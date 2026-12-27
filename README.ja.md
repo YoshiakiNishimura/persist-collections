@@ -2803,3 +2803,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [バイナリ確認履歴](verification/lean/ReplicaReceiptCodec.lean)は `receipt_codec::encode(&slots)` と `receipt_codec::decode(&bytes, max_slots)` で変換できます。ストアの識別、開始世代の保存、任意の破損に対する保護は別途必要です。
 
 [確認履歴の形式検証](verification/lean/ReplicaReceiptCodec.lean)では、末尾が欠けたファイルを必ず拒否することを証明しました。別の正しい形式に変わる破損は検出できません。
+
+[確認履歴の復旧](verification/lean/ReplicaWireRun.lean)では、バイナリ形式の予約・確認保存が繰り返し中断されても、各時点で復旧モデルに対応する履歴を読み戻せることを示しました。

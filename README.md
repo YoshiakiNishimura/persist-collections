@@ -3030,3 +3030,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots)` for [versioned binary receipts](verification/lean/ReplicaReceiptCodec.lean). Store identity, initial generation and integrity protection remain separate.
 
 [Receipt framing](verification/lean/ReplicaReceiptCodec.lean) rejects every truncated prefix. Complete but altered values can still be valid.
+
+[Receipt file recovery](verification/lean/ReplicaWireRun.lean) connects binary encoding and repeated interrupted writes to the recovery theorem.
