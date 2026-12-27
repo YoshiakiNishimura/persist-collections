@@ -19,32 +19,66 @@ def recoveredPrior {diff history r last} (past : CrashRounds diff history r last
     (ghost : Nat → ReplicaVote.Slots) : PriorImage :=
   (historyRead (crashInvariant past).1 ghost).2.choose
 
+theorem stageExists {diff r} (ready : Ready diff r) (ghost : Nat → ReplicaVote.Slots)
+    {p} (read : readNamedPrior r.files ghost r.vote r.head diff r.store = ok (some p))
+    (bytes : Buffer) :
+    ∃ xs, typedStage diff p.headers p.blocks p.current bytes = ok (some xs) := by
+  rcases r with ⟨head,b,d,files,plan,g,v⟩
+  obtain ⟨s,os,rs,m,extra,writer,_,eq,_,trace,writes,keep,dir⟩ := ready
+  change plan = fullPlan d.crc s os at eq
+  subst plan
+  obtain ⟨q,found,headers,blocks,current,_⟩ :=
+    priorFromNames writer trace writes keep dir v ghost
+  change readNamedPrior files ghost v head diff d = ok (some p) at read
+  rw [found,Result.ok.injEq,Option.some.injEq] at read
+  subst p
+  obtain ⟨_,xs,_,stage,_⟩ := writerSource writer q.headers q.blocks bytes headers blocks
+  exact ⟨xs,by rw [current]; exact stage⟩
+
+theorem recoveredStage {diff history r last} (past : CrashRounds diff history r last)
+    (ghost : Nat → ReplicaVote.Slots) (bytes : Buffer) :
+    let p := recoveredPrior past ghost
+    ∃ xs, typedStage diff p.headers p.blocks p.current bytes = ok (some xs) :=
+  stageExists (historyReady (crashInvariant past).1) ghost
+    (historyRead (crashInvariant past).1 ghost).2.choose_spec.1 bytes
+
+def stagedEdits {diff history r last} (past : CrashRounds diff history r last)
+    (ghost : Nat → ReplicaVote.Slots) (bytes : Buffer) :=
+  (recoveredStage past ghost bytes).choose
+
+theorem stagedEditsIff {diff history r last} (past : CrashRounds diff history r last)
+    (ghost : Nat → ReplicaVote.Slots) (bytes : Buffer) (xs : List DiskEdit) :
+    let p := recoveredPrior past ghost
+    typedStage diff p.headers p.blocks p.current bytes = ok (some xs) ↔
+      stagedEdits past ghost bytes = xs := by
+  intro p
+  rw [(recoveredStage past ghost bytes).choose_spec,Result.ok.injEq,Option.some.injEq]
+  rfl
+
 theorem bootstrap {diff history r last}
     (past : CrashRounds diff history r last)
     (head : Word) (bytes : Buffer) (store : Storage)
     (alloc : cachedNext (roundGen diff r) false = some head)
     (same : store.five = r.store.five)
     (ghost : Nat → ReplicaVote.Slots)
-    {xs : List DiskEdit}
-    (stage : typedStage diff (recoveredPrior past ghost).headers (recoveredPrior past ghost).blocks (recoveredPrior past ghost).current bytes = ok (some xs))
     (limit : bytes.val.length ≤ vecLimit)
     {live : Nat → Prop} {b : Blocks live store.five} {start final}
     (steps : PartSteps b.toPartPaths store head (recoveredPrior past ghost)
-      (r.plan.parts.map Descriptor.origin) 0 xs start final)
+      (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes) start final)
     (reads : InitialReads (d := store) b start.bytes head (recoveredPrior past ghost)
-      (r.plan.parts.map Descriptor.origin) 0 xs)
+      (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes))
     (bad : List Nat) (damage : PartKey → ReplicaSize.Row) (fault : Nat → ReplicaSize.Row)
-    (budget : ∀ i, i < xs.length →
+    (budget : ∀ i, i < (stagedEdits past ghost bytes).length →
       2 * ((blockRow store.five final.names b.name i).map
         (fun j => bad.contains j)).count true < (width store.five).val)
     (mb : 2 * ((List.range (width store.five).val).map
-      (fun j => bad.contains (b.floor + 5*xs.length+j))).count true < (width store.five).val)
+      (fun j => bad.contains (b.floor + 5*(stagedEdits past ghost bytes).length+j))).count true < (width store.five).val)
     (f : PairDigest) (pre body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
     (other : replica.Barrier → Bool) (result : replica.Outcome)
     (inner : Payload → Option Manifest)
     (named : raw pre.val = ReplicaName.name (head,store.five,if diff then .diff else .log))
     (checked : inner (raw body.val) = some (writtenPlan store bytes
-      (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 xs) xs))
+      (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes)) (stagedEdits past ghost bytes)))
     {a} (enc : replica.seal_trailer pairAdapter f pre body = ok a)
     (fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
     (run : replica.publish (barriers other (fun i => completed (attempt i) pre body
@@ -52,7 +86,7 @@ theorem bootstrap {diff history r last}
     (kept removed : Bool) (visible : firstVisible kept result = true) :
     let x : Gen := (head,store.five,if diff then .diff else .log)
     let cut := cacheCut history r.head.val x kept removed result
-    let first := b.floor + 5*xs.length
+    let first := b.floor + 5*(stagedEdits past ghost bytes).length
     let out := fun i => output (attempt i) pre body (Array.to_slice a)
     let disk : PartBacking := ⟨⟨final.names,fault⟩,b.name,
       putSlots final.bytes first out (width store.five).val⟩
@@ -70,6 +104,8 @@ theorem bootstrap {diff history r last}
         next.vote.slots = exactSlots size slots := by
   intro x cut first out disk rows
   let p := recoveredPrior past ghost
+  let xs := stagedEdits past ghost bytes
+  have stage := (recoveredStage past ghost bytes).choose_spec
   have read : readNamedPrior r.files ghost r.vote r.head diff r.store = ok (some p) :=
     (historyRead (crashInvariant past).1 ghost).2.choose_spec.1
   have cache := (crashInvariant past).2.1
