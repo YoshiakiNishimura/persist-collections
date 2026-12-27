@@ -2780,3 +2780,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Publication capacity](verification/lean/ReplicaBootstrap.lean) follows from the extracted envelope check on the visible path.
 
 [All publication outcomes](verification/lean/ReplicaAllCuts.lean) cover rejection, uncertainty and publication with a full read after restart.
+
+[Generation allocation](verification/lean/ReplicaAllCuts.lean) includes exhaustion and the guard requiring reopen after an uncertain publication.
