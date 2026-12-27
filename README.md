@@ -2930,3 +2930,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Prior history gate](verification/lean/ReplicaPriorGate.lean) verifies the Rust decision to skip history during fresh publication and the single literal emission model for Log and Differential repair.
 
 [Fresh staging](verification/lean/ReplicaFreshStage.lean) links Log and Differential literal emission to the new generation’s manifest and stage decision.
+
+[Fresh generation reads](verification/lean/ReplicaFreshReady.lean) derive a readable initial Log or Differential image from literal staging and physical part placement.

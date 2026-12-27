@@ -2703,3 +2703,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [履歴参照の判定](verification/lean/ReplicaPriorGate.lean)をRustから抽出し、修復時は旧履歴を参照せず、ログ・差分方式では全内容を一つの部品として出力するモデルを検証しました。
 
 [修復時のステージング](verification/lean/ReplicaFreshStage.lean)では、ログ・差分の全内容出力と新世代のマニフェスト生成がステージ判定にどう反映されるかを証明しました。
+
+[修復後の新世代](verification/lean/ReplicaFreshReady.lean)では、旧履歴の読み出しを前提とせず、全内容の出力と部品の配置から読み取り可能な状態を導出しました。
