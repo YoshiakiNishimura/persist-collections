@@ -2180,3 +2180,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [フレームの同一性](verification/lean/ReplicaFrames.lean)では各パーツの生成元・位置・内容を識別できます。再利用したページの生成元は昇順である必要がありません。
 [ページの再構築](verification/lean/ReplicaPageWriter.lean)では、空の入力と端数ページを含め、ページ数・各ページ長・最終チェックサムの検査に通ることを証明しました。
 [抽出したページ出力ループ](verification/lean/ReplicaEmitPages.lean)では、4096バイトずつ順に処理し、空入力では呼び出さず、最初のエラーで停止して元のエラーを返すことを検証しました。
+[ページ出力のコールバック](verification/lean/ReplicaPageCallback.lean)では、スロットごとの保存条件の下で、抽出したループから生成元の再利用・ページ記録の蓄積・順序通りの読み戻しを導きました。

@@ -2407,3 +2407,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Frame identity](verification/lean/ReplicaFrames.lean) binds each part to its origin, index and bytes. Reused pages can have origins in any order.
 [Page reconstruction](verification/lean/ReplicaPageWriter.lean) verifies page counts, lengths and final checksum acceptance, including empty inputs and partial final pages.
 [Extracted page emission](verification/lean/ReplicaEmitPages.lean) verifies the writer emits 4096-byte chunks in order, skips empty input and propagates the first callback error.
+[Page callbacks](verification/lean/ReplicaPageCallback.lean) connect the extracted loop to origin reuse, accumulated page records and ordered read-back under a per-slot storage contract.

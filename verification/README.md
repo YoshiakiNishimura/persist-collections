@@ -2129,3 +2129,12 @@ callback to pageRead's observed bytes under Files. Following Claude's
 review, Rust tests compare against chunks at page boundaries and inject
 each failure position. The closure adapter, matching its file effects to
 Files, OS guarantees and panic behavior remain outside the extraction.
+
+[ReplicaPageCallback.lean](lean/ReplicaPageCallback.lean) models the
+successful callback around a partial write function. Following Claude's
+review, stageFiles generalizes over the accumulated record count. choiceCons
+relates indexed lookup to origins using equal prior list lengths. stagedPages
+derives PageWriter and Files for the new image and proves read-back in
+callback order. SlotContract is a local assumption about successful calls,
+including their observed damage budget. It does not verify the OS or closure
+adapter and does not infer publication from private staging.
