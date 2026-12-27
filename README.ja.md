@@ -2627,3 +2627,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開時の各処理の検証](verification/lean/ReplicaBarrierAdapter.lean)では、準備から旧世代の削除まで、各段階で抽出済みのエラー判定を使っても復旧履歴と再利用判定が一致することを示しました。
 
 [障害箇所の検証](verification/lean/ReplicaFailureSite.lean)では、名前変更前の拒否と、名前変更・親ディレクトリの検証・同期時の結果不明を区別します。旧世代の削除失敗でも新版の確定は維持されます。
+
+[公開経路の検証](verification/lean/ReplicaCallPath.lean)では、事前確認の失敗時と名前変更の応答喪失時に、親ディレクトリの同期処理へ進まないことを証明しました。

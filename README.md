@@ -2854,3 +2854,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Publication barriers](verification/lean/ReplicaBarrierAdapter.lean) connect the extracted decoder at every publication step to the recovery trace.
 
 [Failure sites](verification/lean/ReplicaFailureSite.lean) distinguish preflight rejection from uncertain rename or parent errors. Failed retirement leaves the new version committed.
+
+[Publication paths](verification/lean/ReplicaCallPath.lean) show that parent synchronization is skipped after preflight rejection or an unacknowledged rename.
