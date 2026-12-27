@@ -2856,3 +2856,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Failure sites](verification/lean/ReplicaFailureSite.lean) distinguish preflight rejection from uncertain rename or parent errors. Failed retirement leaves the new version committed.
 
 [Publication paths](verification/lean/ReplicaCallPath.lean) show that parent synchronization is skipped after preflight rejection or an unacknowledged rename.
+
+[Crash path reads](verification/lean/ReplicaPathImage.lean) distinguish a rename that never took effect from a lost reply after rename and check the recovered bytes after reuse.
