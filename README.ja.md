@@ -2693,3 +2693,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [破損範囲の限定](verification/lean/ReplicaRowScope.lean)により、読み取り対象のデータ行とマニフェスト行に属さない場所の破損を集計から除外できます。
 
 [修復後の読み取り](verification/lean/ReplicaEndpointRepair.lean)では、保持した版が参照する領域のうち、観測時点で元の内容と異なる場所だけで復旧条件を判定できます。
+
+[修復中断の証明](verification/lean/ReplicaRepairCuts.lean)では、正常な内容を供給できる場合の修復を扱います。行ごとの許容範囲内で、破損済みの場所への書き込みが途中で途切れても読み取りが維持されます。

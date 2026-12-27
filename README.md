@@ -2920,3 +2920,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Scoped damage](verification/lean/ReplicaRowScope.lean) excludes unrelated addresses from the pinned-read budget.
 
 [Recovery after repairs](verification/lean/ReplicaEndpointRepair.lean) counts only unresolved changes on the held generation’s footprint at a given observation.
+
+[Interrupted repairs](verification/lean/ReplicaRepairCuts.lean) model known-good replacements and torn writes confined to previously damaged addresses.
