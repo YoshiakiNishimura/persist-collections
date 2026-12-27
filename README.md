@@ -2628,3 +2628,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Whole boot reader](verification/lean/ReplicaWholeBoot.lean) composes generation selection, size voting, exact reads, majority selection and envelope opening into one result.
 
 [First-generation CTL](verification/lean/ReplicaWholeBootCTL.lean) connects visible whole-replica bytes to the recovered version and generation-one cache.
+
+[Observed restart](verification/lean/ReplicaObservedBootCTL.lean) separates absent and visible first generations and covers a successful whole retry after a failed slot sync.
