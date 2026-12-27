@@ -2329,3 +2329,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [書き込みとコールバックの整合性](verification/lean/ReplicaDiskCallbacks.lean)では同じディスク書き込みからキャッシュ状態とエラー分類を導きます。
 
 [公開済みディスクの復旧](verification/lean/ReplicaPublishedDiskCTL.lean)ではログ・差分複製の同一の公開成功から、キャッシュ更新・多数決の入力・回収後のCTL復旧を導きます。
+
+[公開結果不明の判定](verification/lean/ReplicaUncertainCallbacks.lean)では、名前変更後の親ディレクトリ検証または同期失敗と、再利用を禁止する状態を導きます。

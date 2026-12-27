@@ -2851,3 +2851,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### One published disk execution
 
 [publishedDiskCTL](lean/ReplicaPublishedDiskCTL.lean) uses one encoded trailer and one Published disk execution for both callback state and manifest read evidence. Following Claude review, it derives byte preservation across partial retirement from retireFrame. It assumes the pre-retirement disk and inode mapping, consistent part observations, codec laws, bounded faults, stable enumeration and the migration history. This theorem does not cover an interrupted publication.
+
+### Uncertain disk callbacks
+
+[uncertainGates](lean/ReplicaUncertainCallbacks.lean) derives stage sync, successful checked rename and the precise SyncParent error tag from the disk run. A failed post-rename identity check or failed parent sync suffices for the final barrier to fail. As Claude noted, neither successful rename nor current visibility implies persistence. The recovery branch must use a post-crash listing.
