@@ -1,7 +1,6 @@
 //! Each committed directory contains all its own names. Reuse is limited
 //! to immutable files in the same slot at the same logical position.
 use super::{Generation, invalid};
-use crate::folding::Input;
 use persist_collections_proof_kernel::replica;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -145,14 +144,7 @@ pub(super) fn read(dir: &Path, g: Generation, envelope: Vec<u8>) -> io::Result<V
 }
 
 pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
-    let left = replica::matched(Input(old.iter().copied().zip(new.iter().copied())));
-    let right = replica::matched(Input(
-        old[left..]
-            .iter()
-            .rev()
-            .copied()
-            .zip(new[left..].iter().rev().copied()),
-    ));
+    let (left, right) = replica::edges(old, new);
     let (start, end) =
         replica::bounds(old.len(), new.len(), left, right).expect("disjoint matched slices");
     (start, right, &new[start..end])
@@ -249,17 +241,7 @@ pub(super) fn observe(
         }
     };
     let (start, _, body) = edit(&old, next);
-    let comparisons = next.chunks(PAGE).enumerate().map(|(i, page)| {
-        let pos = i * PAGE;
-        old.get(pos..)
-            .and_then(|tail| tail.chunks(PAGE).next())
-            .is_some_and(|before| {
-                let matched =
-                    replica::matched(Input(before.iter().copied().zip(page.iter().copied())));
-                replica::equal_len(before.len(), page.len(), matched)
-            })
-    });
-    let touched = replica::touched(Input(comparisons)) as usize;
+    let touched = replica::changed_pages(&old, next) as usize;
     Ok(super::optimizer::Sample {
         size: next.len(),
         start,

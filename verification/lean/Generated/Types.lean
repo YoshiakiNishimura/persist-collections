@@ -537,6 +537,19 @@ inductive replica.Outcome where
 | Uncertain : replica.Outcome
 | Published : replica.Outcome
 
+/-- [persist_collections_proof_kernel::replica::Pairs]
+    Source: 'src/replica.rs', lines 363:0-367:1 -/
+structure replica.Pairs where
+  a : Slice Std.U8
+  b : Slice Std.U8
+  reverse : Bool
+
+/-- [persist_collections_proof_kernel::replica::Pages]
+    Source: 'src/replica.rs', lines 406:0-409:1 -/
+structure replica.Pages where
+  old : Slice Std.U8
+  new : Slice Std.U8
+
 /-- [persist_collections_proof_kernel::writing::Attempt]
     Source: 'src/writing.rs', lines 2:0-6:1
     Visibility: public -/

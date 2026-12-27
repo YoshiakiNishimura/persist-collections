@@ -359,3 +359,76 @@ pub fn publish<P: Publication>(p: &mut P, five: bool) -> Outcome {
     p.run(Retire);
     Outcome::Published
 }
+
+struct Pairs<'a> {
+    a: &'a [u8],
+    b: &'a [u8],
+    reverse: bool,
+}
+
+fn peel(bytes: &[u8], reverse: bool) -> (u8, &[u8]) {
+    if reverse {
+        let i = bytes.len() - 1;
+        (bytes[i], &bytes[..i])
+    } else {
+        (bytes[0], &bytes[1..])
+    }
+}
+
+impl Source for Pairs<'_> {
+    type Item = (u8, u8);
+    fn next_item(&mut self) -> Option<Self::Item> {
+        if self.a.is_empty() || self.b.is_empty() {
+            return None;
+        }
+        let (x, a) = peel(self.a, self.reverse);
+        let (y, b) = peel(self.b, self.reverse);
+        self.a = a;
+        self.b = b;
+        Some((x, y))
+    }
+}
+
+pub fn edges(a: &[u8], b: &[u8]) -> (usize, usize) {
+    let left = matched(Pairs {
+        a,
+        b,
+        reverse: false,
+    });
+    let right = matched(Pairs {
+        a: &a[left..],
+        b: &b[left..],
+        reverse: true,
+    });
+    (left, right)
+}
+
+struct Pages<'a> {
+    old: &'a [u8],
+    new: &'a [u8],
+}
+fn split_page(s: &[u8]) -> (&[u8], &[u8]) {
+    let n = if s.len() < 4096 { s.len() } else { 4096 };
+    s.split_at(n)
+}
+impl Source for Pages<'_> {
+    type Item = bool;
+    fn next_item(&mut self) -> Option<bool> {
+        if self.new.is_empty() {
+            return None;
+        }
+        let (a, old) = split_page(self.old);
+        let (b, new) = split_page(self.new);
+        self.old = old;
+        self.new = new;
+        let n = matched(Pairs {
+            a,
+            b,
+            reverse: false,
+        });
+        Some(equal_len(a.len(), b.len(), n))
+    }
+}
+pub fn changed_pages(old: &[u8], new: &[u8]) -> u64 {
+    touched(Pages { old, new })
+}

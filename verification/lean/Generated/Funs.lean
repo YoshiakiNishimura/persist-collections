@@ -3507,6 +3507,131 @@ def replica.publish
     else ok (replica.Outcome.Rejected, p2)
   else ok (replica.Outcome.Rejected, p1)
 
+/-- [persist_collections_proof_kernel::replica::peel]:
+    Source: 'src/replica.rs', lines 369:0-376:1 -/
+def replica.peel
+  (bytes : Slice Std.U8) (reverse : Bool) :
+  Result (Std.U8 × (Slice Std.U8))
+  := do
+  if reverse
+  then
+    let i := Slice.len bytes
+    let i1 ← i - 1#usize
+    let i2 ← Slice.index_usize bytes i1
+    let s ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) bytes
+        { «end» := i1 }
+    ok (i2, s)
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    let s ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) bytes
+        { start := 1#usize }
+    ok (i, s)
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Source<(u8, u8)> for persist_collections_proof_kernel::replica::Pairs<'_0>}::next_item]:
+    Source: 'src/replica.rs', lines 380:4-389:5
+    Visibility: public -/
+def
+  replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8.next_item
+  (self : replica.Pairs) :
+  Result ((Option (Std.U8 × Std.U8)) × replica.Pairs)
+  := do
+  let b ← core.slice.Slice.is_empty self.a
+  if b
+  then ok (none, self)
+  else
+    let b1 ← core.slice.Slice.is_empty self.b
+    if b1
+    then ok (none, self)
+    else
+      let (x, a) ← replica.peel self.a self.reverse
+      let (y, b2) ← replica.peel self.b self.reverse
+      ok (some (x, y), { self with a, b := b2 })
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Source<(u8, u8)> for persist_collections_proof_kernel::replica::Pairs<'_0>}]
+    Source: 'src/replica.rs', lines 378:0-390:1 -/
+@[reducible]
+def replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8 :
+  folding.Source replica.Pairs (Std.U8 × Std.U8) := {
+  next_item :=
+    replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8.next_item
+}
+
+/-- [persist_collections_proof_kernel::replica::edges]:
+    Source: 'src/replica.rs', lines 392:0-404:1
+    Visibility: public -/
+def replica.edges
+  (a : Slice Std.U8) (b : Slice Std.U8) : Result (Std.Usize × Std.Usize) := do
+  let left ←
+    replica.matched
+      replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8
+      { a, b, reverse := false }
+  let s ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) a
+      { start := left }
+  let s1 ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) b
+      { start := left }
+  let right ←
+    replica.matched
+      replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8
+      { a := s, b := s1, reverse := true }
+  ok (left, right)
+
+/-- [persist_collections_proof_kernel::replica::split_page]:
+    Source: 'src/replica.rs', lines 410:0-413:1 -/
+def replica.split_page
+  (s : Slice Std.U8) : Result ((Slice Std.U8) × (Slice Std.U8)) := do
+  let i := Slice.len s
+  let n ← if i < 4096#usize
+            then ok (Slice.len s)
+            else ok 4096#usize
+  core.slice.Slice.split_at s n
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Source<bool> for persist_collections_proof_kernel::replica::Pages<'_0>}::next_item]:
+    Source: 'src/replica.rs', lines 416:4-430:5
+    Visibility: public -/
+def
+  replica.Pages.Insts.Persist_collections_proof_kernelFoldingSourceBool.next_item
+  (self : replica.Pages) : Result ((Option Bool) × replica.Pages) := do
+  let b ← core.slice.Slice.is_empty self.new
+  if b
+  then ok (none, self)
+  else
+    let (a, old) ← replica.split_page self.old
+    let (b1, new) ← replica.split_page self.new
+    let n ←
+      replica.matched
+        replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8
+        { a, b := b1, reverse := false }
+    let i := Slice.len a
+    let i1 := Slice.len b1
+    let b2 ← replica.equal_len i i1 n
+    ok (some b2, { old, new })
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Source<bool> for persist_collections_proof_kernel::replica::Pages<'_0>}]
+    Source: 'src/replica.rs', lines 414:0-431:1 -/
+@[reducible]
+def replica.Pages.Insts.Persist_collections_proof_kernelFoldingSourceBool :
+  folding.Source replica.Pages Bool := {
+  next_item :=
+    replica.Pages.Insts.Persist_collections_proof_kernelFoldingSourceBool.next_item
+}
+
+/-- [persist_collections_proof_kernel::replica::changed_pages]:
+    Source: 'src/replica.rs', lines 432:0-434:1
+    Visibility: public -/
+def replica.changed_pages
+  (old : Slice Std.U8) (new : Slice Std.U8) : Result Std.U64 := do
+  replica.touched
+    replica.Pages.Insts.Persist_collections_proof_kernelFoldingSourceBool
+    { old, new }
+
 /-- [persist_collections_proof_kernel::writing::complete]: loop body 0:
     Source: 'src/writing.rs', lines 13:4-26:1
     Visibility: public -/

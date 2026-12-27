@@ -1490,6 +1490,8 @@ counts, update prediction, capacity, selection and publication to CTL recovery.
 A failed publication keeps the controller state unchanged. Reopen to resolve
 which generation reached disk.
 
+[Slice verification](verification/lean/ReplicaSlices.lean) covers forward and reverse byte comparisons and independently aligned 4096-byte pages. Only pages in the new image count toward the estimate.
+
 The [adapter proof](verification/lean/ReplicaIO.lean) connects byte
 comparisons and checked edit spans to the publication sequence for three
 or five copies. After rename, a parent-directory sync error leaves the

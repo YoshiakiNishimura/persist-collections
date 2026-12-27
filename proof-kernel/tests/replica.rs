@@ -152,3 +152,32 @@ fn ranges_and_drift() {
     assert_eq!(drift(10, 4, 7, Some((2, usize::MAX))), 10);
     assert_eq!(drift(10, 4, 7, None), 3);
 }
+
+#[test]
+fn compare_slice_sources_to_standard_iterators() {
+    for len in [0, 1, 4095, 4096, 4097, 8192, 8193] {
+        let old = vec![7; len];
+        for n in [0, 1, 4095, 4096, 4097, 8192, 8193] {
+            for pos in [0, 1, 4095, 4096, 8191, n] {
+                let mut new = vec![7; n];
+                if pos < n {
+                    new[pos] = 9;
+                }
+                let l = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+                let r = old[l..]
+                    .iter()
+                    .rev()
+                    .zip(new[l..].iter().rev())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                assert_eq!(edges(&old, &new), (l, r));
+                let expected = new
+                    .chunks(4096)
+                    .enumerate()
+                    .filter(|(i, p)| old.chunks(4096).nth(*i) != Some(*p))
+                    .count();
+                assert_eq!(changed_pages(&old, &new), expected as u64);
+            }
+        }
+    }
+}

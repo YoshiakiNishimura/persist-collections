@@ -1676,3 +1676,15 @@ decoded base/history, and OS observations. Each slot write and sync is one
 callback here. The individual OS effects, path exclusivity and restart
 directory listing are outside this extraction. A younger unacknowledged
 image can be recovered after an uncertain result.
+
+### Concrete slices
+
+[ReplicaSlices.lean](lean/ReplicaSlices.lean) derives both comparison streams
+and page pairs from Aeneas byte slices. The prefix consumes pairs until a
+mismatch or exhaustion. The suffix walks only the two unconsumed tails.
+Each page step takes up to 4096 bytes separately from each side and stops
+when the new image is exhausted. An absent old page compares as empty.
+`chunkExact` reconstructs the new image, `counted` bounds the conversion
+to usize, and `sliceEndToEnd` specializes the publication and recovery
+result without caller-supplied iterators. The base slice and decoded
+history metadata are still supplied by the storage layer.
