@@ -2293,3 +2293,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧時の列挙](verification/lean/ReplicaRenderedScan.lean)では生成済みのディレクトリ名、ロック名、UTF-8 の作業名を任意の順で分類できることを示しています。
 
 [公開時の列挙モデル](verification/lean/ReplicaListingCut.lean)では旧版の一覧に新版が現れる場合と現れない場合を扱い、列挙順に依存せず復旧できる条件を示します。
+
+[稼働中の世代一覧](verification/lean/ReplicaLiveListing.lean)では世代名の一意性とロック名・作業名との分離を証明しています。

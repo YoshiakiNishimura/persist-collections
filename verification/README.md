@@ -2779,3 +2779,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Listing at uncertain publication
 
 [listingCTL](lean/ReplicaListingCut.lean) derives classification, uniqueness and completeness after a cut from a distinct rendered baseline covering the live list, plus an OS permutation of that baseline with the fresh name iff present. The baseline may include surviving private entries. Claude highlighted freshness and disjointness, proved here from the live bound and reserved names. Atomic namespace visibility, stable enumeration and durable content evidence remain explicit. This specializes the earlier theorem and does not prove filesystem behavior.
+
+### Live namespace construction
+
+[liveListingCTL](lean/ReplicaLiveListing.lean) builds the baseline from Live, one lock and distinct staging tails. Induction proves positivity even after retirements and permutations. Canonical parsing gives distinct published names. Prefix separation and UTF-8 injectivity establish byte-level uniqueness. Claude highlighted that byte identity does not model OS case folding. The stated listing order premise still requires faithful enumeration of this namespace.
