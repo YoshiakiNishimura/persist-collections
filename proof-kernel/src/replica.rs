@@ -1233,3 +1233,33 @@ pub fn receipt_reserved<E>(
         Err(error) => (receipt_append(out, slot, false), Some(error)),
     }
 }
+
+fn write_receipt_word(out: &mut Vec<u8>, mut value: u64) {
+    let mut remaining = 8usize;
+    while remaining > 0 {
+        let (byte, higher) = receipt_split(value);
+        out.push(byte);
+        value = higher;
+        remaining -= 1;
+    }
+}
+
+/// Emit a complete version-one receipt stream in slot order.
+pub fn encode_receipts(mut slots: &[Option<u64>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(b'R');
+    out.push(1);
+    while !slots.is_empty() {
+        let slot = slots[0];
+        match slot {
+            None => out.push(0),
+            Some(value) => {
+                out.push(1);
+                write_receipt_word(&mut out, value);
+            }
+        }
+        slots = &slots[1..];
+    }
+    out.push(255);
+    out
+}

@@ -3058,3 +3058,5 @@ The extracted decoder helper consumes the actual `try_reserve` result. It forwar
 For valid file histories, the allocation failure proof now locates a rejected slot in the encoded input strictly within the slot budget.
 
 The recovery proof identifies the first rejected slot. Successful recovery needs reservations only along the actual input path.
+
+[Receipt encoding](verification/lean/ReplicaWireEncoder.lean) verifies the Rust slot loop, little-endian words, header and terminator. The round trip requires a representable output length, sufficient decoding budget and successful allocations.

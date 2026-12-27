@@ -2,32 +2,14 @@
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
 use persist_collections_proof_kernel::replica::{
-    ReceiptCursor, receipt_body, receipt_header, receipt_next, receipt_output, receipt_reserved,
-    receipt_split, receipt_word,
+    ReceiptCursor, encode_receipts, receipt_body, receipt_header, receipt_next, receipt_output,
+    receipt_reserved, receipt_word,
 };
 use std::io;
 
-const HEADER: &[u8] = &[b'R', 1];
-
 /// Encode ordered reservations and confirmations, ending with a mandatory terminator.
 pub fn encode(slots: &[Option<u64>]) -> Vec<u8> {
-    let mut out = HEADER.to_vec();
-    for slot in slots {
-        match slot {
-            None => out.push(0),
-            Some(n) => {
-                out.push(1);
-                let mut value = *n;
-                for _ in 0..8 {
-                    let (byte, higher) = receipt_split(value);
-                    out.push(byte);
-                    value = higher;
-                }
-            }
-        }
-    }
-    out.push(255);
-    out
+    encode_receipts(slots)
 }
 
 /// Decode exactly one file. Limit expansion of runs of unconfirmed slots.

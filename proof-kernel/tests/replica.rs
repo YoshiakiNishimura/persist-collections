@@ -1016,3 +1016,17 @@ fn receipt_reservation_forwards_errors_without_appending() {
     assert!(success && returned.is_none());
     assert_eq!(out, [None, Some(9)]);
 }
+
+#[test]
+fn receipt_encoder_preserves_the_wire_format() {
+    assert_eq!(encode_receipts(&[]), [82, 1, 255]);
+    let mut expected = vec![82, 1, 0];
+    let mut slots = vec![None];
+    for value in [0_u64, 1, 256, 0x0807060504030201, u64::MAX] {
+        slots.push(Some(value));
+        expected.push(1);
+        expected.extend_from_slice(&value.to_le_bytes());
+    }
+    expected.push(255);
+    assert_eq!(encode_receipts(&slots), expected);
+}

@@ -5195,4 +5195,90 @@ def replica.receipt_reserved
     let (b, out1) ← replica.receipt_append out slot false
     ok ((b, some error), out1)
 
+/-- [persist_collections_proof_kernel::replica::write_receipt_word]: loop body 0:
+    Source: 'src/replica.rs', lines 1239:4-1244:5 -/
+@[rust_loop_body]
+def replica.write_receipt_word_loop.body
+  (out : alloc.vec.Vec Std.U8) (value : Std.U64) (remaining : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.U64 × Std.Usize)
+    (alloc.vec.Vec Std.U8))
+  := do
+  if remaining > 0#usize
+  then
+    let (byte, higher) ← replica.receipt_split value
+    let out1 ← alloc.vec.Vec.push out byte
+    let remaining1 ← remaining - 1#usize
+    ok (cont (out1, higher, remaining1))
+  else ok (done out)
+
+/-- [persist_collections_proof_kernel::replica::write_receipt_word]: loop 0:
+    Source: 'src/replica.rs', lines 1239:4-1244:5 -/
+@[rust_loop]
+def replica.write_receipt_word_loop
+  (out : alloc.vec.Vec Std.U8) (value : Std.U64) (remaining : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, value1, remaining1) => replica.write_receipt_word_loop.body
+      out1 value1 remaining1)
+    (out, value, remaining)
+
+/-- [persist_collections_proof_kernel::replica::write_receipt_word]:
+    Source: 'src/replica.rs', lines 1237:0-1245:1 -/
+@[reducible]
+def replica.write_receipt_word
+  (out : alloc.vec.Vec Std.U8) (value : Std.U64) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  replica.write_receipt_word_loop out value 8#usize
+
+/-- [persist_collections_proof_kernel::replica::encode_receipts]: loop body 0:
+    Source: 'src/replica.rs', lines 1252:4-1262:5
+    Visibility: public -/
+@[rust_loop_body]
+def replica.encode_receipts_loop.body
+  (slots : Slice (Option Std.U64)) (out : alloc.vec.Vec Std.U8) :
+  Result (ControlFlow ((Slice (Option Std.U64)) × (alloc.vec.Vec Std.U8))
+    (alloc.vec.Vec Std.U8))
+  := do
+  let b ← core.slice.Slice.is_empty slots
+  if b
+  then ok (done out)
+  else
+    let slot ← Slice.index_usize slots 0#usize
+    let out1 ←
+      match slot with
+      | none => alloc.vec.Vec.push out 0#u8
+      | some value =>
+        do
+        let out2 ← alloc.vec.Vec.push out 1#u8
+        replica.write_receipt_word out2 value
+    let slots1 ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice (Option Std.U64)) slots
+        { start := 1#usize }
+    ok (cont (slots1, out1))
+
+/-- [persist_collections_proof_kernel::replica::encode_receipts]: loop 0:
+    Source: 'src/replica.rs', lines 1252:4-1262:5
+    Visibility: public -/
+@[rust_loop]
+def replica.encode_receipts_loop
+  (slots : Slice (Option Std.U64)) (out : alloc.vec.Vec Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (slots1, out1) => replica.encode_receipts_loop.body slots1 out1)
+    (slots, out)
+
+/-- [persist_collections_proof_kernel::replica::encode_receipts]:
+    Source: 'src/replica.rs', lines 1248:0-1265:1
+    Visibility: public -/
+def replica.encode_receipts
+  (slots : Slice (Option Std.U64)) : Result (alloc.vec.Vec Std.U8) := do
+  let out ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) 82#u8
+  let out1 ← alloc.vec.Vec.push out 1#u8
+  let out2 ← replica.encode_receipts_loop slots out1
+  alloc.vec.Vec.push out2 255#u8
+
 end PersistCollectionsProofKernel
