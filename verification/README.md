@@ -2540,3 +2540,14 @@ healthy. Duplicates in the fault list only consume extra budget. This is
 a sufficient physical fault model. It assumes reads of intact slots
 and storage correspondence. Manifest and part fault tables can still
 differ. Next unify their inode observations.
+
+### Shared storage for manifest and parts
+
+[ReplicaSharedMedia](lean/ReplicaSharedMedia.lean) derives folderCTL
+evidence from one media table and fault list. As Claude noted,
+manifest writes change global storage. The part view restores only
+the manifest positions for the pre-write model, keeping the fault
+list and every reachable observation unchanged. This requires disjoint
+manifest and child identities, a selected folder lookup and writes
+confined to the manifest identities. Next derive confined writes and
+stored outputs from the manifest slot loop.

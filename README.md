@@ -2445,3 +2445,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Directory CTL](verification/lean/ReplicaDirectoryCTL.lean) connects the selected old or new child mapping to the same manifest vote, exact bytes and recovered version.
 [Joint directory recovery](verification/lean/ReplicaFolder.lean) projects manifest slots and part names from the same selected directory under a fixed manifest decoder.
 [Manifest media faults](verification/lean/ReplicaFolderMedia.lean) bound damaged manifest rows using distinct inode lifetimes and complete chunked reads of healthy files.
+[Shared storage faults](verification/lean/ReplicaSharedMedia.lean) use one inode table and one fault budget for manifest and part recovery.
