@@ -2427,3 +2427,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [容量検査付きの反復証明](verification/lean/ReplicaCheckedTrace.lean)では、更新後に読み取り可能な入力を実際に構成し、3コピー中1個または5コピー中2個の故障があっても本文を復元します。
 
 [反復時のCTL復旧](verification/lean/ReplicaWholeTraceCTL.lean)では、各回の読み取りと安全条件を確認し、最終的な復旧版が開始版より前に戻らないことを示しました。
+
+[公開時の遷移](verification/lean/ReplicaPhasePath.lean)では、固定した開始状態から公開結果ごとの確定版と再起動経路を導きます。
