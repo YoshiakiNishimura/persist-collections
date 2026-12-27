@@ -310,12 +310,23 @@ impl PartDirectory {
     // Published and staging directories are flat. Never recurse through a parent lookup.
     #[cfg(target_os = "linux")]
     fn unlink_children(&self) -> io::Result<()> {
-        use rustix::fs::{AtFlags, Dir, unlinkat};
-        for entry in Dir::read_from(&self.0)? {
+        use rustix::fs::{AtFlags, unlinkat};
+        self.sweep_children(|child| {
+            unlinkat(&self.0, child, AtFlags::empty())?;
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sweep_children(
+        &self,
+        mut unlink: impl FnMut(&std::ffi::CStr) -> io::Result<()>,
+    ) -> io::Result<()> {
+        for entry in rustix::fs::Dir::read_from(&self.0)? {
             let entry = entry?;
             let child = entry.file_name();
             if !replica::navigation_entry(child.to_bytes()) {
-                unlinkat(&self.0, child, AtFlags::empty())?;
+                unlink(child)?;
             }
         }
         Ok(())
@@ -933,5 +944,44 @@ fn stage_gate_rejects_nonempty_public_and_replaced_directories() -> io::Result<(
     fs::rename(&path, tmp.path().join("moved"))?;
     fs::create_dir(&path)?;
     assert!(check().is_err());
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn sweep_stops_on_unlink_error_with_or_without_effect() -> io::Result<()> {
+    use rustix::fs::{AtFlags, unlinkat};
+    for applied in [false, true] {
+        let tmp = tempfile::tempdir()?;
+        let old = tmp.path().join("old");
+        let active = tmp.path().join("active");
+        fs::create_dir(&old)?;
+        fs::create_dir(&active)?;
+        for i in ["0", "1", "2"] {
+            fs::write(active.join(i), i)?;
+            fs::hard_link(active.join(i), old.join(i))?;
+        }
+        let pinned = PartDirectory::pin(&old)?;
+        let mut calls = 0;
+        let result = pinned.sweep_children(|child| {
+            calls += 1;
+            assert!(calls <= 2);
+            if calls == 1 || applied {
+                unlinkat(&pinned.0, child, AtFlags::empty())?;
+            }
+            if calls == 2 {
+                return Err(io::Error::other("injected unlink error"));
+            }
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().to_string(), "injected unlink error");
+        assert_eq!(calls, 2);
+        assert_eq!(fs::read_dir(&old)?.count(), if applied { 1 } else { 2 });
+        for i in ["0", "1", "2"] {
+            assert_eq!(fs::read(active.join(i))?, i.as_bytes());
+        }
+        pinned.unlink_children()?;
+        assert!(fs::read_dir(&old)?.next().is_none());
+    }
     Ok(())
 }

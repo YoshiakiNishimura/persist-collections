@@ -2473,3 +2473,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業領域の検索](verification/lean/ReplicaStageLookup.lean)では、列挙結果からマニフェストが存在しないことを導き、列挙エラー時に処理を中止することを示しました。
 
 [同一性の検査](verification/lean/ReplicaIdentityChecks.lean)では、ルートとロックの照合をCTL復旧に接続し、許可された旧版の回収が現行ディレクトリを保つことを証明しました。
+
+[旧版の部分回収](verification/lean/ReplicaSweepLoop.lean)では、列挙失敗、削除の反映有無、最後の名前照合をモデル化し、現行版の復旧証明に接続しました。
