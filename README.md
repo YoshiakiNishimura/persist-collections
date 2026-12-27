@@ -2820,3 +2820,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Retirement and reuse](verification/lean/ReplicaPinCut.lean) retain shared IDs and connect guarded reuse to repeated recovery CTL.
 
 [Retained images](verification/lean/ReplicaInventory.lean) carry their disk agreement across publication and guarded reuse.
+
+[Repeated publication and reuse](verification/lean/ReplicaBatch.lean) carry protected images through arbitrary finite schedules of updates and cleanup cuts.

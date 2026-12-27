@@ -2593,3 +2593,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [旧版の削除と再利用](verification/lean/ReplicaPinCut.lean)では、保護解除後も他の版が共有する保存先を再利用せず、変更途中の復旧条件を保ちます。
 
 [保持中の版の管理](verification/lean/ReplicaInventory.lean)では、公開や再利用のたびに各版の保存内容との一致を引き継ぎます。
+
+[更新・削除・再利用の反復](verification/lean/ReplicaBatch.lean)では、削除処理でエラーが発生した場合も旧版を保護し、任意の有限回の操作で復旧条件を維持します。
