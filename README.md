@@ -2978,3 +2978,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Lazy metadata scans](verification/lean/ReplicaLazyProbe.lean) count extracted loop iterations through the first failed probe.
 
 [Raw directory iteration](verification/lean/ReplicaRawDirectory.lean) verifies navigation filtering and immediate propagation of directory errors in the modeled Linux scan.
+
+[Directory name validation and recovery](verification/lean/ReplicaStrictDirectory.lean) covers valid listings and rejection of malformed UTF-8.
