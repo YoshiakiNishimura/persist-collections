@@ -2998,3 +2998,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Partial walks](verification/lean/ReplicaPartialWalk.lean) complete a directory proof using unseen rows without assuming future OS results.
 
 [Interrupted walk recovery](verification/lean/ReplicaPartialWalk.lean) derives exact head coverage without assuming future successful directory reads.
+
+[Partial walk safety](verification/lean/ReplicaWalkGap.lean) allows an older saved minimum when no observed generation can cause rollback or the head is present.
