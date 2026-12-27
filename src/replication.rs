@@ -757,3 +757,34 @@ fn legacy_whole_envelope_fixture() {
     let trailer = replica::seal_trailer(&Crc32, header.as_bytes(), body);
     assert_eq!(wire, &[header.as_bytes(), &body[..], &trailer].concat()[..]);
 }
+
+#[test]
+fn generation_name_boundaries() {
+    use ReplicationUnit::*;
+    for number in [1, 9, 10, 10_000_000_000_000_000_000, u64::MAX] {
+        for policy in [Replication::Majority3, Replication::Majority5] {
+            for unit in [Whole, Page, Log, Differential] {
+                let name = Generation {
+                    number,
+                    policy,
+                    unit,
+                }
+                .name();
+                let parsed = Generation::parse(&name).unwrap();
+                assert_eq!(parsed.number, number);
+                assert_eq!(parsed.policy, policy);
+                assert_eq!(parsed.unit, unit);
+            }
+        }
+    }
+    for bad in [
+        "gen-00000000000000000000-3",
+        "gen-18446744073709551616-5",
+        "gen-1-3",
+        "gen-00000000000000000001-3-p-extra",
+        "gen-00000000000000000001-4",
+        "gen-00000000000000000001-3-π",
+    ] {
+        assert!(Generation::parse(bad).is_err());
+    }
+}

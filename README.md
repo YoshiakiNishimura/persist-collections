@@ -2480,3 +2480,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Uncertain publication](verification/lean/ReplicaUnknown.lean) preserves the last acknowledgement for either permitted recovery branch, subject to directory and media evidence.
 
 [Recovery from observed names](verification/lean/ReplicaUnknownScan.lean) derives the surviving branch and listing order relation from restart observations.
+
+[Generation name parsing](verification/lean/ReplicaParse.lean) accepts exactly the canonical nonzero names in the byte model.
