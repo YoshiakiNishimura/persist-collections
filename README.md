@@ -2421,3 +2421,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Full manifest voting](verification/lean/ReplicaManifestVote.lean) reconstructs indexed edit records from one manifest vote and the observed slot positions, including failed reads.
 [Manifest CTL recovery](verification/lean/ReplicaManifestCTL.lean) ties the winning full manifest to the selected generation, reconstructed records, extracted replay and recovered version.
 [Repeated renewals](verification/lean/ReplicaRenew.lean) derive manifest votes and exact log or differential read-back after each successful emission under per-generation damage bounds.
+[Part fault masks](verification/lean/ReplicaMask.lean) allow different failed replica positions for each part, including missing or arbitrary bytes.

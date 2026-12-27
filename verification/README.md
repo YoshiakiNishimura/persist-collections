@@ -2257,3 +2257,16 @@ does not imply namespace visibility. The codec law, successful operations
 and fresh damage bounds for manifest and parts remain external. Claude
 prioritized deriving part survival. Publication alone cannot imply it,
 so the next target is to derive it from observed slot faults.
+
+### Per-part fault masks
+
+[ReplicaMask](lean/ReplicaMask.lean) uses the extracted slot loop to derive
+the damaged-frame bound from agreement with actual modeled emit outputs
+outside a minority of slots. Claude flagged the restriction of a single
+device mask, so each part may have its own mask. A constant function
+covers whole-device faults. Masked reads may be missing or arbitrary.
+`maskLive` supplies the survival premise at any successful edit write,
+and `maskedRestart` combines it with the staged manifest vote. This is
+a sufficient fault model, not a reduction in required physical durability.
+The next gap is linking these observations across generations sharing
+an inode. No independence of linked copies follows from slot counts.

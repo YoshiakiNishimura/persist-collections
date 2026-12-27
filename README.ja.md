@@ -2194,3 +2194,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェスト全体の多数決](verification/lean/ReplicaManifestVote.lean)では、採用されたメタデータと読み取り失敗を含む各スロットの観測から、位置付きの編集記録を復元します。
 [マニフェストのCTL復旧](verification/lean/ReplicaManifestCTL.lean)では、多数決で選んだマニフェストから、選択された世代のパーツ復元・再生・復旧版の確認までを接続しました。
 [世代更新の反復](verification/lean/ReplicaRenew.lean)では、世代ごとの破損上限の下でログ・差分の更新を何度繰り返しても、多数決と読み戻しが成立することを示しました。
+[パーツ別の障害マスク](verification/lean/ReplicaMask.lean)では、欠損や任意の破損が生じるコピーの位置がパーツごとに異なる場合も扱えます。
