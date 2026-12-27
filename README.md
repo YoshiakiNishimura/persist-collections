@@ -2376,3 +2376,4 @@ Run `cargo test --locked` from the repository root. GitHub Actions runs the suit
 [MIT](https://github.com/YoshiakiNishimura/persist-collections/blob/main/LICENSE)
 
 [Replay validation](verification/lean/ReplicaReplay.lean) derives the reconstructed log image from the base, ordered edits and checked lengths.
+[Extracted replay](verification/lean/ReplicaReplayLoop.lean) connects successful Rust log and differential replay to recovery even when individual allocation requests may fail.

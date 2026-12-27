@@ -81,6 +81,26 @@ fn load(path: &Path, len: usize) -> Option<Vec<u8>> {
     (bytes.len() == len).then_some(bytes)
 }
 
+/// Edits apply only to the private image. The final checksum gates publication.
+struct ReplayImage(Vec<u8>);
+impl replica::ReplayBuffer<&[u8]> for ReplayImage {
+    fn size(&self) -> usize {
+        self.0.len()
+    }
+
+    fn replace(&mut self, left: usize, end: usize, body: &[u8]) -> bool {
+        if left > end || end > self.0.len() {
+            return false;
+        }
+        let growth = body.len().saturating_sub(end - left);
+        if self.0.try_reserve(growth).is_err() {
+            return false;
+        }
+        self.0.splice(left..end, body.iter().copied());
+        true
+    }
+}
+
 fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
     use ReplicationUnit::*;
     let plan: Manifest = serde_json::from_slice(manifest)?;
@@ -106,7 +126,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
             .select(&slots)?
             .strip_prefix(frame(e.origin, i, &[]).as_slice())
             .ok_or_else(invalid)?;
-        if crc32fast::hash(block) != e.crc {
+        if block.len() != e.length || crc32fast::hash(block) != e.crc {
             return Err(invalid());
         }
         if g.unit == Page || i == 0 {
@@ -117,19 +137,21 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
                 return Err(invalid());
             }
             bytes.extend_from_slice(block);
-        } else {
-            let end = replica::replay_window(
-                bytes.len(),
-                e.left,
-                e.right,
-                plan.parts[i - 1].origin,
-                e.origin,
-                g.number,
-            )
-            .ok_or_else(invalid)?;
-            bytes.splice(e.left..end, block.iter().copied());
         }
         blocks.push(block.to_vec());
+    }
+    if g.unit != Page {
+        let mut image = ReplayImage(bytes);
+        // The manifest count and one accepted block per entry make both
+        // tails equally long. Entry zero is the already-validated base.
+        let edits = plan.parts[1..]
+            .iter()
+            .zip(&blocks[1..])
+            .map(|(e, b)| (e.left, e.right, e.origin, b.as_slice()));
+        if !replica::replay_edits(Input(edits), &mut image, plan.parts[0].origin, g.number) {
+            return Err(invalid());
+        }
+        bytes = image.0;
     }
     if bytes.len() != plan.length || crc32fast::hash(&bytes) != plan.crc {
         return Err(invalid());
@@ -286,4 +308,44 @@ fn reconstruct_all_short_binary_edits() {
             );
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn replay_buffer_matches_retained_ends() {
+    for size in 0..=12 {
+        let original: Vec<u8> = (0..size as u8).collect();
+        for left in 0..=size {
+            for right in 0..=size - left {
+                for added in 0..=12 {
+                    let body = vec![255; added];
+                    let mut buf = ReplayImage(original.clone());
+                    let edits = [(left, right, 2, body.as_slice())];
+                    assert!(replica::replay_edits(
+                        Input(edits.into_iter()),
+                        &mut buf,
+                        1,
+                        2
+                    ));
+                    assert_eq!(
+                        buf.0,
+                        [&original[..left], &body[..], &original[size - right..]].concat()
+                    );
+                }
+            }
+        }
+    }
+    let mut image = ReplayImage(b"abc".to_vec());
+    let edits = [
+        (1, 1, 2, &b"long"[..]),
+        (4, 2, 3, &b""[..]),
+        (0, 0, 3, &b"bad"[..]),
+    ];
+    assert!(!replica::replay_edits(
+        Input(edits.into_iter()),
+        &mut image,
+        1,
+        3
+    ));
+    assert_eq!(image.0, b"alongc");
 }

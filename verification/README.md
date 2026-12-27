@@ -1751,6 +1751,14 @@ chain instead of taking it as a witness. `exactCriteria` proves both
 directions between the modeled chain and arithmetic checks on increasing
 origins, retained ends and representable intermediate lengths.
 `validatedPlan` supplies the resulting chain to the optimizer and recovery
-proof. Allocation success, the standard library's Vec splice behavior
-and the Rust loop feeding verified windows are still outside extraction.
-The test suite compares the lengths and bytes against actual Rust splices.
+proof.
+
+[ReplicaReplayLoop.lean](lean/ReplicaReplayLoop.lean) connects the extracted
+Rust loop to that chain. With successful reservations, `exactAcceptance`
+characterizes success by the origin, retained-end and isize byte bounds.
+Even with arbitrary reservation refusals, `replayPlan` derives the image
+and CTL guarantee from a successful run under the storage theorem's
+history and publication conditions. The caller discards failed images.
+Finite paired inputs, Vec splice semantics, OS reads and checksum validation
+remain adapter contracts. Rust checks 5,915 small replacements against
+prefix/body/suffix concatenation.

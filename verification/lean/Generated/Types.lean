@@ -594,4 +594,11 @@ inductive replica.EntryKind where
 | Reject : replica.EntryKind
 | Admit : replica.EntryKind
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::ReplayBuffer]
+    Source: 'src/replica.rs', lines 565:0-568:1
+    Visibility: public -/
+structure replica.ReplayBuffer (Self : Type _) (B : Type _) where
+  size : Self → Result Std.Usize
+  replace : Self → Std.Usize → Std.Usize → B → Result (Bool × Self)
+
 end PersistCollectionsProofKernel

@@ -3939,4 +3939,61 @@ def replica.majority
   then ok none
   else replica.majority_loop slots width 0#usize
 
+/-- [persist_collections_proof_kernel::replica::replay_edits]: loop body 0:
+    Source: 'src/replica.rs', lines 576:4-586:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.replay_edits_loop.body
+  {B : Type _} {S : Type _} {V : Type _} (foldingSourceSTupleUsizeUsizeU64BInst
+  : folding.Source S (Std.Usize × Std.Usize × Std.U64 × B))
+  (ReplayBufferInst : replica.ReplayBuffer V B) (head : Std.U64) (edits : S)
+  (image : V) (prior : Std.U64) :
+  Result (ControlFlow (S × V × Std.U64) (Bool × V))
+  := do
+  let (o, edits1) ← foldingSourceSTupleUsizeUsizeU64BInst.next_item edits
+  match o with
+  | none => ok (done (true, image))
+  | some t =>
+    let (left, right, origin, body) := t
+    let i ← ReplayBufferInst.size image
+    let o1 ← replica.replay_window i left right prior origin head
+    match o1 with
+    | none => ok (done (false, image))
+    | some «end» =>
+      let (b, image1) ← ReplayBufferInst.replace image left «end» body
+      if b
+      then ok (cont (edits1, image1, origin))
+      else ok (done (false, image1))
+
+/-- [persist_collections_proof_kernel::replica::replay_edits]: loop 0:
+    Source: 'src/replica.rs', lines 576:4-586:1
+    Visibility: public -/
+@[rust_loop]
+def replica.replay_edits_loop
+  {B : Type _} {S : Type _} {V : Type _} (foldingSourceSTupleUsizeUsizeU64BInst
+  : folding.Source S (Std.Usize × Std.Usize × Std.U64 × B))
+  (ReplayBufferInst : replica.ReplayBuffer V B) (edits : S) (image : V)
+  (prior : Std.U64) (head : Std.U64) :
+  Result (Bool × V)
+  := do
+  loop
+    (fun (edits1, image1, prior1) => replica.replay_edits_loop.body
+      foldingSourceSTupleUsizeUsizeU64BInst ReplayBufferInst head edits1 image1
+      prior1)
+    (edits, image, prior)
+
+/-- [persist_collections_proof_kernel::replica::replay_edits]:
+    Source: 'src/replica.rs', lines 570:0-586:1
+    Visibility: public -/
+@[reducible]
+def replica.replay_edits
+  {B : Type _} {S : Type _} {V : Type _} (foldingSourceSTupleUsizeUsizeU64BInst
+  : folding.Source S (Std.Usize × Std.Usize × Std.U64 × B))
+  (ReplayBufferInst : replica.ReplayBuffer V B) (edits : S) (image : V)
+  (prior : Std.U64) (head : Std.U64) :
+  Result (Bool × V)
+  := do
+  replica.replay_edits_loop foldingSourceSTupleUsizeUsizeU64BInst
+    ReplayBufferInst edits image prior head
+
 end PersistCollectionsProofKernel

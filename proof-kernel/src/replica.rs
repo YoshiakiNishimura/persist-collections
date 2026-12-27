@@ -560,3 +560,27 @@ pub fn majority(slots: &[Option<Vec<u8>>], five: bool) -> Option<usize> {
     }
     None
 }
+
+/// Private replay buffer. A rejected replay is discarded by the caller.
+pub trait ReplayBuffer<B> {
+    fn size(&self) -> usize;
+    fn replace(&mut self, left: usize, end: usize, body: B) -> bool;
+}
+
+pub fn replay_edits<B, S: Source<Item = (usize, usize, u64, B)>, V: ReplayBuffer<B>>(
+    mut edits: S,
+    image: &mut V,
+    mut prior: u64,
+    head: u64,
+) -> bool {
+    while let Some((left, right, origin, body)) = edits.next_item() {
+        let Some(end) = replay_window(image.size(), left, right, prior, origin, head) else {
+            return false;
+        };
+        if !image.replace(left, end, body) {
+            return false;
+        }
+        prior = origin;
+    }
+    true
+}
