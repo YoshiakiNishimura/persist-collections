@@ -2438,3 +2438,14 @@ live old identities from the fresh block. orderedPlacement also derives
 extracted slot success from the trace. The bounded read law, mapping
 of final storage and disjointness across different parts remain external
 to this lemma. Next connect the latter to a multi-part allocation scheme.
+
+### Cross-part placement
+
+[ReplicaBlocks](lean/ReplicaBlocks.lean) reserves five logical identities
+per part above all prior identities for either supported width. This
+numbers object lifetimes and does not prescribe physical inode numbers.
+Following Claude's review, blockFrame covers earlier names as well as
+bytes. blockPlacement propagates a part's bounded pre-state reads and
+ordered effects through the entire successful suffix, yielding Placed
+at final storage. The naming correspondence and initial read laws
+remain assumptions. Next assemble all positions into Installed.

@@ -2209,3 +2209,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [任意の一時書き込み履歴](verification/lean/ReplicaAllEffects.lean)について、破損数の上限と新規作成の前提の下で、固定した元世代からのCTL復旧を示します。
 [リンク先の上限付き読み取り](verification/lean/ReplicaLinkRead.lean)では、長いファイルの先頭部分だけを誤って一致と判定しないことを証明します。
 [新規スロットの書き込み](verification/lean/ReplicaFreshIO.lean)では、後続の書き込みが先行スロットを変更せず、最終的な内容が書き込んだバイト列と一致することを示します。
+[パーツ間の配置](verification/lean/ReplicaBlocks.lean)では、論理識別子を重複なく割り当てたとき、後続パーツの書き込みが先行パーツのデータと名前を保持することを示します。
