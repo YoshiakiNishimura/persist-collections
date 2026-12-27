@@ -2972,3 +2972,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Private staging entries](verification/lean/ReplicaPrivateOpen.lean) can be added, removed and reordered without changing checked reopen after a mixed trace.
 
 [Metadata probe failures](verification/lean/ReplicaProbeFailure.lean) stop checked reopen before any modeled payload read.
+
+[Probe error precedence](verification/lean/ReplicaProbeCodes.lean) preserves the first observed metadata failure through the extracted scan.

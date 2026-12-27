@@ -2745,3 +2745,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [一時ディレクトリの変化](verification/lean/ReplicaPrivateOpen.lean)があっても、混合操作後の再起動で選択する世代と古い版の拒否判定が変わらないことを証明しました。
 
 [メタデータ取得失敗](verification/lean/ReplicaProbeFailure.lean)があると読み取りを開始せず、公開世代名の対象がディレクトリでない場合にも拒否することを証明しました。
+
+[メタデータ取得エラーの優先順位](verification/lean/ReplicaProbeCodes.lean)では、列挙順で最初のエラーが返され、読み取りを開始しないことを検証しました。
