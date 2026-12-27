@@ -2948,3 +2948,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Repair observations](verification/lean/ReplicaRepairUnique.lean) identify a unique public outcome for fixed callback inputs and recover the client ledger from successful replies alone.
 
 [Repeated repair](verification/lean/ReplicaRepairSchedule.lean) constructs a restart sequence for every finite list of policies that can inspect the recovered world and earlier receipts.
+
+[Repair disk image](verification/lean/ReplicaFreshVote.lean) ties a readable fresh generation to the resulting part and manifest bytes.
