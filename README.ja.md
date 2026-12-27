@@ -2545,3 +2545,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開後の再起動証明](verification/lean/ReplicaBootstrap.lean)では、前版の読み取りと世代の増加を履歴から導き、確定版以降で全バイトが一致することを示します。
 
 [更新データ生成](verification/lean/ReplicaBootstrap.lean)では、復旧した前版と新しいバイト列から更新リストの存在と一意性を証明しました。
+
+[チェックサムの書き込み](verification/lean/ReplicaBootstrap.lean)では、公開処理と保存イメージに同じ4バイトが使われることを証明しました。

@@ -55,6 +55,16 @@ theorem stagedEditsIff {diff history r last} (past : CrashRounds diff history r 
   rw [(recoveredStage past ghost bytes).choose_spec,Result.ok.injEq,Option.some.injEq]
   rfl
 
+def sealBytes (f : PairDigest) (pre body : Buffer) :=
+  (trailerSpec (f (raw pre.val) (raw body.val))).choose
+
+theorem sealBytesSpec (f : PairDigest) (pre body : Buffer) :
+    replica.seal_trailer pairAdapter f pre body = ok (sealBytes f pre body) ∧
+    raw (Array.to_slice (sealBytes f pre body)).val =
+      digestBytes (f (raw pre.val) (raw body.val)) := by
+  simp only [replica.seal_trailer,pairAdapter,bind_ok]
+  exact (trailerSpec (f (raw pre.val) (raw body.val))).choose_spec
+
 theorem bootstrap {diff history r last}
     (past : CrashRounds diff history r last)
     (head : Word) (bytes : Buffer) (store : Storage)
@@ -79,15 +89,14 @@ theorem bootstrap {diff history r last}
     (named : raw pre.val = ReplicaName.name (head,store.five,if diff then .diff else .log))
     (checked : inner (raw body.val) = some (writtenPlan store bytes
       (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes)) (stagedEdits past ghost bytes)))
-    {a} (enc : replica.seal_trailer pairAdapter f pre body = ok a)
     (fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
     (run : replica.publish (barriers other (fun i => completed (attempt i) pre body
-      (Array.to_slice a))) () store.five = ok (result,()))
+      (Array.to_slice (sealBytes f pre body)))) () store.five = ok (result,()))
     (kept removed : Bool) (visible : firstVisible kept result = true) :
     let x : Gen := (head,store.five,if diff then .diff else .log)
     let cut := cacheCut history r.head.val x kept removed result
     let first := b.floor + 5*(stagedEdits past ghost bytes).length
-    let out := fun i => output (attempt i) pre body (Array.to_slice a)
+    let out := fun i => output (attempt i) pre body (Array.to_slice (sealBytes f pre body))
     let disk : PartBacking := ⟨⟨final.names,fault⟩,b.name,
       putSlots final.bytes first out (width store.five).val⟩
     let rows := manifestResponse disk first bad fault
@@ -113,6 +122,7 @@ theorem bootstrap {diff history r last}
     (by rw [cachedEq ((cacheInvariant cache).2 rfl),alloc])
   have inc : r.head.val < head.val := by omega
   have accepted : result ≠ .Rejected := by intro eq; simp [eq,firstVisible] at visible
+  have enc := (sealBytesSpec f pre body).1
   obtain ⟨_,stored⟩ := acceptedStore enc run accepted fits final.bytes first
   let plan := writtenPlan store bytes (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs
   have writes : ∀ t, replica.seal_trailer pairAdapter f pre body = ok t →
@@ -135,7 +145,7 @@ theorem bootstrap {diff history r last}
     .finish ghost read stage inc limit policy rfl (b := b) (fs := snapshotOf base bad)
       (folder := base.folder) steps rfl reads rfl budget damage rfl
   have cached : replica.publish (cacheBarriers x other (fun i => completed (attempt i)
-      pre body (Array.to_slice a))) (roundGen diff r,false) r.store.five =
+      pre body (Array.to_slice (sealBytes f pre body)))) (roundGen diff r,false) r.store.five =
       ok (result,cacheAfter (roundGen diff r) x result) := by
     rw [barrierCacheEq,← same,run]
     simp only [bind_ok]
