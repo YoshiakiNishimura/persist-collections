@@ -2718,3 +2718,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Part keys](verification/lean/ReplicaPartKeys.lean) uniquely identify arbitrary part numbers and slots 0–4. Lookup is independent of file order and detects absent keys.
 
 [Named part reads](verification/lean/ReplicaNamedRead.lean) check reported and returned lengths independently and preserve voting width even when a slot fails.
+
+[Per-part fault budgets](verification/lean/ReplicaNamedBudget.lean) derive the vote bound from successful writes and stable responses outside a minority of faulty slots.
