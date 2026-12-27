@@ -2662,3 +2662,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Codec continuity](verification/lean/ReplicaCodecCarry.lean) carries decoded metadata across restarts and proves the exact generation of the recovered body.
 
 [Selected payload](verification/lean/ReplicaSelectedCodec.lean) proves recovery of the old head without decoding the attempted update whenever the recorded parent retains the source.
+
+[Repeated selected reads](verification/lean/ReplicaSelectedTrace.lean) preserve the initial revision floor and exact generation across checked rounds, including generation exhaustion.
