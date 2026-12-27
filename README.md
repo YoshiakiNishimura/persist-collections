@@ -2942,3 +2942,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Repair from damaged storage](verification/lean/ReplicaDamagedRepair.lean) binds the recovered payload to fresh staging and handles exhausted generation numbers.
 
 [Repair buffer bounds](verification/lean/ReplicaDamagedRepair.lean) follow from writer history for every recovered read.
+
+[Repair acknowledgements](verification/lean/ReplicaRepairLedger.lean) distinguish the last successful client reply from a newer generation observed after an uncertain publication.

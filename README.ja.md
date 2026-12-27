@@ -2715,3 +2715,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [破損状態からの修復](verification/lean/ReplicaDamagedRepair.lean)では、読み取った内容を新世代の入力として使い、世代番号の上限に達した場合も旧版の読み取りとCTL保証を維持します。
 
 [修復バッファの長さ](verification/lean/ReplicaDamagedRepair.lean)は書き込み履歴から導出できるため、修復時に別途仮定する必要がなくなりました。
+
+[修復の確定記録](verification/lean/ReplicaRepairLedger.lean)では、結果不明の公開後に新しい版が見えても、利用者に成功を返した最後の版だけを確定記録に残すことを証明しました。
