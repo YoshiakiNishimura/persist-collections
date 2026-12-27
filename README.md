@@ -2606,3 +2606,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Boot alternatives](verification/lean/ReplicaBootAlternatives.lean) construct both restart choices for one uncertain run and a visible vote for a synced run.
 
 [Scripted recovery](verification/lean/ReplicaBootRun.lean) builds publication runs for both replica widths from successful slot scripts and the capacity check.
+
+[Write events](verification/lean/ReplicaBootEvents.lean) construct a successful slot script from one full write per nonempty segment, preserving events for following segments.
