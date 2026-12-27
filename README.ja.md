@@ -2533,3 +2533,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェストの再投票](verification/lean/ReplicaRevote.lean)では、同じ計画への再投票と部品障害の観測をどちらの順で行っても復旧履歴が保たれることを示しました。
 
 [共通の障害観測](verification/lean/ReplicaSharedMask.lean)では、同じinode状態と故障集合からマニフェストの再投票と部品読み取りを導出しました。
+
+[マニフェスト領域の分離](verification/lean/ReplicaManifestFrame.lean)では、割り当て範囲内の書き込みが参照中の部品に影響しないことを証明しました。
