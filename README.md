@@ -2872,3 +2872,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 ### Rejecting stale generations
 
 Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation previously saved independently for this same store. A selected older generation yields `InvalidData` with a `StaleGeneration` cause before reading payloads. An empty scan fails too. Ordinary `open` uses generation one. A stale minimum cannot detect rollback to or above it. [Proof and limits](verification/lean/ReplicaGenerationFloor.lean)
+
+[Prior observations](verification/lean/ReplicaExecutionFloor.lean) prove that a generation observed earlier in the same execution remains a valid minimum for a later complete scan.
