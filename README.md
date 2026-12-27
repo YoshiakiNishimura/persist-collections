@@ -2456,3 +2456,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Joint source retention](verification/lean/ReplicaSourceUnion.lean) protects both manifest and parts through a later rejected publication using one restart fault budget.
 
 [Prior-generation reads](verification/lean/ReplicaPrevious.lean) preserve part observations under later writes that protect occupied source IDs.
+
+[Two-publication recovery](verification/lean/ReplicaJoint.lean) derives the pinned source read after rejection from the original part writes and protected prefix.

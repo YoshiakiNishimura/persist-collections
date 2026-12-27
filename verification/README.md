@@ -2647,3 +2647,7 @@ and codec laws remain. Next derive placement from prior part execution.
 ### Reading a prior generation after later writes
 
 [ReplicaPrevious](lean/ReplicaPrevious.lean) proves that every named part slot of a successful stage points to occupied storage, including slots linked to older data. Thus preservation of occupied IDs below the manifest boundary suffices to reconstruct WrittenTrace from later observations. No equality of the two complete stores is required. Following Claude's aliasing and fault-budget review, priorTrace uses the original paths and originsAt and retains the final bad list verbatim. It still requires observed directory resolution, preservation below the boundary, initial reads and a minority fault bound. It does not establish which generation restart selects.
+
+### Pinned source recovery from two publication traces
+
+[priorSourceCTL](lean/ReplicaJoint.lean) replaces the supplied AtRestart layout and writeEdits success with source PartSteps, initial reads, a disk handoff and observed part paths. Manifest publication starts above the part region. Later staging protects the occupied prefix through the manifest, a conservative requirement stronger than protecting just the live IDs. Rejected publication retains these occupied files. Following Claude's review, both paths use one final inode fault budget and the source origins come from the same steps. This proves a pinned source read and CTL safety, conditional on directory observations, codec laws and the pinned history. It does not infer visibility from an uncertain outcome.

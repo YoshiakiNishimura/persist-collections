@@ -2229,3 +2229,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [元世代の一体保護](verification/lean/ReplicaSourceUnion.lean)では、次の公開が拒否された場合に、マニフェストとパーツを同じ復旧時の破損上限で検証します。
 
 [旧世代の読み取り](verification/lean/ReplicaPrevious.lean)では、使用中の旧領域を後続の書き込みから保護すれば、同じ障害集合で各部品の観測を再現できることを証明しています。
+
+[後続の公開が拒否された場合の復旧](verification/lean/ReplicaJoint.lean)では、旧世代の書き込み履歴と使用中の先頭領域の保護から、固定された復旧元の読み取りとCTL安全性を導きます。
