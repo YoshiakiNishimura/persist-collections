@@ -2523,3 +2523,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [複数回の更新と復元](verification/lean/ReplicaNamedRounds.lean)では、成功した各更新後に全体の読み戻しと次回更新に使う状態が一致することを帰納的に証明しました。
 
 [公開とクラッシュの反復](verification/lean/ReplicaNamedCrash.lean)では、復旧世代が最後に確定した世代を下回らず、読み戻しと次回更新の内容が一致することを示しました。
+
+[公開前の中断](verification/lean/ReplicaHiddenRound.lean)では、部分書き込みや非公開名の追加・削除後も、同じ公開世代を読み戻して次の更新に使えることを証明しました。

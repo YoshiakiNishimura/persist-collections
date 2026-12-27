@@ -2750,3 +2750,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Repeated named updates](verification/lean/ReplicaNamedRounds.lean) proves by induction that full recovery and the next update’s prior image agree after every successful round.
 
 [Repeated publication crashes](verification/lean/ReplicaNamedCrash.lean) keep the selected generation at or above the last acknowledged generation and preserve full and prior-image reads.
+
+[Hidden staging](verification/lean/ReplicaHiddenRound.lean) preserves the active folder’s responses through partial private writes and reopens the same round after private name changes.
