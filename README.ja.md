@@ -2303,3 +2303,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開処理の検証](verification/lean/ReplicaCacheBarrier.lean)では抽出した公開手順とキャッシュ更新を接続し、旧版の削除失敗も扱います。
 
 [公開処理のエラー追跡](verification/lean/ReplicaBarrierError.lean)では失敗した操作を特定し、後処理失敗と公開結果不明を区別します。
+
+[Unix の作業ディレクトリ削除](verification/lean/ReplicaStageCleanup.lean)では通常の戻り経路での削除条件と部分的な削除を検証します。照合後のパス差し替えやパニックは対象外です。
