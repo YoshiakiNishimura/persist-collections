@@ -2791,3 +2791,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [確認情報の消失](verification/lean/ReplicaTrustedOpen.lean)で予約した項目が None のまま残っても、世代範囲は実際の世代を含みます。予約を削除せず、再試行には毎回新しい項目を用意してください。
 
 [未使用の予約](verification/lean/ReplicaReservations.lean)は公開開始前のクラッシュでも None のまま残してください。末尾の未使用予約によって再オープンを拒否する場合があります。
+
+[予約手順](verification/lean/ReplicaReservations.lean)では予約・公開・確認・クラッシュを繰り返しても、各時点で復旧に必要な予約関係を保てることを示しました。
