@@ -2731,3 +2731,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復間の追加破損](verification/lean/ReplicaRepairFaults.lean)を組み込み、任意の有限回の破損と修復について、復旧内容・確定記録・CTL保証を検証しました。
 
 [途中時点の復旧](verification/lean/ReplicaRepairResolved.lean)では、各操作後と破損バッチ途中について、その時点で残っている破損から旧版の読み取り条件を導出します。
+
+[更新と修復の共通記録](verification/lean/ReplicaUpdateReceipt.lean)では、結果不明の更新が復旧時に見える場合も、読み取れる内容と成功応答を区別します。
