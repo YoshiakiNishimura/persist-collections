@@ -2527,3 +2527,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開前の中断](verification/lean/ReplicaHiddenRound.lean)では、部分書き込みや非公開名の追加・削除後も、同じ公開世代を読み戻して次の更新に使えることを証明しました。
 
 [部品障害の変化](verification/lean/ReplicaRoundMask.lean)では、公開世代の復元に使う故障位置と応答を、部品ごとの上限内で変更できることを示しました。
+
+[更新中断と故障位置の変化](verification/lean/ReplicaHiddenMask.lean)では、再起動ごとに部品の故障位置や応答が変わっても、上限内なら復旧結果が保たれることを示しました。
