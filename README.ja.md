@@ -2196,3 +2196,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代更新の反復](verification/lean/ReplicaRenew.lean)では、世代ごとの破損上限の下でログ・差分の更新を何度繰り返しても、多数決と読み戻しが成立することを示しました。
 [パーツ別の障害マスク](verification/lean/ReplicaMask.lean)では、欠損や任意の破損が生じるコピーの位置がパーツごとに異なる場合も扱えます。
 [共有inodeモデル](verification/lean/ReplicaInode.lean)では、世代をまたいで同じファイルを参照する場合に、共通の物理障害から各パーツの破損上限を導きます。
+[ハードリンク履歴](verification/lean/ReplicaLinks.lean)では、同じ位置の再利用と新規作成を繰り返しても、パーツ内のコピーが別々の実体を指すことを証明しました。

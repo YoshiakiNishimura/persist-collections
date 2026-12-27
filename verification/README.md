@@ -2283,3 +2283,15 @@ This sufficient global minority bound is stronger than per-part damage
 limits. Use the same table across layouts to model aliases. No claim
 is made about OS durability, transient per-path errors or stability
 between different restarts. Next derive distinctness from slot reuse.
+
+### Repeated same-position links
+
+[ReplicaLinks](lean/ReplicaLinks.lean) models UnitFiles::link and matches.
+The extracted slot loop forces accepted fallback to create and sync,
+including unlink on a mismatched successful link. Under a distinct
+base, each step preserves distinctness, supplying the inode fault bound
+in linkedRestart. As Claude noted, freshness concerns live objects.
+We assume a live base throughout staging and distinct successful creations
+disjoint from that base. IDs denote object lifetimes, not permanent inode
+numbers. The history supplies its own attempts. Correspondence with the
+installed writer trace and actual filesystem placement remains to prove.
