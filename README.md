@@ -3042,3 +3042,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Receipt decoder loop](verification/lean/ReplicaWireCursor.lean) verifies the extracted body loop with a fallible output cursor.
 
 [Decoder dispatch](verification/lean/ReplicaCursorRecovery.lean) rules out replay on truncation, allocation failure or an insufficient slot budget in the model.
+
+[Receipt input verification](verification/lean/ReplicaWireInput.lean) covers header rejection, tag consumption and little-endian word reads.

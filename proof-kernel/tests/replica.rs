@@ -960,3 +960,32 @@ fn receipt_body_stops_on_first_push_or_format_failure() {
     assert!(receipt_body(&mut complete, 2));
     assert_eq!((complete.attempts, complete.words), (2, 1));
 }
+
+#[test]
+fn receipt_slices_consume_exact_prefixes() {
+    let input = [82, 1, 1, 255, 2, 3, 4, 5, 6, 7, 128, 0, 255];
+    for n in 0..=input.len() {
+        let bytes = &input[..n];
+        assert_eq!(receipt_header(bytes), bytes.strip_prefix(&[82, 1]));
+        assert_eq!(
+            receipt_next(bytes),
+            bytes.split_first().map(|(&b, tail)| (b, tail.len(), tail))
+        );
+        assert_eq!(
+            receipt_word(bytes),
+            bytes
+                .split_first_chunk::<8>()
+                .map(|(b, tail)| (u64::from_le_bytes(*b), tail))
+        );
+    }
+    for b in 0..=255 {
+        assert_eq!(receipt_header(&[b, 1]).is_some(), b == 82);
+        assert_eq!(receipt_header(&[82, b]).is_some(), b == 1);
+        let mut bytes = [b; 9];
+        bytes[8] = 42;
+        assert_eq!(
+            receipt_word(&bytes),
+            Some((u64::from_le_bytes([b; 8]), &bytes[8..]))
+        );
+    }
+}

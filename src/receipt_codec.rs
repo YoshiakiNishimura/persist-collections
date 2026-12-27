@@ -2,7 +2,7 @@
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
 use persist_collections_proof_kernel::replica::{
-    ReceiptCursor, receipt_body, receipt_prepend, receipt_split,
+    ReceiptCursor, receipt_body, receipt_header, receipt_next, receipt_split, receipt_word,
 };
 use std::io;
 
@@ -39,7 +39,7 @@ pub fn decode(bytes: &[u8], max_slots: usize) -> io::Result<Vec<Option<u64>>> {
         )
     };
     let mut cursor = Decoder {
-        remaining: bytes.strip_prefix(HEADER).ok_or_else(invalid)?,
+        remaining: receipt_header(bytes).ok_or_else(invalid)?,
         out: Vec::new(),
         error: None,
     };
@@ -58,17 +58,15 @@ struct Decoder<'a> {
 
 impl ReceiptCursor for Decoder<'_> {
     fn next_tag(&mut self) -> Option<(u8, usize)> {
-        let (&byte, tail) = self.remaining.split_first()?;
+        let (byte, len, tail) = receipt_next(self.remaining)?;
         self.remaining = tail;
-        Some((byte, tail.len()))
+        Some((byte, len))
     }
 
     fn word(&mut self) -> Option<u64> {
-        let (word, rest) = self.remaining.split_first_chunk::<8>()?;
+        let (word, rest) = receipt_word(self.remaining)?;
         self.remaining = rest;
-        word.iter()
-            .rev()
-            .try_fold(0, |n, &byte| receipt_prepend(byte, n))
+        Some(word)
     }
 
     fn push_slot(&mut self, slot: Option<u64>) -> bool {

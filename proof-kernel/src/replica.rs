@@ -1172,3 +1172,39 @@ pub fn receipt_body<C: ReceiptCursor>(cursor: &mut C, mut budget: usize) -> bool
         budget -= 1;
     }
 }
+
+/// Consume exactly the binary receipt magic and version.
+pub fn receipt_header(input: &[u8]) -> Option<&[u8]> {
+    if input.len() >= 2 && input[0] == b'R' && input[1] == 1 {
+        Some(&input[2..])
+    } else {
+        None
+    }
+}
+
+/// Consume one tag and report the exact length of the returned suffix.
+pub fn receipt_next(input: &[u8]) -> Option<(u8, usize, &[u8])> {
+    if input.is_empty() {
+        None
+    } else {
+        let tail = &input[1..];
+        Some((input[0], tail.len(), tail))
+    }
+}
+
+/// Read exactly eight little-endian bytes without consuming the next tag.
+pub fn receipt_word(input: &[u8]) -> Option<(u64, &[u8])> {
+    if input.len() < 8 {
+        return None;
+    }
+    let mut i = 8;
+    let mut value = 0;
+    while i > 0 {
+        i -= 1;
+        value = match receipt_prepend(input[i], value) {
+            Some(n) => n,
+            None => return None,
+        };
+    }
+    Some((value, &input[8..]))
+}

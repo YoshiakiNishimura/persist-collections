@@ -5067,4 +5067,92 @@ def replica.receipt_body
   := do
   replica.receipt_body_loop ReceiptCursorInst cursor budget
 
+/-- [persist_collections_proof_kernel::replica::receipt_header]:
+    Source: 'src/replica.rs', lines 1177:0-1183:1
+    Visibility: public -/
+def replica.receipt_header
+  (input : Slice Std.U8) : Result (Option (Slice Std.U8)) := do
+  let i := Slice.len input
+  if i >= 2#usize
+  then
+    let i1 ← Slice.index_usize input 0#usize
+    if i1 = 82#u8
+    then
+      let i2 ← Slice.index_usize input 1#usize
+      if i2 = 1#u8
+      then
+        let s ←
+          core.slice.index.Slice.index
+            (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) input
+            { start := 2#usize }
+        ok (some s)
+      else ok none
+    else ok none
+  else ok none
+
+/-- [persist_collections_proof_kernel::replica::receipt_next]:
+    Source: 'src/replica.rs', lines 1186:0-1193:1
+    Visibility: public -/
+def replica.receipt_next
+  (input : Slice Std.U8) :
+  Result (Option (Std.U8 × Std.Usize × (Slice Std.U8)))
+  := do
+  let b ← core.slice.Slice.is_empty input
+  if b
+  then ok none
+  else
+    let tail ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) input
+        { start := 1#usize }
+    let i ← Slice.index_usize input 0#usize
+    let i1 := Slice.len tail
+    ok (some (i, i1, tail))
+
+/-- [persist_collections_proof_kernel::replica::receipt_word]: loop body 0:
+    Source: 'src/replica.rs', lines 1202:4-1210:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.receipt_word_loop.body
+  (input : Slice Std.U8) (i : Std.Usize) (value : Std.U64) :
+  Result (ControlFlow (Std.Usize × Std.U64) (Option (Std.U64 × (Slice
+    Std.U8))))
+  := do
+  if i > 0#usize
+  then
+    let i1 ← i - 1#usize
+    let i2 ← Slice.index_usize input i1
+    let o ← replica.receipt_prepend i2 value
+    match o with
+    | none => ok (done none)
+    | some n => ok (cont (i1, n))
+  else
+    let s ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) input
+        { start := 8#usize }
+    ok (done (some (value, s)))
+
+/-- [persist_collections_proof_kernel::replica::receipt_word]: loop 0:
+    Source: 'src/replica.rs', lines 1202:4-1210:1
+    Visibility: public -/
+@[rust_loop]
+def replica.receipt_word_loop
+  (input : Slice Std.U8) (i : Std.Usize) (value : Std.U64) :
+  Result (Option (Std.U64 × (Slice Std.U8)))
+  := do
+  loop
+    (fun (i1, value1) => replica.receipt_word_loop.body input i1 value1)
+    (i, value)
+
+/-- [persist_collections_proof_kernel::replica::receipt_word]:
+    Source: 'src/replica.rs', lines 1196:0-1210:1
+    Visibility: public -/
+def replica.receipt_word
+  (input : Slice Std.U8) : Result (Option (Std.U64 × (Slice Std.U8))) := do
+  let i := Slice.len input
+  if i < 8#usize
+  then ok none
+  else replica.receipt_word_loop input 8#usize 0#u64
+
 end PersistCollectionsProofKernel
