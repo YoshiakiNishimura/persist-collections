@@ -3036,3 +3036,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 `ReplicatedBytes::open_with_receipt_bytes(path, initial, &bytes, max_slots)` [validates framing and the slot budget](verification/lean/ReplicaWireRun.lean) before accessing the store. The same trusted-history requirements apply.
 
 [Verified receipt primitives](verification/lean/ReplicaWireScalar.lean) check tags, remaining bytes, capacity and little-endian arithmetic.
+
+[Receipt decoding and replay](verification/lean/ReplicaWireLoop.lean) connects the extracted primitives to bounded decoding and recovery.

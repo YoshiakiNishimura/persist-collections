@@ -2809,3 +2809,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 `ReplicatedBytes::open_with_receipt_bytes(path, initial, &bytes, max_slots)` はストアへのアクセス前に[確認履歴の形式と件数上限](verification/lean/ReplicaWireRun.lean)を検査します。信頼できる履歴が必要な点は同じです。
 
 [確認履歴の基本処理](verification/lean/ReplicaWireScalar.lean)では、Rust のタグ判定とバイト分解・結合を抽出し、件数制限と桁あふれ時の拒否を検証しました。
+
+[確認履歴の変換と復旧](verification/lean/ReplicaWireLoop.lean)では、抽出した基本処理を組み合わせたモデルが、件数制限や途中切断を含め仕様と一致することを示しました。Rust の外側のループ自体は未抽出です。
