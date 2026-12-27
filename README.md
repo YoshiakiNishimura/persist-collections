@@ -2938,3 +2938,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Fresh manifest vote](verification/lean/ReplicaFreshVote.lean) derives the repair vote and readable round from modeled slot writes and part placement.
 
 [Physical repair recovery](verification/lean/ReplicaFreshRecovery.lean) derives the CTL floor from publication outcomes, staging and bounded damage.
+
+[Repair from damaged storage](verification/lean/ReplicaDamagedRepair.lean) binds the recovered payload to fresh staging and handles exhausted generation numbers.
