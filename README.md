@@ -2838,3 +2838,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Universal read safety](verification/lean/ReplicaUniversal.lean) covers every matching finite observation trace, including intermediate restarts.
 
 [Every ledger run](verification/lean/ReplicaAllLedger.lean) checks reader agreement and CTL safety at intermediate states and bounds backlog growth at each prefix.
+
+[Publication error location](verification/lean/ReplicaTaggedLatch.lean) distinguishes the attempted operation from the projected failure barrier.

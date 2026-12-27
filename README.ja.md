@@ -2611,3 +2611,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [全観測履歴の安全性](verification/lean/ReplicaUniversal.lean)では、モデルの条件を満たす任意の有限履歴について、復旧版と確定版の下限が後退しないことを証明します。
 
 [全実行履歴の検証](verification/lean/ReplicaAllLedger.lean)では、途中の各時点で読み手の参照内容とCTL安全性を確認し、削除待ち件数の増加に上限を示します。
+
+[公開エラーの発生箇所](verification/lean/ReplicaTaggedLatch.lean)では、名前変更の応答消失と親ディレクトリの同期失敗を区別します。
