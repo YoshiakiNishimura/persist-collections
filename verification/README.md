@@ -2551,3 +2551,16 @@ list and every reachable observation unchanged. This requires disjoint
 manifest and child identities, a selected folder lookup and writes
 confined to the manifest identities. Next derive confined writes and
 stored outputs from the manifest slot loop.
+
+### Manifest writes and pre-damage contents
+
+[ReplicaManifestStore](lean/ReplicaManifestStore.lean) uses the extracted
+publication result to derive completion of every slot and equality
+with the wire bytes before faults. Following Claude's review, logical
+Nat identities occupy a fresh interval above the live children.
+The explicit wire size bound is needed to represent bytes even for
+later damaged slots. storedMedia generates the media and confinement
+evidence. The disk model assumes exclusive creation, stable reads and
+that accepted slot effects are installed. An uncertain result does
+not establish visibility. Next derive the fresh interval from actual
+part targets and connect storedMedia directly to sharedEvidence.
