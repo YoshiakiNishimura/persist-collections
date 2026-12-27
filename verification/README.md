@@ -2879,3 +2879,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Fresh retry slots
 
 [acceptedFresh and retryAfterFailedSync](lean/ReplicaFreshRetry.lean) derive freshness for every manifest slot from successful exclusive creation in the disk model. As Claude noted, any occupied bytes block reuse, including arbitrary damaged data. A retry starting with the failed file present preserves it. This models Rust CREATE plus EXCL or create_new, not physical sector allocation, persistence of unsynced bytes, or identity reuse after unlink.
+
+### Initial vote after interruption
+
+[prefixVote](lean/ReplicaFirstVote.lean) combines the prefix namespace with the extracted size vote, exact slot vote and envelope decoder. It assumes synchronized stored bytes for the visible branch and a strict minority of bad inodes. As Claude noted, the recovered body is the original payload for Whole but only the manifest for split layouts. Private torn writes are invisible. Unbounded post-sync damage is outside the proof.

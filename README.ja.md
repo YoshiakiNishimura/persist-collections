@@ -2343,3 +2343,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回作成中のクラッシュ](verification/lean/ReplicaFirstPrefix.lean)では部分書き込みが非公開のまま残り、公開された場合に全スロットが完全であることを示します。
 
 [再試行時の書き込み先](verification/lean/ReplicaFreshRetry.lean)では同期失敗で残ったスロットを上書きせず、空き領域だけを使うことを示します。
+
+[初回作成時の多数決](verification/lean/ReplicaFirstVote.lean)では処理の完了を仮定せず、公開された世代の長さ・内容の多数決と封筒の復号を証明します。
