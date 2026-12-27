@@ -2890,3 +2890,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Interleaved recovery](verification/lean/ReplicaInterleaved.lean) checks updates, reuse and changing read faults in any finite order while preserving pinned readers.
 
 [Cumulative read faults](verification/lean/ReplicaCumulative.lean) require only a final minority bound per replica group when failed IDs accumulate on a fixed image.
+
+[Persistent damage](verification/lean/ReplicaDamagedBytes.lean) models replaced or missing replica contents. Tests reopen after each corruption, truncation and removal of individual slots.

@@ -999,3 +999,41 @@ fn sweep_stops_on_unlink_error_with_or_without_effect() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn reopen_after_each_persistent_slot_fault() -> io::Result<()> {
+    use super::{ReplicatedBytes, Replication};
+    for policy in [Replication::Majority3, Replication::Majority5] {
+        for unit in [
+            ReplicationUnit::Page,
+            ReplicationUnit::Log,
+            ReplicationUnit::Differential,
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let bytes = vec![42; PAGE + 7];
+            let db = ReplicatedBytes::create_with_unit(tmp.path(), policy, unit, &bytes)?;
+            let dir = tmp.path().join(db.current.name());
+            let minimum = db.generation();
+            drop(db);
+            for slot in 0..policy.width() / 2 {
+                for file in [path(&dir, 0, slot), dir.join(slot.to_string())] {
+                    let mut content = fs::read(&file)?;
+                    content[0] ^= 1;
+                    fs::write(&file, content)?;
+                    let check = || -> io::Result<()> {
+                        let db = ReplicatedBytes::open_at_least(tmp.path(), minimum)?;
+                        assert_eq!(db.generation(), minimum);
+                        assert_eq!(db.read()?, bytes);
+                        Ok(())
+                    };
+                    check()?;
+                    fs::write(&file, [])?;
+                    check()?;
+                    fs::remove_file(file)?;
+                    check()?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
