@@ -2424,3 +2424,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Part fault masks](verification/lean/ReplicaMask.lean) allow different failed replica positions for each part, including missing or arbitrary bytes.
 [Shared inode model](verification/lean/ReplicaInode.lean) projects a common physical fault set onto replica positions, allowing aliases across generations.
 [Hard-link histories](verification/lean/ReplicaLinks.lean) preserve distinct replica identities across repeated same-slot links and fallback creates.
+[Writer placement](verification/lean/ReplicaPlacement.lean) derives slot identity and stored bytes from the same successful log or differential writer trace under explicit filesystem laws.

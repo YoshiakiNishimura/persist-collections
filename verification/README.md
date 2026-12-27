@@ -2295,3 +2295,16 @@ We assume a live base throughout staging and distinct successful creations
 disjoint from that base. IDs denote object lifetimes, not permanent inode
 numbers. The history supplies its own attempts. Correspondence with the
 installed writer trace and actual filesystem placement remains to prove.
+
+### Placement from the writer trace
+
+[ReplicaPlacement](lean/ReplicaPlacement.lean) uses one extracted successful
+slot run for both LinkHistory and Placed, as Claude suggested. Fresh
+logical names are allocated in a block above the live base for each part.
+This derives distinctness and disjointness in the model. FileAttempt
+alone does not encode inode identity. The OS mapping to these lifetime
+names is still a premise. Matching links use the bounded read law, while
+fallback creation uses the actual complete_loop output and sync.
+placementRestart derives Installed for exactly the positions in writeEdits.
+Bindings still assumes base history, path resolution and storage effects.
+The next target is deriving base history from preceding generation writes.
