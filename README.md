@@ -2502,3 +2502,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Ordered-set witness](verification/lean/ReplicaSeenTree.lean) instantiates the restart selection proof with a concrete Lean tree.
 
 [Checked generation numbers](verification/lean/ReplicaDecimal.lean) and [canonical name validation](verification/lean/ReplicaDecimalGate.lean) connect the extracted decimal fold to restart selection.
+
+[Generation byte offsets](verification/lean/ReplicaNameOffsets.lean) verifies the checked digit range and its actual length for every input buffer.
