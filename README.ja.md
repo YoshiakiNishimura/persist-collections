@@ -2481,3 +2481,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回公開の拒否](verification/lean/ReplicaRejectLoop.lean)では、後始末後に非公開の作業ディレクトリが再出現しても、新規作成の判定を妨げないことを示します。
 
 [作業ディレクトリの確保](verification/lean/ReplicaStageRetry.lean)では最大32回の試行で最初の空き名を選びます。検証失敗で残った非公開ディレクトリは復旧版の選択に影響しません。
+
+[作業先の識別とCTL](verification/lean/ReplicaBoundPin.lean)では、確保成功から抽出済みの検証処理を経て、書き込み先が現行世代とは異なることを導き、復旧保証につなげています。

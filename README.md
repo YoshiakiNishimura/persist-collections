@@ -2708,3 +2708,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Rejected first publication](verification/lean/ReplicaRejectLoop.lean) leaves creation eligible even if an unsynced private directory reappears after cleanup.
 
 [Stage allocation](verification/lean/ReplicaStageRetry.lean) selects the first free name in up to 32 attempts. A private directory left by failed validation does not change recovery selection.
+
+[Stage identity and CTL](verification/lean/ReplicaBoundPin.lean) connects successful acquisition to the extracted validation checks and proves the write target differs from the current generation.
