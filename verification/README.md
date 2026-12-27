@@ -2807,3 +2807,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Explicit staging lifetime
 
 [onlyExplicit](lean/ReplicaExplicitCleanup.lean) models the kept staging path. Without finish the cleanup step is identity. Normal finish refines the earlier Unix guard and CTL proof. Claude flagged path rebinding and orphan growth. A failed pin, interrupted attempt or failed cleanup may intentionally leave ignored private data, without automatic sweeping. Exclusive control through removal remains required. Non-Unix path-only checks are unchanged. This models cleanup after keep, not arbitrary panic safety of the database or Rust Drop internals.
+
+### Leftover directories
+
+[orphanScan](lean/ReplicaLeftovers.lean) preserves even an error result under arbitrary permutations with extra staging entries. leftoverCTL derives the pull trace for the enlarged list. Claude recommended separating reserved names from arbitrary files. stageTemp covers the actual prefix plus any UTF-8 suffix. The result assumes successful enumeration of those entries, and does not bound space usage or guarantee allocation under disk exhaustion.

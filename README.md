@@ -2534,3 +2534,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Unix staging cleanup](verification/lean/ReplicaStageCleanup.lean) verifies the normal-return guard and partial unlink model with stable directory identity.
 
 [Explicit staging cleanup](verification/lean/ReplicaExplicitCleanup.lean) avoids destructor deletion on unwind after staging setup. Failed pinning and interrupted attempts can leave private directories. Use an exclusively controlled root.
+
+[Leftover staging entries](verification/lean/ReplicaLeftovers.lean) preserve restart selection and successor allocation in any listing order.
