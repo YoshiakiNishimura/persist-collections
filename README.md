@@ -2614,3 +2614,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Failed writes](verification/lean/ReplicaBootFailure.lean) exhibit the exact private prefix left by a zero-byte write or I/O error during the first slot's payload.
 
 [Interrupted prefixes](verification/lean/ReplicaChunkFailure.lean) identify the exact bytes left by errors or zero progress in the header, payload or trailer.
+
+[Failure at any slot](verification/lean/ReplicaAnyFailure.lean) stops publication at the first failed slot and leaves later addresses untouched.
