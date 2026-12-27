@@ -3064,3 +3064,5 @@ The recovery proof identifies the first rejected slot. Successful recovery needs
 The encodedOpenCTL theorem connects the exact byte vector produced for a recovered history to the reopen and recovery guarantees.
 
 A truncated receipt file yields no slots. Reopening stops before payload lookup, including when a generation contains a byte equal to the terminator.
+
+[Receipt transfers](verification/lean/ReplicaWireTransfer.lean) connect short writes to decoder rejection. A failed flush retains the previous file even if all bytes were transferred.
