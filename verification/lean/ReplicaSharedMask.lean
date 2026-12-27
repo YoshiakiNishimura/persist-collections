@@ -15,7 +15,7 @@ open ReplicaName ReplicaNamespace ReplicaAdapter ReplicaPipeline
 open ReplicaDecimal
 namespace HeldRoot
 
-structure ManifestSource (diff : Bool) (r : NamedRound) (base : PartBacking) where
+structure VoteSeed (generation : Gen) (plan : Manifest) (five : Bool) (base : PartBacking) where
   first : Nat
   digest : PairDigest
   pre : Buffer
@@ -24,19 +24,50 @@ structure ManifestSource (diff : Bool) (r : NamedRound) (base : PartBacking) whe
   other : replica.Barrier → Bool
   result : replica.Outcome
   inner : Payload → Option Manifest
-  named : raw pre.val = ReplicaName.name (roundGen diff r)
-  checked : inner (raw body.val) = some r.plan
+  named : raw pre.val = ReplicaName.name generation
+  checked : inner (raw body.val) = some plan
   accepted : result ≠ .Rejected
   writes : ∀ a, replica.seal_trailer pairAdapter digest pre body = ok a →
     let trailer := Array.to_slice a
     replica.publish (barriers other (fun i => completed (attempt i) pre body trailer))
-      () r.store.five = ok (result,()) ∧
-    ∀ j, j < (width r.store.five).val →
+      () five = ok (result,()) ∧
+    ∀ j, j < (width five).val →
       (base.bytes (first+j)).map (fun v => v.val) = some (output (attempt j) pre body trailer)
+
+abbrev ManifestSource (diff : Bool) (r : NamedRound) (base : PartBacking) :=
+  VoteSeed (roundGen diff r) r.plan r.store.five base
 
 def manifestResponse (base : PartBacking) (first : Nat) (bad : List Nat)
     (fault : Nat → ReplicaSize.Row) :=
   observedRows (snapshotOf base bad) (fun j => first+j) fault
+
+theorem seedVote {generation plan five base} (src : VoteSeed generation plan five base)
+    (bad : List Nat) (fault : Nat → ReplicaSize.Row)
+    (budget : 2 * localFaults (snapshotOf base bad) src.first five <
+      (width five).val) :
+    let rows := manifestResponse base src.first bad fault
+    ∃ (g : Replication.Group Manifest plan) (v : Concrete g) (len : Word)
+      (size : Size) (slots : ReplicaVote.Slots),
+      g.envelope = wire src.digest (ReplicaName.name generation) (raw src.body.val) ∧
+      g.decode = dec src.digest (ReplicaName.name generation) src.inner ∧
+      v.five = five ∧ len.val = size.val ∧
+      slots.val = ((List.range (width five).val).map rows).map (ReplicaSize.gated len) ∧
+      v.slots = exactSlots size slots ∧ ReplicaVote.read v = ok (some plan) := by
+  intro rows
+  obtain ⟨a,sealEq,derive⟩ := commitGroup src.digest src.pre src.body five src.attempt
+    src.other src.result ((List.range (width five).val).map rows) (by simp)
+    src.accepted src.inner src.checked
+  obtain ⟨pub,written⟩ := src.writes a sealEq
+  have count := localCount
+    (fun i => output (src.attempt i) src.pre src.body (Array.to_slice a))
+    (snapshotOf base bad) src.first fault 0 (width five).val
+    (fun j _ hj _ => written j (by simpa using hj))
+  rw [← List.range_eq_range'] at count
+  obtain ⟨len,g,v,size,slots,env,decoder,rest⟩ :=
+    derive pub (by rw [List.length_map,List.length_range]
+                   exact lt_of_le_of_lt (Nat.mul_le_mul_left _ count) budget)
+  rw [src.named] at env decoder
+  exact ⟨g,v,len,size,slots,env,decoder,rest⟩
 
 theorem sharedVote {diff r base} (src : ManifestSource diff r base)
     (bad : List Nat) (fault : Nat → ReplicaSize.Row)
@@ -50,21 +81,7 @@ theorem sharedVote {diff r base} (src : ManifestSource diff r base)
       v.five = r.store.five ∧ len.val = size.val ∧
       slots.val = ((List.range (width r.store.five).val).map rows).map (ReplicaSize.gated len) ∧
       v.slots = exactSlots size slots ∧ ReplicaVote.read v = ok (some r.plan) := by
-  intro rows
-  obtain ⟨a,sealEq,derive⟩ := commitGroup src.digest src.pre src.body r.store.five src.attempt
-    src.other src.result ((List.range (width r.store.five).val).map rows) (by simp)
-    src.accepted src.inner src.checked
-  obtain ⟨pub,written⟩ := src.writes a sealEq
-  have count := localCount
-    (fun i => output (src.attempt i) src.pre src.body (Array.to_slice a))
-    (snapshotOf base bad) src.first fault 0 (width r.store.five).val
-    (fun j _ hj _ => written j (by simpa using hj))
-  rw [← List.range_eq_range'] at count
-  obtain ⟨len,g,v,size,slots,env,decoder,rest⟩ :=
-    derive pub (by rw [List.length_map,List.length_range]
-                   exact lt_of_le_of_lt (Nat.mul_le_mul_left _ count) budget)
-  rw [src.named] at env decoder
-  exact ⟨g,v,len,size,slots,env,decoder,rest⟩
+  exact seedVote src bad fault budget
 
 theorem sharedRecovery {diff xs r last base} (h : Refreshable diff xs r last base)
     (src : ManifestSource diff r base)

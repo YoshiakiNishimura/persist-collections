@@ -2764,3 +2764,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Manifest isolation](verification/lean/ReplicaManifestFrame.lean) proves that writes within the allocated manifest range cannot change any referenced part response.
 
 [Visible manifest writes](verification/lean/ReplicaPutSource.lean) derive the stored manifest responses and crash history from one publication run and the part allocation trace.
+
+[Manifest vote](verification/lean/ReplicaSharedMask.lean) derives a read from sealed writes before a round is supplied.
