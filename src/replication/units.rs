@@ -355,3 +355,56 @@ fn replay_count_matches_writer_limit() {
     assert!(replica::replay_count(MAX_EDITS + 1, false));
     assert!(!replica::replay_count(MAX_EDITS + 2, false));
 }
+
+#[cfg(test)]
+#[test]
+fn frame_majority_binds_origin_index_and_payload() {
+    use super::Replication::{Majority3, Majority5};
+    let body = b"abc";
+    let origin = 0x0807060504030201;
+    let crc = crc32fast::hash(body);
+    let manifest = serde_json::to_vec(&Manifest {
+        length: body.len(),
+        crc,
+        parts: vec![Entry {
+            origin,
+            length: body.len(),
+            crc,
+            left: 0,
+            right: 0,
+        }],
+    })
+    .unwrap();
+    let good = frame(origin, 0, body);
+    assert_eq!(&good[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
+    for policy in [Majority3, Majority5] {
+        let dir = tempfile::tempdir().unwrap();
+        let g = Generation {
+            unit: ReplicationUnit::Log,
+            number: origin,
+            policy,
+        };
+        for bad in [
+            frame(origin - 1, 0, body),
+            frame(origin, 1, body),
+            frame(origin, 0, b"abd"),
+            frame(origin, 0, b"ab"),
+        ] {
+            for count in 0..=policy.width() {
+                for slot in 0..policy.width() {
+                    fs::write(
+                        path(dir.path(), 0, slot),
+                        if slot < count { &good } else { &bad },
+                    )
+                    .unwrap();
+                }
+                let result = decode(dir.path(), g, &manifest);
+                if count > policy.width() / 2 {
+                    assert_eq!(result.unwrap().bytes, body);
+                } else {
+                    assert!(result.is_err());
+                }
+            }
+        }
+    }
+}

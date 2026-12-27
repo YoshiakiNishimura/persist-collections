@@ -2380,3 +2380,4 @@ Run `cargo test --locked` from the repository root. GitHub Actions runs the suit
 For successful per-entry loads, `paired` and `loadedPlan` show that zipping the manifest and payload tails drops no edits.
 The extracted manifest checks now establish that a base exists, the edit count is bounded and the base generation is valid.
 A strict majority of intact frames feeds the replay model. Without a majority the model rejects the frame.
+[Frame validation](verification/lean/ReplicaFrame.lean) proves exactly when a majority of framed bytes passes the modeled decoder, without assuming unique checksums.

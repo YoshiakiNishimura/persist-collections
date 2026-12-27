@@ -1786,3 +1786,17 @@ frames with valid origins and a surviving majority of each expected
 envelope. It uses the extracted majority scan and the existing checked
 decoder contract. `noSelection` excludes decoding when no bytes win a
 strict majority. Neither theorem assumes CRC uniqueness.
+
+### Frame acceptance
+
+[ReplicaFrame.lean](lean/ReplicaFrame.lean) replaces the opaque checked
+decoder in the replay load model with a 16-byte little-endian origin and
+index tag, payload length and checksum. For any checksum function,
+`selectionIff` proves both directions of acceptance: the configured slot
+count, a strict majority of the exact tagged bytes and matching metadata.
+`frameLoad` supplies the successful indexed load used by `manifestPlan`.
+Only the majority scan is extracted here. The byte adapter models Rust
+serialization and prefix stripping. File reads, representable framed lengths,
+manifest authenticity and the final image checks remain separate.
+The Rust test varies every majority threshold for both widths with stale,
+misindexed, altered and truncated copies.
