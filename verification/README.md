@@ -2883,3 +2883,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Initial vote after interruption
 
 [prefixVote](lean/ReplicaFirstVote.lean) combines the prefix namespace with the extracted size vote, exact slot vote and envelope decoder. It assumes synchronized stored bytes for the visible branch and a strict minority of bad inodes. As Claude noted, the recovered body is the original payload for Whole but only the manifest for split layouts. Private torn writes are invisible. Unbounded post-sync damage is outside the proof.
+
+### Local damage bound
+
+[localPrefixVote](lean/ReplicaLocalVote.lean) replaces whole-disk correspondence and global bad-inode bounds with healthy-slot equality and a strict minority counted over the current slot range. No separate vector-size premise is used. As Claude noted, damage is not detected by a trusted classifier. Bad rows may vote arbitrarily. The healthy rows already form a strict majority for one exact wire within a single observation. This is not a cross-time Byzantine quorum argument. Distinct physical slot identities and stable healthy reads remain model boundaries.
