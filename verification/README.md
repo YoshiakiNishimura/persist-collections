@@ -2472,3 +2472,15 @@ full manifest read-back. It assumes successful emission and its modeled
 trace, the shared fault budget and the storage and observation laws.
 Readability does not imply publication. Next derive successful emission
 from the trace itself and connect decoded prior inputs.
+
+### Deriving edit success
+
+[ReplicaDerived](lean/ReplicaDerived.lean) establishes stepsSequence
+for any initial accumulator of the right length. It uses the index and
+body bounds carried by PartSteps, then derives extracted success without
+a separate emit_edits premise. decodedRestart starts with readPriorSpec
+and derives the typed input and exact restart bytes. Claude flagged
+capacity. The logical record count is at most 33 from the writer
+timeline. Rust allocation success remains external. Successful part
+traces, stable reads, source survival and publication evidence remain
+inputs. Next carry the derived destination facts into manifest CTL.
