@@ -2552,3 +2552,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Manifest observations](verification/lean/ReplicaManifestRows.lean) derive healthy row sizes and contents from inode observations and verify bounded reads against them.
 
 [Disk-backed manifest rows](verification/lean/ReplicaDiskRows.lean) derive healthy read witnesses from accepted slot writes in the stable-inode model.
+
+[Disk callback consistency](verification/lean/ReplicaDiskCallbacks.lean) derives cache and error outcomes from the same modelled disk publication.

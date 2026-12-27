@@ -2843,3 +2843,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Disk-derived manifest observations
 
 [diskRows](lean/ReplicaDiskRows.lean) specializes diskEvidence to observedRows. publishSequence and acceptedStore supply slot outputs, acceptedCapacity supplies the bound, and mediaOfRows constructs the healthy read witnesses. No separate reads premise is needed for this model. Claude flagged that accepted writes alone do not imply durability. The stored disk correspondence, stable inode observations, reader limit, fault budget and part reads remain explicit.
+
+### Disk and callback agreement
+
+[diskCallbacks](lean/ReplicaDiskCallbacks.lean) proves agreement via the common barrier projection and callback totality. Following Claude review it distinguishes Published from Uncertain and does not infer success from totality. diskRestart ties published runs to the extracted restart scan under retirement and listing assumptions. Rejection and interrupted callbacks are outside this projection.

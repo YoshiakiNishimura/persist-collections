@@ -2325,3 +2325,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェストの観測](verification/lean/ReplicaManifestRows.lean)では正常なファイルの長さと内容から多数決の入力を導き、分割読み取りと一致することを示します。
 
 [ディスク上のマニフェスト](verification/lean/ReplicaDiskRows.lean)では安定したファイル識別を前提に、正常な読み取りの根拠をスロット書き込みから導きます。
+
+[書き込みとコールバックの整合性](verification/lean/ReplicaDiskCallbacks.lean)では同じディスク書き込みからキャッシュ状態とエラー分類を導きます。
