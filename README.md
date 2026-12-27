@@ -2904,3 +2904,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Update outcomes after damage](verification/lean/ReplicaDamagedStep.lean) cover visible and invisible publication, including uncertainty and exhausted generation numbers.
 
 [Damage traces](verification/lean/ReplicaDamageTrace.lean) cover finite mixtures of bounded corruption and publication, with a recovery guarantee at each prefix.
+
+[Byte replay](verification/lean/ReplicaDamageFrame.lean) identifies exactly which changes below the initial allocation ceiling can persist across generations.

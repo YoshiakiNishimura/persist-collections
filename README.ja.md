@@ -2677,3 +2677,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [破損後の更新結果](verification/lean/ReplicaDamagedStep.lean)では、公開失敗・結果不明・世代番号の上限到達を含め、保護対象の版が後退せず、正しい内容を読み出せることを示しました。
 
 [破損と公開の反復](verification/lean/ReplicaDamageTrace.lean)では、許容範囲内の破損と公開を任意の有限回繰り返しても、各段階で復旧保証が保たれることを証明しています。
+
+[バイト変更の再生](verification/lean/ReplicaDamageFrame.lean)では、初期の割り当て上限未満の最終内容が、破損履歴を順に適用した結果と一致することを示します。旧版の可読性には別途累積破損の上限が必要です。
