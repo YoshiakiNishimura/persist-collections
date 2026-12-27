@@ -2559,3 +2559,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [リンクされた部品の読み取り](verification/lean/ReplicaComputedLoads.lean)では、旧ファイルの内容とI/O結果から読み取り値を導出します。
 
 [読み取りと復旧の接続](verification/lean/ReplicaComputedLoads.lean)では、固定したページ配置と開始状態から公開結果ごとの復旧を証明します。
+
+[部品書き込みと復旧](verification/lean/ReplicaEmitGate.lean)では、公開が確認できた場合の部品書き込み手順を更新リストの出力処理から導出します。
