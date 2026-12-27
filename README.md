@@ -2387,3 +2387,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Page reassembly](verification/lean/ReplicaPages.lean) proves that every accepted page appears at the expected offset and that the reconstructed length matches the manifest.
 [Final validation](verification/lean/ReplicaFinal.lean) connects Page, Log and Differential reconstruction to adaptive planning and conditional CTL recovery.
 [History bounds](verification/lean/ReplicaHistory.lean) characterize platform overflow and connect whole-envelope observations to the same recovery condition.
+[Exact slot reads](verification/lean/ReplicaRead.lean) exclude short or oversized votes while preserving a strict majority of correctly sized copies.

@@ -1895,3 +1895,15 @@ manifest length supplies the bound. `baseAvailable` rules out an empty
 block list after successful replay count and load checks. `wholePlan`
 uses the supplied whole envelope and zero history and depth with the same
 conditional CTL conclusion. It assumes the envelope has already been read.
+
+### Exact slot reads
+
+[ReplicaRead.lean](lean/ReplicaRead.lean) uses the extracted length gate
+and majority scan to prove that rejecting wrong-sized reads preserves
+a strict majority of expected-size bytes. `filteredFrame` proves both
+directions for the tagged reader given the checked frame length.
+Missing and failed reads keep their positions. The shared Rust adapter
+checks representability before reading and probes one extra byte so that
+both short EOF and observed growth exclude a vote. The proof starts at
+returned buffers. It does not verify OS reads, metadata stability, the
+choice of envelope size or concurrent path replacement.

@@ -10,6 +10,17 @@ use std::{
     path::{Path, PathBuf},
 };
 pub use units::ReplicationUnit;
+// A short EOF is a missing vote, even if the prefix is a valid envelope.
+fn read_slot(reader: impl Read, size: u64) -> Option<Vec<u8>> {
+    let expected = usize::try_from(size).ok()?;
+    if expected > isize::MAX as usize {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    reader.take(size + 1).read_to_end(&mut bytes).ok()?;
+    replica::final_len(bytes.len(), expected).then_some(bytes)
+}
+
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid replica set")
 }
@@ -239,13 +250,7 @@ impl ReplicatedBytes {
                 if n != Some(size) {
                     return None;
                 }
-                let mut data = Vec::new();
-                File::open(dir.join(i.to_string()))
-                    .ok()?
-                    .take(size)
-                    .read_to_end(&mut data)
-                    .ok()?;
-                Some(data)
+                read_slot(File::open(dir.join(i.to_string())).ok()?, size)
             })
             .collect();
         let envelope = self.policy().select(&slots)?;
@@ -620,4 +625,29 @@ fn reject_duplicate_older_generations() {
             matches!(ReplicatedBytes::acquire(root.path()),Err(e) if e.kind()==io::ErrorKind::InvalidData)
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn exact_slot_reads_exclude_short_and_failed_votes() {
+    struct Failed;
+    impl Read for Failed {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("injected failure"))
+        }
+    }
+    assert_eq!(read_slot(&b""[..], 0), Some(vec![]));
+    assert_eq!(read_slot(&b"abc"[..], 2), None);
+    assert_eq!(read_slot(&b"abc"[..], u64::MAX), None);
+    assert_eq!(read_slot((&b"ab"[..]).chain(Failed), 3), None);
+    let short = read_slot(&b"ab"[..], 3);
+    assert!(short.is_none());
+    let good = read_slot(&b"abc"[..], 3);
+    let policy = Replication::Majority3;
+    assert!(
+        policy
+            .select(&[short.clone(), short.clone(), good.clone()])
+            .is_err()
+    );
+    assert_eq!(policy.select(&[short, good.clone(), good]).unwrap(), b"abc");
 }

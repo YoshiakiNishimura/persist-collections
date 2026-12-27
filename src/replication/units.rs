@@ -4,12 +4,7 @@ use super::{Generation, invalid};
 use crate::folding::Input;
 use persist_collections_proof_kernel::{folding, replica};
 use serde::{Deserialize, Serialize};
-use std::{
-    fs,
-    fs::File,
-    io::{self, Read},
-    path::Path,
-};
+use std::{fs, fs::File, io, path::Path};
 
 pub(super) const PAGE: usize = 4096;
 pub(super) const MAX_EDITS: usize = 32;
@@ -71,13 +66,7 @@ fn load(path: &Path, len: usize) -> Option<Vec<u8>> {
     if !meta.is_file() || meta.len() != len as u64 {
         return None;
     }
-    let mut bytes = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(len as u64)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() == len).then_some(bytes)
+    super::read_slot(File::open(path).ok()?, meta.len())
 }
 
 /// Edits apply only to the private image. The final checksum gates publication.
