@@ -248,6 +248,31 @@ impl PartDirectory {
         Ok(())
     }
 
+    // A rejected stage is flat. Never recurse through a name resolved from the parent.
+    #[cfg(target_os = "linux")]
+    fn unlink_children(&self) -> io::Result<()> {
+        use rustix::fs::{AtFlags, Dir, unlinkat};
+        for entry in Dir::read_from(&self.0)? {
+            let entry = entry?;
+            let child = entry.file_name();
+            if !matches!(child.to_bytes(), b"." | b"..") {
+                unlinkat(&self.0, child, AtFlags::empty())?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn cleanup_at(&self, parent: &File, name: &std::ffi::OsStr) -> io::Result<()> {
+        use rustix::fs::{AtFlags, unlinkat};
+        self.verify_at(parent, name)?;
+        self.unlink_children()?;
+        self.verify_at(parent, name)?;
+        unlinkat(parent, name, AtFlags::REMOVEDIR)?;
+        Ok(())
+    }
+
+    #[cfg(any(test, not(target_os = "linux")))]
     pub(super) fn matches_path(&self, path: &Path) -> io::Result<bool> {
         #[cfg(unix)]
         {
@@ -768,5 +793,44 @@ fn publish_never_replaces_an_existing_directory() -> io::Result<()> {
     fs::create_dir(&target)?;
     assert!(held.verify_at(&parent, "published".as_ref()).is_err());
     assert!(held.publish_new(&parent, &target, "new").is_err());
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn cleanup_stays_pinned_after_lookup() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let parent = File::open(root.path())?;
+    let stage = root.path().join("stage");
+    let moved = root.path().join("moved");
+    fs::create_dir(&stage)?;
+    let live = root.path().join("live");
+    fs::write(&live, b"live")?;
+    fs::hard_link(&live, stage.join("part-0-0"))?;
+    std::os::unix::fs::symlink(&live, stage.join("link"))?;
+    let held = PartDirectory::pin(&stage)?;
+    held.verify_at(&parent, "stage".as_ref())?;
+    fs::rename(&stage, &moved)?;
+    fs::create_dir(&stage)?;
+    fs::write(stage.join("part-0-0"), b"replacement")?;
+    held.unlink_children()?;
+    assert!(held.verify_at(&parent, "stage".as_ref()).is_err());
+    assert!(fs::read_dir(moved)?.next().is_none());
+    assert_eq!(fs::read(live)?, b"live");
+    assert_eq!(fs::read(stage.join("part-0-0"))?, b"replacement");
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn cleanup_never_recurses() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let parent = File::open(root.path())?;
+    let stage = root.path().join("stage");
+    fs::create_dir_all(stage.join("nested"))?;
+    fs::write(stage.join("nested/data"), b"data")?;
+    let held = PartDirectory::pin(&stage)?;
+    assert!(held.cleanup_at(&parent, "stage".as_ref()).is_err());
+    assert_eq!(fs::read(stage.join("nested/data"))?, b"data");
     Ok(())
 }

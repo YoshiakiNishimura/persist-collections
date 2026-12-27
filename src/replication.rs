@@ -348,8 +348,8 @@ impl ReplicatedBytes {
             error: None,
         };
         let outcome = replica::publish(&mut files, five);
-        let error = files.error;
-        staging.finish(&outcome);
+        let PublicationFiles { error, parent, .. } = files;
+        staging.finish(&outcome, &parent);
         match outcome {
             Outcome::Published => Ok(()),
             Outcome::Uncertain | Outcome::Rejected => Err(error.unwrap_or_else(invalid)),
@@ -435,10 +435,16 @@ impl PublicationStage {
         Ok(Self { path, pinned })
     }
 
-    fn finish(self, outcome: &Outcome) {
-        if matches!(outcome, Outcome::Rejected)
-            && self.pinned.matches_path(&self.path).unwrap_or(false)
-        {
+    fn finish(self, outcome: &Outcome, _parent: &File) {
+        if !matches!(outcome, Outcome::Rejected) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(name) = self.path.file_name() {
+            let _ = self.pinned.cleanup_at(_parent, name);
+        }
+        #[cfg(not(target_os = "linux"))]
+        if self.pinned.matches_path(&self.path).unwrap_or(false) {
             let _ = fs::remove_dir_all(self.path);
         }
     }
@@ -567,10 +573,14 @@ mod tests {
     #[test]
     fn stage_cleanup_requires_rejection() -> io::Result<()> {
         let root = tempfile::tempdir()?;
+        #[cfg(target_os = "linux")]
+        let parent = File::open(root.path())?;
+        #[cfg(not(target_os = "linux"))]
+        let parent = tempfile::tempfile()?; // unused by the path-based fallback
         for outcome in [Outcome::Published, Outcome::Uncertain, Outcome::Rejected] {
             let stage = PublicationStage::create(root.path())?;
             let path = stage.path.clone();
-            stage.finish(&outcome);
+            stage.finish(&outcome, &parent);
             assert_eq!(path.try_exists()?, !matches!(outcome, Outcome::Rejected));
         }
         Ok(())
@@ -586,9 +596,10 @@ mod tests {
             fs::rename(&path, root.path().join(unwind.to_string()))?;
             fs::create_dir(&path)?;
             fs::write(path.join("marker"), b"replacement")?;
+            let parent = File::open(root.path())?;
             let result = std::panic::catch_unwind(move || {
                 assert!(!unwind, "interrupted publication");
-                stage.finish(&Outcome::Rejected);
+                stage.finish(&Outcome::Rejected, &parent);
             });
             assert_eq!(result.is_err(), unwind);
             assert_eq!(fs::read(path.join("marker"))?, b"replacement");

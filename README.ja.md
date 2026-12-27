@@ -2309,3 +2309,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業領域の明示的な削除](verification/lean/ReplicaExplicitCleanup.lean)により、準備後のパニック時にデストラクタが別のディレクトリを削除することを防ぎます。固定失敗や中断で作業領域が残る場合があります。保存先は排他的に管理してください。
 
 [作業領域の残存](verification/lean/ReplicaLeftovers.lean)では有効な作業名が何件残っても列挙順によらず復旧先と次の採番が変わらないことを示します。
+
+[Linux の公開拒否時の後処理](verification/lean/ReplicaPinnedCleanup.lean)では固定したディレクトリから子要素だけを削除します。最後の空ディレクトリ削除には名前の排他的な管理が必要です。

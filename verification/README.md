@@ -2811,3 +2811,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Leftover directories
 
 [orphanScan](lean/ReplicaLeftovers.lean) preserves even an error result under arbitrary permutations with extra staging entries. leftoverCTL derives the pull trace for the enlarged list. Claude recommended separating reserved names from arbitrary files. stageTemp covers the actual prefix plus any UTF-8 suffix. The result assumes successful enumeration of those entries, and does not bound space usage or guarantee allocation under disk exhaustion.
+
+### Linux pinned cleanup
+
+[linuxFinishSafety](lean/ReplicaPinnedCleanup.lean) permits arbitrary rebinding of the staging name between descriptor-relative child unlinks. Partial sweeps preserve live bytes and all other directories. pinnedCleanupCTL connects uncertain outcomes and leftovers. Claude highlighted the final name-based REMOVEDIR race. detachOnlyEmpty models its empty-directory condition separately, including a replacement with a different identity. Exclusive root control is still required for creation, pinning, publication and final removal. Tests exercise rebinding, hard links, symlinks and refused recursion. The syscall adapter is hand modelled, with no assumption of complete enumeration. Other platforms retain the previous cleanup path.
