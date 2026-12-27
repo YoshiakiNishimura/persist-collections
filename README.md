@@ -2476,3 +2476,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Staging handles](verification/lean/ReplicaStageHandle.lean) bind Unix slot creation, link destinations and directory sync to the same open directory.
 
 [Linux publication](verification/lean/ReplicaNoReplace.lean) requires filesystem support for renameat2 with RENAME_NOREPLACE. A failed identity check after rename requires reopening the store.
+
+[Uncertain publication](verification/lean/ReplicaUnknown.lean) preserves the last acknowledgement for either permitted recovery branch, subject to directory and media evidence.
