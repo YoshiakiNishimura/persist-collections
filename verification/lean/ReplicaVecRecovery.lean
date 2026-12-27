@@ -112,6 +112,48 @@ theorem vectorSuccess {s t : Damaged diff} {log} {disk : Input} (run : FileRun s
   · rw [ite_eq_right (Nat.not_lt.mpr size),ite_eq_left ⟨clean,seen,tight _ _ bytes replay⟩] at answer
     exact answer
 
+theorem lastAck (xs : List (Option Word)) (g : Word) (w f : Window)
+    (h : checkedReplay w (xs ++ [some g]) = ok (some f)) : f = (g,g) := by
+  induction xs generalizing w with
+  | nil =>
+    simp [checkedReplay,replica.receipt_window] at h
+    split at h <;> simp_all
+  | cons x xs ih =>
+    rw [List.cons_append,checkedReplay] at h
+    split at h
+    · cases eq : replica.receipt_window w x <;> simp [eq] at h
+      exact ih _ h
+    · simp at h
+
+theorem vectorConfirmed {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) (budget : disk.val.length ≤ fuel.val)
+    (front : List RawPull) (clean : ¬ ∃ x ∈ front, pullFault x)
+    (listed : ∃ rest, PartialListing t.recovered front rest)
+    (seen : observedDir front (roundGen diff t.recovered.round))
+    (closed : ∃ xs g, codec.decode disk.val = some (xs ++ [some g]))
+    (images : Nat → ReplicaVote.Slots) (other : ImageReader) :
+    vectorOpen (fun _ _ => true) fuel disk start front (atHead t.recovered images other) =
+      ok (.scanned ([roundGen diff t.recovered.round],
+        some (raw (log.foldl advanceRead (readState s)).2.val))) := by
+  apply vectorSuccess run start exactStart fuel budget front clean listed seen
+  intro slots final bytes replay
+  obtain ⟨xs,g,h⟩ := closed
+  obtain ⟨ys,read,_,f,hr,lo,hi,_⟩ := fileCTL run start exactStart
+  have same : codec.decode disk.val = some slots := by
+    apply (canonical _ _ _).mpr
+    refine ⟨bytes,?_⟩
+    rw [← bytes]
+    have := enough slots
+    simp [encode]
+    omega
+  rw [h] at same read
+  cases Option.some.inj same
+  cases Option.some.inj read
+  rw [lastAck xs g _ _ replay]
+  rw [lastAck xs g _ _ hr] at lo hi
+  exact Nat.le_antisymm lo hi
+
 end ReceiptWire
 end Reopened
 end HeldRoot

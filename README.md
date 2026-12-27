@@ -3048,3 +3048,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Slice-based receipt recovery](verification/lean/ReplicaSliceRecovery.lean) verifies that every continuing decoder step consumes bytes and reduces the slot budget.
 
 [Receipt output verification](verification/lean/ReplicaVecOutput.lean) relates vector append order and slot limits to the extracted decoder.
+
+[Vector decoding and recovery](verification/lean/ReplicaVecRecovery.lean) proves exact head reads for valid runs whose last decoded slot is acknowledged, given successful allocation, sufficient budget and a clean listing containing the head.

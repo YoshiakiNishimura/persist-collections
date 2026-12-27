@@ -2825,3 +2825,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [Vector decoding and recovery](verification/lean/ReplicaVecRecovery.lean) separates receipt rejection from a completed scan without a payload read.
 
 [Vec 出力から復旧までの証明](verification/lean/ReplicaVecRecovery.lean)では、メモリ確保の失敗・確認履歴の拒否・走査後の読み取り拒否・最新世代の取得を区別しました。
+
+[復旧時のベクタ復号](verification/lean/ReplicaVecRecovery.lean)では、正常な履歴の末尾が確定済みなら、世代上限の一致を仮定せずに導出します。十分な予算、確保成功、最新世代を含むエラーのない列挙が必要です。
