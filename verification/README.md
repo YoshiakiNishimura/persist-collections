@@ -2204,3 +2204,12 @@ that later items are never pulled. The slice iterator, adapter effects and
 the correspondence between actual inputs and projected edits remain
 separate. The generic theorem preserves errors, while recordEdit models
 the failure status only.
+
+[ReplicaEditInput.lean](lean/ReplicaEditInput.lean) removes the projected
+items premise for modeled writer branches. As recommended by Claude,
+typedRestage checks the prior count and base guard, the 32-entry threshold,
+zip order, differential replacement and literal reset. encodedSpec uses
+the extracted edge and bounds calculations. nextEmission handles success
+and failure, while literalEmission handles a fresh start. Prior typed
+headers and blocks must represent the decoded image. The iterator adapter
+is modeled as a finite list, without proving the Rust standard library.

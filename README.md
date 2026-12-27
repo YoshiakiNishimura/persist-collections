@@ -2415,3 +2415,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Reusing a decoded history](verification/lean/ReplicaRestage.lean) proves that prior headers and blocks pair without truncation and the first block supplies the differential base.
 [Failed update recovery](verification/lean/ReplicaEditFailure.lean) identifies the first failed log or differential part and shows that a readable prior image remains the recovery source.
 [Edit emission](verification/lean/ReplicaEditLoop.lean) checks ordered delivery and first-error termination for retained log edits, differential pairs and literal resets.
+[Edit inputs](verification/lean/ReplicaEditInput.lean) relate the writer's log, differential and reset branches to the extracted emission loop.
