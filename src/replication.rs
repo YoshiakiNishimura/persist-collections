@@ -74,27 +74,31 @@ impl Generation {
         )
     }
     fn parse(name: &str) -> io::Result<Self> {
-        let (number, width) = name
-            .strip_prefix("gen-")
-            .and_then(|s| s.split_once('-'))
-            .ok_or_else(invalid)?;
-        let (width, unit) = match width.split_once('-') {
-            None => (width, ReplicationUnit::Whole),
-            Some((w, "p")) => (w, ReplicationUnit::Page),
-            Some((w, "l")) => (w, ReplicationUnit::Log),
-            Some((w, "d")) => (w, ReplicationUnit::Differential),
+        // These are byte offsets. The canonical comparison below also checks the prefix.
+        let bytes = name.as_bytes();
+        let digits = bytes.get(4..24).ok_or_else(invalid)?;
+        let number =
+            replica::generation_number(crate::folding::Input(digits.iter().copied()), digits.len())
+                .ok_or_else(invalid)?;
+        let tail = &bytes[24..];
+        let policy = match tail.get(..2) {
+            Some(b"-3") => Replication::Majority3,
+            Some(b"-5") => Replication::Majority5,
+            _ => return Err(invalid()),
+        };
+        let unit = match &tail[2..] {
+            b"" => ReplicationUnit::Whole,
+            b"-p" => ReplicationUnit::Page,
+            b"-l" => ReplicationUnit::Log,
+            b"-d" => ReplicationUnit::Differential,
             _ => return Err(invalid()),
         };
         let generation = Self {
+            number,
+            policy,
             unit,
-            number: number.parse().map_err(|_| invalid())?,
-            policy: match width {
-                "3" => Replication::Majority3,
-                "5" => Replication::Majority5,
-                _ => return Err(invalid()),
-            },
         };
-        if generation.name() != name || generation.number == 0 {
+        if generation.name() != name {
             return Err(invalid());
         }
         Ok(generation)
@@ -789,6 +793,10 @@ fn generation_name_boundaries() {
     }
     for bad in [
         "gen-00000000000000000000-3",
+        "bad-00000000000000000001-3",
+        "gen-00000000000000000001-",
+        "gen-0000000000000000000π-3",
+        "gen-00000000000000000001-π",
         "gen-18446744073709551616-5",
         "gen-1-3",
         "gen-00000000000000000001-3-p-extra",

@@ -4644,4 +4644,60 @@ def replica.directory_step
           | replica.EntryKind.Admit => ok ((some five, some parsed), seen1)
       else ok ((policy, none), seen)
 
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<u8, core::option::Option<u64>> for persist_collections_proof_kernel::replica::DecimalDigit}::apply]:
+    Source: 'src/replica.rs', lines 934:4-945:5
+    Visibility: public -/
+def
+  replica.DecimalDigit.Insts.Persist_collections_proof_kernelFoldingStepU8OptionU64.apply
+  (self : replica.DecimalDigit) (acc : Option Std.U64) (byte : Std.U8) :
+  Result (Option Std.U64)
+  := do
+  if byte < 48#u8
+  then ok none
+  else
+    if byte > 57#u8
+    then ok none
+    else
+      match acc with
+      | none => ok none
+      | some n =>
+        let o ← lift (U64.checked_mul n 10#u64)
+        match o with
+        | none => ok none
+        | some base =>
+          let i ← byte - 48#u8
+          let i1 ← lift (UScalar.cast .U64 i)
+          ok (U64.checked_add base i1)
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<u8, core::option::Option<u64>> for persist_collections_proof_kernel::replica::DecimalDigit}]
+    Source: 'src/replica.rs', lines 933:0-946:1 -/
+@[reducible]
+def
+  replica.DecimalDigit.Insts.Persist_collections_proof_kernelFoldingStepU8OptionU64
+  : folding.Step replica.DecimalDigit Std.U8 (Option Std.U64) := {
+  apply :=
+    replica.DecimalDigit.Insts.Persist_collections_proof_kernelFoldingStepU8OptionU64.apply
+}
+
+/-- [persist_collections_proof_kernel::replica::generation_number]:
+    Source: 'src/replica.rs', lines 949:0-957:1
+    Visibility: public -/
+def replica.generation_number
+  {S : Type _} (foldingSourceSU8Inst : folding.Source S Std.U8) (digits : S)
+  (length : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  if length != 20#usize
+  then ok none
+  else
+    let o ←
+      folding.fold foldingSourceSU8Inst
+        replica.DecimalDigit.Insts.Persist_collections_proof_kernelFoldingStepU8OptionU64
+        digits (some 0#u64) ()
+    match o with
+    | none => ok none
+    | some i => match i with
+                | 0#uscalar => ok none
+                | _ => ok o
+
 end PersistCollectionsProofKernel

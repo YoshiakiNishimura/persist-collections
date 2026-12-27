@@ -2273,3 +2273,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [抽出した世代の分類処理](verification/lean/ReplicaDirectoryStep.lean)と[確認済み番号の集合契約](verification/lean/ReplicaSeen.lean)を復旧証明に接続しました。複製数が一致しない場合も番号は記録され、選択した複製数は保持されます。BTreeSet内部の実装とOSの応答は証明対象外です。
 
 [順序集合での具体例](verification/lean/ReplicaSeenTree.lean)では、LeanのTreeSetで初回挿入の契約と復旧定理を証明しました。RustのBTreeSetとの対応は比較テストで確認しています。
+
+[世代番号の数値変換](verification/lean/ReplicaDecimal.lean)をRustから抽出し、20桁のASCII数字・ゼロ拒否・桁あふれの判定を証明しました。[正規名の検査](verification/lean/ReplicaDecimalGate.lean)を経て復旧証明に接続しています。

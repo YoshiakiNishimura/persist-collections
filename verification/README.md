@@ -2739,3 +2739,9 @@ The Rust reader calls proof-kernel directory_step after lazy file type lookup an
 ### Concrete ordered-set witness
 
 [treeLaw and treeCTL](lean/ReplicaSeenTree.lean) instantiate InsertsOnce with Lean Std.TreeSet Nat. The projection uses injectivity of the u64 value map. One containsThenInsert call returns previous membership, whose negation matches the first-insertion flag. The Rust adapter test compares the production BTreeSet to a first-occurrence list over 1,026 distinct values, repeated inserts and u64 boundaries. As Claude noted, the Lean ordered tree demonstrates the contract is realizable. No axiom is added for Rust BTreeSet. Its insert behavior is still a premise of the production correspondence.
+
+### Extracted generation-number parsing
+
+Rust now isolates bytes 4 through 23 of a generation name, passes the byte iterator and its length to proof-kernel generation_number, matches the trailing layout and checks canonical rendering. [sliceNumber](lean/ReplicaDecimal.lean) proves the extracted fold accepts exactly 20 ASCII digits whose value is nonzero and fits u64. Checked multiplication and addition refine natural arithmetic, and invalid or overflowing prefixes cannot become valid again. Following Claude's review, the kernel tests cover all 256 byte substitutions at each of 20 positions plus zero, overflow and length boundaries independently of formatting.
+
+[readEq and decimalCTL](lean/ReplicaDecimalGate.lean) prove that composing the extracted number parser with the modeled layout and canonical byte check gives parseName, then substitute this producer into the restart theorem. This removes the old reliance on a mathematical decimal fold for the numeric conversion. Reading byte ranges, enumerating the bytes, matching the layout and formatting the name are still modeled adapter operations. Neither Rust string formatting nor the OS directory reader is extracted here.

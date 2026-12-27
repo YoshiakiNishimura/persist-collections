@@ -717,3 +717,35 @@ fn directory_policy_checks_width_and_records_rejected_numbers() {
         assert_eq!(seen.0.into_iter().collect::<Vec<_>>(), [1, 2]);
     }
 }
+
+#[test]
+fn generation_number_requires_twenty_ascii_digits_and_nonzero_u64() {
+    let parse = |s: &[u8]| generation_number(Input(s.iter().copied()), s.len());
+    for n in [1, 10, 1 << 63, u64::MAX - 1, u64::MAX] {
+        let text = format!("{n:020}");
+        assert_eq!(parse(text.as_bytes()), Some(n));
+    }
+    for invalid in [
+        b"".as_slice(),
+        b"1",
+        b"00000000000000000000",
+        b"18446744073709551616",
+        b"99999999999999999999",
+        b"+0000000000000000001",
+        b"000000000000000000001",
+    ] {
+        assert_eq!(parse(invalid), None);
+    }
+    for i in 0..20 {
+        for b in 0..=255u8 {
+            let mut buf = *b"00000000000000000001";
+            buf[i] = b;
+            let expected = std::str::from_utf8(&buf)
+                .ok()
+                .filter(|_| b.is_ascii_digit())
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|n| *n != 0);
+            assert_eq!(parse(&buf), expected);
+        }
+    }
+}

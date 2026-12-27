@@ -928,3 +928,30 @@ pub fn directory_step<T, S: SeenNumbers>(
         }
     }
 }
+
+pub struct DecimalDigit;
+impl Step<u8, Option<u64>> for DecimalDigit {
+    fn apply(&self, acc: Option<u64>, byte: u8) -> Option<u64> {
+        if byte < b'0' || byte > b'9' {
+            return None;
+        }
+        match acc {
+            None => None,
+            Some(n) => match n.checked_mul(10) {
+                None => None,
+                Some(base) => base.checked_add((byte - b'0') as u64),
+            },
+        }
+    }
+}
+
+/// The caller supplies the byte length of the same finite input.
+pub fn generation_number<S: Source<Item = u8>>(digits: S, length: usize) -> Option<u64> {
+    if length != 20 {
+        return None;
+    }
+    match fold(digits, Some(0), DecimalDigit) {
+        Some(0) => None,
+        other => other,
+    }
+}

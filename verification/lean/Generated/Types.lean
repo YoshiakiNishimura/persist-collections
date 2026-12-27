@@ -648,4 +648,10 @@ structure replica.EditSink (Self : Type _) (B : Type _) (E : Type _) where
 structure replica.SeenNumbers (Self : Type _) where
   insert_number : Self → Std.U64 → Result (Bool × Self)
 
+/-- [persist_collections_proof_kernel::replica::DecimalDigit]
+    Source: 'src/replica.rs', lines 932:0-932:24
+    Visibility: public -/
+@[reducible]
+def replica.DecimalDigit := Unit
+
 end PersistCollectionsProofKernel
