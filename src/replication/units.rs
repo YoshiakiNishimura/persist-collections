@@ -857,3 +857,21 @@ fn cleanup_never_recurses() -> io::Result<()> {
     assert_eq!(fs::read(stage.join("nested/data"))?, b"data");
     Ok(())
 }
+
+#[cfg(all(test, unix))]
+#[test]
+fn delayed_manifest_write_after_name_reuse() -> io::Result<()> {
+    use std::io::Write;
+    let root = tempfile::tempdir()?;
+    let pinned = PartDirectory::pin(root.path())?;
+    let mut old = pinned.create_manifest(0)?;
+    let path = root.path().join("0");
+    fs::remove_file(&path)?;
+    let mut new = pinned.create_manifest(0)?;
+    new.write_all(b"fresh")?;
+    new.sync_all()?;
+    old.write_all(b"abandoned")?;
+    old.sync_all()?;
+    assert_eq!(fs::read(path)?, b"fresh");
+    Ok(())
+}

@@ -2349,3 +2349,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [多数決の障害上限](verification/lean/ReplicaLocalVote.lean)を対象世代のスロットに限定しました。無関係なファイルの内容が変わらないという仮定は不要です。
 
 [遅延書き込み](verification/lean/ReplicaLateWrites.lean)では保持された旧ファイルへの書き込みが再試行で新規作成したスロットに影響しないことを示します。
+
+[名前の再利用](verification/lean/ReplicaObjectReuse.lean)では、同じ起動中に削除したファイルへの遅延書き込みと、同名で再作成したファイルへの書き込みを区別します。

@@ -2576,3 +2576,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Local vote budget](verification/lean/ReplicaLocalVote.lean) counts only damaged slots in the selected generation. Unrelated inode contents need no stability assumption.
 
 [Delayed writes](verification/lean/ReplicaLateWrites.lean) to retained old identities leave fresh retry slots unchanged across repeated failed attempts.
+
+[Reused names](verification/lean/ReplicaObjectReuse.lean) distinguish writes through a held Unix file from writes to a replacement under the same name within one live namespace.
