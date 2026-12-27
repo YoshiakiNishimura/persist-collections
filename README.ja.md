@@ -2623,3 +2623,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [再試行の検証](verification/lean/ReplicaBlockedRetry.lean)では、エラー内部の直接識別への依存を解消しました。公開結果が不明な場合、再オープンまでは読み取り・書き込み・修復を拒否します。
 
 [型付きエラーの検証](verification/lean/ReplicaDecodedFailure.lean)では、Rustから抽出した判定処理がエラーの内容を保持し、その内容に依存せず公開結果を分類することを証明しました。
+
+[公開時の各処理の検証](verification/lean/ReplicaBarrierAdapter.lean)では、準備から旧世代の削除まで、各段階で抽出済みのエラー判定を使っても復旧履歴と再利用判定が一致することを示しました。

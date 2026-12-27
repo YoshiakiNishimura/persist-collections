@@ -2850,3 +2850,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Blocked retries](verification/lean/ReplicaBlockedRetry.lean) supersedes the marker recognition assumption. Explicit barrier tags control reuse. Reopen after an uncertain publication before reading, writing or repairing.
 
 [Typed failure decoding](verification/lean/ReplicaDecodedFailure.lean) proves that the Rust decoder preserves each error payload and classifies it independently of its contents.
+
+[Publication barriers](verification/lean/ReplicaBarrierAdapter.lean) connect the extracted decoder at every publication step to the recovery trace.
