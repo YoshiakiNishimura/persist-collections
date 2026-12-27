@@ -1289,3 +1289,22 @@ pub fn encode_receipts_bounded(slots: &[Option<u64>], budget: usize) -> Option<V
         None
     }
 }
+
+/// Validate the checkpoint and every publication attempt before store access.
+pub fn replay_receipts(initial: u64, mut receipts: &[Option<u64>]) -> Option<(u64, u64)> {
+    if initial == 0 {
+        return None;
+    }
+    let mut window = (initial, initial);
+    while !receipts.is_empty() {
+        let receipt = receipts[0];
+        if let Some(head) = receipt {
+            if head <= window.0 || head > window.1.saturating_add(1) {
+                return None;
+            }
+        }
+        window = receipt_window(window, receipt);
+        receipts = &receipts[1..];
+    }
+    Some(window)
+}

@@ -5335,4 +5335,66 @@ def replica.encode_receipts_bounded
        ok (some v)
   else ok none
 
+/-- [persist_collections_proof_kernel::replica::replay_receipts]: loop body 0:
+    Source: 'src/replica.rs', lines 1299:4-1310:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.replay_receipts_loop.body
+  (receipts : Slice (Option Std.U64)) (window : (Std.U64 × Std.U64)) :
+  Result (ControlFlow ((Slice (Option Std.U64)) × (Std.U64 × Std.U64))
+    (Option (Std.U64 × Std.U64)))
+  := do
+  let b ← core.slice.Slice.is_empty receipts
+  if b
+  then ok (done (some window))
+  else
+    let receipt ← Slice.index_usize receipts 0#usize
+    match receipt with
+    | none =>
+      let window1 ← replica.receipt_window window none
+      let receipts1 ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeFromUsizeSlice (Option Std.U64))
+          receipts { start := 1#usize }
+      ok (cont (receipts1, window1))
+    | some head =>
+      let (i, i1) := window
+      if head <= i
+      then ok (done none)
+      else
+        let i2 ← lift (core.num.U64.saturating_add i1 1#u64)
+        if head > i2
+        then ok (done none)
+        else
+          let window1 ← replica.receipt_window window receipt
+          let receipts1 ←
+            core.slice.index.Slice.index
+              (core.slice.index.SliceIndexRangeFromUsizeSlice (Option Std.U64))
+              receipts { start := 1#usize }
+          ok (cont (receipts1, window1))
+
+/-- [persist_collections_proof_kernel::replica::replay_receipts]: loop 0:
+    Source: 'src/replica.rs', lines 1299:4-1310:1
+    Visibility: public -/
+@[rust_loop]
+def replica.replay_receipts_loop
+  (receipts : Slice (Option Std.U64)) (window : (Std.U64 × Std.U64)) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  loop
+    (fun (receipts1, window1) => replica.replay_receipts_loop.body receipts1
+      window1)
+    (receipts, window)
+
+/-- [persist_collections_proof_kernel::replica::replay_receipts]:
+    Source: 'src/replica.rs', lines 1294:0-1310:1
+    Visibility: public -/
+def replica.replay_receipts
+  (initial : Std.U64) (receipts : Slice (Option Std.U64)) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  if initial = 0#u64
+  then ok none
+  else replica.replay_receipts_loop receipts (initial, initial)
+
 end PersistCollectionsProofKernel

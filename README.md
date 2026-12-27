@@ -3080,3 +3080,5 @@ Use `receipt_codec::encode_bounded(&slots, max_bytes)` to reject oversized recei
 [Budgeted receipt commands](verification/lean/ReplicaBudgetCommand.lean) model independent byte limits for reservation and completion. Refusing completion leaves the pending receipt in place.
 
 Each command boundary keeps its original budgets in the recovery proof. A refused reservation leaves both store and receipt file unchanged.
+
+[Receipt replay](verification/lean/ReplicaReceiptReplayLoop.lean) verifies the validation loop used by `open_with_receipts`. A zero checkpoint or inconsistent generation is rejected before store access. The initial generation and receipt history must still be trusted.

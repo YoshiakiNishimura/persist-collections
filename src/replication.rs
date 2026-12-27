@@ -345,22 +345,14 @@ impl ReplicatedBytes {
         initial: u64,
         receipts: &[Option<u64>],
     ) -> io::Result<Self> {
-        if initial == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "zero checkpoint",
-            ));
-        }
-        let mut window = (initial, initial);
-        for &receipt in receipts {
-            if receipt.is_some_and(|head| head <= window.0 || head > window.1.saturating_add(1)) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "inconsistent receipt",
-                ));
-            }
-            window = replica::receipt_window(window, receipt);
-        }
+        let window = replica::replay_receipts(initial, receipts).ok_or_else(|| {
+            let message = if initial == 0 {
+                "zero checkpoint"
+            } else {
+                "inconsistent receipt"
+            };
+            io::Error::new(io::ErrorKind::InvalidInput, message)
+        })?;
         Self::open_checked(path.as_ref(), window.1, window.1).map(|(store, _)| store)
     }
     /// Decode a bounded binary receipt history before accessing the store.
@@ -1936,6 +1928,8 @@ fn receipt_bytes_validate_before_access() -> io::Result<()> {
         assert!(open(Unreachable, 1, &bytes[..end], 2).is_err());
     }
     assert!(open(Unreachable, 1, &bytes, 1).is_err());
+    assert!(open(Unreachable, 0, &bytes, 2).is_err());
+    assert!(open(Unreachable, 2, &bytes, 2).is_err());
     let tmp = tempfile::tempdir()?;
     let mut db = ReplicatedBytes::create(tmp.path(), Replication::Majority3, b"first")?;
     db.write(b"second")?;

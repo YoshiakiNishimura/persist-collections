@@ -1030,3 +1030,34 @@ fn receipt_encoder_preserves_the_wire_format() {
     expected.push(255);
     assert_eq!(encode_receipts(&slots), expected);
 }
+
+#[test]
+fn replay_matches_original_validation_at_boundaries() {
+    fn reference(initial: u64, receipts: &[Option<u64>]) -> Option<(u64, u64)> {
+        if initial == 0 {
+            return None;
+        }
+        let mut window = (initial, initial);
+        for &receipt in receipts {
+            if receipt.is_some_and(|head| head <= window.0 || head > window.1.saturating_add(1)) {
+                return None;
+            }
+            window = receipt_window(window, receipt);
+        }
+        Some(window)
+    }
+
+    let choices = [None, Some(0), Some(1), Some(2), Some(3), Some(u64::MAX)];
+    for initial in [0, 1, 2, u64::MAX - 1, u64::MAX] {
+        for len in 0..=5 {
+            for mut code in 0..choices.len().pow(len) {
+                let mut slots = Vec::new();
+                for _ in 0..len {
+                    slots.push(choices[code % choices.len()]);
+                    code /= choices.len();
+                }
+                assert_eq!(replay_receipts(initial, &slots), reference(initial, &slots));
+            }
+        }
+    }
+}

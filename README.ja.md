@@ -2857,3 +2857,5 @@ encodedOpenCTL では、復旧履歴から生成したバイト列を再オー�
 [履歴のサイズ制限](verification/lean/ReplicaBudgetCommand.lean)では予約と完了に独立した予算を指定できます。完了時に上限を超えると、予約済みの未確定枠が残ります。
 
 各コマンド境界の復旧証明では元の予算を保持しています。予約時のサイズ超過では本体も履歴ファイルも変更されません。
+
+[履歴の再生](verification/lean/ReplicaReceiptReplayLoop.lean)では `open_with_receipts` が使う検証ループを証明しました。開始世代がゼロの場合や履歴の世代に矛盾がある場合は、ストアにアクセスする前に拒否します。開始世代と履歴自体の信頼性は引き続き前提です。
