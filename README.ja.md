@@ -2679,3 +2679,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [破損と公開の反復](verification/lean/ReplicaDamageTrace.lean)では、許容範囲内の破損と公開を任意の有限回繰り返しても、各段階で復旧保証が保たれることを証明しています。
 
 [バイト変更の再生](verification/lean/ReplicaDamageFrame.lean)では、初期の割り当て上限未満の最終内容が、破損履歴を順に適用した結果と一致することを示します。旧版の可読性には別途累積破損の上限が必要です。
+
+[保持した旧版の復旧](verification/lean/ReplicaLifetimePin.lean)では、初期破損とその後の破損の累積が旧版の許容範囲内なら、最終時点のディスクモデルから旧版を読めることを証明しています。

@@ -2906,3 +2906,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Damage traces](verification/lean/ReplicaDamageTrace.lean) cover finite mixtures of bounded corruption and publication, with a recovery guarantee at each prefix.
 
 [Byte replay](verification/lean/ReplicaDamageFrame.lean) identifies exactly which changes below the initial allocation ceiling can persist across generations.
+
+[Pinned recovery](verification/lean/ReplicaLifetimePin.lean) covers the initial generation on the final modeled disk under a lifetime fault budget.
