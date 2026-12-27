@@ -2615,3 +2615,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開エラーの発生箇所](verification/lean/ReplicaTaggedLatch.lean)では、名前変更の応答消失と親ディレクトリの同期失敗を区別します。
 
 [エラー履歴](verification/lean/ReplicaTaggedTrace.lean)では、各更新で失敗した操作と復旧条件を照合し、世代番号の枯渇も区別します。
+
+[複製ハンドルの検証](verification/lean/ReplicaHandleAdapter.lean)では、応答の分類、公開結果が不明な場合の再利用禁止、復旧後の読み取りを証明しました。結果不明を表すエラーが直接識別できることは前提です。

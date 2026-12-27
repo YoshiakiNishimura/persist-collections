@@ -1024,3 +1024,21 @@ pub fn navigation_entry(name: &[u8]) -> bool {
         _ => false,
     }
 }
+
+/// None means success. On error the flag records SaveOutcomeUnknown.
+pub fn classify_reply(error: Option<bool>) -> Reply {
+    match error {
+        None => Reply::Acknowledged,
+        Some(true) => Reply::Lost,
+        Some(false) => Reply::Rejected,
+    }
+}
+
+/// An uncertain rename may not have updated the inner handle yet.
+pub fn finish_failed(failed: bool, state: Latch) -> bool {
+    failed || matches!(state, Latch::Uncertain)
+}
+
+pub fn handle_open(failed: bool) -> bool {
+    !failed
+}

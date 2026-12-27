@@ -798,3 +798,16 @@ fn stage_metadata_and_navigation_boundaries() {
     assert!(!navigation_entry(b""));
     assert!(!navigation_entry(b"..."));
 }
+
+#[test]
+fn publication_adapter_preserves_failure_and_distinguishes_lost_ack() {
+    assert!(matches!(classify_reply(None), Reply::Acknowledged));
+    assert!(matches!(classify_reply(Some(true)), Reply::Lost));
+    assert!(matches!(classify_reply(Some(false)), Reply::Rejected));
+    for failed in [false, true] {
+        assert_eq!(handle_open(failed), !failed);
+        assert_eq!(finish_failed(failed, Latch::Clear), failed);
+        assert_eq!(finish_failed(failed, Latch::Failed), failed);
+        assert!(finish_failed(failed, Latch::Uncertain));
+    }
+}

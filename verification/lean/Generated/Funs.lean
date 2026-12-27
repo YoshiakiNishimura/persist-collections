@@ -4814,4 +4814,33 @@ def replica.navigation_entry («name» : Slice Std.U8) : Result Bool := do
     else ok false
   | _ => ok false
 
+/-- [persist_collections_proof_kernel::replica::classify_reply]:
+    Source: 'src/replica.rs', lines 1029:0-1035:1
+    Visibility: public -/
+def replica.classify_reply (error : Option Bool) : Result replica.Reply := do
+  match error with
+  | none => ok replica.Reply.Acknowledged
+  | some b => if b
+              then ok replica.Reply.Lost
+              else ok replica.Reply.Rejected
+
+/-- [persist_collections_proof_kernel::replica::finish_failed]:
+    Source: 'src/replica.rs', lines 1038:0-1040:1
+    Visibility: public -/
+def replica.finish_failed
+  (failed : Bool) (state : replica.Latch) : Result Bool := do
+  if failed
+  then ok true
+  else
+    match state with
+    | replica.Latch.Clear => ok false
+    | replica.Latch.Uncertain => ok true
+    | replica.Latch.Failed => ok false
+
+/-- [persist_collections_proof_kernel::replica::handle_open]:
+    Source: 'src/replica.rs', lines 1042:0-1044:1
+    Visibility: public -/
+def replica.handle_open (failed : Bool) : Result Bool := do
+  ok (¬ failed)
+
 end PersistCollectionsProofKernel

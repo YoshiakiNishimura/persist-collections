@@ -329,7 +329,7 @@ impl ReplicatedBytes {
         units::read(self.current, self.envelope()?)
     }
     fn envelope(&self) -> io::Result<units::PinnedEnvelope> {
-        if self.failed {
+        if !replica::handle_open(self.failed) {
             return Err(io::Error::other("reopen after uncertain publication"));
         }
         #[cfg(target_os = "linux")]
@@ -394,7 +394,7 @@ impl ReplicatedBytes {
         Ok(())
     }
     fn publish(&mut self, bytes: &[u8], unit: ReplicationUnit, fresh: bool) -> io::Result<()> {
-        if self.failed {
+        if !replica::handle_open(self.failed) {
             return Err(io::Error::other("reopen after uncertain publication"));
         }
         let next = Generation {
@@ -435,9 +435,7 @@ impl ReplicatedBytes {
             state: replica::Latch::Clear,
         };
         let outcome = replica::publish(&mut guarded, five);
-        if matches!(guarded.state, replica::Latch::Uncertain) {
-            guarded.inner.db.failed = true;
-        }
+        guarded.inner.db.failed = replica::finish_failed(guarded.inner.db.failed, guarded.state);
         let PublicationFiles { error, parent, .. } = guarded.inner;
         #[cfg(test)]
         if matches!(outcome, Outcome::Rejected) {
@@ -604,20 +602,14 @@ struct PublicationFiles<'a> {
 }
 impl replica::Perform for PublicationFiles<'_> {
     fn perform(&mut self, op: Barrier) -> replica::Reply {
-        match self.perform_io(op) {
-            Ok(()) => replica::Reply::Acknowledged,
-            Err(e) => {
-                let lost = e
-                    .get_ref()
-                    .is_some_and(|cause| cause.is::<crate::SaveOutcomeUnknown>());
-                self.error = Some(e);
-                if lost {
-                    replica::Reply::Lost
-                } else {
-                    replica::Reply::Rejected
-                }
-            }
-        }
+        let error = self.perform_io(op).err().map(|e| {
+            let lost = e
+                .get_ref()
+                .is_some_and(|cause| cause.is::<crate::SaveOutcomeUnknown>());
+            self.error = Some(e);
+            lost
+        });
+        replica::classify_reply(error)
     }
 }
 #[cfg(test)]
