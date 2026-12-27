@@ -2598,3 +2598,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [First restart](verification/lean/ReplicaBootChoice.lean) separates a retryable empty namespace from a visible first generation with a verified envelope.
 
 [Repeated first creation](verification/lean/ReplicaBootEpoch.lean) proves that every earlier restart permitted another attempt and only the last can expose a generation.
+
+[Private directory changes](verification/lean/ReplicaPrivateRetry.lean) preserve the retry decision even after repeated cleanup and reordered enumeration.

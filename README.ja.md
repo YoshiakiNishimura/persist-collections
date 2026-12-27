@@ -2371,3 +2371,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回作成後の再起動](verification/lean/ReplicaBootChoice.lean)では、再試行可能な空の公開領域と、多数決で内容を確認できる初回世代を区別します。
 
 [初回作成を繰り返す場合](verification/lean/ReplicaBootEpoch.lean)も、公開世代が見えるのは最後の試行だけで、それ以前の再起動では公開領域が空だったことを証明しました。
+
+[非公開ディレクトリの変更](verification/lean/ReplicaPrivateRetry.lean)では、作業用ディレクトリの増減や列挙順の変化が再試行の判定に影響しないことを示しました。
