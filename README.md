@@ -2822,3 +2822,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Retained images](verification/lean/ReplicaInventory.lean) carry their disk agreement across publication and guarded reuse.
 
 [Repeated publication and reuse](verification/lean/ReplicaBatch.lean) carry protected images through arbitrary finite schedules of updates and cleanup cuts.
+
+[Delayed release](verification/lean/ReplicaLedger.lean) distinguishes pending retirement from external readers and protects shared inode IDs.
