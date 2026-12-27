@@ -2732,3 +2732,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Interrupted staging](verification/lean/ReplicaNamedPrefix.lean) preserves the selected prior generation’s part data through every private staging prefix.
 
 [Restart before publication](verification/lean/ReplicaNamedScan.lean) connects the scanned winner to the generation-bound manifest vote and named part reconstruction.
+
+[Publication cuts and CTL](verification/lean/ReplicaNamedCut.lean) selects the old or new generation at each modeled cut and connects the winning named read to the recovery invariant.

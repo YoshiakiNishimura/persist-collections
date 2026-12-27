@@ -2505,3 +2505,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [非公開領域への書き込み中断](verification/lean/ReplicaNamedPrefix.lean)では、選択された旧世代の部品データが途中のどの段階でも保持されることを示しました。
 
 [公開前の再起動](verification/lean/ReplicaNamedScan.lean)では、列挙で選んだ最新の公開世代を、世代名付きのマニフェスト投票と部品復元につなげました。
+
+[公開途中の停止とCTL](verification/lean/ReplicaNamedCut.lean)では、停止時点に応じて旧世代か新世代を選び、選択した部品の読み取りを復旧不変条件に接続しました。
