@@ -2610,3 +2610,14 @@ diskEvidence supplies folderCTL evidence. Rejected attempts may leave
 partial bytes. OS event fidelity and the correspondence between
 pre/post file tables and observations remain external. Next prove
 preservation of occupied objects on rejected executions.
+
+### Occupied manifest storage
+
+[ReplicaOccupied](lean/ReplicaOccupied.lean) follows Claude's suggestion
+to cover all publication outcomes. occupiedPublish derives termination
+and byte preservation for occupied objects directly through the
+three- and five-slot branches. A failed Stage leaves the whole modeled
+manifest table unchanged. Later failures can leave partial bytes in
+previously free positions. No durability of those bytes is assumed.
+This is about object contents, not public directory visibility. Next
+derive occupancy for source parts and transport it into pinned CTL.

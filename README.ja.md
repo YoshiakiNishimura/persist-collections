@@ -2224,3 +2224,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保存サイズの上限](verification/lean/ReplicaCapacity.lean)では、世代名・実際の保存データ・4バイトの末尾情報の合計が読み取り上限を超える場合、公開前に拒否します。
 [ファイル表への書き込み](verification/lean/ReplicaDiskSink.lean)では、抽出したバイト書き込みループが対象外のファイルを変更せず、既存ファイルへの新規作成が失敗することを証明します。
 [公開処理の状態遷移](verification/lean/ReplicaDiskSequence.lean)では、3または5コピーの公開処理から保存結果を導出し、ディレクトリの復旧証明に接続します。
+[既存ファイルの保護](verification/lean/ReplicaOccupied.lean)では、公開拒否・結果不明・成功のすべてで、開始時点に存在したファイルの内容が保持されることを示します。
