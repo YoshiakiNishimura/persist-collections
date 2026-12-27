@@ -2656,3 +2656,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Repeated CTL recovery](verification/lean/ReplicaWholeTraceCTL.lean) checks each round's concrete read and proves the final recovered revision is at least the initial revision.
 
 [Publication paths](verification/lean/ReplicaPhasePath.lean) derive the acknowledgement and legal restart path for each outcome from a pinned window.
+
+[Linked recovery](verification/lean/ReplicaLinkedHistory.lean) reconstructs each CTL history from one start and successive pins. The final read needs no future pin.
