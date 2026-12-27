@@ -2305,3 +2305,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開処理のエラー追跡](verification/lean/ReplicaBarrierError.lean)では失敗した操作を特定し、後処理失敗と公開結果不明を区別します。
 
 [Unix の作業ディレクトリ削除](verification/lean/ReplicaStageCleanup.lean)では通常の戻り経路での削除条件と部分的な削除を検証します。照合後のパス差し替えやパニックは対象外です。
+
+[作業領域の明示的な削除](verification/lean/ReplicaExplicitCleanup.lean)により、準備後のパニック時にデストラクタが別のディレクトリを削除することを防ぎます。固定失敗や中断で作業領域が残る場合があります。保存先は排他的に管理してください。

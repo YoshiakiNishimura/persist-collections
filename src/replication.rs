@@ -332,17 +332,14 @@ impl ReplicatedBytes {
             unit,
         };
         let parent = File::open(&self.root)?;
-        let staging = tempfile::Builder::new()
-            .prefix(".replica-stage-")
-            .tempdir_in(&self.root)?;
+        let staging = PublicationStage::create(&self.root)?;
         let five = matches!(next.policy, Replication::Majority5);
-        let pinned = units::PartDirectory::pin(staging.path())?;
         let mut files = PublicationFiles {
-            pinned: &pinned,
+            pinned: &staging.pinned,
             db: self,
             next,
             fresh,
-            staging: staging.path(),
+            staging: &staging.path,
             bytes,
             name: next.name(),
             manifest: None,
@@ -352,11 +349,7 @@ impl ReplicatedBytes {
         };
         let outcome = replica::publish(&mut files, five);
         let error = files.error;
-        if !matches!(outcome, Outcome::Rejected)
-            || !pinned.matches_path(staging.path()).unwrap_or(false)
-        {
-            let _ = staging.keep();
-        }
+        staging.finish(&outcome);
         match outcome {
             Outcome::Published => Ok(()),
             Outcome::Uncertain | Outcome::Rejected => Err(error.unwrap_or_else(invalid)),
@@ -421,6 +414,32 @@ impl replica::SlotFile for Slot<'_> {
                 self.error = Some(e);
                 false
             }
+        }
+    }
+}
+
+// A TempDir destructor could remove a replacement at the staging path on unwind.
+// Leave unfinished stages private and only clean up an explicitly rejected attempt.
+struct PublicationStage {
+    path: PathBuf,
+    pinned: units::PartDirectory,
+}
+
+impl PublicationStage {
+    fn create(root: &Path) -> io::Result<Self> {
+        let path = tempfile::Builder::new()
+            .prefix(".replica-stage-")
+            .tempdir_in(root)?
+            .keep();
+        let pinned = units::PartDirectory::pin(&path)?;
+        Ok(Self { path, pinned })
+    }
+
+    fn finish(self, outcome: &Outcome) {
+        if matches!(outcome, Outcome::Rejected)
+            && self.pinned.matches_path(&self.path).unwrap_or(false)
+        {
+            let _ = fs::remove_dir_all(self.path);
         }
     }
 }
@@ -545,6 +564,38 @@ fn cut(point: &str) {
 mod tests {
     use super::*;
     use std::process::Command;
+    #[test]
+    fn stage_cleanup_requires_rejection() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        for outcome in [Outcome::Published, Outcome::Uncertain, Outcome::Rejected] {
+            let stage = PublicationStage::create(root.path())?;
+            let path = stage.path.clone();
+            stage.finish(&outcome);
+            assert_eq!(path.try_exists()?, !matches!(outcome, Outcome::Rejected));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_stage_survives_rejection_and_unwind() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        for unwind in [false, true] {
+            let stage = PublicationStage::create(root.path())?;
+            let path = stage.path.clone();
+            fs::rename(&path, root.path().join(unwind.to_string()))?;
+            fs::create_dir(&path)?;
+            fs::write(path.join("marker"), b"replacement")?;
+            let result = std::panic::catch_unwind(move || {
+                assert!(!unwind, "interrupted publication");
+                stage.finish(&Outcome::Rejected);
+            });
+            assert_eq!(result.is_err(), unwind);
+            assert_eq!(fs::read(path.join("marker"))?, b"replacement");
+        }
+        Ok(())
+    }
+
     #[test]
     fn generation_format_compatibility() {
         let mut numbers = vec![0, u64::MAX - 1, u64::MAX];

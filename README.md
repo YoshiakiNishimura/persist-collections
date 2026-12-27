@@ -2532,3 +2532,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Publication error tracking](verification/lean/ReplicaBarrierError.lean) identifies the failing operation and distinguishes cleanup failure from uncertain publication.
 
 [Unix staging cleanup](verification/lean/ReplicaStageCleanup.lean) verifies the normal-return guard and partial unlink model with stable directory identity.
+
+[Explicit staging cleanup](verification/lean/ReplicaExplicitCleanup.lean) avoids destructor deletion on unwind after staging setup. Failed pinning and interrupted attempts can leave private directories. Use an exclusively controlled root.
