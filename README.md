@@ -2794,3 +2794,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Manifest assembly](verification/lean/ReplicaEmittedPlan.lean) checks every descriptor field and the successful prefix on failure.
 
 [Codec and recovery](verification/lean/ReplicaCodecCuts.lean) connect the emitted plan to publication and reject failed emission or encoding.
+
+[Restart CTL](verification/lean/ReplicaReopenedCTL.lean) checks version and byte consistency across repeated reopen boundaries.
