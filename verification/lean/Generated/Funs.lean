@@ -4539,4 +4539,20 @@ def replica.reuse_edit
       else ok false
     else ok false
 
+/-- [persist_collections_proof_kernel::replica::fits_envelope]:
+    Source: 'src/replica.rs', lines 868:0-876:1
+    Visibility: public -/
+def replica.fits_envelope
+  (header : Std.Usize) (body : Std.Usize) (limit : Std.Usize) :
+  Result Bool
+  := do
+  let o ← lift (Usize.checked_add header body)
+  match o with
+  | none => ok false
+  | some content =>
+    let o1 ← lift (Usize.checked_add content 4#usize)
+    match o1 with
+    | none => ok false
+    | some total => ok (total <= limit)
+
 end PersistCollectionsProofKernel

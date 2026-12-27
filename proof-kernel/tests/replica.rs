@@ -652,3 +652,14 @@ fn reuse_requires_complete_positional_edit() {
         }
     }
 }
+
+#[test]
+fn envelope_capacity_includes_the_name_and_checksum() {
+    let limit = isize::MAX as usize;
+    assert!(fits_envelope(17, limit - 21, limit));
+    assert!(!fits_envelope(17, limit - 20, limit));
+    assert!(fits_envelope(0, 0, 4));
+    assert!(!fits_envelope(0, 0, 3));
+    assert!(!fits_envelope(usize::MAX, 1, usize::MAX));
+    assert!(!fits_envelope(usize::MAX - 3, 0, usize::MAX));
+}

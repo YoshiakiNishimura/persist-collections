@@ -863,3 +863,14 @@ pub fn reuse_edit(
         _ => false,
     }
 }
+
+/// The replica reader must be able to buffer the name, payload and CRC trailer together.
+pub fn fits_envelope(header: usize, body: usize, limit: usize) -> bool {
+    match header.checked_add(body) {
+        Some(content) => match content.checked_add(4) {
+            Some(total) => total <= limit,
+            None => false,
+        },
+        None => false,
+    }
+}

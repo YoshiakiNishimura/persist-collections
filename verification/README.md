@@ -2575,3 +2575,15 @@ manifest separation premise from an empty private namespace and connects
 storedMedia to sharedEvidence. The allocation model uses logical lifetime
 identities. Physical exclusivity, wire capacity, stable observations and
 the installation of the modeled disk still require external justification.
+
+### Matching the reader capacity
+
+[ReplicaCapacity](lean/ReplicaCapacity.lean) verifies the extracted
+fits_envelope guard, including both arithmetic overflow branches.
+As Claude noted, the body is the staged manifest for unit replication
+and the original bytes for whole replication. The Rust Stage adapter
+checks exactly that body before sealing. checkedEvidence obtains
+the previous wire-size assumption from non-rejected publication.
+The proof models the adapter passing the local isize maximum. It
+does not guarantee memory availability or portability to a narrower
+reader. Rejection can leave unpublished private parts.

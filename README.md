@@ -2448,3 +2448,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Shared storage faults](verification/lean/ReplicaSharedMedia.lean) use one inode table and one fault budget for manifest and part recovery.
 [Manifest slot storage](verification/lean/ReplicaManifestStore.lean) derives confined writes and exact pre-damage contents from the accepted extracted publication loop.
 [Manifest allocation boundary](verification/lean/ReplicaFloor.lean) derives a disjoint logical identity interval for manifest writes from the staged part trace.
+[Envelope capacity](verification/lean/ReplicaCapacity.lean) rejects oversized replicas before publication when the generation name, actual stored payload and four-byte trailer exceed the local reader limit.

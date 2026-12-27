@@ -437,11 +437,11 @@ impl PublicationFiles<'_> {
                     };
                     self.manifest = Some(units::stage(self.staging, self.next, prior, self.bytes)?);
                 }
-                self.trailer = replica::seal_trailer(
-                    &Crc32,
-                    self.name.as_bytes(),
-                    self.manifest.as_deref().unwrap_or(self.bytes),
-                );
+                let body = self.manifest.as_deref().unwrap_or(self.bytes);
+                if !replica::fits_envelope(self.name.len(), body.len(), isize::MAX as usize) {
+                    return Err(invalid());
+                }
+                self.trailer = replica::seal_trailer(&Crc32, self.name.as_bytes(), body);
             }
             Barrier::Slot(i) => {
                 let mut slot = Slot {
