@@ -1762,3 +1762,10 @@ history and publication conditions. The caller discards failed images.
 Finite paired inputs, Vec splice semantics, OS reads and checksum validation
 remain adapter contracts. Rust checks 5,915 small replacements against
 prefix/body/suffix concatenation.
+
+`paired` derives matching lengths and complete pairing from the successful
+indexed load model. `loadedPlan` removes the base, derives the edit bound
+from the manifest count, and feeds the zipped tails to `replayPlan`.
+This models the Rust push loop and iterator semantics. Only the subsequent
+replay loop is extracted here. Per-entry validation and base checks remain
+external to this theorem.

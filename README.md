@@ -2377,3 +2377,4 @@ Run `cargo test --locked` from the repository root. GitHub Actions runs the suit
 
 [Replay validation](verification/lean/ReplicaReplay.lean) derives the reconstructed log image from the base, ordered edits and checked lengths.
 [Extracted replay](verification/lean/ReplicaReplayLoop.lean) connects successful Rust log and differential replay to recovery even when individual allocation requests may fail.
+For successful per-entry loads, `paired` and `loadedPlan` show that zipping the manifest and payload tails drops no edits.
