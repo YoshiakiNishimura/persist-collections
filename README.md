@@ -2922,3 +2922,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Recovery after repairs](verification/lean/ReplicaEndpointRepair.lean) counts only unresolved changes on the held generation’s footprint at a given observation.
 
 [Interrupted repairs](verification/lean/ReplicaRepairCuts.lean) model known-good replacements and torn writes confined to previously damaged addresses.
+
+[Repair source](verification/lean/ReplicaRepairSource.lean) connects the extracted majority index to an unchanged copy on a uniform replica row.
