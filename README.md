@@ -2722,3 +2722,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Per-part fault budgets](verification/lean/ReplicaNamedBudget.lean) derive the vote bound from successful writes and stable responses outside a minority of faulty slots.
 
 [Named replay](verification/lean/ReplicaNamedChain.lean) proves that reading all parts from one directory recovers the current bytes of a valid log or differential timeline.
+
+[Writer to named media](verification/lean/ReplicaNamedWriter.lean) derives the timeline and ordered frame witnesses from the writer and successful slot loops.

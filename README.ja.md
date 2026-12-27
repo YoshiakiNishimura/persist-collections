@@ -2495,3 +2495,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [部品ごとの障害上限](verification/lean/ReplicaNamedBudget.lean)と書き込み成功、正常なスロットの応答から、復元に必要な得票数を導出しました。
 
 [複数部品の再生](verification/lean/ReplicaNamedChain.lean)では、同じディレクトリから部品を順に読み、正常なログ・差分履歴の最新バイト列に復元できることを証明しました。
+
+[書き込みと部品の対応](verification/lean/ReplicaNamedWriter.lean)では、書き込み履歴とスロット処理の成功から復元対象の履歴と部品列を導出します。
