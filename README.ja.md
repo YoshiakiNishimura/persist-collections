@@ -2251,3 +2251,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [Linuxの公開処理](verification/lean/ReplicaNoReplace.lean)にはrenameat2のRENAME_NOREPLACEに対応したファイルシステムが必要です。名前変更後の識別子照合に失敗すると結果不明となり、再オープンが必要です。
 
 [公開結果が不明な場合](verification/lean/ReplicaUnknown.lean)は、識別子照合と親ディレクトリ同期の失敗を区別し、旧版・新版のどちらに復旧しても最後の確定版を下回らないことを、列挙と媒体の前提の下で証明しています。
+
+[再起動時の列挙からの復旧](verification/lean/ReplicaUnknownScan.lean)では、結果不明の新版が残ったかを公開名から判定します。列挙の完全性・重複なし・無関係な世代の保持が前提です。

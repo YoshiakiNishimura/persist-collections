@@ -2478,3 +2478,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Linux publication](verification/lean/ReplicaNoReplace.lean) requires filesystem support for renameat2 with RENAME_NOREPLACE. A failed identity check after rename requires reopening the store.
 
 [Uncertain publication](verification/lean/ReplicaUnknown.lean) preserves the last acknowledgement for either permitted recovery branch, subject to directory and media evidence.
+
+[Recovery from observed names](verification/lean/ReplicaUnknownScan.lean) derives the surviving branch and listing order relation from restart observations.

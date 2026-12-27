@@ -2691,3 +2691,7 @@ Linux uses renameat2 with RENAME_NOREPLACE under the same open parent that will 
 ### Uncertain publication and the last acknowledgement
 
 [unknownFolderCTL](lean/ReplicaUnknown.lean) starts with the pinned history and carries the identical last acknowledgement through copying, validation, stage sync and switching. Following Claude's review, unknownGates separates a missing/mismatched identity observation from a matching identity followed by failed parent sync. Both survival choices are checked without retirement. The selected folder must supply FolderEvidence for the corresponding branch. New part names come from the staged descriptor. This is a conditional physical recovery result: an arbitrary foreign directory substituted at the public name need not satisfy the directory cut or evidence. The abstract CTL theorem alone does not rule that out.
+
+### Determining survival from a restart listing
+
+[detectedCTL](lean/ReplicaUnknownScan.lean) determines the switching branch by membership of the fresh generation. Following Claude's review it uses distinct listings for the prior and restarted folders. Under an atomic change at the fresh name and unchanged other entries, the observed folder equals the corresponding cut. The listing permutation and uniform width follow from prior liveness, policy and duplicate-free complete public enumeration. No survival flag or enumeration order is supplied. The model still assumes unrelated entries are preserved, no foreign replacement, accurate classification of names and selected-folder read evidence.
