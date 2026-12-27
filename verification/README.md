@@ -2449,3 +2449,13 @@ bytes. blockPlacement propagates a part's bounded pre-state reads and
 ordered effects through the entire successful suffix, yielding Placed
 at final storage. The naming correspondence and initial read laws
 remain assumptions. Next assemble all positions into Installed.
+
+### Resolving staged names
+
+[ReplicaTargets](lean/ReplicaTargets.lean) connects successful attempt
+effects to the final namespace. As Claude noted, a failed unlink or
+creation cannot be treated as a completed name. slotTarget requires
+success. blockTarget and resolveBlock then derive every position from
+the actual modeled names after later writes. Missing paths remain
+explicit options. Publication must preserve this namespace mapping.
+Next assemble these row observations into a whole installed layout.
