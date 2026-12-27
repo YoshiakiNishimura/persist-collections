@@ -1037,3 +1037,45 @@ fn reopen_after_each_persistent_slot_fault() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn update_after_damage_replaces_bad_link_candidates() -> io::Result<()> {
+    use super::{ReplicatedBytes, Replication};
+    for policy in [Replication::Majority3, Replication::Majority5] {
+        for unit in [
+            ReplicationUnit::Page,
+            ReplicationUnit::Log,
+            ReplicationUnit::Differential,
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let mut bytes = vec![42; PAGE + 7];
+            let db = ReplicatedBytes::create_with_unit(tmp.path(), policy, unit, &bytes)?;
+            let dir = tmp.path().join(db.current.name());
+            let old = db.generation();
+            drop(db);
+            let expected = fs::read(path(&dir, 0, 0))?;
+            let mut corrupt = expected.clone();
+            corrupt[0] ^= 1;
+            fs::write(path(&dir, 0, 0), corrupt)?;
+            fs::remove_file(dir.join("0"))?;
+            if policy.width() == 5 {
+                fs::remove_file(path(&dir, 0, 1))?;
+                fs::write(dir.join("1"), [])?;
+            }
+            let mut db = ReplicatedBytes::open_at_least(tmp.path(), old)?;
+            bytes[PAGE] ^= 1;
+            db.write(&bytes)?;
+            assert_eq!(db.generation(), old + 1);
+            let next = tmp.path().join(db.current.name());
+            for slot in 0..policy.width() {
+                assert_eq!(fs::read(path(&next, 0, slot))?, expected);
+            }
+            drop(db);
+            assert_eq!(
+                ReplicatedBytes::open_at_least(tmp.path(), old + 1)?.read()?,
+                bytes
+            );
+        }
+    }
+    Ok(())
+}

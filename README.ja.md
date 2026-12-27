@@ -2671,3 +2671,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [破損したファイル数の上限](verification/lean/ReplicaDistinctBudget.lean)では、同じinodeへの反復破損を1件と数え、複数世代がそのinodeを共有する場合も各複製群の障害数を導出しました。
 
 [混在実行中の破損](verification/lean/ReplicaMixedDamage.lean)では、初期版を保護し、更新と再観測を組み合わせた各実行段階で同じ破損後のディスクから初期版と現行版を読み出せる条件を証明しました。
+
+[破損後の更新](verification/lean/ReplicaVisibleDisk.lean)では、破損後のバイト列を再利用判定に使い、新版が公開された場合の復旧を証明しました。Rustでも破損した再利用候補が置き換わることを確認しました。

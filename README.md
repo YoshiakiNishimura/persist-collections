@@ -2898,3 +2898,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Distinct inode bounds](verification/lean/ReplicaDistinctBudget.lean) count repeated edits to one inode once and cover that inode being shared by multiple protected generations.
 
 [Mixed schedule damage](verification/lean/ReplicaMixedDamage.lean) checks the original pinned version and current generation at each state of a constructed update and observation schedule.
+
+[Updates after damage](verification/lean/ReplicaVisibleDisk.lean) verify visible publication from damaged input. The Rust regression checks that a corrupt candidate is replaced before reuse.
