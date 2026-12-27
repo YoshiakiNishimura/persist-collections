@@ -162,6 +162,59 @@ theorem encodedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun 
   rw [diskEq]
   exact answer
 
+theorem bodyPrefixFree (xs ys : SlotsOut) (tail : Bytes) (eq : body xs ++ tail = body ys) :
+    tail = [] := by
+  induction xs generalizing ys with
+  | nil => cases ys with
+    | nil => simpa [body] using eq
+    | cons y ys => cases y <;> simp [body] at eq
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases x <;> simp [body] at eq
+    | cons y ys =>
+      cases x <;> cases y <;> simp [body] at eq
+      · exact ih ys eq
+      · apply ih ys
+        have h := congrArg (List.drop 8) eq
+        simpa [List.drop_append,digitLength] using h
+
+theorem tornDecode (s : SlotSlice) (w : Encoded) (write : replica.encode_receipts s = ok w)
+    (fit : (encode s.val).length ≤ Usize.max)
+    (disk : Input) (tail : Bytes) (cut : disk.val ++ tail = w.val) (short : tail ≠ [])
+    (fuel : Std.Usize) {E : Type} (reserve : Reservations E) :
+    ∃ failed, reservedDecode reserve fuel disk = ok (failed,none) := by
+  obtain ⟨out,h,bytes⟩ := encodeExact s fit
+  rw [write] at h
+  simp at h
+  subst out
+  have reject : decode fuel.val disk.val = none := by
+    cases eq : decode fuel.val disk.val with
+    | none => rfl
+    | some xs =>
+      obtain ⟨same,_⟩ := (canonical _ _ _).mp eq
+      rw [← same,bytes] at cut
+      exact False.elim (short (bodyPrefixFree xs s.val tail (by simpa [encode] using cut)))
+  have eq : reservedDecode reserve = vectorDecode (permissions reserve) := by
+    unfold reservedDecode vectorDecode
+    rw [reservedCursorEq]
+  rw [eq,vectorDecodeEq]
+  rcases cursorLaw (permissions reserve) fuel disk.val disk.property with normal|⟨fail,_⟩
+  · exact ⟨false,by rw [normal,reject]⟩
+  · exact ⟨true,fail⟩
+
+theorem tornOpen {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (fragment : Input) (tail : Bytes) (cut : fragment.val ++ tail = disk.val) (short : tail ≠ [])
+    (fuel : Std.Usize) {E : Type} (reserve : Reservations E) :
+    ∃ failed, reservedDecode reserve fuel fragment = ok (failed,none) ∧
+      ∀ start front reader, reservedOpen reserve fuel fragment start front reader =
+        ok (if failed then .allocation else .invalidReceipt) := by
+  obtain ⟨slots,out,write,same,bytes,_⟩ := encodedHistory run
+  obtain ⟨failed,deny⟩ := tornDecode slots out write (by rw [bytes]; exact disk.property)
+    fragment tail (cut.trans same.symm) short fuel reserve
+  refine ⟨failed,deny,?_⟩
+  intro start front reader
+  cases failed <;> simp [reservedOpen,deny]
+
 end ReceiptWire
 end Reopened
 end HeldRoot

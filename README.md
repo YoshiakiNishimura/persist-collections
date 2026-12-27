@@ -3062,3 +3062,5 @@ The recovery proof identifies the first rejected slot. Successful recovery needs
 [Receipt encoding](verification/lean/ReplicaWireEncoder.lean) verifies the Rust slot loop, little-endian words, header and terminator. The round trip requires a representable output length, sufficient decoding budget and successful allocations.
 
 The encodedOpenCTL theorem connects the exact byte vector produced for a recovered history to the reopen and recovery guarantees.
+
+A truncated receipt file yields no slots. Reopening stops before payload lookup, including when a generation contains a byte equal to the terminator.
