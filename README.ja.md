@@ -2575,3 +2575,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [更新要求の結果](verification/lean/ReplicaDriver.lean)では、世代番号の枯渇も含め、観測できる結果が一意に定まることを証明します。
 
 [有限の更新要求列](verification/lean/ReplicaProgram.lean)から復旧履歴を構成し、途中の各復旧時点から後続の全時点までの安全性を示します。
+
+[保存後のディスク像](verification/lean/ReplicaBootstrap.lean)には新しいマニフェストを含め、割り当て開始位置より前の内容が変わらないことを証明します。

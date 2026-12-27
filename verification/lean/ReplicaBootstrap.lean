@@ -77,6 +77,16 @@ theorem headerSpec (g : Gen) :
     raw (generationHeader g).val = ReplicaName.name g := by
   simp [renderEq,generationHeader,raw,List.map_map,Function.comp_def,unpack,UScalar.ofNatCore_val_eq]
 
+structure DiskImage (diff : Bool) (r : NamedRound) where
+  base : PartBacking
+  src : ManifestSource diff r base
+  backed : backs base r
+  below : ∀ i, i < r.plan.parts.length → ∀ j, j < (width r.store.five).val →
+    ∀ file, base.folder.parts (base.path i j) = some file → file.id < src.first
+
+def DiskImage.ceiling {diff r} (img : DiskImage diff r) :=
+  img.src.first + (width r.store.five).val
+
 theorem bootstrap {diff history r last}
     (past : CrashRounds diff history r last)
     (head : Word) (bytes : Buffer) (store : Storage)
@@ -120,6 +130,8 @@ theorem bootstrap {diff history r last}
       acknowledged last x result ≤ next.head.val ∧
       (∀ slots, readNamedFull next.files slots next.vote next.head diff next.store =
         ok (some (raw bytes.val))) ∧
+      (∃ img : DiskImage diff next, img.base.bytes = disk.bytes ∧ img.src.first = first ∧
+        ∀ k, k < b.floor → img.base.bytes k = start.bytes k) ∧
       ∃ (len : Word) (size : Size) (slots : ReplicaVote.Slots),
         len.val = size.val ∧
         slots.val = ((List.range (width store.five).val).map rows).map (ReplicaSize.gated len) ∧
@@ -140,7 +152,7 @@ theorem bootstrap {diff history r last}
     acceptedCapacity f pre body (UScalar.ofNatCore vecLimit (by unfold vecLimit; scalar_tac)) device _ run accepted
   have fits := capacity.trans (Nat.div_le_self Usize.max 2)
   have enc := (sealBytesSpec f pre body).1
-  obtain ⟨_,stored⟩ := acceptedStore enc run accepted fits final.bytes first
+  obtain ⟨changes,stored⟩ := acceptedStore enc run accepted fits final.bytes first
   let plan := writtenPlan store bytes (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs
   have writes : ∀ t, replica.seal_trailer pairAdapter f pre body = ok t →
       replica.publish (barriers other (fun i => completed (attempt i) pre body
@@ -171,14 +183,48 @@ theorem bootstrap {diff history r last}
     apply CrashRounds.reboot (removed := removed) past alloc same cached
     rw [visible]
     exact .shown rfl done
+  have count : next.plan.parts.length = xs.length := by
+    obtain ⟨rows',write⟩ := writesFromSteps steps
+    have len : (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs).length = xs.length := by
+      rw [← (writeShape write).2,List.length_map,(writeShape write).1,List.length_map]
+    change plan.parts.length = xs.length
+    simp [plan,writtenPlan,len]
+  let physical := replaceDisk base disk.bytes
+  have back : backs physical next := by
+    refine ⟨bad,damage,?_,?_⟩
+    · intro i hi
+      rw [count] at hi
+      exact budget i hi
+    · have apart : separated base next first :=
+        steppedSeparation (r := next) (folder := base.folder) steps rfl rfl final.bytes
+      rw [show physical = replaceDisk base disk.bytes from rfl,
+        manifestFrame apart changes bad damage]
+      unfold observeRound
+      rw [count]
+  let src : ManifestSource diff next physical :=
+    ⟨first,f,pre,body,attempt,other,result,inner,named,checked,accepted,writes⟩
   have inv := crashInvariant reboot
   refine ⟨next,rfl,rfl,?_,?_,voted,done,reboot,inv.2.2.2,
-    fun slots => (historyRead inv.1 slots).1,len,size,slots,sz,io,actual⟩
+    fun slots => (historyRead inv.1 slots).1,?_,len,size,slots,sz,io,actual⟩
   · rw [named]; exact env
   · change g.envelope.length ≤ vecLimit
     rw [env]
     rw [named] at capacity
     exact capacity
+  · have below : ∀ i, i < next.plan.parts.length → ∀ j, j < (width next.store.five).val →
+        ∀ file, physical.folder.parts (physical.path i j) = some file → file.id < src.first := by
+      intro i hi j hj file hit
+      rw [count] at hi
+      change file.id < b.floor + 5*(stagedEdits past ghost bytes).length
+      simpa using usedBelow steps i (Nat.zero_le _) (by simpa using hi) j hj file hit
+    refine ⟨⟨physical,src,back,below⟩,rfl,rfl,?_⟩
+    intro k hk
+    have apart : k ∉ manifestIds first (width store.five).val := by
+      intro mem
+      obtain ⟨j,_,eq⟩ := List.mem_map.mp mem
+      unfold first at eq
+      omega
+    exact (outsideManifest changes apart).trans ((blockFrame steps).1 k (by simpa using hk))
 
 end HeldRoot
 end
