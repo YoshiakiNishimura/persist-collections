@@ -2888,3 +2888,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Changing fault masks](verification/lean/ReplicaReobserve.lean) allow different replicas to be unreadable on successive reads, within the minority budget for each observation.
 
 [Interleaved recovery](verification/lean/ReplicaInterleaved.lean) checks updates, reuse and changing read faults in any finite order while preserving pinned readers.
+
+[Cumulative read faults](verification/lean/ReplicaCumulative.lean) require only a final minority bound per replica group when failed IDs accumulate on a fixed image.
