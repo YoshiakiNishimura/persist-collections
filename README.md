@@ -2413,3 +2413,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Page CTL recovery](verification/lean/ReplicaPageCTL.lean) ties the selected generation to both extracted output loops and the manifest vote.
 [Log and differential slot recovery](verification/lean/ReplicaChainSlots.lean) connects per-part writes and restart damage limits to replay and CTL recovery, including base-only resets.
 [Reusing a decoded history](verification/lean/ReplicaRestage.lean) proves that prior headers and blocks pair without truncation and the first block supplies the differential base.
+[Failed update recovery](verification/lean/ReplicaEditFailure.lean) identifies the first failed log or differential part and shows that a readable prior image remains the recovery source.

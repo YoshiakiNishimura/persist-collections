@@ -2184,3 +2184,12 @@ image. As Claude noted, the threshold and totality of edit matter. The
 optimizer's compile-time assertion pins MAX_EDITS to 32, and editSplice
 supplies successful bounds. firstHistory handles no prior image. Page
 switches start fresh. The outer branching and JSON decoder remain modeled.
+
+[ReplicaEditFailure.lean](lean/ReplicaEditFailure.lean) links failed
+writeEdits directly to the Stage response. firstFailed isolates a complete
+prefix, and writerFailure excludes mismatched lengths, index overflow and
+oversized payloads before locating a failed slot in that part. Following
+Claude's review, failedUpdate uses independent source observations and
+proves readChain and source decoding alongside CTL recovery. It assumes
+a surviving source manifest, bounded damage and the source codec law.
+No cleanup or physical isolation of shared inodes is inferred.
