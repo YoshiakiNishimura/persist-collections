@@ -3088,6 +3088,251 @@ def replica.accrue
   then ok (i7, i8, i5, i6)
   else ok (i7, i8, i2, i6)
 
+/-- [persist_collections_proof_kernel::replica::smooth]:
+    Source: 'src/replica.rs', lines 149:0-155:1
+    Visibility: public -/
+def replica.smooth
+  (old : Option Std.U64) (elapsed : Std.U64) : Result Std.U64 := do
+  let sample ← if elapsed = 0#u64
+                 then ok 1#u64
+                 else ok elapsed
+  match old with
+  | none => ok sample
+  | some x =>
+    let i ← replica.scale x 3#u64
+    let i1 ← lift (core.num.U64.saturating_add i sample)
+    core.num.U64.div_ceil i1 4#u64
+
+/-- [persist_collections_proof_kernel::replica::predict]:
+    Source: 'src/replica.rs', lines 156:0-165:1
+    Visibility: public -/
+def replica.predict
+  (horizon : Std.U64) (interval : Std.U64) : Result Std.U64 := do
+  let k ← core.num.U64.div_ceil horizon interval
+  if k = 0#u64
+  then ok 1#u64
+  else if k > 32#u64
+       then ok 32#u64
+       else ok k
+
+/-- [persist_collections_proof_kernel::replica::budget]:
+    Source: 'src/replica.rs', lines 166:0-177:1
+    Visibility: public -/
+def replica.budget
+  (blocks : Std.U64) (size : Std.U64) (reserve : Std.U64) (limit : Std.U64) :
+  Result Std.U64
+  := do
+  let free ← replica.scale blocks size
+  if free <= reserve
+  then ok 0#u64
+  else
+    let remaining ← free - reserve
+    if remaining < limit
+    then ok remaining
+    else ok limit
+
+/-- [persist_collections_proof_kernel::replica::common]: loop body 0:
+    Source: 'src/replica.rs', lines 182:4-184:5
+    Visibility: public -/
+@[rust_loop_body]
+def replica.common_loop.body
+  {S : Type _} (foldingSourceSBoolInst : folding.Source S Bool) (input : S)
+  (n : Std.U64) :
+  Result (ControlFlow (S × Std.U64) Std.U64)
+  := do
+  let (o, input1) ← foldingSourceSBoolInst.next_item input
+  match o with
+  | none => ok (done n)
+  | some b =>
+    if b
+    then
+      let n1 ← lift (core.num.U64.saturating_add n 1#u64)
+      ok (cont (input1, n1))
+    else ok (done n)
+
+/-- [persist_collections_proof_kernel::replica::common]: loop 0:
+    Source: 'src/replica.rs', lines 182:4-184:5
+    Visibility: public -/
+@[rust_loop]
+def replica.common_loop
+  {S : Type _} (foldingSourceSBoolInst : folding.Source S Bool) (input : S)
+  (n : Std.U64) :
+  Result Std.U64
+  := do
+  loop
+    (fun (input1, n1) => replica.common_loop.body foldingSourceSBoolInst input1
+      n1)
+    (input, n)
+
+/-- [persist_collections_proof_kernel::replica::common]:
+    Source: 'src/replica.rs', lines 180:0-186:1
+    Visibility: public -/
+@[reducible]
+def replica.common
+  {S : Type _} (foldingSourceSBoolInst : folding.Source S Bool) (input : S) :
+  Result Std.U64
+  := do
+  replica.common_loop foldingSourceSBoolInst input 0#u64
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<bool, u64> for persist_collections_proof_kernel::replica::Changed}::apply]:
+    Source: 'src/replica.rs', lines 189:4-195:5
+    Visibility: public -/
+def
+  replica.Changed.Insts.Persist_collections_proof_kernelFoldingStepBoolU64.apply
+  (self : replica.Changed) (n : Std.U64) (same : Bool) : Result Std.U64 := do
+  if same
+  then ok n
+  else ok (core.num.U64.saturating_add n 1#u64)
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<bool, u64> for persist_collections_proof_kernel::replica::Changed}]
+    Source: 'src/replica.rs', lines 188:0-196:1 -/
+@[reducible]
+def replica.Changed.Insts.Persist_collections_proof_kernelFoldingStepBoolU64 :
+  folding.Step replica.Changed Bool Std.U64 := {
+  apply :=
+    replica.Changed.Insts.Persist_collections_proof_kernelFoldingStepBoolU64.apply
+}
+
+/-- [persist_collections_proof_kernel::replica::touched]:
+    Source: 'src/replica.rs', lines 197:0-199:1
+    Visibility: public -/
+def replica.touched
+  {S : Type _} (foldingSourceSBoolInst : folding.Source S Bool) (input : S) :
+  Result Std.U64
+  := do
+  folding.fold foldingSourceSBoolInst
+    replica.Changed.Insts.Persist_collections_proof_kernelFoldingStepBoolU64
+    input 0#u64 ()
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<(), ((u64, u64, u64, u64), u64, u64, bool)> for persist_collections_proof_kernel::replica::Projection}::apply]:
+    Source: 'src/replica.rs', lines 221:4-247:5
+    Visibility: public -/
+def
+  replica.Projection.Insts.Persist_collections_proof_kernelFoldingStepTupleTupleTupleU64U64U64U64U64U64Bool.apply
+  (self : replica.Projection)
+  (state : ((Std.U64 × Std.U64 × Std.U64 × Std.U64) × Std.U64 × Std.U64 ×
+  Bool)) (_ : Unit) :
+  Result ((Std.U64 × Std.U64 × Std.U64 × Std.U64) × Std.U64 × Std.U64 ×
+    Bool)
+  := do
+  let (bill, depth, retained, first) := state
+  let fresh ← if self.switch
+                then ok first
+                else ok false
+  let (p, is_whole) ←
+    match self.layout with
+    | replica.Layout.Whole => do
+                              let p1 ← replica.whole self.n
+                              ok (p1, true)
+    | replica.Layout.Page =>
+      do
+      let i ← core.num.U64.div_ceil self.n 4096#u64
+      let p1 ← replica.page fresh self.n i self.touched
+      ok (p1, false)
+    | replica.Layout.Log =>
+      do
+      let p1 ← replica.log self.n depth retained self.span
+      ok (p1, false)
+    | replica.Layout.Differential =>
+      do
+      let b ←
+        if fresh
+        then ok true
+        else if first
+             then ok self.missing
+             else ok false
+      let i ← if first
+                then ok self.delta
+                else ok self.later
+      let p1 ← replica.patch self.n b self.base i
+      ok (p1, false)
+  let t ← replica.charge p is_whole self.n self.w
+  let t1 ← replica.accrue bill t first
+  ok (t1, p.parts, p.retained, false)
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<(), ((u64, u64, u64, u64), u64, u64, bool)> for persist_collections_proof_kernel::replica::Projection}]
+    Source: 'src/replica.rs', lines 220:0-248:1 -/
+@[reducible]
+def
+  replica.Projection.Insts.Persist_collections_proof_kernelFoldingStepTupleTupleTupleU64U64U64U64U64U64Bool
+  : folding.Step replica.Projection Unit ((Std.U64 × Std.U64 × Std.U64 ×
+  Std.U64) × Std.U64 × Std.U64 × Bool) := {
+  apply :=
+    replica.Projection.Insts.Persist_collections_proof_kernelFoldingStepTupleTupleTupleU64U64U64U64U64U64Bool.apply
+}
+
+/-- [persist_collections_proof_kernel::replica::estimate]:
+    Source: 'src/replica.rs', lines 249:0-252:1
+    Visibility: public -/
+def replica.estimate
+  {S : Type _} (foldingSourceSTupleInst : folding.Source S Unit) (input : S)
+  (p : replica.Projection) (depth : Std.U64) (history : Std.U64) :
+  Result (Std.U64 × Std.U64 × Std.U64 × Std.U64)
+  := do
+  let d ← if p.switch
+            then ok 0#u64
+            else ok depth
+  let (t, _, _, _) ←
+    folding.fold foldingSourceSTupleInst
+      replica.Projection.Insts.Persist_collections_proof_kernelFoldingStepTupleTupleTupleU64U64U64U64U64U64Bool
+      input ((0#u64, 0#u64, 0#u64, 0#u64), d, history, true) p
+  ok t
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<(T, bool, (u64, u64, u64, u64)), (core::option::Option<(T, u64)>, bool)> for persist_collections_proof_kernel::replica::Select}::apply]:
+    Source: 'src/replica.rs', lines 259:4-270:5
+    Visibility: public -/
+def
+  replica.Select.Insts.Persist_collections_proof_kernelFoldingStepTupleTBoolTupleU64U64U64U64PairOptionPairTU64Bool.apply
+  {T : Type _} (self : replica.Select)
+  (acc : ((Option (T × Std.U64)) × Bool))
+  (item : (T × Bool × (Std.U64 × Std.U64 × Std.U64 × Std.U64))) :
+  Result ((Option (T × Std.U64)) × Bool)
+  := do
+  let (unit, active, (io, sync, bytes, recovery)) := item
+  let (o, b) := acc
+  let i ← replica.score io sync recovery self.weight
+  let best ← replica.offer o unit i active bytes self.space
+  if b
+  then ok (best, true)
+  else
+    if active
+    then let b1 ← replica.fits bytes self.space
+         ok (best, b1)
+    else ok (best, false)
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<(T, bool, (u64, u64, u64, u64)), (core::option::Option<(T, u64)>, bool)> for persist_collections_proof_kernel::replica::Select}]
+    Source: 'src/replica.rs', lines 258:0-271:1 -/
+@[reducible]
+def
+  replica.Select.Insts.Persist_collections_proof_kernelFoldingStepTupleTBoolTupleU64U64U64U64PairOptionPairTU64Bool
+  (T : Type _) : folding.Step replica.Select (T × Bool × (Std.U64 × Std.U64
+  × Std.U64 × Std.U64)) ((Option (T × Std.U64)) × Bool) := {
+  apply :=
+    replica.Select.Insts.Persist_collections_proof_kernelFoldingStepTupleTBoolTupleU64U64U64U64PairOptionPairTU64Bool.apply
+}
+
+/-- [persist_collections_proof_kernel::replica::select]:
+    Source: 'src/replica.rs', lines 272:0-274:1
+    Visibility: public -/
+def replica.select
+  {T : Type _} {S : Type _} (foldingSourceSTupleTBoolTupleU64U64U64U64Inst :
+  folding.Source S (T × Bool × (Std.U64 × Std.U64 × Std.U64 × Std.U64)))
+  (input : S) (policy : replica.Select) :
+  Result ((Option (T × Std.U64)) × Bool)
+  := do
+  folding.fold foldingSourceSTupleTBoolTupleU64U64U64U64Inst
+    (replica.Select.Insts.Persist_collections_proof_kernelFoldingStepTupleTBoolTupleU64U64U64U64PairOptionPairTU64Bool
+    T) input (none, false) policy
+
+/-- [persist_collections_proof_kernel::replica::finish]:
+    Source: 'src/replica.rs', lines 276:0-282:1
+    Visibility: public -/
+def replica.finish
+  {T : Type _} (old : T) (next : T) (success : Bool) : Result T := do
+  if success
+  then ok next
+  else ok old
+
 /-- [persist_collections_proof_kernel::writing::complete]: loop body 0:
     Source: 'src/writing.rs', lines 13:4-26:1
     Visibility: public -/

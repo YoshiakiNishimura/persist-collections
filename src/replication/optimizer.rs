@@ -5,6 +5,7 @@ use super::{
     units::{MAX_EDITS, PAGE},
 };
 use crate::adaptive::{Choice, Controller};
+use crate::folding::Input;
 use persist_collections_proof_kernel::replica;
 const _: () = assert!(PAGE == 4096 && MAX_EDITS == 32);
 use std::{
@@ -89,10 +90,12 @@ impl Optimizer {
     }
     pub fn available(&self, root: &Path) -> io::Result<u64> {
         let stat = rustix::fs::statvfs(root)?;
-        let free = stat.f_bavail.saturating_mul(stat.f_frsize);
-        Ok(free
-            .saturating_sub(self.tuning.reserve_bytes)
-            .min(self.tuning.staging_limit.unwrap_or(u64::MAX)))
+        Ok(replica::budget(
+            stat.f_bavail,
+            stat.f_frsize,
+            self.tuning.reserve_bytes,
+            self.tuning.staging_limit.unwrap_or(u64::MAX),
+        ))
     }
     pub fn install(
         &mut self,
@@ -102,46 +105,36 @@ impl Optimizer {
         publish: impl FnOnce(Unit) -> io::Result<()>,
     ) -> io::Result<()> {
         let now = Instant::now();
-        let elapsed = micros(now.duration_since(self.last)).max(1);
-        let interval = self.interval.map_or(elapsed, |old| {
-            old.saturating_mul(3).saturating_add(elapsed).div_ceil(4)
-        });
-        let count = micros(self.tuning.horizon)
-            .div_ceil(interval)
-            .clamp(1, MAX_EDITS as u64);
+        let interval = replica::smooth(self.interval, micros(now.duration_since(self.last)));
+        let count = replica::predict(micros(self.tuning.horizon), interval);
         let current = self.control.active();
-        let costs = [Unit::Whole, Unit::Page, Unit::Log, Unit::Differential].map(|unit| {
-            let (io, sync, staging_bytes, recovery_units) =
-                s.estimate(current, unit, copies, count, self.previous);
-            ReplicationCost {
+        let weight = self.tuning.recovery_weight;
+        let bills = [Unit::Whole, Unit::Page, Unit::Log, Unit::Differential].map(|unit| {
+            (
                 unit,
-                staging_bytes,
-                recovery_units,
-                score: replica::score(io, sync, recovery_units, self.tuning.recovery_weight),
-            }
+                unit == current,
+                s.estimate(current, unit, copies, count, self.previous),
+            )
         });
-        let (best, _) = costs
-            .iter()
-            .fold(None, |best, r| {
-                replica::offer(
-                    best,
-                    r.unit,
-                    r.score,
-                    r.unit == current,
-                    r.staging_bytes,
-                    space,
-                )
-            })
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::StorageFull,
-                    "no replication layout fits the staging budget",
-                )
-            })?;
-        let incumbent_valid = costs
-            .iter()
-            .any(|r| r.unit == current && replica::fits(r.staging_bytes, space));
-        self.control.step(
+        let (winner, incumbent_valid) =
+            replica::select(Input(bills.into_iter()), replica::Select { space, weight });
+        let (best, _) = winner.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::StorageFull,
+                "no replication layout fits the staging budget",
+            )
+        })?;
+        let costs =
+            bills.map(
+                |(unit, _, (io, sync, staging_bytes, recovery_units))| ReplicationCost {
+                    unit,
+                    staging_bytes,
+                    recovery_units,
+                    score: replica::score(io, sync, recovery_units, weight),
+                },
+            );
+        let mut trial = self.control.clone();
+        let result = trial.step(
             || Some(()),
             std::convert::identity,
             |_, _| Choice {
@@ -150,7 +143,9 @@ impl Optimizer {
                 payload: (),
             },
             |p, ()| publish(p),
-        )?;
+        );
+        self.control = replica::finish(self.control.clone(), trial, result.is_ok());
+        result?;
         self.interval = Some(interval);
         self.last = now;
         self.previous = Some((s.start, s.start + s.span));
@@ -189,39 +184,31 @@ impl Sample {
                 end.max(self.start + self.span) - start.min(self.start)
             })
             .min(self.size) as u64;
-        let mut bill = (0, 0, 0, 0);
-        let mut depth = if switch { 0 } else { self.depth as u64 };
-        let mut retained = self.history as u64;
-        for i in 0..count {
-            let fresh = switch && i == 0;
-            let p = match unit {
-                Whole => replica::whole(n),
-                Page => replica::page(fresh, n, n.div_ceil(PAGE as u64), self.touched as u64),
-                Log => replica::log(n, depth, retained, span),
-                Differential => {
-                    let (base, delta) = self.delta.unwrap_or((self.size, self.span));
-                    let patch = if i == 0 {
-                        delta as u64
-                    } else {
-                        (delta as u64).max(drift)
-                    };
-                    replica::patch(
-                        n,
-                        fresh || (i == 0 && self.delta.is_none()),
-                        base as u64,
-                        patch,
-                    )
-                }
-            };
-            depth = p.parts;
-            retained = p.retained;
-            bill = replica::accrue(
-                bill,
-                replica::charge(&p, unit == Whole, n, width as u64),
-                i == 0,
-            );
-        }
-        bill
+        let (base, delta) = self.delta.unwrap_or((self.size, self.span));
+        let layout = match unit {
+            Whole => replica::Layout::Whole,
+            Page => replica::Layout::Page,
+            Log => replica::Layout::Log,
+            Differential => replica::Layout::Differential,
+        };
+        let p = replica::Projection {
+            layout,
+            switch,
+            n,
+            w: width as u64,
+            touched: self.touched as u64,
+            span,
+            base: base as u64,
+            delta: delta as u64,
+            missing: self.delta.is_none(),
+            later: (delta as u64).max(drift),
+        };
+        replica::estimate(
+            Input((0..count).map(|_| ())),
+            p,
+            self.depth as u64,
+            self.history as u64,
+        )
     }
 }
 
@@ -256,17 +243,39 @@ mod tests {
         assert_eq!(fast.plan.as_ref().unwrap().forecast_writes, 32);
         assert_eq!(fast.control.pending(), Some(Unit::Differential));
         let last = fast.last;
+        let interval = fast.interval;
+        let previous = fast.previous;
+        let space = fast.plan.as_ref().unwrap().available_bytes;
+        let error = fast
+            .install(local(), 3, 0, |_| panic!("must not publish"))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(fast.last, last);
+        assert_eq!(fast.interval, interval);
+        assert_eq!(fast.control.pending(), Some(Unit::Differential));
+        assert_eq!(fast.plan.as_ref().unwrap().available_bytes, space);
         let err = fast
-            .install(local(), 3, u64::MAX, |unit| {
-                assert_eq!(unit, Unit::Differential);
-                Err(io::ErrorKind::StorageFull.into())
-            })
+            .install(
+                Sample {
+                    start: 2,
+                    ..local()
+                },
+                3,
+                u64::MAX - 1,
+                |unit| {
+                    assert_eq!(unit, Unit::Differential);
+                    Err(io::ErrorKind::StorageFull.into())
+                },
+            )
             .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::StorageFull);
         assert_eq!(fast.last, last);
         assert_eq!(fast.control.active(), Unit::Whole);
         assert_eq!(fast.control.pending(), Some(Unit::Differential));
         assert_eq!(fast.control.switches(), 0);
+        assert_eq!(fast.interval, interval);
+        assert_eq!(fast.previous, previous);
+        assert_eq!(fast.plan.as_ref().unwrap().available_bytes, space);
         Ok(())
     }
 }

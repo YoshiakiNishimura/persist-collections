@@ -1625,9 +1625,29 @@ feasible set. `stepSpec` links the extracted hold decision to the controller.
 feasibility, optimal nomination, immediate replacement of an infeasible
 incumbent and the existing CTL restart guarantee.
 
-The adapter supplies observed inputs, the horizon count, patch drift and
-available space. Lean composes the extracted per-edit and per-candidate
-functions in the order of the Rust loops. The surrounding Rust iteration,
-input collection, callback and filesystem are outside extraction. Optimality
-is local to this bounded forecast. Hysteresis may retain a more expensive
-layout for one round. The replica survival assumptions above still apply.
+
+### Observation through recovery
+
+[ReplicaPipeline.lean](lean/ReplicaPipeline.lean) connects the extracted
+Rust loops to the previous result. The controller receives a finite stream
+of equality comparisons for the prefix, disjoint suffix and corresponding
+pages. `leadingLength` and `changedCount` characterize the counts.
+`meanSpec`, `predictSpec` and `budgetSpec` prove a positive smoothed interval,
+a bounded horizon (1–32 writes) and the capped budget after reserve.
+`estimateSpec` and `selectSpec` verify the outer loops using the extracted
+finite fold, including log resets and incumbent eligibility.
+
+`endToEnd` distinguishes two outcomes. If no candidate fits, the callback
+is skipped. Otherwise the nominee minimizes the forecast with incumbent
+tie priority. Hysteresis can defer adoption. The selected representation
+round-trips and only a successful publication advances active/pending
+control state. An error may still leave a new image on disk. For any
+admitted adaptive history the existing surviving-replica and CTL theorems
+recover a complete version at or above the last acknowledgement.
+
+The adapter supplies clock and filesystem readings, decoded lengths,
+slice comparisons, iterator order, edit-span/drift construction and the
+four layout bindings. Lean models this glue and the callback outcome.
+The theorem does not verify OS calls, slice adapters, diagnostic fields,
+or predictive accuracy. Disk safety retains the validation, atomic
+publication and replica survival assumptions described above.

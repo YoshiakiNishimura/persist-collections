@@ -1485,6 +1485,11 @@ incumbent, then Whole, Page, Log and Differential in that order. A first
 win may stay pending, so the published layout can temporarily cost more.
 See the [Lean proof](verification/lean/ReplicaCost.lean).
 
+The [pipeline proof](verification/lean/ReplicaPipeline.lean) connects change
+counts, update prediction, capacity, selection and publication to CTL recovery.
+A failed publication keeps the controller state unchanged. Reopen to resolve
+which generation reached disk.
+
 The space filter uses filesystem availability minus the reserve, capped
 by the optional staging limit. This is an estimate, not a reservation.
 If no candidate fits, publication stops with `StorageFull`. After an update

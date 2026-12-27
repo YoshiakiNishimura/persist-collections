@@ -143,3 +143,140 @@ pub fn accrue(prior: Bill, item: Bill, first: bool) -> Bill {
         item.3,
     )
 }
+
+use crate::folding::{fold, Source, Step};
+
+pub fn smooth(old: Option<u64>, elapsed: u64) -> u64 {
+    let sample = if elapsed == 0 { 1 } else { elapsed };
+    match old {
+        None => sample,
+        Some(x) => scale(x, 3).saturating_add(sample).div_ceil(4),
+    }
+}
+pub fn predict(horizon: u64, interval: u64) -> u64 {
+    let k = horizon.div_ceil(interval);
+    if k == 0 {
+        1
+    } else if k > 32 {
+        32
+    } else {
+        k
+    }
+}
+pub fn budget(blocks: u64, size: u64, reserve: u64, limit: u64) -> u64 {
+    let free = scale(blocks, size);
+    if free <= reserve {
+        return 0;
+    }
+    let remaining = free - reserve;
+    if remaining < limit {
+        remaining
+    } else {
+        limit
+    }
+}
+
+/// Count the common prefix of a stream of aligned byte comparisons.
+pub fn common<S: Source<Item = bool>>(mut input: S) -> u64 {
+    let mut n = 0u64;
+    while let Some(true) = input.next_item() {
+        n = n.saturating_add(1);
+    }
+    n
+}
+pub struct Changed;
+impl Step<bool, u64> for Changed {
+    fn apply(&self, n: u64, same: bool) -> u64 {
+        if same {
+            n
+        } else {
+            n.saturating_add(1)
+        }
+    }
+}
+pub fn touched<S: Source<Item = bool>>(input: S) -> u64 {
+    fold(input, 0, Changed)
+}
+
+pub enum Layout {
+    Whole,
+    Page,
+    Log,
+    Differential,
+}
+pub struct Projection {
+    pub layout: Layout,
+    pub switch: bool,
+    pub n: u64,
+    pub w: u64,
+    pub touched: u64,
+    pub span: u64,
+    pub base: u64,
+    pub delta: u64,
+    pub missing: bool,
+    pub later: u64,
+}
+pub type Running = (Bill, u64, u64, bool);
+impl Step<(), Running> for Projection {
+    fn apply(&self, state: Running, _: ()) -> Running {
+        let (bill, depth, retained, first) = state;
+        let fresh = self.switch && first;
+        let (p, is_whole) = match self.layout {
+            Layout::Whole => (whole(self.n), true),
+            Layout::Page => (
+                page(fresh, self.n, self.n.div_ceil(4096), self.touched),
+                false,
+            ),
+            Layout::Log => (log(self.n, depth, retained, self.span), false),
+            Layout::Differential => (
+                patch(
+                    self.n,
+                    fresh || (first && self.missing),
+                    self.base,
+                    if first { self.delta } else { self.later },
+                ),
+                false,
+            ),
+        };
+        (
+            accrue(bill, charge(&p, is_whole, self.n, self.w), first),
+            p.parts,
+            p.retained,
+            false,
+        )
+    }
+}
+pub fn estimate<S: Source<Item = ()>>(input: S, p: Projection, depth: u64, history: u64) -> Bill {
+    let d = if p.switch { 0 } else { depth };
+    fold(input, ((0, 0, 0, 0), d, history, true), p).0
+}
+pub struct Select {
+    pub space: u64,
+    pub weight: u64,
+}
+pub type Decision<T> = (Option<(T, u64)>, bool);
+impl<T> Step<(T, bool, Bill), Decision<T>> for Select {
+    fn apply(&self, acc: Decision<T>, item: (T, bool, Bill)) -> Decision<T> {
+        let (unit, active, (io, sync, bytes, recovery)) = item;
+        let best = offer(
+            acc.0,
+            unit,
+            score(io, sync, recovery, self.weight),
+            active,
+            bytes,
+            self.space,
+        );
+        (best, acc.1 || (active && fits(bytes, self.space)))
+    }
+}
+pub fn select<T, S: Source<Item = (T, bool, Bill)>>(input: S, policy: Select) -> Decision<T> {
+    fold(input, (None, false), policy)
+}
+/// Only publish trial control state after the installer reports success.
+pub fn finish<T>(old: T, next: T, success: bool) -> T {
+    if success {
+        next
+    } else {
+        old
+    }
+}

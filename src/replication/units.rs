@@ -1,6 +1,8 @@
 //! Each committed directory contains all its own names. Reuse is limited
 //! to immutable files in the same slot at the same logical position.
 use super::{Generation, invalid};
+use crate::folding::Input;
+use persist_collections_proof_kernel::replica;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -143,13 +145,14 @@ pub(super) fn read(dir: &Path, g: Generation, envelope: Vec<u8>) -> io::Result<V
 }
 
 pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
-    let left = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let right = old[left..]
-        .iter()
-        .rev()
-        .zip(new[left..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
+    let left = replica::common(Input(old.iter().zip(new).map(|(a, b)| a == b))) as usize;
+    let right = replica::common(Input(
+        old[left..]
+            .iter()
+            .rev()
+            .zip(new[left..].iter().rev())
+            .map(|(a, b)| a == b),
+    )) as usize;
     (left, right, &new[left..new.len() - right])
 }
 
@@ -244,14 +247,11 @@ pub(super) fn observe(
         }
     };
     let (start, _, body) = edit(&old, next);
-    let touched = next
-        .chunks(PAGE)
-        .enumerate()
-        .filter(|(i, page)| {
-            let pos = i * PAGE;
-            old.get(pos..).and_then(|tail| tail.chunks(PAGE).next()) != Some(*page)
-        })
-        .count();
+    let comparisons = next.chunks(PAGE).enumerate().map(|(i, page)| {
+        let pos = i * PAGE;
+        old.get(pos..).and_then(|tail| tail.chunks(PAGE).next()) == Some(page)
+    });
+    let touched = replica::touched(Input(comparisons)) as usize;
     Ok(super::optimizer::Sample {
         size: next.len(),
         start,

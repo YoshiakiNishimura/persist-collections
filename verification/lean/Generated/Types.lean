@@ -472,6 +472,44 @@ structure replica.Parts where
   retained : Std.U64
   replay : Std.U64
 
+/-- [persist_collections_proof_kernel::replica::Changed]
+    Source: 'src/replica.rs', lines 187:0-187:19
+    Visibility: public -/
+@[reducible]
+def replica.Changed := Unit
+
+/-- [persist_collections_proof_kernel::replica::Layout]
+    Source: 'src/replica.rs', lines 201:0-206:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.Layout where
+| Whole : replica.Layout
+| Page : replica.Layout
+| Log : replica.Layout
+| Differential : replica.Layout
+
+/-- [persist_collections_proof_kernel::replica::Projection]
+    Source: 'src/replica.rs', lines 207:0-218:1
+    Visibility: public -/
+structure replica.Projection where
+  layout : replica.Layout
+  switch : Bool
+  n : Std.U64
+  w : Std.U64
+  touched : Std.U64
+  span : Std.U64
+  base : Std.U64
+  delta : Std.U64
+  missing : Bool
+  later : Std.U64
+
+/-- [persist_collections_proof_kernel::replica::Select]
+    Source: 'src/replica.rs', lines 253:0-256:1
+    Visibility: public -/
+structure replica.Select where
+  space : Std.U64
+  weight : Std.U64
+
 /-- [persist_collections_proof_kernel::writing::Attempt]
     Source: 'src/writing.rs', lines 2:0-6:1
     Visibility: public -/
