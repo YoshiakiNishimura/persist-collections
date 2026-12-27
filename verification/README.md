@@ -2655,3 +2655,7 @@ and codec laws remain. Next derive placement from prior part execution.
 ### Selecting the prior directory after a hidden successor
 
 [Two cuts](lean/ReplicaTwoCuts.lean) composes a visible cleanup (optional retirement) and a pinned, invisible successor. For any permutation of visible entries, pinnedRows proves extracted newest selects the first publication and resolves its actual child names. This addresses Claude's concern that nonempty lookup alone would not identify those names. twoCutCTL ties that generation to both the original writes and the reader. Public slot I/O on the selected tree, completeness of enumeration, and the connection between pinned phase and physical visibility remain obligations.
+
+### Bounded part reads at restart
+
+[slotIOCTL](lean/ReplicaSlotIO.lean) derives the public row equality in twoCutCTL from ordered per-slot I/O traces. A present slot requires regular-file metadata matching both the expected length and observed bytes, a representable size and completed bounded reads. Chunk lengths imply EOF below the limit and acceptance by extracted final_len. Missing observations remain missing. This specializes the read premise, not a proof of all I/O failures. Expected lengths, slot ordering and stable observations remain inputs. Claude highlighted that path metadata and opening a path can race, so the common-object assumption matters.
