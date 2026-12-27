@@ -334,7 +334,13 @@ impl ReplicatedBytes {
         let parent = File::open(&self.root)?;
         let staging = PublicationStage::create(&self.root)?;
         let five = matches!(next.policy, Replication::Majority5);
+        // Pin before publishing. A failed pin only disables best-effort retirement.
+        #[cfg(target_os = "linux")]
+        let retiring = (self.generation() != 0)
+            .then(|| units::PartDirectory::pin_at(&parent, self.current.name().as_ref()));
         let mut files = PublicationFiles {
+            #[cfg(target_os = "linux")]
+            retiring,
             pinned: &staging.pinned,
             db: self,
             next,
@@ -451,6 +457,8 @@ impl PublicationStage {
 }
 
 struct PublicationFiles<'a> {
+    #[cfg(target_os = "linux")]
+    retiring: Option<io::Result<units::PartDirectory>>,
     db: &'a mut ReplicatedBytes,
     next: Generation,
     fresh: bool,
@@ -551,6 +559,13 @@ impl PublicationFiles<'_> {
                 self.db.failed = false;
                 let old = std::mem::replace(&mut self.db.current, self.next);
                 if old.number != 0 {
+                    #[cfg(target_os = "linux")]
+                    self.retiring.take().ok_or_else(invalid)??.retire_at(
+                        &self.parent,
+                        old.name().as_ref(),
+                        self.pinned,
+                    )?;
+                    #[cfg(not(target_os = "linux"))]
                     fs::remove_dir_all(self.db.root.join(old.name()))?;
                 }
             }
@@ -570,6 +585,48 @@ fn cut(point: &str) {
 mod tests {
     use super::*;
     use std::process::Command;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn incomplete_retirement_preserves_new_generation() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut db = ReplicatedBytes::create(root.path(), Replication::Majority3, b"old")?;
+        let old = root.path().join(db.current.name());
+        fs::create_dir(old.join("nested"))?;
+        fs::write(old.join("nested/keep"), b"unrelated")?;
+        db.write(b"new")?;
+        assert_eq!(fs::read(old.join("nested/keep"))?, b"unrelated");
+        assert_eq!(db.read()?, b"new");
+        drop(db);
+        assert_eq!(ReplicatedBytes::open(root.path())?.read()?, b"new");
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn retirement_refuses_active_identity_and_replacement() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let parent = File::open(root.path())?;
+        let path = root.path().join("old");
+        fs::create_dir(&path)?;
+        fs::write(path.join("marker"), b"old")?;
+        let pin = |name: &str| units::PartDirectory::pin_at(&parent, name.as_ref());
+        let held = pin("old")?;
+        assert!(
+            held.retire_at(&parent, "old".as_ref(), &pin("old")?)
+                .is_err()
+        );
+        fs::rename(&path, root.path().join("moved"))?;
+        fs::create_dir(&path)?;
+        fs::write(path.join("marker"), b"other")?;
+        assert!(
+            held.retire_at(&parent, "old".as_ref(), &pin("old")?)
+                .is_err()
+        );
+        assert_eq!(fs::read(path.join("marker"))?, b"other");
+        assert_eq!(fs::read(root.path().join("moved/marker"))?, b"old");
+        Ok(())
+    }
+
     #[test]
     fn stage_cleanup_requires_rejection() -> io::Result<()> {
         let root = tempfile::tempdir()?;

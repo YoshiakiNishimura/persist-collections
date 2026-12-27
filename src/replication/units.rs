@@ -248,7 +248,30 @@ impl PartDirectory {
         Ok(())
     }
 
-    // A rejected stage is flat. Never recurse through a name resolved from the parent.
+    #[cfg(target_os = "linux")]
+    pub(super) fn pin_at(parent: &File, name: &std::ffi::OsStr) -> io::Result<Self> {
+        use rustix::fs::{Mode, OFlags, openat};
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(Self(openat(parent, name, flags, Mode::empty())?.into()))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn retire_at(
+        &self,
+        parent: &File,
+        name: &std::ffi::OsStr,
+        published: &Self,
+    ) -> io::Result<()> {
+        use rustix::fs::fstat;
+        let old = fstat(&self.0)?;
+        let new = fstat(&published.0)?;
+        if (old.st_dev, old.st_ino) == (new.st_dev, new.st_ino) {
+            return Err(invalid());
+        }
+        self.cleanup_at(parent, name)
+    }
+
+    // Published and staging directories are flat. Never recurse through a parent lookup.
     #[cfg(target_os = "linux")]
     fn unlink_children(&self) -> io::Result<()> {
         use rustix::fs::{AtFlags, Dir, unlinkat};

@@ -2313,3 +2313,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [Linux の公開拒否時の後処理](verification/lean/ReplicaPinnedCleanup.lean)では固定したディレクトリから子要素だけを削除します。最後の空ディレクトリ削除には名前の排他的な管理が必要です。
 
 [最後のディレクトリ削除](verification/lean/ReplicaFinalDetach.lean)では、照合後に空ディレクトリへ差し替わると、その名前やメタデータが失われ得ることも示します。
+
+[Linux の旧世代回収](verification/lean/ReplicaRetirement.lean)では公開前に旧ディレクトリを固定し、新世代と同じ場合は削除しません。回収に失敗すると旧データが残る場合があります。

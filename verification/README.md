@@ -2819,3 +2819,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Final detach after revalidation
 
 [FinishTrace](lean/ReplicaFinalDetach.lean) refines linuxFinish with the final removal event. Following Claude review, the model fixes the parent handle, permits changes of the name binding only, and assumes the kernel atomically rejects nonempty targets. replacementEmpty and emptyReplacementPossible characterize the race. dirs denotes child maps by identity, including detached objects. Preserved bytes are live regular-file contents. The removed entry, directory metadata, ACLs and namespace durability are not preserved by this claim.
+
+### Pinned retirement
+
+[retireWinner](lean/ReplicaRetirement.lean) combines extracted publication with a model of partial descriptor-relative retirement. Claude highlighted identity aliasing, so Linux checks both device and inode against the published handle and verifies the old name. Skipped or incomplete removal preserves active children, shared bytes and newest selection. Both new tests also passed on WSL ext4. The model permits name rebinding during child deletion but assumes stable handles, an exclusively managed namespace for publication, and standard unlink semantics. The old handle may follow a moved directory. Non-Linux retirement remains path based.
