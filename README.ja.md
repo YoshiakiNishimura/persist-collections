@@ -2573,3 +2573,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開処理とCTL](verification/lean/ReplicaCodecCTL.lean)では、各実行結果から復旧先への遷移を導き、任意回数の有限な復旧経路を合成します。
 
 [更新要求の結果](verification/lean/ReplicaDriver.lean)では、世代番号の枯渇も含め、観測できる結果が一意に定まることを証明します。
+
+[有限の更新要求列](verification/lean/ReplicaProgram.lean)から復旧履歴を構成し、途中の各復旧時点から後続の全時点までの安全性を示します。
