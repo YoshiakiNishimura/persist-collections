@@ -2215,3 +2215,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [書き込み成功の導出](verification/lean/ReplicaDerived.lean)では、復元した入力と各パーツの成功履歴から、編集ループの成功と最大33件の上限を証明します。
 [実行履歴とマニフェストのCTL復旧](verification/lean/ReplicaTraceCTL.lean)では、選択された更新世代の書き込みと生存条件を履歴から導き、同一の多数決結果で復旧を検証します。
 [世代ディレクトリの復旧](verification/lean/ReplicaDirectory.lean)では、名前変更・親ディレクトリ同期の中断・旧世代削除を経て選ばれた世代のファイル対応を導きます。
+[ディレクトリのCTL復旧](verification/lean/ReplicaDirectoryCTL.lean)では、選択された旧世代または新世代のファイル対応から、同一の多数決結果・復元バイト列・復旧版までを接続します。

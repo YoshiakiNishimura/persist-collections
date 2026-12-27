@@ -2507,3 +2507,15 @@ the selected map and directoryTraceFacts converts public observations
 to WrittenTrace. Atomic directory rename, durable sync, isolated names
 and the association of staged children with their trace remain external.
 Next integrate the child map with the selected manifest CTL witness.
+
+### Selecting a directory and its recovery witness
+
+[ReplicaDirectoryCTL](lean/ReplicaDirectoryCTL.lean) uses directory
+evidence for the visible publication or the prior maximum. The proof
+transports membership through enumeration order and derives the old
+child lookup from the original listing as Claude recommended. It then
+returns a single vote, full read and CTL witness. Writer history remains
+explicit because physical WrittenTrace alone cannot establish valid
+logical updates. Prior and new directory evidence still supply the
+manifest rows separately from part names. Next bind manifest slot
+observations to the selected directory as well.
