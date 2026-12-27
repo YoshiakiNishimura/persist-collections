@@ -2439,3 +2439,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧対象の反復検証](verification/lean/ReplicaSelectedTrace.lean)では、世代番号の上限到達も含め、開始版を下回らないことと世代番号の一致を示します。
 
 [符号化した更新履歴](verification/lean/ReplicaEncodedTrace.lean)では、アプリ側の符号化と復号が往復できるという共通契約の下で、書き込みから復旧結果を導きます。
+
+[親ディレクトリの復旧候補](verification/lean/ReplicaParentImages.lean)では、同一の書き込みから旧版と新版の両方に復旧する場合を検証します。

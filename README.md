@@ -2666,3 +2666,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Repeated selected reads](verification/lean/ReplicaSelectedTrace.lean) preserve the initial revision floor and exact generation across checked rounds, including generation exhaustion.
 
 [Encoded histories](verification/lean/ReplicaEncodedTrace.lean) derive recovery from successful writes under a shared application codec round-trip law.
+
+[Parent images](verification/lean/ReplicaParentImages.lean) compares both recoveries after one uncertain publication on the same slot bytes.

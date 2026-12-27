@@ -904,6 +904,37 @@ mod tests {
         }
     }
     #[test]
+    fn both_parent_images_after_rename() -> io::Result<()> {
+        for policy in [Replication::Majority3, Replication::Majority5] {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path().join("db");
+            fs::create_dir(&root)?;
+            drop(ReplicatedBytes::create(&root, policy, b"old")?);
+            let child = Command::new(std::env::current_exe()?)
+                .args(["--exact", "replication::tests::child"])
+                .env("PC_REPLICA_PATH", &root)
+                .env("PC_REPLICA_CUT", "renamed")
+                .output()?;
+            assert_eq!(child.status.code(), Some(82));
+            let new = ReplicatedBytes::open(&root)?;
+            assert_eq!(new.generation(), 2);
+            assert_eq!(new.read()?, b"new");
+            // Simulate the other parent image on this same staged data.
+            let path = root.join(new.current.name());
+            drop(new);
+            fs::rename(path, tmp.path().join("not-visible"))?;
+            let mut old = ReplicatedBytes::open(&root)?;
+            assert_eq!(old.generation(), 1);
+            assert_eq!(old.read()?, b"old");
+            old.write(b"retry")?;
+            drop(old);
+            let retry = ReplicatedBytes::open(&root)?;
+            assert_eq!(retry.generation(), 2);
+            assert_eq!(retry.read()?, b"retry");
+        }
+        Ok(())
+    }
+    #[test]
     fn crash_during_automatic_switch() -> io::Result<()> {
         for (point, committed) in [
             ("partial", false),
