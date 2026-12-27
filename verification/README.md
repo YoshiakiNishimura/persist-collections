@@ -2859,3 +2859,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### One uncertain disk execution
 
 [uncertainDiskCTL](lean/ReplicaUncertainDiskCTL.lean) derives callback failure, blocked allocation, restart selection, bounded scan, full decoding and CTL safety. Following Claude review, the old listing and allocation prove the new name was unused. If the name survives, the new disk correspondence, fault budget and observed parts apply. Otherwise old FolderEvidence is transported through the unchanged older namespace. Atomic old-or-new visibility, stable enumeration, codec correctness and the migration history remain assumptions. The new image need not survive rollback.
+
+### Exact rollback target
+
+[exactUncertainCTL](lean/ReplicaRestartChoice.lean) proves that the predecessor and successor differ and identifies the exact scan result. Following Claude review, cachedMaximum derives uniqueness from the scan invariant. Evidence at the cached predecessor suffices on rollback. This is an equivalent specialization of the previous evidence requirement. It assumes an existing active cache and excludes first creation.

@@ -2560,3 +2560,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Uncertain disk callbacks](verification/lean/ReplicaUncertainCallbacks.lean) derive a blocked handle and identify the failed parent barrier after successful rename.
 
 [Uncertain disk recovery](verification/lean/ReplicaUncertainDiskCTL.lean) follows one uncertain publication through both post-crash outcomes for log and differential replication.
+
+[Exact restart choice](verification/lean/ReplicaRestartChoice.lean) identifies the recovered generation as the cached predecessor or the fresh successor.
