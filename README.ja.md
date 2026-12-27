@@ -2697,3 +2697,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復中断の証明](verification/lean/ReplicaRepairCuts.lean)では、正常な内容を供給できる場合の修復を扱います。行ごとの許容範囲内で、破損済みの場所への書き込みが途中で途切れても読み取りが維持されます。
 
 [修復元の選択](verification/lean/ReplicaRepairSource.lean)では、元の内容が同じ複製行で過半数が正常なら、抽出した多数決処理が指す実データが元のバイト列と一致することを証明しました。
+
+[修復時の再公開](verification/lean/ReplicaRepairPublish.lean)では、読み取った内容を再公開する際のデータ一致を証明しました。Rustは新世代を公開します。既存スロットへの修復書き込みは別の数学モデルです。

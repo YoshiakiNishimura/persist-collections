@@ -2924,3 +2924,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Interrupted repairs](verification/lean/ReplicaRepairCuts.lean) model known-good replacements and torn writes confined to previously damaged addresses.
 
 [Repair source](verification/lean/ReplicaRepairSource.lean) connects the extracted majority index to an unchanged copy on a uniform replica row.
+
+[Repair publication](verification/lean/ReplicaRepairPublish.lean) connects the recovered read to republication at the payload level. Rust repair creates a generation and does not patch live slots.
