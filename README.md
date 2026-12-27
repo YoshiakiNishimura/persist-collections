@@ -2600,3 +2600,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Repeated first creation](verification/lean/ReplicaBootEpoch.lean) proves that every earlier restart permitted another attempt and only the last can expose a generation.
 
 [Private directory changes](verification/lean/ReplicaPrivateRetry.lean) preserve the retry decision even after repeated cleanup and reordered enumeration.
+
+[Damaged boot media](verification/lean/ReplicaBootMedia.lean) models one faulty slot out of three or two out of five with arbitrary bad rows.
