@@ -2185,3 +2185,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ページの保存条件](verification/lean/ReplicaSlotContract.lean)では、全スロットの書き込み成功と実際に出力した各ページの障害数上限から、元のバイト列が読み戻せることを導きます。
 [ページ複製のCTL復旧](verification/lean/ReplicaPageCTL.lean)では、復旧時に選ばれた世代と、抽出したページ・スロット出力ループおよびマニフェストの多数決を接続しました。
 [ログ・差分のスロット復旧](verification/lean/ReplicaChainSlots.lean)では、基準版だけのリセットを含め、各パーツの書き込みと再起動時の障害数上限を履歴再生とCTL復旧保証に接続しました。
+[復号した履歴の再利用](verification/lean/ReplicaRestage.lean)では、ヘッダーとブロックが欠落なく対応し、先頭ブロックが差分の基準版になることを証明しました。

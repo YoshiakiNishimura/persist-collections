@@ -2176,3 +2176,11 @@ The outer edit traversal is a Lean model. Its strict pairing of writer
 origins and entries is distinct from Rust's zip of prior headers and blocks.
 Codec correspondence, observed damage bounds and filesystem semantics
 remain external.
+
+[ReplicaRestage.lean](lean/ReplicaRestage.lean) relates the modeled prior
+image read to the next writer step. decodedRestage derives equal lengths,
+a present first block and exact zip reconstruction before using the prior
+image. As Claude noted, the threshold and totality of edit matter. The
+optimizer's compile-time assertion pins MAX_EDITS to 32, and editSplice
+supplies successful bounds. firstHistory handles no prior image. Page
+switches start fresh. The outer branching and JSON decoder remain modeled.
