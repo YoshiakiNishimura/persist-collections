@@ -2341,3 +2341,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回公開の同期処理](verification/lean/ReplicaFirstBarrier.lean)では名前変更と同期の結果を再試行条件に接続し、各スロットの書き込み内容を検証します。
 
 [初回作成中のクラッシュ](verification/lean/ReplicaFirstPrefix.lean)では部分書き込みが非公開のまま残り、公開された場合に全スロットが完全であることを示します。
+
+[再試行時の書き込み先](verification/lean/ReplicaFreshRetry.lean)では同期失敗で残ったスロットを上書きせず、空き領域だけを使うことを示します。

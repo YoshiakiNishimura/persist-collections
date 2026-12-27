@@ -2875,3 +2875,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Initial crash prefixes
 
 [prefixRestart](lean/ReplicaFirstPrefix.lean) starts with an empty public namespace. An interrupted slot can contain arbitrary bytes. Publication requires a full DiskSequence, and sequenceWire derives the exact bytes from each extracted slot operation. The listing projects the names of the same disk bindings. Following Claude review, successful synchronization, atomic rename, stable enumeration and no later media damage are explicit model boundaries. The terminal private case cannot resume an incomplete file. This concerns manifest envelopes for split layouts and does not yet establish part-file decoding.
+
+### Fresh retry slots
+
+[acceptedFresh and retryAfterFailedSync](lean/ReplicaFreshRetry.lean) derive freshness for every manifest slot from successful exclusive creation in the disk model. As Claude noted, any occupied bytes block reuse, including arbitrary damaged data. A retry starting with the failed file present preserves it. This models Rust CREATE plus EXCL or create_new, not physical sector allocation, persistence of unsynced bytes, or identity reuse after unlink.
