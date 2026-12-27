@@ -2734,3 +2734,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Restart before publication](verification/lean/ReplicaNamedScan.lean) connects the scanned winner to the generation-bound manifest vote and named part reconstruction.
 
 [Publication cuts and CTL](verification/lean/ReplicaNamedCut.lean) selects the old or new generation at each modeled cut and connects the winning named read to the recovery invariant.
+
+[Folder selection](verification/lean/ReplicaFolderScan.lean) proves that a complete scan opens the winning folder from the same directory image, even after retirement.
