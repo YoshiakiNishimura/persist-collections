@@ -3008,3 +3008,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Boolean acknowledgement history](verification/lean/ReplicaFloorSlack.lean) bounds rollback distance without needing internal failure tags.
 
 [Receipt intervals](verification/lean/ReplicaReceiptWindow.lean) verify a Rust kernel for tracking possible generations from ordered receipts.
+
+[Interval recovery](verification/lean/ReplicaReceiptWindow.lean) verifies a conservative minimum for partial walks. The default open policy is unchanged.

@@ -63,6 +63,52 @@ theorem replayBounds {n xs m} (run : Receipts n xs m) (fit : m ≤ limit)
     · simp [replayWindow,eq,result]
     · rw [ack,floor,List.foldl_cons]
 
+theorem upperRead (w : World diff) (m : Word) (hi : w.round.head.val ≤ m.val)
+    (front : List RawPull)
+    (listing : (¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing w front rest)
+    (slots : Nat → ReplicaVote.Slots) (other : ImageReader) :
+    readSelected m (strictScan front) (atHead w slots other) =
+      if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff w.round) ∧
+        m.val = w.round.head.val then
+        ok ([roundGen diff w.round],some (raw w.round.bytes.val)) else ok ([],none) := by
+  by_cases bad : ∃ x ∈ front, pullFault x
+  · rw [strictFailure _ ((rawFaults _).mpr bad)]; simp [bad]
+  obtain ⟨rest,valid⟩ := listing bad
+  have positive := livePositive (cacheInvariant (crashInvariant w.history).2.1).1
+  have pos : 0 < m.val := lt_of_lt_of_le positive hi
+  by_cases hit : observedDir front (roundGen diff w.round)
+  · have pick := (walkHit _ _ _ valid bad).mpr hit
+    by_cases tight : m.val = w.round.head.val
+    · rw [ite_eq_left ⟨bad,hit,tight⟩,pickedRead pick pos (le_of_eq tight)]
+      have read := (imageOf w).2 slots
+      simp [atHead,roundGen,read]
+    · rw [pick,ite_eq_right (fun h => tight h.2.2)]
+      exact noReadStale _ _ _ (Nat.lt_of_le_of_ne hi (Ne.symm tight))
+  · rw [ite_eq_right (fun h => hit h.2.1)]
+    rcases walkSelection _ _ _ valid bad m pos (atHead w slots other) with stop|seen|⟨g,_,lo,lt⟩
+    · exact stop
+    · contradiction
+    · omega
+
+theorem intervalCTL {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (prior : start.val ≤ s.recovered.round.head.val) :
+    ∃ final, replayWindow (start,ReplicaCost.cap limit) ((log.map PublicStep.reply).map receiptInput) =
+        ok final ∧ final.1.val = savedFloor start log ∧ final.1.val ≤ final.2.val ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) ∧
+      ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ slots other, readSelected final.2 (strictScan front) (atHead t.recovered slots other) =
+        if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
+          final.2.val = t.recovered.round.head.val then
+          ok ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        else ok ([],none) := by
+  obtain ⟨_,ledger,fold,_⟩ := unifiedInvariant run
+  obtain ⟨final,replay,eq,lo,hi⟩ := replayBounds ledger (bound _)
+    (start,ReplicaCost.cap limit) prior (by simpa [ReplicaCost.cap] using bound s.recovered.round.head)
+  refine ⟨final,replay,eq,le_trans lo hi,(unifiedCTL run start.val prior).2.2.2,?_⟩
+  intro front listing slots other
+  rw [fold]
+  exact upperRead _ _ hi front listing slots other
+
 end Reopened
 end HeldRoot
 end
