@@ -50,6 +50,13 @@ impl StoreOptions {
 
 pub(crate) struct StoreLock(File);
 
+#[cfg(target_os = "linux")]
+impl std::os::fd::AsFd for StoreLock {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
 impl Drop for StoreLock {
     fn drop(&mut self) {
         // A concurrent fork may briefly retain a copy of this descriptor

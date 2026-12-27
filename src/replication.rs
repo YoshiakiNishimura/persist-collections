@@ -195,22 +195,76 @@ fn scan_generations(
     })
 }
 
+#[cfg(target_os = "linux")]
+fn verify_root(root: &Path, directory: &File, guard: &StoreLock) -> io::Result<()> {
+    use rustix::fs::{AtFlags, fstat, lstat, statat};
+    let held = fstat(directory)?;
+    let named = lstat(root)?;
+    let locked = fstat(guard)?;
+    let entry = statat(directory, "replicas.lock", AtFlags::SYMLINK_NOFOLLOW)?;
+    if (held.st_dev, held.st_ino) != (named.st_dev, named.st_ino)
+        || (locked.st_dev, locked.st_ino) != (entry.st_dev, entry.st_ino)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn scan_pinned(directory: &File) -> io::Result<Option<Generation>> {
+    use rustix::fs::{AtFlags, Dir, FileType, statat};
+    use std::os::unix::ffi::OsStrExt;
+    let mut classifier = DirectoryPolicy::default();
+    let entries = Dir::read_from(directory)?.filter(
+        |entry| !matches!(entry, Ok(item) if matches!(item.file_name().to_bytes(), b"." | b"..")),
+    );
+    scan_generations(entries.map(|entry| {
+        let entry = entry?;
+        let name = entry.file_name();
+        classifier.classify(std::ffi::OsStr::from_bytes(name.to_bytes()), || {
+            let stat = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)?;
+            Ok(FileType::from_raw_mode(stat.st_mode) == FileType::Directory)
+        })
+    }))
+}
+
 impl ReplicatedBytes {
     fn acquire(path: &Path) -> io::Result<(StoreLock, PathBuf, Option<Generation>)> {
         let root = fs::canonicalize(path)?;
         let guard = lock(&root.join("replicas"), false)?;
+        #[cfg(target_os = "linux")]
+        let directory = {
+            use rustix::fs::{Mode, OFlags, open};
+            File::from(open(
+                &root,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                Mode::empty(),
+            )?)
+        };
+        #[cfg(not(target_os = "linux"))]
         let directory = File::open(&root)?;
+        #[cfg(target_os = "linux")]
+        verify_root(&root, &directory, &guard)?;
         #[cfg(test)]
         if FAIL_PARENT.get() == Some("acquire") {
             FAIL_PARENT.set(None);
             return Err(io::Error::other("injected root sync failure"));
         }
         directory.sync_all()?;
-        let mut classifier = DirectoryPolicy::default();
-        let latest = scan_generations(fs::read_dir(&root)?.map(|entry| {
-            let entry = entry?;
-            classifier.classify(&entry.file_name(), || Ok(entry.file_type()?.is_dir()))
-        }))?;
+        #[cfg(target_os = "linux")]
+        let latest = {
+            let latest = scan_pinned(&directory)?;
+            verify_root(&root, &directory, &guard)?;
+            latest
+        };
+        #[cfg(not(target_os = "linux"))]
+        let latest = {
+            let mut classifier = DirectoryPolicy::default();
+            scan_generations(fs::read_dir(&root)?.map(|entry| {
+                let entry = entry?;
+                classifier.classify(&entry.file_name(), || Ok(entry.file_type()?.is_dir()))
+            }))?
+        };
         Ok((guard, root, latest))
     }
     pub fn create(path: impl AsRef<Path>, policy: Replication, bytes: &[u8]) -> io::Result<Self> {
@@ -1016,6 +1070,49 @@ mod tests {
                 assert_eq!(ReplicatedBytes::open(tmp.path())?.read()?, b"next");
             }
         }
+        Ok(())
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn pinned_scan_rejects_links_and_invalid_names() -> io::Result<()> {
+        use std::os::unix::{ffi::OsStrExt, fs::symlink};
+        let root = tempfile::tempdir()?;
+        let dir = File::open(root.path())?;
+        let link = root.path().join("gen-00000000000000000001-3");
+        symlink(root.path(), &link)?;
+        assert!(scan_pinned(&dir).is_err());
+        fs::remove_file(link)?;
+        for name in [b".hidden".as_slice(), &[0xff]] {
+            let path = root.path().join(std::ffi::OsStr::from_bytes(name));
+            fs::write(&path, b"")?;
+            assert!(scan_pinned(&dir).is_err());
+            fs::remove_file(path)?;
+        }
+        assert!(scan_pinned(&dir)?.is_none());
+        Ok(())
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn scan_stays_with_synced_directory_and_rejects_rebinding() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("root");
+        let moved = tmp.path().join("moved");
+        fs::create_dir(&root)?;
+        let lock_file = root.join("replicas.lock");
+        let guard = lock(&root.join("replicas"), false)?;
+        let directory = File::open(&root)?;
+        fs::create_dir(root.join("gen-00000000000000000007-3"))?;
+        directory.sync_all()?;
+        verify_root(&root, &directory, &guard)?;
+        fs::rename(&root, &moved)?;
+        fs::create_dir(&root)?;
+        fs::create_dir(root.join("gen-00000000000000000009-3"))?;
+        assert_eq!(scan_pinned(&directory)?.unwrap().number, 7);
+        assert!(verify_root(&root, &directory, &guard).is_err());
+        verify_root(&moved, &directory, &guard)?;
+        fs::rename(moved.join("replicas.lock"), lock_file)?;
+        fs::write(moved.join("replicas.lock"), b"replacement")?;
+        assert!(verify_root(&moved, &directory, &guard).is_err());
         Ok(())
     }
     #[test]
