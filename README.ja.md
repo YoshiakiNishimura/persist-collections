@@ -2443,3 +2443,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [親ディレクトリの復旧候補](verification/lean/ReplicaParentImages.lean)では、同一の書き込みから旧版と新版の両方に復旧する場合を検証します。
 
 [親ディレクトリの同期処理](verification/lean/ReplicaParentBarrier.lean)では、新旧両方が復旧候補になる必要十分条件を証明し、Rust側で確認・同期エラーを注入します。
+
+[名前変更時の復旧](verification/lean/ReplicaRenameError.lean)では、名前変更のシステムコールがエラーを返した場合は SaveOutcomeUnknown とします。再試行前に開き直して世代を確認してください。変更が反映されなかった場合は非公開の作業ディレクトリが残ることがあります。

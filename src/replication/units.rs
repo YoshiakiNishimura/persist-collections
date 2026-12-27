@@ -244,8 +244,10 @@ impl PartDirectory {
         use rustix::fs::{RenameFlags, renameat_with};
         let source = staging.file_name().ok_or_else(invalid)?;
         self.verify_at(parent, source)?;
-        renameat_with(parent, source, parent, name, RenameFlags::NOREPLACE)?;
-        Ok(())
+        super::rename_barrier(|| {
+            renameat_with(parent, source, parent, name, RenameFlags::NOREPLACE)?;
+            Ok(())
+        })
     }
 
     #[cfg(target_os = "linux")]

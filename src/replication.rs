@@ -486,9 +486,23 @@ struct PublicationFiles<'a> {
 }
 impl replica::Publication for PublicationFiles<'_> {
     fn run(&mut self, op: Barrier) -> bool {
+        // A lost rename acknowledgement permits either parent image. Signal
+        // the uncertainty at SyncParent without issuing another syscall.
+        if self.error.is_some() {
+            return false;
+        }
+        let rename = matches!(op, Barrier::Rename);
         match self.perform(op) {
             Ok(()) => true,
             Err(e) => {
+                if rename
+                    && e.get_ref()
+                        .is_some_and(|cause| cause.is::<crate::SaveOutcomeUnknown>())
+                {
+                    self.db.failed = true;
+                    self.error = Some(e);
+                    return true;
+                }
                 self.error = Some(e);
                 false
             }
@@ -498,6 +512,23 @@ impl replica::Publication for PublicationFiles<'_> {
 #[cfg(test)]
 thread_local! {
     static FAIL_PARENT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+fn rename_barrier(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    #[cfg(test)]
+    let run = || {
+        if FAIL_PARENT.get() == Some("before-rename") {
+            FAIL_PARENT.set(None);
+            return Err(io::Error::other("injected rename error"));
+        }
+        run()?;
+        if FAIL_PARENT.get() == Some("after-rename") {
+            FAIL_PARENT.set(None);
+            return Err(io::Error::other("lost rename acknowledgement"));
+        }
+        Ok(())
+    };
+    run().map_err(|e| io::Error::new(e.kind(), crate::SaveOutcomeUnknown::new(e)))
 }
 
 fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
@@ -559,6 +590,11 @@ impl PublicationFiles<'_> {
                 cut("staged");
             }
             Barrier::Rename => {
+                #[cfg(test)]
+                if FAIL_PARENT.get() == Some("preflight") {
+                    FAIL_PARENT.set(None);
+                    return Err(invalid());
+                }
                 #[cfg(target_os = "linux")]
                 self.pinned
                     .publish_new(&self.parent, self.staging, &self.name)?;
@@ -568,7 +604,7 @@ impl PublicationFiles<'_> {
                     if target.try_exists()? || !self.pinned.matches_path(self.staging)? {
                         return Err(invalid());
                     }
-                    fs::rename(self.staging, target)?;
+                    rename_barrier(|| fs::rename(self.staging, target))?;
                 }
                 self.db.failed = true;
                 #[cfg(test)]
@@ -917,6 +953,64 @@ mod tests {
             db.write(b"new").unwrap();
             panic!("missed crash");
         }
+    }
+    #[test]
+    fn rename_preflight_rejection_allows_retry() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut db = ReplicatedBytes::create(tmp.path(), Replication::Majority3, b"old")?;
+        FAIL_PARENT.set(Some("preflight"));
+        let err = db.write(b"new").unwrap_err();
+        assert!(
+            !err.get_ref()
+                .is_some_and(|e| e.is::<crate::SaveOutcomeUnknown>())
+        );
+        assert_eq!(db.read()?, b"old");
+        for entry in fs::read_dir(tmp.path())? {
+            assert!(
+                !entry?
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".replica-stage-")
+            );
+        }
+        db.write(b"retry")?;
+        assert_eq!(db.read()?, b"retry");
+        Ok(())
+    }
+    #[test]
+    fn rename_error_preserves_both_recovery_options() -> io::Result<()> {
+        for (point, visible) in [("before-rename", false), ("after-rename", true)] {
+            for policy in [Replication::Majority3, Replication::Majority5] {
+                let tmp = tempfile::tempdir()?;
+                let mut db = ReplicatedBytes::create(tmp.path(), policy, b"old")?;
+                let prior = tmp.path().join(db.current.name());
+                FAIL_PARENT.set(Some(point));
+                let err = db.write(b"new").unwrap_err();
+                assert!(err.get_ref().unwrap().is::<crate::SaveOutcomeUnknown>());
+                assert!(db.read().is_err());
+                assert!(db.write(b"retry").is_err());
+                assert!(prior.is_dir());
+                let mut stages = 0;
+                for entry in fs::read_dir(tmp.path())? {
+                    if entry?
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".replica-stage-")
+                    {
+                        stages += 1;
+                    }
+                }
+                assert_eq!(stages, usize::from(!visible));
+                drop(db);
+                let mut fresh = ReplicatedBytes::open(tmp.path())?;
+                assert_eq!(fresh.generation(), if visible { 2 } else { 1 });
+                assert_eq!(fresh.read()?, if visible { b"new" } else { b"old" });
+                fresh.write(b"next")?;
+                drop(fresh);
+                assert_eq!(ReplicatedBytes::open(tmp.path())?.read()?, b"next");
+            }
+        }
+        Ok(())
     }
     #[test]
     fn parent_error_requires_reopen() -> io::Result<()> {
