@@ -1890,6 +1890,12 @@ fn receipt_reopen_requires_exact_conservative_head() -> io::Result<()> {
         assert_eq!(open(1, &[None, None])?.generation(), 3);
         assert_eq!(open(3, &[])?.generation(), 3);
         assert_eq!(open(1, &[None, Some(2), Some(3)])?.generation(), 3);
+        // Losing either or both acknowledgements leaves the reservations intact.
+        for first in [None, Some(2)] {
+            for second in [None, Some(3)] {
+                assert_eq!(open(1, &[first, second])?.read()?, b"second");
+            }
+        }
         assert_eq!(
             ReplicatedBytes::open_at_least(tmp.path(), 1)?.generation(),
             3

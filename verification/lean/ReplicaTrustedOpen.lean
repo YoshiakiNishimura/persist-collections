@@ -90,6 +90,79 @@ theorem exactReadEq (w : World diff) (m : Word) (hi : w.round.head.val ≤ m.val
     · exact normal
   · exact normal
 
+-- A reserved slot survives even if its acknowledgement did not.
+def Recorded (row : Event × Nat) (stored : Option Word) :=
+  stored = none ∨ stored = receiptInput row
+
+theorem reservedBounds {n xs m} (run : Receipts n xs m) (fit : m ≤ limit)
+    (w : Window) (lo : w.1.val ≤ n) (hi : n ≤ w.2.val)
+    {stored} (slots : List.Forall₂ Recorded xs stored) :
+    ∃ final, checkedReplay w stored = ok (some final) ∧ final.1.val ≤ m ∧ m ≤ final.2.val := by
+  induction run generalizing w stored with
+  | nil =>
+    cases slots
+    exact ⟨w,by simp [checkedReplay],lo,hi⟩
+  | @cons n row xs m step tail ih =>
+    cases slots with
+    | cons h rest =>
+      have fits := le_trans (ledgerBounds tail _ le_rfl).2.2.1 fit
+      rcases h with rfl|rfl
+      · rcases w with ⟨a,b⟩
+        have low := le_trans lo step.1
+        have high : row.2 ≤ (core.num.U64.saturating_add b 1#u64).val := by
+          have inc := step.2.1
+          simp only at hi
+          simp [sat]; omega
+        obtain ⟨final,eq,enclosed⟩ := ih fit (a,core.num.U64.saturating_add b 1#u64) low high rest
+        exact ⟨final,by simp [checkedReplay,plausible,replica.receipt_window,lift,eq],enclosed⟩
+      · obtain ⟨next,eq,_,low,high⟩ := windowStep step fits w lo hi
+        obtain ⟨final,result,enclosed⟩ := ih fit next low high rest
+        exact ⟨final,by simp [checkedReplay,validReceipt step fits w lo hi,eq,result],enclosed⟩
+
+theorem reservedCTL {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    {stored} (slots : List.Forall₂ Recorded (log.map PublicStep.reply) stored) :
+    0 < start.val ∧ ∃ final, checkedReplay (start,start) stored = ok (some final) ∧
+      final.1.val ≤ t.recovered.round.head.val ∧ t.recovered.round.head.val ≤ final.2.val ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) ∧
+      ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ images other, exactRead final.2 front (atHead t.recovered images other) =
+        if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
+          final.2.val = t.recovered.round.head.val then
+          ok ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        else ok ([],none) := by
+  obtain ⟨_,ledger,fold,_⟩ := unifiedInvariant run
+  obtain ⟨final,replay,lo,hi⟩ := reservedBounds ledger (bound _) (start,start)
+    (le_of_eq exactStart) (le_of_eq exactStart.symm) slots
+  refine ⟨?_,final,replay,lo,hi,(unifiedCTL run start.val (le_of_eq exactStart)).2.2.2,?_⟩
+  · rw [exactStart]
+    exact livePositive (cacheInvariant (crashInvariant s.recovered.history).2.1).1
+  · intro front listing images other
+    rw [fold]
+    exact exactReadEq _ _ hi front listing images other
+
+inductive ReceiptLoss : List (Option Word) → List (Option Word) → Prop where
+  | same (xs) : ReceiptLoss xs xs
+  | crash {xs ys zs} : ReceiptLoss xs ys →
+      List.Forall₂ (fun a b => b = none ∨ b = a) ys zs → ReceiptLoss xs zs
+
+theorem retainReservations {rows xs ys} (slots : List.Forall₂ Recorded rows xs)
+    (loss : ReceiptLoss xs ys) : List.Forall₂ Recorded rows ys := by
+  induction loss with
+  | same => exact slots
+  | crash prev step ih =>
+    have prior := ih
+    clear ih slots prev
+    induction step generalizing rows with
+    | nil => cases prior; exact .nil
+    | cons h _ tail =>
+      cases prior with
+      | cons recorded rest =>
+        refine .cons ?_ (tail rest)
+        rcases h with rfl|rfl
+        · exact .inl rfl
+        · exact recorded
+
 end Reopened
 end HeldRoot
 end
