@@ -2966,3 +2966,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Reopen after mixed traces](verification/lean/ReplicaUnifiedOpen.lean) connects the last acknowledged generation to the checked directory scan and payload read.
 
 [Observed version floors](verification/lean/ReplicaUnifiedPrefix.lean) protect a generation witnessed at any completed command boundary, even when the client acknowledgement lags.
+
+[Retry generation numbers](verification/lean/ReplicaGenerationReuse.lean) distinguish an unseen attempt from a generation already observed after restart.
