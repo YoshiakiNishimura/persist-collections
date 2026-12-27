@@ -2876,3 +2876,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Prior observations](verification/lean/ReplicaExecutionFloor.lean) prove that a generation observed earlier in the same execution remains a valid minimum for a later complete scan.
 
 [Checked reopen](verification/lean/ReplicaOpenDecision.lean) verifies the extracted decision to reject missing or outdated generations and retain accepted layout metadata.
+
+[Open and read](verification/lean/ReplicaOpenRead.lean) connects complete scans to recovered bytes and verifies that a failed payload read does not trigger fallback to an older generation in the model.
