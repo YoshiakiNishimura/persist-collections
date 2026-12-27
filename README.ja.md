@@ -2717,3 +2717,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復バッファの長さ](verification/lean/ReplicaDamagedRepair.lean)は書き込み履歴から導出できるため、修復時に別途仮定する必要がなくなりました。
 
 [修復の確定記録](verification/lean/ReplicaRepairLedger.lean)では、結果不明の公開後に新しい版が見えても、利用者に成功を返した最後の版だけを確定記録に残すことを証明しました。
+
+[修復結果の一意性](verification/lean/ReplicaRepairUnique.lean)では、同じ障害条件での応答・世代一覧・選択世代の一致と、成功応答の履歴だけで確定記録が決まることを証明しました。

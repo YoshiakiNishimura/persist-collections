@@ -2944,3 +2944,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Repair buffer bounds](verification/lean/ReplicaDamagedRepair.lean) follow from writer history for every recovered read.
 
 [Repair acknowledgements](verification/lean/ReplicaRepairLedger.lean) distinguish the last successful client reply from a newer generation observed after an uncertain publication.
+
+[Repair observations](verification/lean/ReplicaRepairUnique.lean) identify a unique public outcome for fixed callback inputs and recover the client ledger from successful replies alone.
