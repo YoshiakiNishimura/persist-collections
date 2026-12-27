@@ -698,6 +698,77 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    const FIRST_LAYOUTS: [ReplicationUnit; 4] = [
+        ReplicationUnit::Whole,
+        ReplicationUnit::Page,
+        ReplicationUnit::Log,
+        ReplicationUnit::Differential,
+    ];
+
+    #[cfg(unix)]
+    #[test]
+    fn first_create_child() {
+        let Some(root) = std::env::var_os("PC_FIRST_CREATE_PATH") else {
+            return;
+        };
+        let index: usize = std::env::var("PC_FIRST_LAYOUT").unwrap().parse().unwrap();
+        let policy = if index < 4 {
+            Replication::Majority3
+        } else {
+            Replication::Majority5
+        };
+        ReplicatedBytes::create_with_unit(root, policy, FIRST_LAYOUTS[index % 4], b"first")
+            .unwrap();
+        panic!("missed first-create cut");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn first_create_crash_and_retry() -> io::Result<()> {
+        for (index, unit) in FIRST_LAYOUTS.into_iter().cycle().take(8).enumerate() {
+            let policy = if index < 4 {
+                Replication::Majority3
+            } else {
+                Replication::Majority5
+            };
+            for point in ["partial", "staged", "renamed", "synced"] {
+                let tmp = tempfile::tempdir()?;
+                let root = tmp.path();
+                let child = Command::new(std::env::current_exe()?)
+                    .args(["--exact", "replication::tests::first_create_child"])
+                    .env("PC_FIRST_CREATE_PATH", root)
+                    .env("PC_FIRST_LAYOUT", index.to_string())
+                    .env("PC_REPLICA_CUT", point)
+                    .output()?;
+                assert_eq!(
+                    child.status.code(),
+                    Some(82),
+                    "{index} {point}: {}",
+                    String::from_utf8_lossy(&child.stderr)
+                );
+                let visible = matches!(point, "renamed" | "synced");
+                if !visible {
+                    assert!(
+                        matches!(ReplicatedBytes::open(root), Err(e) if e.kind() == io::ErrorKind::InvalidData)
+                    );
+                    drop(ReplicatedBytes::create_with_unit(
+                        root, policy, unit, b"retry",
+                    )?);
+                }
+                assert!(
+                    matches!(ReplicatedBytes::create(root, policy, b"overwrite"), Err(e) if e.kind() == io::ErrorKind::AlreadyExists)
+                );
+                let db = ReplicatedBytes::open(root)?;
+                assert_eq!(db.generation(), 1);
+                assert_eq!(db.policy(), policy);
+                assert_eq!(db.unit(), unit);
+                assert_eq!(db.read()?, if visible { b"first" } else { b"retry" });
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn child() {
         if let Some(root) = std::env::var_os("PC_REPLICA_PATH") {

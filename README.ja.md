@@ -2335,3 +2335,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [結果不明時のディスク復旧](verification/lean/ReplicaUncertainDiskCTL.lean)ではログ・差分複製について、同一の公開処理から再起動時に新世代が残る場合と残らない場合を検証します。
 
 [復旧先の特定](verification/lean/ReplicaRestartChoice.lean)では新世代が残ればその世代、残らなければ直前のキャッシュと同じ世代が選ばれることを示します。
+
+[初回作成](verification/lean/ReplicaFirstCreate.lean)では走査成功かつ世代なしの場合だけ再作成を許します。Unix のプロセス終了試験で4方式・2種類の複製数を確認しています。

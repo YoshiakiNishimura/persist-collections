@@ -2863,3 +2863,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Exact rollback target
 
 [exactUncertainCTL](lean/ReplicaRestartChoice.lean) proves that the predecessor and successor differ and identifies the exact scan result. Following Claude review, cachedMaximum derives uniqueness from the scan invariant. Evidence at the cached predecessor suffices on rollback. This is an equivalent specialization of the previous evidence requirement. It assumes an existing active cache and excludes first creation.
+
+### First creation
+
+[firstScan and firstRetry](lean/ReplicaFirstCreate.lean) distinguish absence from generation one for any listing order with valid private leftovers. Invalid entries never permit creation. The admission check assumes successful lock and scan infrastructure. The Rust test exercises 32 combinations of four layouts, two widths and four process exits, checking bytes, identity and duplicate rejection. As Claude emphasized, process exit retains kernel state and does not simulate power loss. The Lean listing model permits either visibility outcome and does not itself establish payload durability.
