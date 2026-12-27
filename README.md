@@ -2704,3 +2704,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Partial retirement](verification/lean/ReplicaSweepLoop.lean) covers scan errors, failed unlinks with either effect and a final name recheck before directory removal.
 
 [Stage cleanup](verification/lean/ReplicaFinishLoop.lean) derives the cleanup frame from publication outcomes and preserves both recovery options after an uncertain result.
+
+[Rejected first publication](verification/lean/ReplicaRejectLoop.lean) leaves creation eligible even if an unsynced private directory reappears after cleanup.
