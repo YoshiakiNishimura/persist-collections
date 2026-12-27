@@ -2705,3 +2705,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復時のステージング](verification/lean/ReplicaFreshStage.lean)では、ログ・差分の全内容出力と新世代のマニフェスト生成がステージ判定にどう反映されるかを証明しました。
 
 [修復後の新世代](verification/lean/ReplicaFreshReady.lean)では、旧履歴の読み出しを前提とせず、全内容の出力と部品の配置から読み取り可能な状態を導出しました。
+
+[修復後の再起動](verification/lean/ReplicaFreshCTL.lean)では、公開された新世代が読み取れる場合と、公開されず旧版に戻る場合を区別し、修復前の版を下回らないCTL条件を証明しました。

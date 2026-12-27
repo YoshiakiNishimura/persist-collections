@@ -2932,3 +2932,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Fresh staging](verification/lean/ReplicaFreshStage.lean) links Log and Differential literal emission to the new generation’s manifest and stage decision.
 
 [Fresh generation reads](verification/lean/ReplicaFreshReady.lean) derive a readable initial Log or Differential image from literal staging and physical part placement.
+
+[Fresh restart safety](verification/lean/ReplicaFreshCTL.lean) links visible fresh repair and hidden reboot outcomes to the prior CTL version floor.
