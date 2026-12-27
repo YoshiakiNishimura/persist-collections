@@ -2488,3 +2488,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Streaming selection](verification/lean/ReplicaStream.lean) checks the restart winner against batch validation, including late malformed names.
 
 [Scan errors](verification/lean/ReplicaScanEvents.lean) override an earlier candidate and stop generation selection.
+
+[Extracted fallible selection](verification/lean/ReplicaTryNewest.lean) and [source consumption](verification/lean/ReplicaPulls.lean) connect the Rust restart loop to CTL and count pulls through the first error.

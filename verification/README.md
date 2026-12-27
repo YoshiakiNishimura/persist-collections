@@ -2711,3 +2711,9 @@ Linux uses renameat2 with RENAME_NOREPLACE under the same open parent that will 
 ### Directory iteration errors
 
 Following Claude's review, scan_generations separates fallible iterator consumption from directory classification. A regression test injects an error after a valid winner, checks that the original error is returned, and panics if the iterator is polled again. [firstFailure](lean/ReplicaScanEvents.lean) proves first-error precedence for any successful prefix and arbitrary suffix. cleanNewest relates clean scans to extracted newest, and eventsCTL transfers streamCTL to classified events. Errors are abstract tags. The iterator adapter remains manually modeled, and the successful CTL result still requires a complete, valid scan.
+
+### Extracted fallible generation selection
+
+The production reader now invokes proof-kernel try_newest directly on its fallible iterator. It passes one generation number with the width and layout, eliminating a second copy of the key. [ReplicaTryNewest](lean/ReplicaTryNewest.lean) proves the Aeneas loop implements scanEvents, including skipped entries and the first error, and relates successful scans to newest and uncertain recovery. The Rust tests inject failures at every position, including after an equal key. The first winner is retained for ties.
+
+Claude pointed out that output equality alone cannot establish the absence of extra reads. [ReplicaPulls](lean/ReplicaPulls.lean) records calls to the extracted loop body over an arbitrary Source. An error after k successful events requires exactly k+1 calls, with no assumption on the state after that pull. The run count and result are unique. pullCTL transfers the recovered read and exact acknowledgement bound to a source supplying the classified entries. The model represents errors by tags and relies on the adapter delivering the stated observations. It does not extract std::fs, BTreeSet, UTF-8 conversion or the iterator implementation.

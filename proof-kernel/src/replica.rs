@@ -874,3 +874,19 @@ pub fn fits_envelope(header: usize, body: usize, limit: usize) -> bool {
         None => false,
     }
 }
+
+/// A directory error invalidates any candidate found before it.
+pub fn try_newest<T, E, S>(mut entries: S) -> Result<Option<(u64, T)>, E>
+where
+    S: Source<Item = Result<Option<(u64, T)>, E>>,
+{
+    let mut best = None;
+    while let Some(event) = entries.next_item() {
+        match event {
+            Ok(Some(entry)) => best = Newest.apply(best, entry),
+            Ok(None) => (),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(best)
+}

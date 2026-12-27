@@ -663,3 +663,19 @@ fn envelope_capacity_includes_the_name_and_checksum() {
     assert!(!fits_envelope(usize::MAX, 1, usize::MAX));
     assert!(!fits_envelope(usize::MAX - 3, 0, usize::MAX));
 }
+
+#[test]
+fn fallible_scan_preserves_first_tie_and_stops_at_every_error_position() {
+    let items = [Some((3, 'a')), None, Some((3, 'b')), Some((1, 'c')), None];
+    let clean = items.into_iter().map(Ok::<_, usize>);
+    assert_eq!(try_newest(Input(clean)), Ok(Some((3, 'a'))));
+    for i in 0..=items.len() {
+        let failing = items[..i]
+            .iter()
+            .copied()
+            .map(Ok)
+            .chain([Err(i)])
+            .chain(std::iter::once_with(|| panic!("unexpected pull")));
+        assert_eq!(try_newest(Input(failing)), Err(i));
+    }
+}

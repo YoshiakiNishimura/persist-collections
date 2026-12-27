@@ -4555,4 +4555,60 @@ def replica.fits_envelope
     | none => ok false
     | some total => ok (total <= limit)
 
+/-- [persist_collections_proof_kernel::replica::try_newest]: loop body 0:
+    Source: 'src/replica.rs', lines 884:4-892:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.try_newest_loop.body
+  {T : Type _} {E : Type _} {S : Type _}
+  (foldingSourceSResultOptionPairU64TEInst : folding.Source S
+  (core.result.Result (Option (Std.U64 × T)) E)) (entries : S)
+  (best : Option (Std.U64 × T)) :
+  Result (ControlFlow (S × (Option (Std.U64 × T))) (core.result.Result
+    (Option (Std.U64 × T)) E))
+  := do
+  let (o, entries1) ←
+    foldingSourceSResultOptionPairU64TEInst.next_item entries
+  match o with
+  | none => ok (done (core.result.Result.Ok best))
+  | some event =>
+    match event with
+    | core.result.Result.Ok o1 =>
+      match o1 with
+      | none => ok (cont (entries1, best))
+      | some entry =>
+        let best1 ←
+          replica.Newest.Insts.Persist_collections_proof_kernelFoldingStepPairU64TOptionPairU64T.apply
+            () best entry
+        ok (cont (entries1, best1))
+    | core.result.Result.Err _ => ok (done event)
+
+/-- [persist_collections_proof_kernel::replica::try_newest]: loop 0:
+    Source: 'src/replica.rs', lines 884:4-892:1
+    Visibility: public -/
+@[rust_loop]
+def replica.try_newest_loop
+  {T : Type _} {E : Type _} {S : Type _}
+  (foldingSourceSResultOptionPairU64TEInst : folding.Source S
+  (core.result.Result (Option (Std.U64 × T)) E)) (entries : S)
+  (best : Option (Std.U64 × T)) :
+  Result (core.result.Result (Option (Std.U64 × T)) E)
+  := do
+  loop
+    (fun (entries1, best1) => replica.try_newest_loop.body
+      foldingSourceSResultOptionPairU64TEInst entries1 best1)
+    (entries, best)
+
+/-- [persist_collections_proof_kernel::replica::try_newest]:
+    Source: 'src/replica.rs', lines 879:0-892:1
+    Visibility: public -/
+@[reducible]
+def replica.try_newest
+  {T : Type _} {E : Type _} {S : Type _}
+  (foldingSourceSResultOptionPairU64TEInst : folding.Source S
+  (core.result.Result (Option (Std.U64 × T)) E)) (entries : S) :
+  Result (core.result.Result (Option (Std.U64 × T)) E)
+  := do
+  replica.try_newest_loop foldingSourceSResultOptionPairU64TEInst entries none
+
 end PersistCollectionsProofKernel

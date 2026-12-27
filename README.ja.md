@@ -2261,3 +2261,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [逐次列挙の証明](verification/lean/ReplicaStream.lean)では、一括検証と同じ世代を選び、途中まで候補が見つかっていても不正な名前があれば拒否することを示しました。
 
 [列挙エラーの扱い](verification/lean/ReplicaScanEvents.lean)では、途中で候補が見つかっていても最初のエラーを返し、以後の項目を読まないことをモデルとRustテストで確認しました。
+
+[抽出した世代選択ループ](verification/lean/ReplicaTryNewest.lean)をCTL復旧証明に接続しました。[入力取得回数の証明](verification/lean/ReplicaPulls.lean)では、正常なk件の直後にエラーが発生すると、ちょうどk+1回の取得で終了します。OSからの入力と分類結果の対応は前提です。
