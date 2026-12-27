@@ -2482,3 +2482,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Recovery from observed names](verification/lean/ReplicaUnknownScan.lean) derives the surviving branch and listing order relation from restart observations.
 
 [Generation name parsing](verification/lean/ReplicaParse.lean) accepts exactly the canonical nonzero names in the byte model.
+
+[Directory entry classification](verification/lean/ReplicaRawNames.lean) connects successful raw name scans to generation selection and CTL recovery.

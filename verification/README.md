@@ -2699,3 +2699,7 @@ Linux uses renameat2 with RENAME_NOREPLACE under the same open parent that will 
 ### Canonical generation bytes
 
 [parseIff](lean/ReplicaParse.lean) proves acceptance exactly for a nonzero generation rendered by name. The decimal fold is proved on reversed fixed-width digits. The parser bounds the natural number before conversion to u64 and checks canonical bytes including the suffix. Following Claude's review the Rust boundary cases include overflow, zero, malformed suffixes and all layouts at u64::MAX. This is a manual byte-level specification. It does not extract Rust string splitting, UTF-8 conversion, formatting or integer parsing.
+
+### From directory entry bytes to CTL
+
+[rawNamesCTL](lean/ReplicaRawNames.lean) connects the byte parser to detectedCTL. On Claude's advice the classifier rejects a failed UTF-8 conversion before checking private names. It recognizes exactly replicas.lock and the .replica- prefix as ignored entries. Public membership and absence of duplicate generations as full tuples follow from successful classification, complete canonical directory observations and unique raw filenames. Distinct layouts with one number are handled separately by namespace liveness and inspect. The model assumes the conversion result, file type and complete unique directory enumeration supplied by the OS. It does not prove that arbitrary input succeeds or that the Rust iterator implements mapM.

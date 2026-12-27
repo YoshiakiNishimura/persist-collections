@@ -2255,3 +2255,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [再起動時の列挙からの復旧](verification/lean/ReplicaUnknownScan.lean)では、結果不明の新版が残ったかを公開名から判定します。列挙の完全性・重複なし・無関係な世代の保持が前提です。
 
 [世代名の解析](verification/lean/ReplicaParse.lean)では、ゼロ以外の世代の正規名だけを受理することをバイト列モデルで証明しました。Rustの文字列処理との対応は境界値テストで確認しています。
+
+[ディレクトリ名の分類](verification/lean/ReplicaRawNames.lean)では、UTF-8変換失敗を拒否し、ロック名と作業用接頭辞を除外した列挙結果をCTL復旧証明に接続しました。OSによる完全で重複のない列挙が前提です。
