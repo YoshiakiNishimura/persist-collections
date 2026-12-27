@@ -48,17 +48,22 @@ theorem strictCut (front rest : List RawPull) :
       tryLoop,tryLoop,traceEvents,eq,← probeCut]
   rfl
 
+theorem probeTrace {ps : List ProbeInput} {g : Gen}
+    (hit : probeScan ps = ok (.Ok (some g))) :
+    scanEvents none (probeEvents none [] (ps.filter keepProbe)) = .ok (some g) := by
+  obtain ⟨answer,actual,norm⟩ := codeRefinement ps
+  rw [norm] at hit
+  rw [codedScan,replica.try_newest,tryLoop,Result.ok.injEq] at actual
+  change rustEvent (scanEvents none (probeEvents none [] (ps.filter keepProbe))) = _ at actual
+  cases answer <;> simp [rustEvent,eraseCode] at hit
+  subst_vars
+  cases eq : scanEvents none (probeEvents none [] (ps.filter keepProbe)) <;> rw [eq] at actual <;> simp [rustEvent] at actual
+  exact congrArg Except.ok actual
+
 theorem fullTrace {xs : List RawPull} {g : Gen}
     (hit : probeScan (strictProbes xs) = ok (.Ok (some g))) :
     scanEvents none (traceEvents xs) = .ok (some g) := by
-  obtain ⟨answer,actual,norm⟩ := codeRefinement (strictProbes xs)
-  rw [norm] at hit
-  rw [codedScan,replica.try_newest,tryLoop,Result.ok.injEq] at actual
-  change rustEvent (scanEvents none (traceEvents xs)) = _ at actual
-  cases answer <;> simp [rustEvent,eraseCode] at hit
-  subst_vars
-  cases eq : scanEvents none (traceEvents xs) <;> rw [eq] at actual <;> simp [rustEvent] at actual
-  exact congrArg Except.ok actual
+  exact probeTrace hit
 
 theorem cutSafe (front rest : List RawPull) (g : Gen)
     (win : probeScan (strictProbes (front ++ rest)) = ok (.Ok (some g)))

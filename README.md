@@ -2996,3 +2996,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Raw head detection](verification/lean/ReplicaHeadCoverage.lean) uses the canonical directory name and its metadata result.
 
 [Partial walks](verification/lean/ReplicaPartialWalk.lean) complete a directory proof using unseen rows without assuming future OS results.
+
+[Interrupted walk recovery](verification/lean/ReplicaPartialWalk.lean) derives exact head coverage without assuming future successful directory reads.

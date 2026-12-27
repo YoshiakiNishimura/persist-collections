@@ -61,6 +61,46 @@ theorem walkWinner (w : World diff) (front : List RawPull) (rest : List RawEntry
   obtain ⟨tails,_,_,walk,changes,paired⟩ := extendWalk w front rest listing good
   exact privateWinner w tails walk changes paired
 
+theorem walkHit (w : World diff) (front : List RawPull) (rest : List RawEntry)
+    (listing : PartialListing w front rest) (good : ¬ ∃ x ∈ front, pullFault x) :
+    strictScan front = ok (.Ok (some (roundGen diff w.round))) ↔
+      observedDir front (roundGen diff w.round) := by
+  have win := probeTrace (walkWinner w front rest listing good)
+  rw [List.filter_append] at win
+  let suffix := (rest.map probeOf).filter keepProbe
+  have positive := livePositive (cacheInvariant (crashInvariant w.history).2.1).1
+  rw [← streamSupply,← eventSupply (stream front) suffix _ (Nat.ne_of_gt positive) _ _ _ _ win]
+  change scanEvents none (probeEvents none [] (stream front ++ suffix)) = _ at win
+  have pre := prefixWinner win (stream front).length
+  change scanEvents none ((probeEvents none [] (stream front ++ suffix)).take _) = _ ↔ _ at pre
+  rw [← probeCut] at pre
+  rw [strictScan,rawScanEq,codedScan,replica.try_newest,tryLoop,Result.ok.injEq]
+  change rustEvent (scanEvents none (probeEvents none [] (stream front))) = _ ↔ _
+  cases eq : scanEvents none (probeEvents none [] (stream front)) <;>
+    rw [eq] at pre <;> simpa [rustEvent] using pre
+
+theorem walkRecovery {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (pos : 0 < start.val) (prior : start.val ≤ s.recovered.round.head.val) :
+    ∃ m : Word, m.val = savedFloor start log ∧ ∀ front,
+      ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ slots other, readSelected m (strictScan front) (atHead t.recovered slots other) =
+        ok ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val)) ↔
+      (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) := by
+  obtain ⟨m,eq,_,success⟩ := privateOpen run start pos prior
+  refine ⟨m,eq,?_⟩
+  intro front listing slots other
+  by_cases fault : ∃ x ∈ front, pullFault x
+  · rw [strictFailure _ ((rawFaults _).mpr fault)]
+    simp [fault]
+  obtain ⟨rest,valid⟩ := listing fault
+  rw [← walkHit _ _ _ valid fault, and_iff_right fault]
+  refine ⟨traceSource _ _ _ _ _,?_⟩
+  intro hit
+  obtain ⟨tails,rows,after,walk,changes,paired⟩ := extendWalk _ _ _ valid fault
+  have full := success tails rows after _ walk changes paired slots other
+  rw [privateWinner _ tails walk changes paired] at full
+  rw [hit]; exact full
+
 end Reopened
 end HeldRoot
 end

@@ -2769,3 +2769,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [最新世代の検出](verification/lean/ReplicaHeadCoverage.lean)を、実際の名前のバイト列とディレクトリ判定まで掘り下げました。重複やポリシー違反を許さない判定も証明に含めています。
 
 [途中までの列挙](verification/lean/ReplicaPartialWalk.lean)から、未列挙の項目を数学モデル上で補い、将来の OS 応答を仮定せずに完全な一覧の選択結果を導きました。
+
+[途中までの列挙と統合復旧](verification/lean/ReplicaPartialWalk.lean)では、将来の列挙成功を仮定せず、実際に取得した範囲でのエラーの有無と最新世代の観測から、正しい復旧の必要十分条件を導きました。
