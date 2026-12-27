@@ -130,6 +130,41 @@ pub struct ReplicatedBytes {
 
 type DirectoryEntry = (u64, (Replication, ReplicationUnit));
 
+#[derive(Default)]
+struct DirectoryPolicy {
+    seen: std::collections::BTreeSet<u64>,
+    policy: Option<Replication>,
+}
+
+impl DirectoryPolicy {
+    fn classify(
+        &mut self,
+        file_name: &std::ffi::OsStr,
+        is_directory: impl FnOnce() -> io::Result<bool>,
+    ) -> io::Result<Option<DirectoryEntry>> {
+        let name = file_name.to_str().ok_or_else(invalid)?;
+        let lock = name == "replicas.lock";
+        let stage = name.starts_with(".replica-");
+        let directory = !lock && !stage && is_directory()?;
+        let gen_info = if directory {
+            Generation::parse(name).ok()
+        } else {
+            None
+        };
+        let same = gen_info.is_some_and(|g| self.policy.is_none_or(|p| g.policy == p));
+        let unique = gen_info.is_some_and(|g| self.seen.insert(g.number));
+        match replica::classify(lock, stage, directory, gen_info.is_some(), same, unique) {
+            replica::EntryKind::Skip => Ok(None),
+            replica::EntryKind::Reject => Err(invalid()),
+            replica::EntryKind::Admit => {
+                let g = gen_info.ok_or_else(invalid)?;
+                self.policy = Some(g.policy);
+                Ok(Some((g.number, (g.policy, g.unit))))
+            }
+        }
+    }
+}
+
 // A terminal error overrides any generation accumulated before it.
 fn scan_generations(
     entries: impl Iterator<Item = io::Result<Option<DirectoryEntry>>>,
@@ -148,31 +183,10 @@ impl ReplicatedBytes {
         let root = fs::canonicalize(path)?;
         let guard = lock(&root.join("replicas"), false)?;
         File::open(&root)?.sync_all()?;
-        let mut seen = std::collections::BTreeSet::new();
-        let mut policy = None;
+        let mut classifier = DirectoryPolicy::default();
         let latest = scan_generations(fs::read_dir(&root)?.map(|entry| {
             let entry = entry?;
-            let file_name = entry.file_name();
-            let name = file_name.to_str().ok_or_else(invalid)?;
-            let lock = name == "replicas.lock";
-            let stage = name.starts_with(".replica-");
-            let directory = !lock && !stage && entry.file_type()?.is_dir();
-            let gen_info = if directory {
-                Generation::parse(name).ok()
-            } else {
-                None
-            };
-            let same = gen_info.is_some_and(|g| policy.is_none_or(|p| g.policy == p));
-            let unique = gen_info.is_some_and(|g| seen.insert(g.number));
-            match replica::classify(lock, stage, directory, gen_info.is_some(), same, unique) {
-                replica::EntryKind::Skip => Ok(None),
-                replica::EntryKind::Reject => Err(invalid()),
-                replica::EntryKind::Admit => {
-                    let g = gen_info.ok_or_else(invalid)?;
-                    policy = Some(g.policy);
-                    Ok(Some((g.number, (g.policy, g.unit))))
-                }
-            }
+            classifier.classify(&entry.file_name(), || Ok(entry.file_type()?.is_dir()))
         }))?;
         Ok((guard, root, latest))
     }
@@ -806,4 +820,40 @@ fn scan_discards_winner_and_stops_at_first_error() {
         18
     );
     assert!(scan_generations([Ok(None)].into_iter()).unwrap().is_none());
+}
+
+#[test]
+fn private_names_do_not_query_file_type() {
+    let mut state = DirectoryPolicy::default();
+    for name in ["replicas.lock", ".replica-stage-test", ".replica-"] {
+        assert!(
+            state
+                .classify(name.as_ref(), || panic!("unexpected metadata read"))
+                .unwrap()
+                .is_none()
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = std::ffi::OsStr::from_bytes(b".replica-\xff");
+        assert!(state.classify(bad, || panic!("invalid encoding")).is_err());
+    }
+    let name = "gen-00000000000000000001-3";
+    let error = state
+        .classify(
+            name.as_ref(),
+            || Err(io::ErrorKind::PermissionDenied.into()),
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(state.seen.is_empty());
+    assert!(state.policy.is_none());
+    assert!(
+        state
+            .classify(name.as_ref(), || Ok(true))
+            .unwrap()
+            .is_some()
+    );
+    assert!(state.classify(name.as_ref(), || Ok(true)).is_err());
 }

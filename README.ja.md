@@ -2267,3 +2267,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [列挙入力の生成](verification/lean/ReplicaProducer.lean)では、生の項目と確認済み世代番号の集合から、抽出した復旧ループへの入力を導きます。
 
 [列挙順の独立性](verification/lean/ReplicaPermutation.lean)では、順序を変えても選択世代と不正な入力の拒否が変わらないことを証明しました。最初に遭遇するOSエラーや取得回数は対象外です。
+
+[ファイル種別の遅延取得](verification/lean/ReplicaMetadata.lean)では、ロック名や作業名について種別取得を省略し、必要な取得に失敗したときは世代選択を拒否します。

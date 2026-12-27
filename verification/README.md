@@ -2725,3 +2725,7 @@ Claude pointed out that output equality alone cannot establish the absence of ex
 ### Directory order independence
 
 [directoryPerm](lean/ReplicaPermutation.lean) proves identical results for any permutation of a finite raw listing, including malformed entries, mixed policies and duplicate numbers. Following Claude's review we transport successful parses as permutations and use unique generation numbers only after validation. The maximal entry then has a unique key and payload. The theorem concerns the modeled result, with invalid listings represented by one rejection tag. It does not assert identical pull counts or the same first OS error for different orders.
+
+### Lazy directory metadata
+
+Rust DirectoryPolicy now takes a one-shot file type callback. Following Claude's review the test panics if the callback runs for lock or private names or failed UTF-8 conversion. A required lookup error preserves its kind and leaves the policy state untouched. [probeDirectory](lean/ReplicaMetadata.lean) proves selection agrees with the raw-entry model when only required lookups succeed. probeRejected handles failure at an arbitrary position, collapsing errors to the rejection tag. The per-entry call count is modeled manually. OS file type accuracy and Rust callback semantics remain external.

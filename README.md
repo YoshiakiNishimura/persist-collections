@@ -2494,3 +2494,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Directory event production](verification/lean/ReplicaProducer.lean) derives the input trace of the extracted restart loop from raw entries and the seen-number set.
 
 [Scan order independence](verification/lean/ReplicaPermutation.lean) covers both the selected generation and rejection of invalid listings.
+
+[Lazy metadata](verification/lean/ReplicaMetadata.lean) requires file type evidence only for entries outside the lock and staging namespace.
