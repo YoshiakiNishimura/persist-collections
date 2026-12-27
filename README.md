@@ -2740,3 +2740,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Folder-backed recovery](verification/lean/ReplicaFolderIO.lean) uses the selected folder for both manifest voting and part lookup under a local fault bound.
 
 [Part placement](verification/lean/ReplicaBlockNames.lean) derives every in-range inode binding and the installed frame sequence from the ordered staging steps.
+
+[Ordered writes through CTL](verification/lean/ReplicaBlockCTL.lean) derives successful edit writes, placement and the next private run’s protected IDs from one part trace.

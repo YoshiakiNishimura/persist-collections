@@ -2513,3 +2513,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [選択したフォルダからの復旧](verification/lean/ReplicaFolderIO.lean)では、マニフェストの投票と部品の取得に同じフォルダを使い、復元結果をCTLの保証に接続しました。
 
 [部品の配置](verification/lean/ReplicaBlockNames.lean)では、書き込み手順から各スロットのinodeと保存済みフレーム列を導出しました。
+
+[部品書き込みからCTLまで](verification/lean/ReplicaBlockCTL.lean)では、同じ書き込み履歴から編集の成功、配置、後続処理で保護するinode集合を導出します。
