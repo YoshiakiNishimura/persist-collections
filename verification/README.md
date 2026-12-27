@@ -2090,3 +2090,13 @@ successful reserve adapter. For arbitrary reserve policies every successful
 run returns the same bytes. This does not assert allocator availability or
 recover a partially edited private buffer. The Rust input iterator remains
 represented by its projected list of patches.
+
+[ReplicaOrigins.lean](lean/ReplicaOrigins.lean) models same-position
+reuse by equality of the entire edit. prefixShape proves that only the
+last entry may diverge from a retained prefix, even on singleton resets.
+writerRead derives Fits and originChain instead of requiring either at
+restart. Inputs must fit a Vec, new generation numbers must increase and
+observed origins must match the modeled writer. OS and reserve guarantees
+are unchanged. Claude flagged an empty page to differential transition.
+PublicationFiles passes no prior image across layouts. The regression test
+reopens that transition and exercises both repeated and changed edits.

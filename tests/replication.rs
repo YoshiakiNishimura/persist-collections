@@ -327,3 +327,20 @@ fn arbitrary_minority_positions_preserve_published_bytes() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn empty_page_to_differential_starts_a_fresh_history() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let mut db = ReplicatedBytes::create_with_unit(root, Majority3, Page, b"")?;
+    db.set_unit(Differential)?;
+    drop(db);
+    for bytes in [b"".as_slice(), b"abc", b"adc", b"adc", b"abc", b""] {
+        let mut db = ReplicatedBytes::open(root)?;
+        assert_eq!(db.unit(), Differential);
+        db.write(bytes)?;
+        drop(db);
+        assert_eq!(ReplicatedBytes::open(root)?.read()?, bytes);
+    }
+    Ok(())
+}

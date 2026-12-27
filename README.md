@@ -2403,3 +2403,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Log and differential histories](verification/lean/ReplicaTimeline.lean) cover base-only writes, log resets after 32 edits and replacement of an empty differential base.
 [History restart](verification/lean/ReplicaHistoryCTL.lean) connects retained edits and base-only resets to CTL recovery using the mathematical splice fold.
 [Extracted replay](verification/lean/ReplicaPatchChain.lean) matches the timeline fold for successful edit loops. Completion requires ordered origins, intermediate images within the Vec limit and successful allocation.
+[Writer invariants](verification/lean/ReplicaOrigins.lean) derive replay order and intermediate size bounds from fresh generations and Vec-sized inputs, including reused differential edits.
