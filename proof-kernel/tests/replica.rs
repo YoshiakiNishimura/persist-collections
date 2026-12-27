@@ -866,3 +866,16 @@ fn checked_generation_preserves_the_selected_metadata() {
         }
     }
 }
+
+#[test]
+fn prior_history_gate() {
+    for generation in [0, 1, u64::MAX] {
+        for same_unit in [false, true] {
+            assert!(!use_prior(true, generation, same_unit));
+            assert_eq!(
+                use_prior(false, generation, same_unit),
+                generation != 0 && same_unit
+            );
+        }
+    }
+}

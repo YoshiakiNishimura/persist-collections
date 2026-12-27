@@ -4920,4 +4920,15 @@ def replica.check_generation
     then ok (replica.OpenDecision.Accepted number value)
     else ok (replica.OpenDecision.Stale number)
 
+/-- [persist_collections_proof_kernel::replica::use_prior]:
+    Source: 'src/replica.rs', lines 1103:0-1105:1
+    Visibility: public -/
+def replica.use_prior
+  (fresh : Bool) (generation : Std.U64) (same_unit : Bool) : Result Bool := do
+  if fresh
+  then ok false
+  else if generation > 0#u64
+       then ok same_unit
+       else ok false
+
 end PersistCollectionsProofKernel

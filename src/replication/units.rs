@@ -1079,3 +1079,46 @@ fn update_after_damage_replaces_bad_link_candidates() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn repair_discards_prior_history_and_rebuilds_all_copies() -> io::Result<()> {
+    use super::{ReplicatedBytes, Replication};
+    for policy in [Replication::Majority3, Replication::Majority5] {
+        for unit in [ReplicationUnit::Log, ReplicationUnit::Differential] {
+            let tmp = tempfile::tempdir()?;
+            let mut db = ReplicatedBytes::create_with_unit(tmp.path(), policy, unit, b"base")?;
+            db.write(b"best")?;
+            let old = db.generation();
+            let dir = tmp.path().join(db.current.name());
+            let PinnedEnvelope(parts, manifest) = db.envelope()?;
+            assert!(decode_pinned(&parts, db.current, &manifest)?.blocks.len() > 1);
+            drop(parts);
+            drop(db);
+            for slot in 0..policy.width() / 2 {
+                fs::remove_file(dir.join(slot.to_string()))?;
+                fs::remove_file(path(&dir, 0, slot))?;
+            }
+            let mut db = ReplicatedBytes::open_at_least(tmp.path(), old)?;
+            db.repair()?;
+            assert_eq!(db.generation(), old + 1);
+            assert_eq!(db.unit(), unit);
+            let PinnedEnvelope(parts, manifest) = db.envelope()?;
+            let image = decode_pinned(&parts, db.current, &manifest)?;
+            assert_eq!(image.blocks, [b"best".to_vec()]);
+            assert_eq!(image.plan.parts[0].origin, old + 1);
+            let next = tmp.path().join(db.current.name());
+            let frame = fs::read(path(&next, 0, 0))?;
+            for slot in 0..policy.width() {
+                assert_eq!(fs::read(path(&next, 0, slot))?, frame);
+                assert!(next.join(slot.to_string()).is_file());
+            }
+            drop(parts);
+            drop(db);
+            assert_eq!(
+                ReplicatedBytes::open_at_least(tmp.path(), old + 1)?.read()?,
+                b"best"
+            );
+        }
+    }
+    Ok(())
+}

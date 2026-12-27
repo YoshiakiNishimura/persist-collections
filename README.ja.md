@@ -2699,3 +2699,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復元の選択](verification/lean/ReplicaRepairSource.lean)では、元の内容が同じ複製行で過半数が正常なら、抽出した多数決処理が指す実データが元のバイト列と一致することを証明しました。
 
 [修復時の再公開](verification/lean/ReplicaRepairPublish.lean)では、読み取った内容を再公開する際のデータ一致を証明しました。Rustは新世代を公開します。既存スロットへの修復書き込みは別の数学モデルです。
+
+[履歴参照の判定](verification/lean/ReplicaPriorGate.lean)をRustから抽出し、修復時は旧履歴を参照せず、ログ・差分方式では全内容を一つの部品として出力するモデルを検証しました。

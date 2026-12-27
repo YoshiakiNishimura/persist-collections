@@ -1098,3 +1098,8 @@ pub fn check_generation<T>(minimum: u64, selected: Option<(u64, T)>) -> OpenDeci
         }
     }
 }
+
+/// Only ordinary updates of an existing, matching layout may consult prior parts.
+pub fn use_prior(fresh: bool, generation: u64, same_unit: bool) -> bool {
+    !fresh && generation > 0 && same_unit
+}

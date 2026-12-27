@@ -714,10 +714,11 @@ impl PublicationFiles<'_> {
         match op {
             Barrier::Stage => {
                 if self.next.unit != ReplicationUnit::Whole {
-                    let prior = if !self.fresh
-                        && self.db.generation() > 0
-                        && self.db.unit() == self.next.unit
-                    {
+                    let prior = if replica::use_prior(
+                        self.fresh,
+                        self.db.generation(),
+                        self.db.unit() == self.next.unit,
+                    ) {
                         Some((
                             self.db.current,
                             self.db

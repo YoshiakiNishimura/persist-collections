@@ -2926,3 +2926,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Repair source](verification/lean/ReplicaRepairSource.lean) connects the extracted majority index to an unchanged copy on a uniform replica row.
 
 [Repair publication](verification/lean/ReplicaRepairPublish.lean) connects the recovered read to republication at the payload level. Rust repair creates a generation and does not patch live slots.
+
+[Prior history gate](verification/lean/ReplicaPriorGate.lean) verifies the Rust decision to skip history during fresh publication and the single literal emission model for Log and Differential repair.
