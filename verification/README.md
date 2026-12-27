@@ -2753,3 +2753,7 @@ Rust now isolates bytes 4 through 23 of a generation name, passes the byte itera
 ### Restart suffix access
 
 [checkedNameEq](lean/ReplicaLayoutSlices.lean) refines parseName for every byte buffer. Following Claude review, the model uses Aeneas RangeTo.get and both RangeFrom.index operations. Success of the previous checks entails the bounds at 24 and 2, so even malformed input cannot cause a slice failure. Literal patterns are modelled as byte comparisons. This is a handwritten wrapper around the extracted decimal kernel and library models. Rust string conversion, formatting and OS names remain separate.
+
+### Strict name decoding
+
+[acceptedBytes and classifyBytesEq](lean/ReplicaNameUTF8.lean) connect accepted buffers to valid UTF-8 and strict decoding to kernelProduce. Every canonical byte is ASCII. The parser alone returns no generation on invalid encoding, while DirectoryPolicy.classify fails before checking even a staging prefix. Following Claude's platform caveat, these statements use Lean UTF-8 on byte names and assume the platform adapter implements that convention. They do not verify OsStr, Windows encoding, or the Rust formatter.

@@ -2506,3 +2506,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Generation byte offsets](verification/lean/ReplicaNameOffsets.lean) verifies the checked digit range and its actual length for every input buffer.
 
 [Restart suffix slicing](verification/lean/ReplicaLayoutSlices.lean) covers truncated names and all replication layouts.
+
+[Strict UTF-8 classification](verification/lean/ReplicaNameUTF8.lean) proves accepted generation names are ASCII and models invalid encoding as a directory error.
