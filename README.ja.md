@@ -2585,3 +2585,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ディスク引き継ぎの反復](verification/lean/ReplicaDiskProgram.lean)では、直前のディスク像から各要求を構成し、保護範囲の内容とCTL安全性を引き継ぎます。
 
 [保護対象の列挙](verification/lean/ReplicaCarry.lean)では、参照中の部品とマニフェストの保存先だけを保護すれば読み取り結果が保たれることを示します。
+
+[保存領域の再利用モデル](verification/lean/ReplicaRecycle.lean)では、保持中の全版が参照する保存先を保護し、変更途中でも各版の復旧条件が保たれることを示します。

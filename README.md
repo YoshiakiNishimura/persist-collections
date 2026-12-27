@@ -2812,3 +2812,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Repeated disk handoffs](verification/lean/ReplicaDiskProgram.lean) compose protected byte ranges and CTL safety across finite state-dependent requests.
 
 [Inode footprint](verification/lean/ReplicaCarry.lean) protects referenced part and manifest IDs while permitting unrelated changes.
+
+[Guarded reuse](verification/lean/ReplicaRecycle.lean) preserves retained images after any prefix of modeled inode changes.
