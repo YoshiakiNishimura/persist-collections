@@ -2667,3 +2667,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保存済みデータの破損](verification/lean/ReplicaDamagedBytes.lean)では、各複製群で変更対象が少数なら、内容の置換や消失の途中でも読み出せることを証明しました。Rustでも破損・切り詰め・削除のたびに再オープンを確認しました。
 
 [共有ディスクの破損](verification/lean/ReplicaPinnedDamage.lean)では、同じ破損後のバイト列から現行版と保護中の版を読み出せることを、各版の障害数の上限と再観測可能性を条件に証明しました。
+
+[破損したファイル数の上限](verification/lean/ReplicaDistinctBudget.lean)では、同じinodeへの反復破損を1件と数え、複数世代がそのinodeを共有する場合も各複製群の障害数を導出しました。

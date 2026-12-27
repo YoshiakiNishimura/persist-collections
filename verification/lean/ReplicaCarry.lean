@@ -168,16 +168,18 @@ theorem handoff {diff history r last}
       ∃ (img : DiskImage diff next) (prior : DiskImage diff r),
         img.base.bytes = disk.bytes ∧ prior.base.bytes = img.base.bytes ∧
         prior.base.folder = old.base.folder ∧ Preserves old img.base.bytes ∧
-        old.ceiling ≤ img.src.first ∧ Refreshable diff cut.2 next (acknowledged last x result) img.base := by
+        old.ceiling ≤ img.src.first ∧ Refreshable diff cut.2 next (acknowledged last x result) img.base ∧
+        ((∀ i, i < (stagedEdits past ghost bytes).length →
+          (blockRow store.five final.names b.name i).Nodup) → IndependentRows next img.base) := by
   intro pre other run kept removed visible x cut first out disk
-  obtain ⟨next,be,ge,env,fit,voted,done,reboot,bound,full,⟨img,eq,atFirst,refresh,stable⟩,_⟩ :=
+  obtain ⟨next,be,ge,env,fit,voted,done,reboot,bound,full,⟨img,eq,atFirst,refresh,rows,stable⟩,_⟩ :=
     bootstrap past head bytes store alloc same ghost limit (b := b)
       (start := beginStage old.base.bytes) steps reads bad damage fault budget mb
       f body attempt device result inner checked run kept removed visible
   have preserved : Preserves old img.base.bytes := fun k hk =>
     stable k (lt_of_lt_of_le hk floor)
   refine ⟨next,be,ge,env,fit,voted,done,reboot,bound,full,img,carry old preserved,eq,
-    rfl,rfl,preserved,?_,refresh⟩
+    rfl,rfl,preserved,?_,refresh,rows⟩
   rw [atFirst]
   exact le_trans floor (Nat.le_add_right _ _)
 

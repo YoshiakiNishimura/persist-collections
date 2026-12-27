@@ -2894,3 +2894,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Persistent damage](verification/lean/ReplicaDamagedBytes.lean) models replaced or missing replica contents. Tests reopen after each corruption, truncation and removal of individual slots.
 
 [Shared disk damage](verification/lean/ReplicaPinnedDamage.lean) checks pinned reads and current-generation recovery against the same changed bytes, with separate fault bounds for each image.
+
+[Distinct inode bounds](verification/lean/ReplicaDistinctBudget.lean) count repeated edits to one inode once and cover that inode being shared by multiple protected generations.

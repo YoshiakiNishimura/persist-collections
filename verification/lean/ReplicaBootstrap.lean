@@ -87,6 +87,10 @@ structure DiskImage (diff : Bool) (r : NamedRound) where
 def DiskImage.ceiling {diff r} (img : DiskImage diff r) :=
   img.src.first + (width r.store.five).val
 
+def IndependentRows (r : NamedRound) (base : PartBacking) :=
+  ∀ i, i < r.plan.parts.length →
+    (blockRow r.store.five base.folder.parts base.path i).Nodup
+
 theorem bootstrap {diff history r last}
     (past : CrashRounds diff history r last)
     (head : Word) (bytes : Buffer) (store : Storage)
@@ -132,6 +136,8 @@ theorem bootstrap {diff history r last}
         ok (some (raw bytes.val))) ∧
       (∃ img : DiskImage diff next, img.base.bytes = disk.bytes ∧ img.src.first = first ∧
         Refreshable diff cut.2 next (acknowledged last x result) img.base ∧
+        ((∀ i, i < (stagedEdits past ghost bytes).length →
+          (blockRow store.five final.names b.name i).Nodup) → IndependentRows next img.base) ∧
         ∀ k, k < b.floor → img.base.bytes k = start.bytes k) ∧
       ∃ (len : Word) (size : Size) (slots : ReplicaVote.Slots),
         len.val = size.val ∧
@@ -233,7 +239,7 @@ theorem bootstrap {diff history r last}
       · intro i hi
         exact small i (by rwa [count])
       · simp only [observeRound,count]; rfl
-    refine ⟨⟨physical,src,back,below⟩,rfl,rfl,refresh,?_⟩
+    refine ⟨⟨physical,src,back,below⟩,rfl,rfl,refresh,fun distinct i hi => distinct i (by rwa [count] at hi),?_⟩
     intro k hk
     have apart : k ∉ manifestIds first (width store.five).val := by
       intro mem
