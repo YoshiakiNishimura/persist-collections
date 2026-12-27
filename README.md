@@ -2778,3 +2778,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Header generation](verification/lean/ReplicaBootstrap.lean) derives the exact publication prefix from the generation.
 
 [Publication capacity](verification/lean/ReplicaBootstrap.lean) follows from the extracted envelope check on the visible path.
+
+[All publication outcomes](verification/lean/ReplicaAllCuts.lean) cover rejection, uncertainty and publication with a full read after restart.
