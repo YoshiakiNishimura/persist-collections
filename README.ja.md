@@ -2217,3 +2217,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代ディレクトリの復旧](verification/lean/ReplicaDirectory.lean)では、名前変更・親ディレクトリ同期の中断・旧世代削除を経て選ばれた世代のファイル対応を導きます。
 [ディレクトリのCTL復旧](verification/lean/ReplicaDirectoryCTL.lean)では、選択された旧世代または新世代のファイル対応から、同一の多数決結果・復元バイト列・復旧版までを接続します。
 [同一ディレクトリからの復旧](verification/lean/ReplicaFolder.lean)では、選択された世代のマニフェストと各パーツを同じディレクトリから取得し、固定したデコーダーで復旧します。
+[マニフェストの媒体障害](verification/lean/ReplicaFolderMedia.lean)では、各コピーの実体が異なることと正常ファイルの読み取りから、破損行数の上限を導きます。

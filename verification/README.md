@@ -2529,3 +2529,14 @@ before selection. The proof uses seal_trailer success from manifestRestart
 and returns the exact size-gated vote inputs. The cut cannot by itself
 bound media faults. Folder.manifest still models observed metadata and
 payloads. Next derive its fault count from per-slot storage observations.
+
+### Manifest media observations
+
+[ReplicaFolderMedia](lean/ReplicaFolderMedia.lean) derives the row fault
+bound used by folderCTL from distinct live inode identities, stored
+output bytes, a minority fault list and successful metadata and chunked
+reads outside it. Claude highlighted that a failed read cannot count as
+healthy. Duplicates in the fault list only consume extra budget. This is
+a sufficient physical fault model. It assumes reads of intact slots
+and storage correspondence. Manifest and part fault tables can still
+differ. Next unify their inode observations.
