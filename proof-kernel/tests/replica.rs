@@ -299,3 +299,16 @@ fn replay_lengths_match_actual_splices() {
         }
     }
 }
+
+#[test]
+fn manifest_limits() {
+    for n in (0..=34).chain([usize::MAX]) {
+        assert_eq!(replay_count(n, true), (1..=2).contains(&n));
+        assert_eq!(replay_count(n, false), (1..=33).contains(&n));
+    }
+    for head in [0, 1, 2, u64::MAX] {
+        for origin in [0, 1, 2, u64::MAX] {
+            assert_eq!(valid_origin(origin, head), (1..=head).contains(&origin));
+        }
+    }
+}

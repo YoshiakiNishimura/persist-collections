@@ -3996,4 +3996,26 @@ def replica.replay_edits
   replica.replay_edits_loop foldingSourceSTupleUsizeUsizeU64BInst
     ReplayBufferInst edits image prior head
 
+/-- [persist_collections_proof_kernel::replica::replay_count]:
+    Source: 'src/replica.rs', lines 589:0-591:1
+    Visibility: public -/
+def replica.replay_count
+  (parts : Std.Usize) (differential : Bool) : Result Bool := do
+  if parts != 0#usize
+  then
+    let i ← if differential
+              then ok 2#usize
+              else ok 33#usize
+    ok (parts <= i)
+  else ok false
+
+/-- [persist_collections_proof_kernel::replica::valid_origin]:
+    Source: 'src/replica.rs', lines 593:0-595:1
+    Visibility: public -/
+def replica.valid_origin
+  (origin : Std.U64) (head : Std.U64) : Result Bool := do
+  if origin != 0#u64
+  then ok (origin <= head)
+  else ok false
+
 end PersistCollectionsProofKernel

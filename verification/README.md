@@ -1769,3 +1769,20 @@ from the manifest count, and feeds the zipped tails to `replayPlan`.
 This models the Rust push loop and iterator semantics. Only the subsequent
 replay loop is extracted here. Per-entry validation and base checks remain
 external to this theorem.
+
+### Manifest gates
+
+In ReplicaReplayLoop, `countSpec` and `originSpec` characterize both
+outcomes of the extracted Rust checks. `baseExists` handles the empty
+list before slicing. `manifestPlan` derives the shape and ordering
+premises of `loadedPlan` from the count and origin gates. `fromEntries`
+and `loadExists` relate indexed reads to the modeled loader, including
+existence of the complete payload list without assuming its length.
+JSON decoding, frame validation, checksum behavior and the correspondence
+of the I/O loop to those indexed reads remain outside this proof.
+
+`votedLoad` supplies the successful load in `manifestPlan` for indexed
+frames with valid origins and a surviving majority of each expected
+envelope. It uses the extracted majority scan and the existing checked
+decoder contract. `noSelection` excludes decoding when no bytes win a
+strict majority. Neither theorem assumes CRC uniqueness.

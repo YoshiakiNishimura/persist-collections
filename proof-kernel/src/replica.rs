@@ -584,3 +584,12 @@ pub fn replay_edits<B, S: Source<Item = (usize, usize, u64, B)>, V: ReplayBuffer
     }
     true
 }
+
+/// The first part is the base. A differential has at most one edit.
+pub fn replay_count(parts: usize, differential: bool) -> bool {
+    parts != 0 && parts <= if differential { 2 } else { 33 }
+}
+
+pub fn valid_origin(origin: u64, head: u64) -> bool {
+    origin != 0 && origin <= head
+}

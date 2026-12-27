@@ -107,14 +107,13 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
     let n = plan.parts.len();
     match g.unit {
         Page if n == plan.length.div_ceil(PAGE) => (),
-        Log if (1..=MAX_EDITS + 1).contains(&n) => (),
-        Differential if (1..=2).contains(&n) => (),
+        Log | Differential if replica::replay_count(n, g.unit == Differential) => (),
         _ => return Err(invalid()),
     }
     let mut blocks = Vec::new();
     let mut bytes = Vec::new();
     for (i, e) in plan.parts.iter().enumerate() {
-        if e.origin == 0 || e.origin > g.number {
+        if !replica::valid_origin(e.origin, g.number) {
             return Err(invalid());
         }
         let len = e.length.checked_add(16).ok_or_else(invalid)?;
@@ -348,4 +347,11 @@ fn replay_buffer_matches_retained_ends() {
         3
     ));
     assert_eq!(image.0, b"alongc");
+}
+
+#[cfg(test)]
+#[test]
+fn replay_count_matches_writer_limit() {
+    assert!(replica::replay_count(MAX_EDITS + 1, false));
+    assert!(!replica::replay_count(MAX_EDITS + 2, false));
 }

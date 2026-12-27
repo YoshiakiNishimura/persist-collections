@@ -1,4 +1,5 @@
 import ReplicaReplay
+import ReplicaVote
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaStorage
 open Aeneas Aeneas.Std Result
@@ -275,6 +276,150 @@ theorem loadedPlan (r : Raw) (base old new : Buf) (h : Header) (hs : List Header
   apply replayPlan allow r base old new _ h.origin head ordered run diff five _ prev pending n total sum
   rw [len]
   cases diff <;> simp at shape ⊢ <;> omega
+
+theorem countSpec (n : Std.Usize) (d : Bool) :
+    replica.replay_count n d = ok true ↔ 0 < n.val ∧ n.val ≤ if d then 2 else 33 := by
+  cases d <;> simp [replica.replay_count] <;> split <;> simp_all <;> omega
+
+theorem originSpec (o h : Std.U64) :
+    replica.valid_origin o h = ok true ↔ 0 < o.val ∧ o.val ≤ h.val := by
+  simp [replica.valid_origin]
+  split <;> simp_all; omega
+
+/-- A successful count check supplies the base required by both tail slices. -/
+theorem baseExists (parts : List Header) (n : Size) (diff : Bool)
+    (size : n.val = parts.length) (checked : replica.replay_count n diff = ok true) :
+    ∃ h hs, parts = h::hs ∧ hs.length ≤ if diff then 1 else 32 := by
+  obtain ⟨pos,upper⟩ := (countSpec n diff).mp checked
+  cases parts with
+  | nil => simp [size] at pos
+  | cons h hs =>
+    refine ⟨h,hs,rfl,?_⟩
+    cases diff <;> simp at size upper ⊢ <;> omega
+
+/-- Validate each origin before reading the corresponding frame. -/
+def checkedRead (head : Word) (read : Nat → Header → Option Buffer)
+    (i : Nat) (h : Header) : Option Buffer :=
+  if replica.valid_origin h.origin head = ok true then read i h else none
+
+theorem manifestPlan (r : Raw) (base old new : Buf) (h : Header) (hs : List Header) (bs : List Buffer)
+    (read : Nat → Header → Option Buffer)
+    (head : Word) (loaded : loadAll (checkedRead head read) 0 (h::hs) = some (base::bs))
+    (count : Size) (size : count.val = (h::hs).length)
+    (run : replica.replay_edits source (adapter allow)
+      ((hs.zip bs).map fun x => encode (attach x.1 x.2)) base h.origin head = ok (true,old))
+    (diff five : Bool) (checked : replica.replay_count count diff = ok true)
+    (prev : Option (N × N)) (pending : Option Layout) (n : Nat)
+    (total : Word)
+    (sum : let ps := hs.zipWith attach bs; folding.sum source ((retained base ps).map (fun x => cap x.val.length)) =
+      ok (some total)) :
+    let ps := hs.zipWith attach bs
+    let raw := {r with history := total, depth := cap (ps.length+1)}
+    let active : Layout := if diff then .differential else .log
+    let image := if diff then base.val else []
+    let obs := input raw old.val new.val image (chunks old.val new.val) five prev
+    let c : Control := ⟨active,pending⟩
+    old.val = ps.foldl splice base.val ∧
+    (∀ p ∈ ps, h.origin.val < p.origin.val ∧ p.origin.val ≤ head.val) ∧
+    (∀ k, (observed obs k).depth.val = ps.length+1 ∧
+      (observed obs k).retained.val = ((retained base ps).map fun x => x.val.length).sum) ∧
+    ∃ space, let t := roundMarket active obs space
+      ((∀ y, ¬fits t y) ∧ ∀ result, execute active obs pending result = ok (c,false)) ∨
+      (∃ q : Forecast, (∀ y, fits t y → Wins t q.winner y) ∧ Readable c q ∧
+        ∀ w last, History c q (w,MigrationCTL.Phase.pinned,running) last → ∀ kept : Bool,
+        let p := phase w five n
+        ∃ bound, History c q (w,p,running) bound ∧
+          Above (MigrationCTL.version w (chosen p kept)) bound ∧
+          AG engine (w,p,recovered (chosen p kept)) (guarantee engine bound)) := by
+  have bound := ((countSpec count diff).mp checked).2
+  rw [size] at bound
+  have valid : replica.valid_origin h.origin head = ok true := by
+    by_contra bad
+    have miss : checkedRead head read 0 h = none := by simp [checkedRead,bad]
+    simp [loadAll,miss] at loaded
+  exact loadedPlan allow r base old new h hs bs (checkedRead head read) loaded head
+    ((originSpec _ _).mp valid).2 run diff five bound prev pending n total sum
+
+
+/-- No whole-load witness is needed given one successful read per index. -/
+theorem fromEntries (read : Nat → Header → Option Buffer)
+    (hs : List Header) (bs : List Buffer) (n : Nat)
+    (size : hs.length = bs.length)
+    (each : ∀ i (hi : i < hs.length) (bi : i < bs.length),
+      read (n+i) hs[i] = some bs[i]) :
+    loadAll read n hs = some bs := by
+  induction hs generalizing bs n with
+  | nil => cases bs <;> simp_all [loadAll]
+  | cons h hs ih =>
+    cases bs with
+    | nil => simp at size
+    | cons b bs =>
+      have first : read n h = some b := by simpa using! each 0 (by simp) (by simp)
+      have tail : loadAll read (n+1) hs = some bs := by
+        apply ih _ _ (by simpa using size)
+        intro i hi bi
+        rw [Nat.add_assoc, Nat.add_comm 1]
+        simpa using! each (i+1) (by simpa) (by simpa)
+      simp [loadAll,first,tail]
+
+/-- Successful indexed reads suffice to construct the payload list;
+    no length or pairing premise is needed. -/
+theorem loadExists (read : Nat → Header → Option Buffer) (hs : List Header)
+    (n : Nat) (each : ∀ i (hi : i < hs.length), ∃ b, read (n+i) hs[i] = some b) :
+    ∃ bs, loadAll read n hs = some bs ∧ bs.length = hs.length := by
+  induction hs generalizing n with
+  | nil => exact ⟨[],rfl,rfl⟩
+  | cons h hs ih =>
+    obtain ⟨b,hb⟩ := each 0 (by simp)
+    change read n h = some b at hb
+    have tail : ∀ i (hi : i < hs.length), ∃ b, read (n+1+i) hs[i] = some b := by
+      intro i hi
+      rw [Nat.add_assoc, Nat.add_comm 1]
+      exact each (i+1) (by simpa)
+    obtain ⟨bs,hbs,len⟩ := ih _ tail
+    exact ⟨b::bs,by simp [loadAll,hb,hbs], by simp [len]⟩
+
+
+/-- Decode only the frame selected by the extracted strict-majority scan. -/
+structure Frame where
+  slots : ReplicaVote.Slots
+  five : Bool
+  decode : ReplicaVote.Payload → Option Buffer
+
+def selected (f : Frame) : Option Buffer :=
+  (ReplicaVote.lookup f.slots (Classical.choose (ReplicaVote.exactSelect f.slots f.five))).bind f.decode
+
+def intact (f : Frame) (b : Buffer) : Prop :=
+  ∃ (g : Replication.Group Buffer b) (c : ReplicaVote.Concrete g),
+    f = ⟨c.slots,c.five,g.decode⟩
+
+theorem selectedSpec (f : Frame) (b : Buffer) (h : intact f b) :
+    selected f = some b := by
+  obtain ⟨g,c,rfl⟩ := h
+  obtain ⟨idx,run,eq⟩ := ReplicaVote.winner c
+  have step := (Classical.choose_spec (ReplicaVote.exactSelect c.slots c.five)).1
+  have same := run.symm.trans step
+  rw [Result.ok.injEq] at same
+  simp [selected,← same,eq,g.checked]
+
+theorem votedLoad (frames : Nat → Header → Frame) (head : Word)
+    (hs : List Header) (bs : List Buffer) (size : hs.length = bs.length)
+    (each : ∀ i (hi : i < hs.length) (bi : i < bs.length),
+      replica.valid_origin hs[i].origin head = ok true ∧ intact (frames i hs[i]) bs[i]) :
+    loadAll (checkedRead head (fun i h => selected (frames i h))) 0 hs = some bs := by
+  apply fromEntries _ _ _ _ size
+  intro i hi bi
+  obtain ⟨valid,good⟩ := each i hi bi
+  simp [checkedRead,valid,selectedSpec _ _ good]
+
+theorem noSelection (f : Frame)
+    (low : ∀ x : ReplicaVote.Payload, (f.slots.val.map ReplicaVote.value).count (some x)
+      ≤ (ReplicaVote.width f.five).val / 2) : selected f = none := by
+  obtain ⟨idx,run,eq⟩ := ReplicaVote.noWinner _ _ low
+  have step := (Classical.choose_spec (ReplicaVote.exactSelect f.slots f.five)).1
+  have same := run.symm.trans step
+  rw [Result.ok.injEq] at same
+  simp [selected,← same,eq]
 
 end
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaStorage
