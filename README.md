@@ -2449,3 +2449,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Manifest slot storage](verification/lean/ReplicaManifestStore.lean) derives confined writes and exact pre-damage contents from the accepted extracted publication loop.
 [Manifest allocation boundary](verification/lean/ReplicaFloor.lean) derives a disjoint logical identity interval for manifest writes from the staged part trace.
 [Envelope capacity](verification/lean/ReplicaCapacity.lean) rejects oversized replicas before publication when the generation name, actual stored payload and four-byte trailer exceed the local reader limit.
+[Stateful slot writes](verification/lean/ReplicaDiskSink.lean) run the extracted byte loop against a file table and prove that a slot attempt never changes another object.

@@ -2587,3 +2587,14 @@ the previous wire-size assumption from non-rejected publication.
 The proof models the adapter passing the local isize maximum. It
 does not guarantee memory availability or portability to a narrower
 reader. Rejection can leave unpublished private parts.
+
+### Stateful manifest sink
+
+[ReplicaDiskSink](lean/ReplicaDiskSink.lean) implements the extracted
+sink interface with a file table. Following Claude's review, diskLoop
+simulates the byte device after each short write or interruption.
+diskStage covers creation, writing and sync failure. diskCollision
+rejects an occupied target. diskFrame preserves every other object.
+Failed slot attempts reject publication, independently of later damage.
+The adapter models OS results via events. Next compose the slots to
+derive the disk equality used in checkedEvidence.
