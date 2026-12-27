@@ -2277,3 +2277,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代番号の数値変換](verification/lean/ReplicaDecimal.lean)をRustから抽出し、20桁のASCII数字・ゼロ拒否・桁あふれの判定を証明しました。[正規名の検査](verification/lean/ReplicaDecimalGate.lean)を経て復旧証明に接続しています。
 
 [世代番号のバイト範囲](verification/lean/ReplicaNameOffsets.lean)では任意の入力について範囲外の拒否と取得した桁列の実長を検証しています。
+
+[復旧時の末尾判定](verification/lean/ReplicaLayoutSlices.lean)では途中で切れた名前と全複製方式についてスライスの安全性を証明しています。

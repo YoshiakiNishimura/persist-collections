@@ -2504,3 +2504,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Checked generation numbers](verification/lean/ReplicaDecimal.lean) and [canonical name validation](verification/lean/ReplicaDecimalGate.lean) connect the extracted decimal fold to restart selection.
 
 [Generation byte offsets](verification/lean/ReplicaNameOffsets.lean) verifies the checked digit range and its actual length for every input buffer.
+
+[Restart suffix slicing](verification/lean/ReplicaLayoutSlices.lean) covers truncated names and all replication layouts.
