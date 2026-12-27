@@ -1,4 +1,4 @@
-import ReplicaTimeline
+import ReplicaPatchChain
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
 open Aeneas Aeneas.Std Result ReplicaVote ReplicaStorage ReplicaName ReplicaNamespace
@@ -69,6 +69,27 @@ theorem readTimeline {diff s} (hist : Timeline diff s) {head five crc rs}
   have count := timelineCount hist (UScalar.ofNatCore _ bound) (by simp [summary,UScalar.ofNatCore_val_eq])
   simp only [readChain,ReplicaVote.readSpec,bind_ok,dite_eq_left bound,count,ite_true,read]
   exact foldTimeline hist crc
+/-- The successful loop and the checked mathematical fold return the
+    same bytes. The original readTimeline remains usable without this
+    stronger claim about executable replay. -/
+theorem readExtracted {diff s} (hist : Timeline diff s) {head five crc rs}
+    (parts : Parts head five crc 0 rs (entries s))
+    (fits : Fits (raw s.base.val) s.edits) (ordered : originChain head rs)
+    {g : Replication.Group Summary (summary crc s)} (manifest : Concrete g) :
+    ∃ (prior : Word) (ps : List Patch),
+      prior :: ps.map Patch.origin = rs.map Part.origin ∧ ps.map projected = s.edits ∧
+      replica.replay_edits source (ReplicaStorage.adapter (fun _ _ _ _ => true))
+        (ps.map ReplicaStorage.encode) s.base prior head = ok (true,s.current) ∧
+      ∀ allow b, replica.replay_edits source (ReplicaStorage.adapter allow)
+        (ps.map ReplicaStorage.encode) s.base prior head = ok (true,b) →
+        finalCheck crc b (summary crc s).total (summary crc s).sum = ok true ∧
+        readChain manifest head five diff crc rs = ok (some (raw b.val)) := by
+  obtain ⟨prior,ps,index,eq,run,safe⟩ := extractedHistory hist parts fits ordered
+  refine ⟨prior,ps,index,eq,run,?_⟩
+  intro allow b exec
+  rw [safe allow b exec]
+  exact ⟨(finalCheckSpec _ _ _ _).mpr ⟨rfl,rfl⟩,readTimeline hist parts manifest⟩
+
 
 def decoded (decode : Data → Option Replication.Bundle) (generation rev : Nat)
     (bytes : Option Data) : Option (Data × Version PersistCollections.State) := do

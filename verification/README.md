@@ -2080,3 +2080,13 @@ generation decoding and AG. CRC injectivity is unnecessary. The splice
 fold models successful replay. Origin ordering, allocation limits and the
 extracted replay loop are separate obligations. JSON correspondence, bundle
 codec correctness and filesystem durability are still required.
+
+[ReplicaPatchChain.lean](lean/ReplicaPatchChain.lean) and readExtracted
+connect indexed Parts to replay_edits and the checked fold in historyRestart.
+patches derives representable offsets and matching bodies and origins.
+acceptPatches derives window checks from Legal. Following Claude's review,
+completion uses ordered origins, bounded intermediate images and an always
+successful reserve adapter. For arbitrary reserve policies every successful
+run returns the same bytes. This does not assert allocator availability or
+recover a partially edited private buffer. The Rust input iterator remains
+represented by its projected list of patches.

@@ -2402,3 +2402,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Part writes and reuse](verification/lean/ReplicaEmit.lean) compare restart observations with verified hard links or completed writes. A shared inode can affect multiple generations.
 [Log and differential histories](verification/lean/ReplicaTimeline.lean) cover base-only writes, log resets after 32 edits and replacement of an empty differential base.
 [History restart](verification/lean/ReplicaHistoryCTL.lean) connects retained edits and base-only resets to CTL recovery using the mathematical splice fold.
+[Extracted replay](verification/lean/ReplicaPatchChain.lean) matches the timeline fold for successful edit loops. Completion requires ordered origins, intermediate images within the Vec limit and successful allocation.
