@@ -2791,3 +2791,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Cached generation
 
 [cacheInvariant](lean/ReplicaCache.lean) proves the full active generation equals the live maximum, even if retirement leaves the old directory. Uncertainty permits either namespace outcome and blocks reuse until reopen. Following Claude review, cacheBlocked identifies both the failed flag and u64 exhaustion. cacheCTL uses the cached successor. The history models completed outcomes by hand, assumes successful open on a live namespace and does not yet derive the transitions from barrier execution.
+
+### Stateful publication adapter
+
+[barrierHistory and barrierCacheCTL](lean/ReplicaCacheBarrier.lean) derive the cache transitions from extracted publish with a hand-modelled callback on an active handle. Claude questioned retirement errors. The Rust caller ignores the cleanup result after parent sync. retirementFailure proves that a false Retire callback still leaves Published and the new cache. Rename failures assume no publication. Crash visibility and physical removal remain environmental inputs. The proof covers callback returns, not arbitrary interruption inside a syscall.

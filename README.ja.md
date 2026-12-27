@@ -2299,3 +2299,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代番号の割り当て](verification/lean/ReplicaNextGeneration.lean)では最新番号の次の値が未使用で、u64 の上限で採番を拒否することを示します。
 
 [世代キャッシュ](verification/lean/ReplicaCache.lean)では公開・旧版削除の失敗・結果不明・再オープンを繰り返したときの採番条件を示します。
+
+[公開処理の検証](verification/lean/ReplicaCacheBarrier.lean)では抽出した公開手順とキャッシュ更新を接続し、旧版の削除失敗も扱います。

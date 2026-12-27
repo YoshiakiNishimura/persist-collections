@@ -2526,3 +2526,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Generation allocation](verification/lean/ReplicaNextGeneration.lean) proves successor freshness and rejection at the u64 limit.
 
 [Generation cache](verification/lean/ReplicaCache.lean) tracks publication, failed retirement, uncertain outcomes and reopen across repeated operations.
+
+[Publication barriers](verification/lean/ReplicaCacheBarrier.lean) connect cache changes to the extracted publication protocol, including failed cleanup.
