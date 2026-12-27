@@ -2397,3 +2397,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Publication and voting](verification/lean/ReplicaCommit.lean) count faults by comparing each observed slot with its staged output. An uncertain generation is eligible only if recovery finds it live.
 [Recovery groups](verification/lean/ReplicaGroup.lean) derive the byte majority after size filtering and connect the envelope decoder to the recovery model, including rejected input.
 [Whole-image restart](verification/lean/ReplicaWhole.lean) links directory selection and verified slot voting to the CTL recovery guarantee for the selected generation, assuming its payload decodes to the intended bundle.
+[Unit file votes](verification/lean/ReplicaParts.lean) preserve manifest order and slot positions. Each part needs its own strict majority of intact copies.

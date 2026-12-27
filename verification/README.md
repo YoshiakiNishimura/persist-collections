@@ -2030,3 +2030,13 @@ Claude's visibility review, selectedOutcome derives non-rejection for a newly
 selected generation at the modeled barrier cut and requires retention after
 Uncertain. A surviving source has its own earlier trace. This proof does not
 establish the concrete Rust bundle codec or separately stored unit file reads.
+
+[ReplicaParts.lean](lean/ReplicaParts.lean) derives Votes and Bodies from
+ordered frame observations. partGroup uses the extracted origin, frame size,
+tag and vote checks. partGroups proves by induction that readParts and collect
+return the same ordered bodies and aligns the filtered slots positionally.
+Following Claude's review, each index is bound to its manifest position and
+CRC covers the stripped body. The budget is per part, measured against the
+expected tagged bytes before filtering. The model uses None for rejection
+and proves successful reads only. Manifest parsing, layout checks and final
+image validation remain outside this lemma.
