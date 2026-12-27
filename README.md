@@ -3078,3 +3078,5 @@ Starting with the empty receipt stream, every finite command sequence admits a m
 Use `receipt_codec::encode_bounded(&slots, max_bytes)` to reject oversized receipts before output allocation. The effective limit is the smaller of your budget and `isize::MAX`. The three framing bytes count toward the limit. An unconfirmed slot costs one byte and a confirmed slot costs nine. The function returns `None` on size rejection. It does not handle allocator exhaustion.
 
 [Budgeted receipt commands](verification/lean/ReplicaBudgetCommand.lean) model independent byte limits for reservation and completion. Refusing completion leaves the pending receipt in place.
+
+Each command boundary keeps its original budgets in the recovery proof. A refused reservation leaves both store and receipt file unchanged.

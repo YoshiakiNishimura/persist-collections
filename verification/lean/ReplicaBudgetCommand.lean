@@ -150,6 +150,85 @@ theorem budgetRunRefines {s u : Damaged diff} {disk script after rows}
     obtain ⟨_,tail,eq⟩ := ih
     exact ⟨_,.cons step tail,by simp [eq]⟩
 
+theorem budgetSplit {s u : Damaged diff} {disk after rows}
+    (pre rest : BudgetScript diff) (cmds : BudgetRun s disk (pre ++ rest) u after rows) :
+    ∃ t part log more, BudgetRun s disk pre t part log ∧ BudgetRun t part rest u after more ∧
+      rows = log ++ more := by
+  induction pre generalizing s disk rows with
+  | nil => exact ⟨_,_,_,_,.nil,cmds,rfl⟩
+  | cons pc pre ih =>
+    cases cmds with
+    | cons cmd tail =>
+      obtain ⟨t,part,log,more,head,suffix,eq⟩ := ih tail
+      exact ⟨_,_,_,_,.cons cmd head,suffix,by simp [eq]⟩
+
+theorem budgetPrefixCTL {s u : Damaged diff} {after rows}
+    (pre rest : BudgetScript diff) (cmds : BudgetRun s (encode []) (pre ++ rest) u after rows)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) {E : Type} (reserve : Reservations E) :
+    ∃ t, ∃ disk : Input, ∃ log more,
+      BudgetRun s (encode []) pre t disk.val log ∧ BudgetRun t disk.val rest u after more ∧
+      rows = log ++ more ∧
+    ∃ input : SlotSlice, ∃ out, replica.encode_receipts input = ok out ∧ out.val = disk.val ∧
+      JointRun s t log input.val .idle ∧ ∃ final,
+      let slots := input.val
+      encode slots = disk.val ∧
+      checkedReplay (start,start) slots = ok (some final) ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) ∧
+      ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ images other,
+      let result := reservedOpen reserve fuel out.slice start front (atHead t.recovered images other)
+      (result = ok .allocation ∧ ∃ pre x rest e, slots = pre ++ x :: rest ∧
+        encode (pre ++ x :: rest) = disk.val ∧
+        pre.length < fuel.val ∧ reserve pre.reverse x = .Err e ∧
+        grantedPath (permissions reserve) [] pre) ∨
+      result = ok (if slots.length > fuel.val then .invalidReceipt else
+        .scanned (if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
+          final.2.val = t.recovered.round.head.val then
+          ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        else ([],none))) := by
+  obtain ⟨t,part,log,more,head,suffix,eq⟩ := budgetSplit pre rest cmds
+  obtain ⟨_,trace,_⟩ := budgetRunRefines head
+  obtain ⟨run,fit⟩ := commandsSound .start trace (by simp [encode,body]; scalar_tac)
+  let disk := Slice.from part fit
+  have same : disk.val = part := by simp [disk]
+  have valid : FileRun s t log disk.val := by rw [same]; simpa using run
+  exact ⟨t,disk,log,more,by rw [same]; exact head,by rw [same]; exact suffix,eq,
+    encodedOpenCTL valid start exactStart fuel reserve⟩
+
+
+theorem refusedReservation {t u : Damaged diff} {disk p c b after rows old}
+    (cmd : BudgetCommand t disk p c b u after rows)
+    (update : changing (p t)) (read : codec.decode disk = some old)
+    (over : b.initial.val < (encode (old ++ [none])).length) :
+    t = u ∧ after = disk ∧ rows = [] := by
+  cases cmd with
+  | fault h => simp [h,changing] at update
+  | refused _ prior save =>
+    rw [read] at prior
+    cases Option.some.inj prior
+    rw [overLimit _ _ _ _ _ over] at save
+    simp [((canonical _ _ _).mp read).1] at save
+    simp [save]
+  | attempted prior save _ _ =>
+    rw [read] at prior
+    cases Option.some.inj prior
+    rw [overLimit _ _ _ _ _ over] at save
+    simp at save
+
+theorem refusedCompletion {t u : Damaged diff} {disk p c b after x old}
+    (cmd : BudgetCommand t disk p c b u after [x])
+    (read : codec.decode disk = some old)
+    (over : b.final.val < (encode (old ++ [receiptInput x.reply])).length) :
+    UnifiedRun t [p] [x] [] u ∧ after = encode (old ++ [none]) := by
+  cases cmd with
+  | attempted prior _ step finish =>
+    rw [read] at prior
+    cases Option.some.inj prior
+    rw [overLimit _ _ _ _ _ over] at finish
+    simp at finish
+    exact ⟨step,finish.2.symm⟩
+
 end ReceiptWire
 end Reopened
 end HeldRoot
