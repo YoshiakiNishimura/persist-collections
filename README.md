@@ -2784,3 +2784,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Generation allocation](verification/lean/ReplicaAllCuts.lean) includes exhaustion and the guard requiring reopen after an uncertain publication.
 
 [Linked slot loads](verification/lean/ReplicaComputedLoads.lean) derive staged reads from old file bytes and I/O outcomes.
+
+[Recovery with computed loads](verification/lean/ReplicaComputedLoads.lean) covers visible and hidden publication outcomes for a fixed placement.

@@ -85,6 +85,55 @@ theorem computedReads {live} (d : Storage) (b : Blocks live d.five) (initial : N
       rw [← List.drop_drop,eq]
       rfl
 
+theorem computedCuts {diff history r last}
+    (past : CrashRounds diff history r last)
+    (head : Word) (bytes : Buffer) (d : Storage)
+    {live} (b : Blocks live d.five) (start : Staging) (success : Nat → Nat → Bool)
+    (alloc : cachedNext (roundGen diff r) false = some head)
+    (same : d.five = r.store.five)
+    (ghost : Nat → ReplicaVote.Slots)
+    (bad : List Nat) (damage : PartKey → ReplicaSize.Row) (fault : Nat → ReplicaSize.Row)
+    (f : PairDigest) (body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
+    (device : replica.Barrier → Bool) (inner : Payload → Option Manifest)
+    (kept removed : Bool) :
+    let edits := stagedEdits past ghost bytes
+    let store := computeLoads d b.old start.bytes success head (recoveredPrior past ghost)
+      (r.plan.parts.map Descriptor.origin) edits
+    let x : Gen := (head,store.five,if diff then .diff else .log)
+    let pre := generationHeader x
+    let other := checkedStage pre.len body.len (UScalar.ofNatCore vecLimit (by unfold vecLimit; scalar_tac)) device
+    let good := fun i => completed (attempt i) pre body (Array.to_slice (sealBytes f pre body))
+    let publish := replica.publish (fileCallbacks x other good) ((roundGen diff r,false),none) store.five
+    (∀ result state tag, publish = ok (result,state,tag) → firstVisible kept result = true →
+      bytes.val.length ≤ vecLimit ∧
+      inner (raw body.val) = some (writtenPlan store bytes
+        (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 edits) edits) ∧
+      ∃ final,
+        PartSteps b.toPartPaths store head (recoveredPrior past ghost)
+          (r.plan.parts.map Descriptor.origin) 0 edits start final ∧
+        (∀ i, i < edits.length →
+          2 * ((blockRow store.five final.names b.name i).map
+            (fun j => bad.contains j)).count true < (width store.five).val) ∧
+        2 * ((List.range (width store.five).val).map
+          (fun j => bad.contains (b.floor + 5*edits.length+j))).count true < (width store.five).val) →
+    ∃ result tag next, publish = ok (result,cacheAfter (roundGen diff r) x result,tag) ∧
+      tagOutcome tag = result ∧
+      CrashRounds diff (cacheCut history r.head.val x kept removed result).2 next
+        (acknowledged last x result) ∧
+      acknowledged last x result ≤ next.head.val ∧
+      next.bytes = (if firstVisible kept result then bytes else r.bytes) ∧
+      (if firstVisible kept result then CompletedRound diff r next else next = r) ∧
+      ∀ slots, readNamedFull next.files slots next.vote next.head diff next.store =
+        ok (some (raw next.bytes.val)) := by
+  intro edits store x pre other good publish evidence
+  apply allCuts past head bytes store alloc same ghost bad damage fault f body attempt device
+    inner kept removed
+  intro result state tag run visible
+  obtain ⟨limit,checked,final,steps,budget,mb⟩ := evidence result state tag run visible
+  exact ⟨limit,checked,live,b,start,final,steps,
+    computedReads d b start.bytes success head (recoveredPrior past ghost)
+      (r.plan.parts.map Descriptor.origin) edits,budget,mb⟩
+
 end HeldRoot
 end
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal

@@ -2557,3 +2557,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代割り当て](verification/lean/ReplicaAllCuts.lean)では、番号の上限到達と結果不明後の再オープン要求も扱います。
 
 [リンクされた部品の読み取り](verification/lean/ReplicaComputedLoads.lean)では、旧ファイルの内容とI/O結果から読み取り値を導出します。
+
+[読み取りと復旧の接続](verification/lean/ReplicaComputedLoads.lean)では、固定したページ配置と開始状態から公開結果ごとの復旧を証明します。
