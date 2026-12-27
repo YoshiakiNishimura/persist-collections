@@ -2421,3 +2421,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [現世代の不変条件](verification/lean/ReplicaWholeStep.lean)では、任意の世代で更新が成功しても旧版に戻っても、復旧後の世代を次の更新に使えることを示しました。
 
 [任意世代のCTL証明](verification/lean/ReplicaWholeStepCTL.lean)では、復旧後の世代番号が変わらないか1増えることと、復旧した論理版の安全条件を別々に示しました。
+
+[全体複製の反復証明](verification/lean/ReplicaWholeTrace.lean)では、任意回数の更新と復旧後の世代番号が、開始番号に復旧時に残った公開の回数を足した値になることを示しました。上限では新たに採番できません。
