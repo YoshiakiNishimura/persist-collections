@@ -2157,3 +2157,12 @@ on the actual input sequence. recoveredPages requires the configured number
 of read positions and a strict minority of damaged copies per emitted page.
 It does not require a damage bound for uncalled inputs. Actual filesystem
 responses, callback wiring and truthful restart observations remain external.
+
+[ReplicaPageCTL.lean](lean/ReplicaPageCTL.lean) specializes unitRestart.
+As reviewed with Claude, the selected generation supplies the origin bound,
+and the callback policy matches the directory width. pageRestart obtains
+Parts through recoveredPages, pageEmissions and emittedParts, preserving
+the aligned body votes and readHead result. It assumes a valid previous
+layout or fresh start, successful staging of the selected image, bounded
+restart damage, the namespace cut and the existing codec laws. The previous
+generation's files need not survive retirement.

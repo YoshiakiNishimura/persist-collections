@@ -2183,3 +2183,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ページ出力のコールバック](verification/lean/ReplicaPageCallback.lean)では、スロットごとの保存条件の下で、抽出したループから生成元の再利用・ページ記録の蓄積・順序通りの読み戻しを導きました。
 [パーツのスロット処理](verification/lean/ReplicaSlotLoop.lean)では、設定された全コピーの処理に成功してからパーツを記録します。不一致のリンクは削除に成功した場合だけ書き直します。
 [ページの保存条件](verification/lean/ReplicaSlotContract.lean)では、全スロットの書き込み成功と実際に出力した各ページの障害数上限から、元のバイト列が読み戻せることを導きます。
+[ページ複製のCTL復旧](verification/lean/ReplicaPageCTL.lean)では、復旧時に選ばれた世代と、抽出したページ・スロット出力ループおよびマニフェストの多数決を接続しました。
