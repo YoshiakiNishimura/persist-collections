@@ -2886,3 +2886,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Fresh part faults](verification/lean/ReplicaRenewable.lean) cover new minority faults in both data and manifest copies on the constructed physical executions.
 
 [Changing fault masks](verification/lean/ReplicaReobserve.lean) allow different replicas to be unreadable on successive reads, within the minority budget for each observation.
+
+[Interleaved recovery](verification/lean/ReplicaInterleaved.lean) checks updates, reuse and changing read faults in any finite order while preserving pinned readers.
