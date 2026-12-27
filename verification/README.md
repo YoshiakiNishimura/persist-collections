@@ -2415,3 +2415,15 @@ untrusted loaded field. The first two remain filesystem assumptions.
 Even arbitrary loaded values cannot change source bytes in this model.
 Successful destination reuse still needs a bounded read law. The next
 target is linking matching reads to actual inode contents.
+
+### Bounded link reads
+
+[ReplicaLinkRead](lean/ReplicaLinkRead.lean) models successful reads
+as chunks until EOF or the expected length plus one. The extracted
+final_len acceptance implies EOF and equality with all inode bytes.
+Claude highlighted overflow and stable file identity. The isize guard
+implies the extra byte fits u64 on both modeled platforms. Assume a
+regular file opened at offset zero, stable between metadata, open,
+read and observation, with faithful EOF. Failed reads yield no match.
+loadedPlacement still assumes fresh write effects. Next derive these
+from ordered attempts without allowing later writes to alias them.
