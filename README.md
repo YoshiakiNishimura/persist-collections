@@ -2962,3 +2962,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Update and repair receipts](verification/lean/ReplicaUpdateReceipt.lean) separate the visible payload from successful client acknowledgements.
 
 [Unified recovery traces](verification/lean/ReplicaUnifiedTrace.lean) combine ordinary updates, fresh repairs and bounded damage on carried storage.
+
+[Reopen after mixed traces](verification/lean/ReplicaUnifiedOpen.lean) connects the last acknowledged generation to the checked directory scan and payload read.
