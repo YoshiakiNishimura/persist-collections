@@ -2824,3 +2824,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Repeated publication and reuse](verification/lean/ReplicaBatch.lean) carry protected images through arbitrary finite schedules of updates and cleanup cuts.
 
 [Delayed release](verification/lean/ReplicaLedger.lean) distinguishes pending retirement from external readers and protects shared inode IDs.
+
+[Ledger cycles](verification/lean/ReplicaLedgerRun.lean) preserve reader bytes during repeated publication, delayed release and guarded reuse.
