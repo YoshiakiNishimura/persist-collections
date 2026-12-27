@@ -2385,3 +2385,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [短い書き込みからの復旧](verification/lean/ReplicaBootPartitions.lean)では、各コピーの名前・本文・末尾ごとに書き込みの分割や割り込み回数を変えても復旧できることを証明しました。
 
 [書き込み失敗](verification/lean/ReplicaBootFailure.lean)では、最初のコピーの本文途中でゼロバイト書き込みやエラーが発生したとき、非公開で残るバイト列と公開拒否を証明しました。
+
+[分割書き込みの途中失敗](verification/lean/ReplicaChunkFailure.lean)では、名前・本文・末尾の各区間で失敗したときに残るバイト列を特定しました。
