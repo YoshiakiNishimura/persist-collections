@@ -2994,3 +2994,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Head coverage](verification/lean/ReplicaHeadCoverage.lean) characterizes exact recovery with a potentially older saved floor.
 
 [Raw head detection](verification/lean/ReplicaHeadCoverage.lean) uses the canonical directory name and its metadata result.
+
+[Partial walks](verification/lean/ReplicaPartialWalk.lean) complete a directory proof using unseen rows without assuming future OS results.
