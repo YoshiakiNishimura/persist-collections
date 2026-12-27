@@ -2228,3 +2228,10 @@ for headers, blocks and prior records. sameEdit uses exact body and both
 boundary comparisons. positionSequence preserves the full result, including
 the state on failure. The model uses prior record origins and assumes
 their correspondence to the Rust manifest. It does not verify JSON or OS I/O.
+
+[ReplicaManifestVote.lean](lean/ReplicaManifestVote.lean) models the full
+manifest fields. Following Claude's review, observeWritten restores indices,
+origins, lengths and checksums using every slot position. sameVote projects
+the same group and decoder to Summary. votedEmission uses the voted origins
+for reuse. This assumes the manifest group decodes its winning bytes to the
+writer's plan. It does not verify the Rust JSON codec or physical observations.

@@ -2191,3 +2191,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [編集入力の検証](verification/lean/ReplicaEditInput.lean)では、ログ継続・差分・基準版リセットの分岐と抽出した出力ループを接続しました。
 [復号結果からの編集入力](verification/lean/ReplicaDecodedInput.lean)では、前回のマニフェストの多数決とパーツの読み取りから、次の書き込みに渡す型付きヘッダーとブロックを導きます。
 [位置ごとの再利用](verification/lean/ReplicaPosition.lean)では、次の出力位置にある以前のブロックと左右の編集境界を比較して生成元を決定します。
+[マニフェスト全体の多数決](verification/lean/ReplicaManifestVote.lean)では、採用されたメタデータと読み取り失敗を含む各スロットの観測から、位置付きの編集記録を復元します。

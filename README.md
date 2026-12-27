@@ -2418,3 +2418,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Edit inputs](verification/lean/ReplicaEditInput.lean) relate the writer's log, differential and reset branches to the extracted emission loop.
 [Decoded edit input](verification/lean/ReplicaDecodedInput.lean) derives the next writer's typed headers and blocks from the previous manifest vote and part reads.
 [Positional reuse](verification/lean/ReplicaPosition.lean) checks the prior block and both edit boundaries at the next output position before retaining an origin.
+[Full manifest voting](verification/lean/ReplicaManifestVote.lean) reconstructs indexed edit records from one manifest vote and the observed slot positions, including failed reads.
