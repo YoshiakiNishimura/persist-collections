@@ -2468,3 +2468,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Unix part directory pinning](verification/lean/ReplicaPinnedDir.lean) keeps all part opens relative to one directory during decode.
 
 [Frame sizes at restart](verification/lean/ReplicaFrameIO.lean) follow from the staged writes and manifest descriptors.
+
+[Shared directory recovery](verification/lean/ReplicaSameDir.lean) keeps Unix manifest and part reads under one directory handle and holds manifest files through size voting.

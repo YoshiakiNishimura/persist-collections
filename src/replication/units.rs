@@ -133,40 +133,53 @@ impl replica::ReplayBuffer<&[u8]> for ReplayImage {
 }
 
 #[cfg(unix)]
-struct PartDirectory(rustix::fd::OwnedFd);
+pub(super) struct PartDirectory(rustix::fd::OwnedFd);
 
 #[cfg(unix)]
 impl PartDirectory {
-    fn pin(dir: &Path) -> io::Result<Self> {
+    pub(super) fn pin(dir: &Path) -> io::Result<Self> {
         use rustix::fs::{Mode, OFlags, open};
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         Ok(Self(open(dir, flags, Mode::empty())?))
     }
 
-    fn read(&self, i: usize, slot: usize, len: usize) -> Option<Vec<u8>> {
+    fn open_name(&self, name: &str) -> Option<File> {
         use rustix::fs::{AtFlags, FileType, Mode, OFlags, openat, statat};
-        let name = part_name(i, slot);
-        let stat = statat(&self.0, name.as_str(), AtFlags::SYMLINK_NOFOLLOW).ok()?;
+        let stat = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return None;
         }
         let flags =
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
-        let file = openat(&self.0, name.as_str(), flags, Mode::empty()).ok()?;
-        load_part(file.into(), len)
+        let file = openat(&self.0, name, flags, Mode::empty()).ok()?;
+        Some(file.into())
     }
 }
 
 #[cfg(not(unix))]
-struct PartDirectory(std::path::PathBuf);
+pub(super) struct PartDirectory(std::path::PathBuf);
 
 #[cfg(not(unix))]
 impl PartDirectory {
-    fn pin(dir: &Path) -> io::Result<Self> {
+    pub(super) fn pin(dir: &Path) -> io::Result<Self> {
         Ok(Self(dir.to_owned()))
     }
+    fn open_name(&self, name: &str) -> Option<File> {
+        open_part(&self.0.join(name))
+    }
+}
+
+pub(super) struct PinnedEnvelope(pub(super) PartDirectory, pub(super) Vec<u8>);
+
+impl PartDirectory {
+    pub(super) fn manifest(&self, slot: usize) -> Option<(u64, File)> {
+        let file = self.open_name(&slot.to_string())?;
+        let stat = file.metadata().ok()?;
+        stat.is_file().then_some((stat.len(), file))
+    }
+
     fn read(&self, i: usize, slot: usize, len: usize) -> Option<Vec<u8>> {
-        load(&path(&self.0, i, slot), len)
+        load_part(self.open_name(&part_name(i, slot))?, len)
     }
 }
 
@@ -178,10 +191,16 @@ fn pinned_parts_ignore_replaced_parent() -> io::Result<()> {
     let moved = root.path().join("old");
     fs::create_dir(&dir)?;
     fs::write(path(&dir, 0, 0), b"abc")?;
+    fs::write(dir.join("0"), b"old")?;
     let pinned = PartDirectory::pin(&dir)?;
+    let (size, handle) = pinned.manifest(0).unwrap();
     fs::rename(&dir, &moved)?;
     fs::create_dir(&dir)?;
     fs::write(path(&dir, 0, 0), b"xyz")?;
+    fs::write(dir.join("0"), b"new")?;
+    fs::rename(moved.join("0"), moved.join("retired"))?;
+    fs::write(moved.join("0"), b"alt")?;
+    assert_eq!(super::read_slot(handle, size), Some(b"old".to_vec()));
     assert_eq!(pinned.read(0, 0, 3), Some(b"abc".to_vec()));
     assert_eq!(
         PartDirectory::pin(&dir)?.read(0, 0, 3),
@@ -195,7 +214,12 @@ fn pinned_parts_ignore_replaced_parent() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
+    decode_pinned(&PartDirectory::pin(dir)?, g, manifest)
+}
+
+fn decode_pinned(parts: &PartDirectory, g: Generation, manifest: &[u8]) -> io::Result<Image> {
     use ReplicationUnit::*;
     let plan: Manifest = serde_json::from_slice(manifest)?;
     let n = plan.parts.len();
@@ -204,7 +228,6 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         Log | Differential if replica::replay_count(n, g.unit == Differential) => (),
         _ => return Err(invalid()),
     }
-    let parts = PartDirectory::pin(dir)?;
     let mut blocks = Vec::new();
     let mut bytes = Vec::new();
     for (i, e) in plan.parts.iter().enumerate() {
@@ -257,11 +280,14 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
     })
 }
 
-pub(super) fn read(dir: &Path, g: Generation, envelope: Vec<u8>) -> io::Result<Vec<u8>> {
+pub(super) fn read(
+    g: Generation,
+    PinnedEnvelope(dir, envelope): PinnedEnvelope,
+) -> io::Result<Vec<u8>> {
     if g.unit == ReplicationUnit::Whole {
         Ok(envelope)
     } else {
-        Ok(decode(dir, g, &envelope)?.bytes)
+        Ok(decode_pinned(&dir, g, &envelope)?.bytes)
     }
 }
 
@@ -329,12 +355,12 @@ impl<'a, F: FnMut(usize, usize, &'a [u8]) -> io::Result<()>> replica::EditSink<&
 pub(super) fn stage(
     dir: &Path,
     next: Generation,
-    prior: Option<(&Path, Generation, Vec<u8>)>,
+    prior: Option<(&Path, Generation, PinnedEnvelope)>,
     bytes: &[u8],
 ) -> io::Result<Vec<u8>> {
     use ReplicationUnit::*;
     let previous = prior
-        .map(|(p, g, m)| decode(p, g, &m).map(|image| (p, image)))
+        .map(|(p, g, PinnedEnvelope(dir, m))| decode_pinned(&dir, g, &m).map(|image| (p, image)))
         .transpose()?;
     // Validate before any file creation or indexed reuse of a prior header.
     if let Some((_, image)) = &previous
@@ -402,15 +428,14 @@ pub(super) fn stage(
 
 /// Measure the actual contiguous edit, touched pages, and retained base/log.
 pub(super) fn observe(
-    dir: &Path,
     g: Generation,
-    envelope: Vec<u8>,
+    PinnedEnvelope(dir, envelope): PinnedEnvelope,
     next: &[u8],
 ) -> io::Result<super::optimizer::Sample> {
     let (old, delta, history, depth) = match g.unit {
         ReplicationUnit::Whole => (envelope, None, 0, 0),
         unit => {
-            let image = decode(dir, g, &envelope)?;
+            let image = decode_pinned(&dir, g, &envelope)?;
             let delta = if unit == ReplicationUnit::Differential {
                 replica::base_delta(&image.blocks[0], next)
             } else {

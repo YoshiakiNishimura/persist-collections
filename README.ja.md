@@ -2241,3 +2241,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [Unixの部品ディレクトリ固定](verification/lean/ReplicaPinnedDir.lean)により、復号中に親の名前が変更されても同じディレクトリから部品を開きます。固定前の差し替えと非Unix環境は対象外です。
 
 [復旧時のフレーム長](verification/lean/ReplicaFrameIO.lean)を部品の書き込み履歴と目録から導出しました。usizeで表現できることとVecで確保できることは区別しています。
+
+[同一ディレクトリからの復旧](verification/lean/ReplicaSameDir.lean)ではUnixで目録と部品を同じディレクトリから読み、サイズ投票中も最大5ファイルを保持します。内容の不変性と固定前の世代選択は別の前提です。

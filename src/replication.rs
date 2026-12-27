@@ -237,50 +237,43 @@ impl ReplicatedBytes {
         self.current.unit
     }
     pub fn read(&self) -> io::Result<Vec<u8>> {
-        units::read(
-            &self.root.join(self.current.name()),
-            self.current,
-            self.envelope()?,
-        )
+        units::read(self.current, self.envelope()?)
     }
-    fn envelope(&self) -> io::Result<Vec<u8>> {
+    fn envelope(&self) -> io::Result<units::PinnedEnvelope> {
         if self.failed {
             return Err(io::Error::other("reopen after uncertain publication"));
         }
         let dir = self.root.join(self.current.name());
-        // A single corrupt sparse file must not determine the allocation size.
-        let sizes: Vec<_> = (0..self.policy().width())
-            .map(|i| {
-                let meta = fs::symlink_metadata(dir.join(i.to_string())).ok()?;
-                meta.is_file().then_some(meta.len())
-            })
+        let pinned = units::PartDirectory::pin(&dir)?;
+        // Keep the handles used by the size vote until the bounded reads finish.
+        let files: Vec<_> = (0..self.policy().width())
+            .map(|i| pinned.manifest(i))
             .collect();
+        let sizes: Vec<_> = files.iter().map(|f| f.as_ref().map(|(n, _)| *n)).collect();
         let size = replica::majority_size(&sizes, matches!(self.policy(), Replication::Majority5))
             .ok_or_else(invalid)?;
-        let slots: Vec<_> = sizes
+        let slots: Vec<_> = files
             .into_iter()
-            .enumerate()
-            .map(|(i, n)| {
-                if n != Some(size) {
+            .map(|entry| {
+                let (n, file) = entry?;
+                if n != size {
                     return None;
                 }
-                read_slot(File::open(dir.join(i.to_string())).ok()?, size)
+                read_slot(file, size)
             })
             .collect();
         let envelope = self.policy().select(&slots)?;
-        Ok(open_envelope(envelope, &self.current)?.to_vec())
+        Ok(units::PinnedEnvelope(
+            pinned,
+            open_envelope(envelope, &self.current)?.to_vec(),
+        ))
     }
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         let Some(mut optimizer) = self.optimizer.take() else {
             return self.publish(bytes, self.unit(), false);
         };
         let result = (|| {
-            let sample = units::observe(
-                &self.root.join(self.current.name()),
-                self.current,
-                self.envelope()?,
-                bytes,
-            )?;
+            let sample = units::observe(self.current, self.envelope()?, bytes)?;
             let available = optimizer.available(&self.root)?;
             optimizer.install(sample, self.policy().width(), available, |unit| {
                 self.publish(bytes, unit, false)
