@@ -18,6 +18,7 @@ def diskReplies (pre body trailer : Buffer) (attempt : Nat → Attempt) (base : 
     (other : replica.Barrier → Bool) (reply : replica.Reply) : replica.Perform DiskBytes where
   perform disk op := match op with
     | .Rename => ok (reply,disk)
+    | .SyncParent => ok (if other .SyncParent then .Acknowledged else .Lost,disk)
     | .Slot i => do
       let (pass,next) ← slotAction pre body trailer (attempt i.val) (base+i.val) disk
       ok (if pass then .Acknowledged else .Rejected,next)

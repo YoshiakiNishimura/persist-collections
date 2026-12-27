@@ -2447,3 +2447,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [名前変更時の復旧](verification/lean/ReplicaRenameError.lean)では、名前変更のシステムコールがエラーを返した場合は SaveOutcomeUnknown とします。再試行前に開き直して世代を確認してください。変更が反映されなかった場合は非公開の作業ディレクトリが残ることがあります。
 
 [公開エラーの状態遷移](verification/lean/ReplicaLatchedDisk.lean)をRustから抽出し、名前変更の結果が不明なときに追加の機器操作を止め、新旧両方の復旧候補をCTLで検証しました。
+
+[全公開結果の検証](verification/lean/ReplicaReplyProjection.lean)では、拒否・結果不明・成功の各経路で、抽出したエラー処理をCTLの復旧証明に接続しました。

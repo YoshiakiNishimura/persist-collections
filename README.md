@@ -2674,3 +2674,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Rename recovery](verification/lean/ReplicaRenameError.lean) treats a rename syscall error as SaveOutcomeUnknown. Reopen and inspect the generation before retrying. A private staging directory may remain if the rename did not take effect.
 
 [Extracted publication latch](verification/lean/ReplicaLatchedDisk.lean) connects the Rust error state to both CTL recovery images. A lost rename reply blocks further device calls.
+
+[All publication outcomes](verification/lean/ReplicaReplyProjection.lean) connects the extracted latch to CTL reads for rejection, uncertainty and success.
