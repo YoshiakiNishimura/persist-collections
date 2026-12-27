@@ -2297,3 +2297,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [稼働中の世代一覧](verification/lean/ReplicaLiveListing.lean)では世代名の一意性とロック名・作業名との分離を証明しています。
 
 [世代番号の割り当て](verification/lean/ReplicaNextGeneration.lean)では最新番号の次の値が未使用で、u64 の上限で採番を拒否することを示します。
+
+[世代キャッシュ](verification/lean/ReplicaCache.lean)では公開・旧版削除の失敗・結果不明・再オープンを繰り返したときの採番条件を示します。

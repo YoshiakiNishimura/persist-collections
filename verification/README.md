@@ -2787,3 +2787,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Generation allocation
 
 [nextGenerationCTL](lean/ReplicaNextGeneration.lean) derives freshness from the extracted newest fold over live public entries and the Aeneas checked addition model. As Claude suggested, firstNumber checks the empty baseline separately. nextSpec proves overflow exactly at u64 max. The wrapper models the current number by a scan. Production caches current, so cache consistency and the early return before IO remain separate obligations.
+
+### Cached generation
+
+[cacheInvariant](lean/ReplicaCache.lean) proves the full active generation equals the live maximum, even if retirement leaves the old directory. Uncertainty permits either namespace outcome and blocks reuse until reopen. Following Claude review, cacheBlocked identifies both the failed flag and u64 exhaustion. cacheCTL uses the cached successor. The history models completed outcomes by hand, assumes successful open on a live namespace and does not yet derive the transitions from barrier execution.

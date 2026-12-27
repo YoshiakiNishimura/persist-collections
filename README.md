@@ -2524,3 +2524,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Live listing](verification/lean/ReplicaLiveListing.lean) derives distinct generation names and separation from lock and staging entries.
 
 [Generation allocation](verification/lean/ReplicaNextGeneration.lean) proves successor freshness and rejection at the u64 limit.
+
+[Generation cache](verification/lean/ReplicaCache.lean) tracks publication, failed retirement, uncertain outcomes and reopen across repeated operations.
