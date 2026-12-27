@@ -35,18 +35,8 @@ impl Replication {
         if slots.len() != self.width() {
             return Err(invalid());
         }
-        slots
-            .iter()
-            .flatten()
-            .find(|candidate| {
-                slots
-                    .iter()
-                    .flatten()
-                    .filter(|other| other == candidate)
-                    .count()
-                    > self.width() / 2
-            })
-            .map(Vec::as_slice)
+        replica::majority(slots, matches!(self, Self::Majority5))
+            .and_then(|index| slots.get(index)?.as_deref())
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,

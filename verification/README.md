@@ -1710,3 +1710,18 @@ and checksum validation, Vec splice semantics and actual device responses
 remain adapter assumptions. The chain theorem concerns accepted frames,
 not arbitrary serialized manifests. A missing durable generation is outside
 the namespace model. Older damaged entries cannot replace an unreadable head.
+
+### Strict majority under missing or damaged copies
+
+[ReplicaVote.lean](lean/ReplicaVote.lean) verifies the production Rust nested
+scan over a slice of optional byte vectors. `exactSelect` relates its index
+and the checked lookup to `Replication.select`. Both loops terminate.
+`noWinner` proves refusal when no payload exceeds half the configured
+width. Missing slots remain in the denominator. `winner` proves that a
+surviving majority returns the expected envelope. `recover` runs these
+extracted votes for the manifest and each part, then reuses the existing
+round-trip and CTL restart guarantees. Missing positions may differ per part.
+
+The theorem still requires a surviving exact majority per group, correctly
+ordered inputs for each generation, and the checked decoder contract. It
+does not derive reliable storage or checksum collision freedom from voting.

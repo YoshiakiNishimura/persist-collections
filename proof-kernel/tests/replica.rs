@@ -249,3 +249,30 @@ fn private_slot_faults() {
         }
     }
 }
+
+#[test]
+fn strict_majority_exhaustive_missing_and_torn() {
+    let pool = [
+        None,
+        Some(vec![]),
+        Some(vec![1]),
+        Some(vec![1, 2]),
+        Some(vec![1, 3]),
+    ];
+    for width in [3, 5] {
+        for mut code in 0..pool.len().pow(width) {
+            let slots: Vec<_> = (0..width)
+                .map(|_| {
+                    let value = pool[code % pool.len()].clone();
+                    code /= pool.len();
+                    value
+                })
+                .collect();
+            let expected = slots.iter().position(|x| {
+                x.is_some() && slots.iter().filter(|y| *y == x).count() > slots.len() / 2
+            });
+            assert_eq!(majority(&slots, width == 5), expected);
+            assert_eq!(majority(&slots, width != 5), None);
+        }
+    }
+}

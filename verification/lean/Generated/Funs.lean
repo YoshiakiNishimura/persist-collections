@@ -3827,4 +3827,116 @@ def replica.classify
         else ok replica.EntryKind.Reject
       else ok replica.EntryKind.Reject
 
+/-- [persist_collections_proof_kernel::replica::agrees]:
+    Source: 'src/replica.rs', lines 523:0-535:1 -/
+def replica.agrees
+  (slot : Option (alloc.vec.Vec Std.U8)) (candidate : Slice Std.U8) :
+  Result Bool
+  := do
+  match slot with
+  | none => ok false
+  | some other =>
+    let s := alloc.vec.Vec.deref other
+    let n ←
+      replica.matched
+        replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8
+        { a := candidate, b := s, reverse := false }
+    let i := Slice.len candidate
+    let i1 := alloc.vec.Vec.len other
+    replica.equal_len i i1 n
+
+/-- [persist_collections_proof_kernel::replica::votes]: loop body 0:
+    Source: 'src/replica.rs', lines 539:4-544:5 -/
+@[rust_loop_body]
+def replica.votes_loop.body
+  (slots : Slice (Option (alloc.vec.Vec Std.U8))) (candidate : Slice Std.U8)
+  (count : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i1 := Slice.len slots
+  if i < i1
+  then
+    let o ← Slice.index_usize slots i
+    let b ← replica.agrees o candidate
+    let count1 ← if b
+                   then count + 1#usize
+                   else ok count
+    let i2 ← i + 1#usize
+    ok (cont (count1, i2))
+  else ok (done count)
+
+/-- [persist_collections_proof_kernel::replica::votes]: loop 0:
+    Source: 'src/replica.rs', lines 539:4-544:5 -/
+@[rust_loop]
+def replica.votes_loop
+  (slots : Slice (Option (alloc.vec.Vec Std.U8))) (candidate : Slice Std.U8)
+  (count : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (count1, i1) => replica.votes_loop.body slots candidate count1 i1)
+    (count, i)
+
+/-- [persist_collections_proof_kernel::replica::votes]:
+    Source: 'src/replica.rs', lines 536:0-546:1 -/
+@[reducible]
+def replica.votes
+  (slots : Slice (Option (alloc.vec.Vec Std.U8))) (candidate : Slice Std.U8) :
+  Result Std.Usize
+  := do
+  replica.votes_loop slots candidate 0#usize 0#usize
+
+/-- [persist_collections_proof_kernel::replica::majority]: loop body 0:
+    Source: 'src/replica.rs', lines 553:4-562:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.majority_loop.body
+  (slots : Slice (Option (alloc.vec.Vec Std.U8))) (width : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if i < width
+  then
+    let o ← Slice.index_usize slots i
+    match o with
+    | none => let i1 ← i + 1#usize
+              ok (cont i1)
+    | some candidate =>
+      let s := alloc.vec.Vec.deref candidate
+      let i1 ← replica.votes slots s
+      let i2 ← width / 2#usize
+      if i1 > i2
+      then ok (done (some i))
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+  else ok (done none)
+
+/-- [persist_collections_proof_kernel::replica::majority]: loop 0:
+    Source: 'src/replica.rs', lines 553:4-562:1
+    Visibility: public -/
+@[rust_loop]
+def replica.majority_loop
+  (slots : Slice (Option (alloc.vec.Vec Std.U8))) (width : Std.Usize)
+  (i : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun i1 => replica.majority_loop.body slots width i1)
+    i
+
+/-- [persist_collections_proof_kernel::replica::majority]:
+    Source: 'src/replica.rs', lines 547:0-562:1
+    Visibility: public -/
+def replica.majority
+  (slots : Slice (Option (alloc.vec.Vec Std.U8))) (five : Bool) :
+  Result (Option Std.Usize)
+  := do
+  let width ← if five
+                then ok 5#usize
+                else ok 3#usize
+  let i := Slice.len slots
+  if i != width
+  then ok none
+  else replica.majority_loop slots width 0#usize
+
 end PersistCollectionsProofKernel

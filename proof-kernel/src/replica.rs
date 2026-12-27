@@ -518,3 +518,45 @@ pub fn classify(
         EntryKind::Reject
     }
 }
+
+/// Missing copies occupy their original slots in the denominator.
+fn agrees(slot: &Option<Vec<u8>>, candidate: &[u8]) -> bool {
+    match slot {
+        None => false,
+        Some(other) => {
+            let n = matched(Pairs {
+                a: candidate,
+                b: other,
+                reverse: false,
+            });
+            equal_len(candidate.len(), other.len(), n)
+        }
+    }
+}
+fn votes(slots: &[Option<Vec<u8>>], candidate: &[u8]) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < slots.len() {
+        if agrees(&slots[i], candidate) {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+pub fn majority(slots: &[Option<Vec<u8>>], five: bool) -> Option<usize> {
+    let width = if five { 5 } else { 3 };
+    if slots.len() != width {
+        return None;
+    }
+    let mut i = 0;
+    while i < width {
+        if let Some(candidate) = &slots[i] {
+            if votes(slots, candidate) > width / 2 {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}

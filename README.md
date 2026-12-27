@@ -1497,6 +1497,11 @@ comparisons and checked edit spans to the publication sequence for three
 or five copies. After rename, a parent-directory sync error leaves the
 outcome uncertain. A later cleanup error cannot roll back the new version.
 
+Missing slots still count toward the configured width. Recovery requires
+two identical copies out of three or three out of five for each voted object.
+The [majority proof](verification/lean/ReplicaVote.lean) covers the actual
+byte comparison and both Rust loops. Recovery refuses a split vote.
+
 Restart rejects duplicate generation numbers even among older directories,
 regardless of enumeration order. The [storage proof](verification/lean/ReplicaStorage.lean)
 covers accepted log edits, partial private writes and selection of the newest
