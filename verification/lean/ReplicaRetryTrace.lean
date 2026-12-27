@@ -23,6 +23,8 @@ inductive RetryTrace : Cuts → Lifetimes → DiskBytes → Prop where
       (prior : RetryTrace cuts t d)
       (run : replica.publish (diskPublisher pre body trailer attempt base other) d five =
         ok (.Rejected,final)) : RetryTrace ((t,final)::cuts) t final
+  | delayed {cuts t d after} (prior : RetryTrace cuts t d) (late : LateWrites d d after) :
+      RetryTrace ((t,after)::cuts) t after
   | unlink {cuts t d} (prior : RetryTrace cuts t d) (j : Nat) :
       RetryTrace ((Function.update t j (t j+1),Function.update d j none)::cuts)
         (Function.update t j (t j+1)) (Function.update d j none)
@@ -38,6 +40,11 @@ theorem captureCut {cuts t d} (trace : RetryTrace cuts t d)
     · obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
       exact .capture live rfl
     · exact .writes (ih old) (actualBarriers run).1
+  | delayed prior late ih =>
+    rcases List.mem_cons.mp cut with eq | old
+    · obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
+      exact .capture live rfl
+    · exact .writes (ih old) (.delayed .start late)
   | unlink prior j ih =>
     rcases List.mem_cons.mp cut with eq | old
     · obtain ⟨rfl,rfl⟩ := Prod.mk.inj eq
@@ -55,6 +62,35 @@ theorem cutCompletions {cuts t start o p} (trace : RetryTrace cuts t start)
   induction writes with
   | nil => exact .nil
   | land _ cut live bytes ih => exact .write ih (captureCut trace cut live) bytes
+
+theorem interleaveCutWrites {cuts t d o p} (trace : RetryTrace cuts t d)
+    (before : visibleObjects t o = d) (writes : CutWrites cuts o p) :
+    RetryTrace ((t,visibleObjects t p)::cuts) t (visibleObjects t p) := by
+  have late := projectCompletions (cutCompletions trace writes)
+  rw [before] at late
+  exact .delayed trace late
+
+theorem interleavedDomain {cuts t d o p} (trace : RetryTrace cuts t d)
+    (before : visibleObjects t o = d) (writes : CutWrites cuts o p) (k : Nat) :
+    visibleObjects t p k = none ↔ d k = none := by
+  have late := projectCompletions (cutCompletions trace writes)
+  rw [before] at late
+  constructor
+  · intro empty
+    by_contra used
+    exact occupiedPersists (.delayed .start late) used empty
+  · intro free
+    exact (lateFrame late free).trans free
+theorem interleavedAction {cuts t d o p} (trace : RetryTrace cuts t d)
+    (before : visibleObjects t o = d) (writes : CutWrites cuts o p)
+    (pre body trailer : Buffer) (a : Attempt) (k : Nat) {done final}
+    (step : slotAction pre body trailer a k d = ok (done,final)) :
+    ∃ after, slotAction pre body trailer a k (visibleObjects t p) = ok (done,after) := by
+  rw [runAction] at step ⊢
+  simp only [interleavedDomain trace before writes k]
+  split_ifs at step ⊢ <;> simp_all
+
+
 theorem retryTraceVote {pre body a attempt base start five disk f other r}
     (kind : UnitKind) (named : raw pre.val = ReplicaName.name (firstGen five kind))
     (enc : replica.seal_trailer pairAdapter f pre body = ok a)

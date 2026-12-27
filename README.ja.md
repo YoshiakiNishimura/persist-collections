@@ -2363,3 +2363,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回作成の失敗](verification/lean/ReplicaRejectedHistory.lean)では、排他的作成の競合や途中の書き込み失敗で公開されなかった場合に再試行できることを示しました。
 
 [再試行の履歴](verification/lean/ReplicaRetryTrace.lean)から、複数回の失敗や削除を経た古いファイルへの書き込みが、再試行で作成したスロットを壊さないことを導きます。
+
+[再試行の合間の遅延書き込み](verification/lean/ReplicaRetryTrace.lean)によって、使用中の名前や同じ入出力条件での次のスロットの成否が変わらないことを証明しました。

@@ -2590,3 +2590,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Rejected creation](verification/lean/ReplicaRejectedHistory.lean) permits retry after private slot failures, including exclusive-create conflicts.
 
 [Retry traces](verification/lean/ReplicaRetryTrace.lean) allow delayed writes from any occupied object seen between failed attempts and unlinks.
+
+[Interleaved completions](verification/lean/ReplicaRetryTrace.lean) preserve occupied names and the next slot's success flag for a fixed I/O script.
