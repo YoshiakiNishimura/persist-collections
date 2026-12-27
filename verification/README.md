@@ -2060,3 +2060,13 @@ independence across hard links. The emit wrapper is a Lean model, not an
 extracted filesystem implementation. Directory durability, truthful I/O,
 manifest fields, frame construction and the damage limit remain inputs.
 The caller permits prior-image reuse only within the same unit strategy.
+
+[ReplicaTimeline.lean](lean/ReplicaTimeline.lean) models the same-unit
+writer branch around extracted edges and bounds. Following Claude's review,
+advance retains the zip of the previous headers and bodies. Both lists
+come from the same entries, so combine excludes zip truncation. A start
+or reset emits one literal. Only logs of at most 32 entries can append.
+Differential updates use the original nonempty base. timelineOk proves
+splice bounds and reconstruction by induction. timelineCount connects
+the resulting limits to replay_count. The outer writer control flow and
+the correspondence of prior decoded entries to this history are modeled.
