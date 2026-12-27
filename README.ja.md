@@ -1272,6 +1272,8 @@ println!("{:?} {:?}", plan.selected, plan.candidates);
 バイト列が一致する必要があります。[多数決の証明](verification/lean/ReplicaVote.lean)は
 Rustのバイト比較と二重ループを扱います。過半数がそろわない場合は読み取りを拒否します。
 
+[再起動の証明](verification/lean/ReplicaNamespace.lean)では、古いディレクトリが残り列挙順が変わっても、公開履歴から最新世代を導けることを示しています。
+
 再起動時に古い世代番号の重複があれば、ディレクトリの列挙順にかかわらず拒否します。
 [復旧処理の証明](verification/lean/ReplicaStorage.lean)は、検証済みのログの適用、
 各コピーの部分書き込み、最新世代の選択を扱います。複製先は専用ディレクトリにしてください。

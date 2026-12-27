@@ -1725,3 +1725,21 @@ round-trip and CTL restart guarantees. Missing positions may differ per part.
 The theorem still requires a surviving exact majority per group, correctly
 ordered inputs for each generation, and the checked decoder contract. It
 does not derive reliable storage or checksum collision freedom from voting.
+
+### Restart from a publication history
+
+[ReplicaNamespace.lean](lean/ReplicaNamespace.lean) derives the listed head,
+its generation and strict bounds on older entries from a history beginning
+with generation one. Publication adds a fresh successor. Removing any
+older entries and permuting the directory preserve uniqueness and the
+maximum. The phase determines whether rename survived. Empty directories
+have no head. The logical revision need not equal the generation number.
+
+`scan` models the Rust iterator around the extracted classifier with a list
+for set membership. `validIff` characterizes duplicate and mixed-width
+rejection. `restart` composes admission, the extracted newest-generation
+fold and concrete majority votes with the recovered CTL guarantee.
+It still assumes complete enumeration of canonical names in arbitrary
+order, a uniform configured width, successful OS metadata reads, a
+representable successor and the existing per-object survival and decode
+contracts. This does not extract the OS iterator or BTreeSet implementation.
