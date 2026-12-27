@@ -2405,3 +2405,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Extracted replay](verification/lean/ReplicaPatchChain.lean) matches the timeline fold for successful edit loops. Completion requires ordered origins, intermediate images within the Vec limit and successful allocation.
 [Writer invariants](verification/lean/ReplicaOrigins.lean) derive replay order and intermediate size bounds from fresh generations and Vec-sized inputs, including reused differential edits.
 [Frame identity](verification/lean/ReplicaFrames.lean) binds each part to its origin, index and bytes. Reused pages can have origins in any order.
+[Page reconstruction](verification/lean/ReplicaPageWriter.lean) verifies page counts, lengths and final checksum acceptance, including empty inputs and partial final pages.

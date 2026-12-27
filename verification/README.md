@@ -2110,3 +2110,11 @@ identify a unique publication. frameBound establishes usize representability,
 not successful Vec allocation. Files models correct metadata generation,
 configured slots, successful staging and the restart damage bound. The Rust
 file loop, manifest serialization and OS behavior remain separate boundaries.
+
+[ReplicaPageWriter.lean](lean/ReplicaPageWriter.lean) derives the extracted
+page count and per-position length gates from canonical 4096-byte chunks
+and Files. Following Claude's review, chunkCount includes the empty case
+and pageGates constructs a representable count. pageRead checks literal
+headers and proves ordered readParts concatenation recovers the input,
+so finalCheck succeeds without a collision assumption. The Rust chunks
+iterator and JSON metadata still need to match these modeled inputs.
