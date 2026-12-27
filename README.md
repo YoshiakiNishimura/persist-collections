@@ -2401,3 +2401,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Unit restart](verification/lean/ReplicaImage.lean) connects manifest and part votes to CTL recovery for canonical page, log and differential plans. Concrete manifest decoding remains a separate obligation.
 [Part writes and reuse](verification/lean/ReplicaEmit.lean) compare restart observations with verified hard links or completed writes. A shared inode can affect multiple generations.
 [Log and differential histories](verification/lean/ReplicaTimeline.lean) cover base-only writes, log resets after 32 edits and replacement of an empty differential base.
+[History restart](verification/lean/ReplicaHistoryCTL.lean) connects retained edits and base-only resets to CTL recovery using the mathematical splice fold.

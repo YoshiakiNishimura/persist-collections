@@ -2070,3 +2070,13 @@ Differential updates use the original nonempty base. timelineOk proves
 splice bounds and reconstruction by induction. timelineCount connects
 the resulting limits to replay_count. The outer writer control flow and
 the correspondence of prior decoded entries to this history are modeled.
+
+[ReplicaHistoryCTL.lean](lean/ReplicaHistoryCTL.lean) removes the canonical
+plan restriction for modeled log and differential timelines. As suggested
+in review, readTimeline derives equal-length header and body lists, uses
+replay_count, combines them without truncation and verifies final length
+and CRC. historyRestart connects Emissions and commitGroup to selected
+generation decoding and AG. CRC injectivity is unnecessary. The splice
+fold models successful replay. Origin ordering, allocation limits and the
+extracted replay loop are separate obligations. JSON correspondence, bundle
+codec correctness and filesystem durability are still required.
