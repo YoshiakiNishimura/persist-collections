@@ -2206,3 +2206,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [スロットごとのファイル操作](verification/lean/ReplicaAttempt.lean)では、部分書き込みや同期失敗で残るバイト列と、抽出した処理の成否を対応付けます。
 [スロットの実行順序](verification/lean/ReplicaOrdered.lean)では、抽出したループと一時ファイル操作を接続し、最初に失敗したスロットより後の名前が変更されないことを示します。
 [パーツ間の実行順序](verification/lean/ReplicaPartsOrder.lean)では、成功した全パーツから最初の失敗までを接続し、元データと未処理のパスが保護されることを示します。
+[任意の一時書き込み履歴](verification/lean/ReplicaAllEffects.lean)について、破損数の上限と新規作成の前提の下で、固定した元世代からのCTL復旧を示します。

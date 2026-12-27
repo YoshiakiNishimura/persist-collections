@@ -2403,3 +2403,15 @@ identifies the least failed slot. Later names remain absent. Live bytes
 are unchanged for any initial contents. This constructs a modeled
 execution, not uniqueness of observed OS effects. Next relate arbitrary
 executions to the same source guarantee independently of preflight reads.
+
+### Universal staging safety
+
+[ReplicaAllEffects](lean/ReplicaAllEffects.lean) proves source byte
+preservation for every StagingTrace without assuming PrivateRun.
+traceRestartCTL uses the pinned source's full manifest and restart
+observations independently of the destination's preflight reads.
+Claude highlighted exclusive creation, disjoint source paths and the
+untrusted loaded field. The first two remain filesystem assumptions.
+Even arbitrary loaded values cannot change source bytes in this model.
+Successful destination reuse still needs a bounded read law. The next
+target is linking matching reads to actual inode contents.

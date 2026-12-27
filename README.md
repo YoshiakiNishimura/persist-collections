@@ -2433,3 +2433,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Single-slot effects](verification/lean/ReplicaAttempt.lean) connect extracted emit_unit status to private file changes, including partial writes and failed synchronization.
 [Ordered slot execution](verification/lean/ReplicaOrdered.lean) connects the extracted loop to private file operations and proves names after the first failing slot remain unchanged.
 [Part execution order](verification/lean/ReplicaPartsOrder.lean) chains successful parts into the exact failing frame, preserving live bytes and unused paths.
+[Arbitrary staging traces](verification/lean/ReplicaAllEffects.lean) preserve pinned source recovery for any modeled sequence of attempts, slots and parts under shared fault limits.

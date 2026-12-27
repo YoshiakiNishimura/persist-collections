@@ -91,11 +91,10 @@ theorem transportPlaced {initial fs trace frame i ids}
     rw [same k (by simp)]
     exact ⟨h.1,ih (fun j hj => same j (List.mem_cons_of_mem _ hj)) h.2⟩
 
-theorem privateInstall {initial s fs d n os es count} {l : Layout fs d}
-    (run : PrivateRun (fun k => ∃ j < count, k ∈ l.ids j) initial s)
-    (bound : n + es.length ≤ count) (disk : fs.stored = s.bytes) (source : AtRestart initial l n os es) :
+theorem intactInstall {initial fs d n os es count} {l : Layout fs d}
+    (intact : ∀ k, (∃ j < count, k ∈ l.ids j) → fs.stored k = initial k)
+    (bound : n + es.length ≤ count) (source : AtRestart initial l n os es) :
     Installed l n os es := by
-  have intact := (privateInvariant run).2
   induction es generalizing n os with
   | nil => cases os <;> simp_all [AtRestart,Installed]
   | cons e es ih =>
@@ -105,8 +104,16 @@ theorem privateInstall {initial s fs d n os es count} {l : Layout fs d}
       rw [AtRestart] at source
       refine ⟨source.1,fun i hi hx => transportPlaced ?_ (source.2.1 i hi hx),ih (by simp at bound; omega) source.2.2⟩
       intro k hk
-      rw [disk]
       exact intact k ⟨n,by simp at bound; omega,hk⟩
+
+theorem privateInstall {initial s fs d n os es count} {l : Layout fs d}
+    (run : PrivateRun (fun k => ∃ j < count, k ∈ l.ids j) initial s)
+    (bound : n + es.length ≤ count) (disk : fs.stored = s.bytes) (source : AtRestart initial l n os es) :
+    Installed l n os es := by
+  apply intactInstall _ bound source
+  rw [disk]
+  exact (privateInvariant run).2
+
 theorem privateFailureCTL {c q w last}
     (h : History c q (w,MigrationCTL.Phase.pinned,running) last)
     {diff head s os rs} {prior next : Storage}
