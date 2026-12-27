@@ -2574,3 +2574,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [First-generation vote](verification/lean/ReplicaFirstVote.lean) proves size voting, payload voting and envelope opening from a visible crash prefix without a completed return.
 
 [Local vote budget](verification/lean/ReplicaLocalVote.lean) counts only damaged slots in the selected generation. Unrelated inode contents need no stability assumption.
+
+[Delayed writes](verification/lean/ReplicaLateWrites.lean) to retained old identities leave fresh retry slots unchanged across repeated failed attempts.

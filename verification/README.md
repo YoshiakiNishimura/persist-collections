@@ -2887,3 +2887,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Local damage bound
 
 [localPrefixVote](lean/ReplicaLocalVote.lean) replaces whole-disk correspondence and global bad-inode bounds with healthy-slot equality and a strict minority counted over the current slot range. No separate vector-size premise is used. As Claude noted, damage is not detected by a trusted classifier. Bad rows may vote arbitrarily. The healthy rows already form a strict majority for one exact wire within a single observation. This is not a cross-time Byzantine quorum argument. Distinct physical slot identities and stable healthy reads remain model boundaries.
+
+### Delayed writes from abandoned attempts
+
+[latePrefixVote](lean/ReplicaLateWrites.lean) allows arbitrary late bytes on occupied identities. sequenceFresh derives disjointness, and occupiedPersists lifts earlier writes through repeated successful or failed slot actions. Following Claude review, this history excludes unlink and identity reuse. It concerns logical file objects, not recycled inode numbers or stale path lookups. Later writes to active slots still require the local fault bound.

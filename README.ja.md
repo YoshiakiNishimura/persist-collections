@@ -2347,3 +2347,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回作成時の多数決](verification/lean/ReplicaFirstVote.lean)では処理の完了を仮定せず、公開された世代の長さ・内容の多数決と封筒の復号を証明します。
 
 [多数決の障害上限](verification/lean/ReplicaLocalVote.lean)を対象世代のスロットに限定しました。無関係なファイルの内容が変わらないという仮定は不要です。
+
+[遅延書き込み](verification/lean/ReplicaLateWrites.lean)では保持された旧ファイルへの書き込みが再試行で新規作成したスロットに影響しないことを示します。
