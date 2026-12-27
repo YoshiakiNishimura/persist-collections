@@ -2327,3 +2327,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ディスク上のマニフェスト](verification/lean/ReplicaDiskRows.lean)では安定したファイル識別を前提に、正常な読み取りの根拠をスロット書き込みから導きます。
 
 [書き込みとコールバックの整合性](verification/lean/ReplicaDiskCallbacks.lean)では同じディスク書き込みからキャッシュ状態とエラー分類を導きます。
+
+[公開済みディスクの復旧](verification/lean/ReplicaPublishedDiskCTL.lean)ではログ・差分複製の同一の公開成功から、キャッシュ更新・多数決の入力・回収後のCTL復旧を導きます。

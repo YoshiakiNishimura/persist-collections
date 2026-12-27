@@ -2847,3 +2847,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Disk and callback agreement
 
 [diskCallbacks](lean/ReplicaDiskCallbacks.lean) proves agreement via the common barrier projection and callback totality. Following Claude review it distinguishes Published from Uncertain and does not infer success from totality. diskRestart ties published runs to the extracted restart scan under retirement and listing assumptions. Rejection and interrupted callbacks are outside this projection.
+
+### One published disk execution
+
+[publishedDiskCTL](lean/ReplicaPublishedDiskCTL.lean) uses one encoded trailer and one Published disk execution for both callback state and manifest read evidence. Following Claude review, it derives byte preservation across partial retirement from retireFrame. It assumes the pre-retirement disk and inode mapping, consistent part observations, codec laws, bounded faults, stable enumeration and the migration history. This theorem does not cover an interrupted publication.

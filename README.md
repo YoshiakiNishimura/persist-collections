@@ -2554,3 +2554,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Disk-backed manifest rows](verification/lean/ReplicaDiskRows.lean) derive healthy read witnesses from accepted slot writes in the stable-inode model.
 
 [Disk callback consistency](verification/lean/ReplicaDiskCallbacks.lean) derives cache and error outcomes from the same modelled disk publication.
+
+[Published disk recovery](verification/lean/ReplicaPublishedDiskCTL.lean) derives callback state, manifest observations and CTL recovery from one successful disk publication for log and differential layouts.
