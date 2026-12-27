@@ -2707,3 +2707,7 @@ Linux uses renameat2 with RENAME_NOREPLACE under the same open parent that will 
 ### Streaming restart selection
 
 [streamFold](lean/ReplicaStream.lean) relates single-pass selection to batch classification, stateful validity and the fold underlying extracted newest. A malformed entry anywhere discards the current winner. streamCTL links the streamed target to the selected read and CTL result. Following Claude's review the induction generalizes policy, seen numbers and the current winner. The terminal error hides any insertion into seen on a rejected entry. This is a manual stream model. It does not extract map_while, flatten, BTreeSet or read_dir failures.
+
+### Directory iteration errors
+
+Following Claude's review, scan_generations separates fallible iterator consumption from directory classification. A regression test injects an error after a valid winner, checks that the original error is returned, and panics if the iterator is polled again. [firstFailure](lean/ReplicaScanEvents.lean) proves first-error precedence for any successful prefix and arbitrary suffix. cleanNewest relates clean scans to extracted newest, and eventsCTL transfers streamCTL to classified events. Errors are abstract tags. The iterator adapter remains manually modeled, and the successful CTL result still requires a complete, valid scan.

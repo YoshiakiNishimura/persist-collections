@@ -128,6 +128,27 @@ pub struct ReplicatedBytes {
     optimizer: Option<optimizer::Optimizer>,
 }
 
+// A terminal error overrides any generation accumulated before it.
+fn scan_generations(
+    entries: impl Iterator<Item = io::Result<Option<(u64, Generation)>>>,
+) -> io::Result<Option<Generation>> {
+    let mut error = None;
+    let admitted = entries
+        .map_while(|item| match item {
+            Ok(value) => Some(value),
+            Err(e) => {
+                error = Some(e);
+                None
+            }
+        })
+        .flatten();
+    let latest = replica::newest(crate::folding::Input(admitted)).map(|(_, g)| g);
+    match error {
+        Some(e) => Err(e),
+        None => Ok(latest),
+    }
+}
+
 impl ReplicatedBytes {
     fn acquire(path: &Path) -> io::Result<(StoreLock, PathBuf, Option<Generation>)> {
         let root = fs::canonicalize(path)?;
@@ -135,53 +156,30 @@ impl ReplicatedBytes {
         File::open(&root)?.sync_all()?;
         let mut seen = std::collections::BTreeSet::new();
         let mut policy = None;
-        let mut error = None;
-        let entries = fs::read_dir(&root)?
-            .map_while(|entry| {
-                let item = (|| -> io::Result<Option<(u64, Generation)>> {
-                    let entry = entry?;
-                    let file_name = entry.file_name();
-                    let name = file_name.to_str().ok_or_else(invalid)?;
-                    let lock = name == "replicas.lock";
-                    let stage = name.starts_with(".replica-");
-                    let directory = !lock && !stage && entry.file_type()?.is_dir();
-                    let gen_info = if directory {
-                        Generation::parse(name).ok()
-                    } else {
-                        None
-                    };
-                    let same = gen_info.is_some_and(|g| policy.is_none_or(|p| g.policy == p));
-                    let unique = gen_info.is_some_and(|g| seen.insert(g.number));
-                    match replica::classify(
-                        lock,
-                        stage,
-                        directory,
-                        gen_info.is_some(),
-                        same,
-                        unique,
-                    ) {
-                        replica::EntryKind::Skip => Ok(None),
-                        replica::EntryKind::Reject => Err(invalid()),
-                        replica::EntryKind::Admit => {
-                            let g = gen_info.ok_or_else(invalid)?;
-                            policy = Some(g.policy);
-                            Ok(Some((g.number, g)))
-                        }
-                    }
-                })();
-                match item {
-                    Ok(value) => Some(value),
-                    Err(e) => {
-                        error = Some(e);
-                        None
-                    }
+        let latest = scan_generations(fs::read_dir(&root)?.map(|entry| {
+            let entry = entry?;
+            let file_name = entry.file_name();
+            let name = file_name.to_str().ok_or_else(invalid)?;
+            let lock = name == "replicas.lock";
+            let stage = name.starts_with(".replica-");
+            let directory = !lock && !stage && entry.file_type()?.is_dir();
+            let gen_info = if directory {
+                Generation::parse(name).ok()
+            } else {
+                None
+            };
+            let same = gen_info.is_some_and(|g| policy.is_none_or(|p| g.policy == p));
+            let unique = gen_info.is_some_and(|g| seen.insert(g.number));
+            match replica::classify(lock, stage, directory, gen_info.is_some(), same, unique) {
+                replica::EntryKind::Skip => Ok(None),
+                replica::EntryKind::Reject => Err(invalid()),
+                replica::EntryKind::Admit => {
+                    let g = gen_info.ok_or_else(invalid)?;
+                    policy = Some(g.policy);
+                    Ok(Some((g.number, g)))
                 }
-            })
-            .flatten();
-        let latest = replica::newest(crate::folding::Input(entries)).map(|(_, g)| g);
-        if let Some(e) = error {
-            return Err(e);
-        }
+            }
+        }))?;
         Ok((guard, root, latest))
     }
     pub fn create(path: impl AsRef<Path>, policy: Replication, bytes: &[u8]) -> io::Result<Self> {
@@ -787,4 +785,35 @@ fn generation_name_boundaries() {
     ] {
         assert!(Generation::parse(bad).is_err());
     }
+}
+
+#[test]
+fn scan_discards_winner_and_stops_at_first_error() {
+    let admit = |number| {
+        Ok(Some((
+            number,
+            Generation {
+                number,
+                policy: Replication::Majority3,
+                unit: ReplicationUnit::Page,
+            },
+        )))
+    };
+    let entries = [
+        admit(12),
+        Ok(None),
+        admit(3),
+        Err(io::ErrorKind::PermissionDenied.into()),
+    ]
+    .into_iter()
+    .chain(std::iter::once_with(|| panic!("read past directory error")));
+    assert!(
+        matches!(scan_generations(entries), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
+    );
+    let ok = [admit(12), Ok(None), admit(3), admit(18), Ok(None)];
+    assert_eq!(
+        scan_generations(ok.into_iter()).unwrap().unwrap().number,
+        18
+    );
+    assert!(scan_generations([Ok(None)].into_iter()).unwrap().is_none());
 }

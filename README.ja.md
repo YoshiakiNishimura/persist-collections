@@ -2259,3 +2259,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ディレクトリ名の分類](verification/lean/ReplicaRawNames.lean)では、UTF-8変換失敗を拒否し、ロック名と作業用接頭辞を除外した列挙結果をCTL復旧証明に接続しました。OSによる完全で重複のない列挙が前提です。
 
 [逐次列挙の証明](verification/lean/ReplicaStream.lean)では、一括検証と同じ世代を選び、途中まで候補が見つかっていても不正な名前があれば拒否することを示しました。
+
+[列挙エラーの扱い](verification/lean/ReplicaScanEvents.lean)では、途中で候補が見つかっていても最初のエラーを返し、以後の項目を読まないことをモデルとRustテストで確認しました。

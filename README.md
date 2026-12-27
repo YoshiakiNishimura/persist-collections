@@ -2486,3 +2486,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Directory entry classification](verification/lean/ReplicaRawNames.lean) connects successful raw name scans to generation selection and CTL recovery.
 
 [Streaming selection](verification/lean/ReplicaStream.lean) checks the restart winner against batch validation, including late malformed names.
+
+[Scan errors](verification/lean/ReplicaScanEvents.lean) override an earlier candidate and stop generation selection.
