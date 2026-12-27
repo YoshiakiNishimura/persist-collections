@@ -2569,3 +2569,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [変換と復旧](verification/lean/ReplicaCodecCuts.lean)では、部品出力またはマニフェストの変換に失敗した場合に公開が拒否されることを示します。JSON変換自体の正しさは前提です。
 
 [再起動のCTL証明](verification/lean/ReplicaReopenedCTL.lean)では、復旧した版とバイト列の整合性を再起動ごとに検証します。
+
+[公開処理とCTL](verification/lean/ReplicaCodecCTL.lean)では、各実行結果から復旧先への遷移を導き、任意回数の有限な復旧経路を合成します。

@@ -2796,3 +2796,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Codec and recovery](verification/lean/ReplicaCodecCuts.lean) connect the emitted plan to publication and reject failed emission or encoding.
 
 [Restart CTL](verification/lean/ReplicaReopenedCTL.lean) checks version and byte consistency across repeated reopen boundaries.
+
+[Publication to CTL](verification/lean/ReplicaCodecCTL.lean) connects each callback result to a reachable restart and composes finite recovery traces.
