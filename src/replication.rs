@@ -1889,6 +1889,12 @@ fn receipt_reopen_requires_exact_conservative_head() -> io::Result<()> {
         assert_eq!(open(1, &[None, Some(3)])?.read()?, b"second");
         assert_eq!(open(1, &[None, None])?.generation(), 3);
         assert_eq!(open(3, &[])?.generation(), 3);
+        // A crash can strand a reservation before the publication starts.
+        assert_eq!(
+            open(1, &[None, None, Some(2), None, Some(3)])?.generation(),
+            3
+        );
+        assert!(open(1, &[Some(2), Some(3), None]).is_err());
         assert_eq!(open(1, &[None, Some(2), Some(3)])?.generation(), 3);
         // Losing either or both acknowledgements leaves the reservations intact.
         for first in [None, Some(2)] {

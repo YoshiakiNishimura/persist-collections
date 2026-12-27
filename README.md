@@ -3016,3 +3016,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 `ReplicatedBytes::open_with_receipts(path, 7, &[Some(8), None])` requires generation 9. Start with an independently verified exact checkpoint for this store. Persist one ordered entry per publication attempt, including repair and layout changes. Reserve `None` durably before attempting publication and replace it with the acknowledged generation on success. Serialize this bookkeeping and reopening with all writers. A missing attempt or the wrong checkpoint invalidates the guarantee. If the last attempt failed before advancing, reopening refuses generation 8. Investigate the trusted history before retrying. The library does not persist receipts for you.
 
 [Lost confirmations](verification/lean/ReplicaTrustedOpen.lean) may leave reserved entries as None. Keep every reservation and allocate a new one for each retry.
+
+[Unused reservations](verification/lean/ReplicaReservations.lean) can survive crashes before publication. Keep them as None even when this prevents reopening.
