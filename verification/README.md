@@ -2381,3 +2381,14 @@ which establishes modeled termination even for error events. A matching
 link uses the supplied bounded read. Exclusive creation, initial path
 absence and the adapter's observed effects remain assumptions. Next
 compose attempts in actual slot order, stopping at the first error.
+
+### Slot ordering and early return
+
+[ReplicaOrdered](lean/ReplicaOrdered.lean) unfolds the extracted loop
+at each index. Following Claude's review, otherName preserves the
+initial absence of later names under injective private paths. Each
+success advances exactly once. The first failure includes the failing
+attempt's effects and leaves later names unchanged. The result is an
+existence proof for modeled operations with fresh objects outside the
+live set. Path separation and allocator behavior remain external.
+Next connect these runs across the parts of an edit emission.
