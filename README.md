@@ -2984,3 +2984,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Failed enumeration](verification/lean/ReplicaStrictDirectory.lean) prevents payload reads even when the listing is incomplete.
 
 [Recovery and stale generation rejection](verification/lean/ReplicaRawSafety.lean) requires complete enumeration only for scans without reported probe errors.
+
+[Raw recovery conditions](verification/lean/ReplicaRawSafety.lean) distinguish iterator, encoding and required metadata errors.
