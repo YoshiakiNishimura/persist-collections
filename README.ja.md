@@ -2675,3 +2675,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [破損後の更新](verification/lean/ReplicaVisibleDisk.lean)では、破損後のバイト列を再利用判定に使い、新版が公開された場合の復旧を証明しました。Rustでも破損した再利用候補が置き換わることを確認しました。
 
 [破損後の更新結果](verification/lean/ReplicaDamagedStep.lean)では、公開失敗・結果不明・世代番号の上限到達を含め、保護対象の版が後退せず、正しい内容を読み出せることを示しました。
+
+[破損と公開の反復](verification/lean/ReplicaDamageTrace.lean)では、許容範囲内の破損と公開を任意の有限回繰り返しても、各段階で復旧保証が保たれることを証明しています。

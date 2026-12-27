@@ -2902,3 +2902,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Updates after damage](verification/lean/ReplicaVisibleDisk.lean) verify visible publication from damaged input. The Rust regression checks that a corrupt candidate is replaced before reuse.
 
 [Update outcomes after damage](verification/lean/ReplicaDamagedStep.lean) cover visible and invisible publication, including uncertainty and exhausted generation numbers.
+
+[Damage traces](verification/lean/ReplicaDamageTrace.lean) cover finite mixtures of bounded corruption and publication, with a recovery guarantee at each prefix.
