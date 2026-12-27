@@ -2589,3 +2589,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保存領域の再利用モデル](verification/lean/ReplicaRecycle.lean)では、保持中の全版が参照する保存先を保護し、変更途中でも各版の復旧条件が保たれることを示します。
 
 [保護解除の条件](verification/lean/ReplicaRelease.lean)では、実際に削除されたディレクトリの識別子と復旧後の世代一覧を確認します。
+
+[旧版の削除と再利用](verification/lean/ReplicaPinCut.lean)では、保護解除後も他の版が共有する保存先を再利用せず、変更途中の復旧条件を保ちます。

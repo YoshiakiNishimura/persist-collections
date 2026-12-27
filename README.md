@@ -2816,3 +2816,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Guarded reuse](verification/lean/ReplicaRecycle.lean) preserves retained images after any prefix of modeled inode changes.
 
 [Retirement eligibility](verification/lean/ReplicaRelease.lean) checks the detached identity and the recovered generation list.
+
+[Retirement and reuse](verification/lean/ReplicaPinCut.lean) retain shared IDs and connect guarded reuse to repeated recovery CTL.
