@@ -2407,3 +2407,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [第2世代の作成](verification/lean/ReplicaSecondBoot.lean)では、全体複製の初回読み取り結果から次の世代番号とコピー数を導き、選んだ複製単位に対応する名前を検証します。
 
 [第2世代の公開後の再起動](verification/lean/ReplicaReopenCut.lean)では、結果不明のハンドルでの採番を禁止し、再走査後に第3世代へ進む場合と第2世代を再試行する場合を区別します。
+
+[公開処理の分離](verification/lean/ReplicaPublicationFrame.lean)では、途中で拒否された場合も使用中のスロットが上書きされず、以前の世代の多数決が維持されることを示しました。
