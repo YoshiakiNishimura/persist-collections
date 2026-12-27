@@ -2177,3 +2177,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [履歴からの再起動](verification/lean/ReplicaHistoryCTL.lean)では、保持した編集履歴と基準版だけのリセットを、数学的な編集の畳み込みを通じてCTL復旧保証に接続しました。
 [抽出した再生ループ](verification/lean/ReplicaPatchChain.lean)の成功時の結果が履歴の畳み込みと一致することを確認しました。完走には生成元の順序、中間画像がVecの上限に収まること、メモリ確保の成功が必要です。
 [書き込み履歴の不変条件](verification/lean/ReplicaOrigins.lean)では、世代番号の増加と入力サイズの上限から、差分の再利用を含む再生順序と中間サイズの上限を導きます。
+[フレームの同一性](verification/lean/ReplicaFrames.lean)では各パーツの生成元・位置・内容を識別できます。再利用したページの生成元は昇順である必要がありません。

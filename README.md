@@ -2404,3 +2404,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [History restart](verification/lean/ReplicaHistoryCTL.lean) connects retained edits and base-only resets to CTL recovery using the mathematical splice fold.
 [Extracted replay](verification/lean/ReplicaPatchChain.lean) matches the timeline fold for successful edit loops. Completion requires ordered origins, intermediate images within the Vec limit and successful allocation.
 [Writer invariants](verification/lean/ReplicaOrigins.lean) derive replay order and intermediate size bounds from fresh generations and Vec-sized inputs, including reused differential edits.
+[Frame identity](verification/lean/ReplicaFrames.lean) binds each part to its origin, index and bytes. Reused pages can have origins in any order.

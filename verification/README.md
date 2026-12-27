@@ -2100,3 +2100,13 @@ observed origins must match the modeled writer. OS and reserve guarantees
 are unchanged. Claude flagged an empty page to differential transition.
 PublicationFiles passes no prior image across layouts. The regression test
 reopens that transition and exercises both repeated and changed edits.
+
+[ReplicaFrames.lean](lean/ReplicaFrames.lean) constructs frame bytes
+from the extracted tag and body, and derives valid_origin for Files from
+Writer or PageWriter. Per-page origins need only be positive and bounded.
+Following Claude's review, frameIdentity proves equality of complete frames
+implies identical origin, position and payload. A reused origin does not
+identify a unique publication. frameBound establishes usize representability,
+not successful Vec allocation. Files models correct metadata generation,
+configured slots, successful staging and the restart damage bound. The Rust
+file loop, manifest serialization and OS behavior remain separate boundaries.
