@@ -2462,3 +2462,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Two directory cuts](verification/lean/ReplicaTwoCuts.lean) connect generation selection to the pinned recovery proof after a hidden successor.
 
 [Bounded slot reads](verification/lean/ReplicaSlotIO.lean) derive the pinned restart rows from completed chunk reads and missing observations.
+
+[Replica part handles](verification/lean/ReplicaHandle.lean) keep metadata and reads on the same file across later pathname changes.

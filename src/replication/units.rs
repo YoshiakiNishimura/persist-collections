@@ -61,12 +61,52 @@ fn frame(origin: u64, i: usize, data: &[u8]) -> Vec<u8> {
     buf.extend(data);
     buf
 }
-fn load(path: &Path, len: usize) -> Option<Vec<u8>> {
-    let meta = fs::symlink_metadata(path).ok()?;
+fn open_part(path: &Path) -> Option<File> {
+    // Avoid opening known special files. Only the handle supplies the read length.
+    if !fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, open};
+        let flags =
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
+        open(path, flags, Mode::empty()).ok().map(File::from)
+    }
+    #[cfg(not(unix))]
+    File::open(path).ok()
+}
+
+fn load_part(file: File, len: usize) -> Option<Vec<u8>> {
+    let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() != len as u64 {
         return None;
     }
-    super::read_slot(File::open(path).ok()?, meta.len())
+    super::read_slot(file, meta.len())
+}
+
+fn load(path: &Path, len: usize) -> Option<Vec<u8>> {
+    load_part(open_part(path)?, len)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn part_handle_survives_path_replacement() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let part = dir.path().join("part");
+    let moved = dir.path().join("moved");
+    fs::write(&part, b"old")?;
+    let file = open_part(&part).unwrap();
+    fs::rename(&part, &moved)?;
+    fs::write(&part, b"newer")?;
+    assert_eq!(load_part(file, 3), Some(b"old".to_vec()));
+    assert_eq!(load(&part, 3), None);
+    assert_eq!(load(&part, 5), Some(b"newer".to_vec()));
+    fs::remove_file(&part)?;
+    std::os::unix::fs::symlink(&moved, &part)?;
+    assert_eq!(load(&part, 3), None);
+    assert_eq!(load(dir.path(), 0), None);
+    Ok(())
 }
 
 /// Edits apply only to the private image. The final checksum gates publication.
