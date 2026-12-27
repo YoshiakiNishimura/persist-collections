@@ -2490,3 +2490,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Scan errors](verification/lean/ReplicaScanEvents.lean) override an earlier candidate and stop generation selection.
 
 [Extracted fallible selection](verification/lean/ReplicaTryNewest.lean) and [source consumption](verification/lean/ReplicaPulls.lean) connect the Rust restart loop to CTL and count pulls through the first error.
+
+[Directory event production](verification/lean/ReplicaProducer.lean) derives the input trace of the extracted restart loop from raw entries and the seen-number set.

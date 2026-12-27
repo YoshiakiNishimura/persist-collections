@@ -2263,3 +2263,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [列挙エラーの扱い](verification/lean/ReplicaScanEvents.lean)では、途中で候補が見つかっていても最初のエラーを返し、以後の項目を読まないことをモデルとRustテストで確認しました。
 
 [抽出した世代選択ループ](verification/lean/ReplicaTryNewest.lean)をCTL復旧証明に接続しました。[入力取得回数の証明](verification/lean/ReplicaPulls.lean)では、正常なk件の直後にエラーが発生すると、ちょうどk+1回の取得で終了します。OSからの入力と分類結果の対応は前提です。
+
+[列挙入力の生成](verification/lean/ReplicaProducer.lean)では、生の項目と確認済み世代番号の集合から、抽出した復旧ループへの入力を導きます。
