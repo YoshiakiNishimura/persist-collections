@@ -2601,3 +2601,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保護解除の反復](verification/lean/ReplicaLedgerRun.lean)では、更新・削除の再判定・再利用を繰り返しても、登録済みの読み手が参照する内容を保ちます。
 
 [公開結果の管理](verification/lean/ReplicaCacheLatch.lean)では、結果不明の場合に既存ハンドルで次の世代割り当てが禁止されることを示します。
+
+[結果不明後の復旧](verification/lean/ReplicaLatchRead.lean)では、既存ハンドルでの読み書きの制限と、再オープン後に読み取れる内容を区別します。

@@ -2828,3 +2828,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Ledger cycles](verification/lean/ReplicaLedgerRun.lean) preserve reader bytes during repeated publication, delayed release and guarded reuse.
 
 [Publication latch](verification/lean/ReplicaCacheLatch.lean) links lost rename replies to the failed handle state.
+
+[Handle recovery](verification/lean/ReplicaLatchRead.lean) connects uncertain publication, blocked handle access and the full read after reopen.
