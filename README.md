@@ -2398,3 +2398,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Recovery groups](verification/lean/ReplicaGroup.lean) derive the byte majority after size filtering and connect the envelope decoder to the recovery model, including rejected input.
 [Whole-image restart](verification/lean/ReplicaWhole.lean) links directory selection and verified slot voting to the CTL recovery guarantee for the selected generation, assuming its payload decodes to the intended bundle.
 [Unit file votes](verification/lean/ReplicaParts.lean) preserve manifest order and slot positions. Each part needs its own strict majority of intact copies.
+[Unit restart](verification/lean/ReplicaImage.lean) connects manifest and part votes to CTL recovery for canonical page, log and differential plans. Concrete manifest decoding remains a separate obligation.

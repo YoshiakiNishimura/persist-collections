@@ -2040,3 +2040,12 @@ CRC covers the stripped body. The budget is per part, measured against the
 expected tagged bytes before filtering. The model uses None for rejection
 and proves successful reads only. Manifest parsing, layout checks and final
 image validation remain outside this lemma.
+
+[ReplicaImage.lean](lean/ReplicaImage.lean) constructs the selected Packed
+image and both vote witnesses for ReplicaNamespace.restart. unitRestart
+uses the same newest directory for the prefix, per-part origin bounds and
+readHead. Older origins remain valid for reused parts. Following Claude's
+review, the scope is canonical ReplicationUnits.plan. The header decoder
+law and Parts describe that plan. The model does not yet derive those facts
+from JSON, the concrete writer's history, or hard links. The final bundle
+codec, listing after a cut and per-read damage bounds remain assumptions.
