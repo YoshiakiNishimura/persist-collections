@@ -2727,3 +2727,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開後の修復イメージ](verification/lean/ReplicaFreshRecovery.lean)から、後続の破損や再起動を検証できる状態を再構成しました。
 
 [ディスク状態を引き継ぐ反復修復](verification/lean/ReplicaRepairCarry.lean)では、修復を任意回繰り返しても旧版の保護領域と読み取り、確定記録の上限、CTL保証が維持されます。
+
+[修復間の追加破損](verification/lean/ReplicaRepairFaults.lean)を組み込み、任意の有限回の破損と修復について、復旧内容・確定記録・CTL保証を検証しました。
