@@ -619,4 +619,10 @@ structure replica.SplitDigest (C : Type _) where
   checksum : C
   header : Std.Usize
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::PageSink]
+    Source: 'src/replica.rs', lines 780:0-782:1
+    Visibility: public -/
+structure replica.PageSink (Self : Type _) (E : Type _) where
+  emit : Self → Slice Std.U8 → Result ((core.result.Result Unit E) × Self)
+
 end PersistCollectionsProofKernel

@@ -775,3 +775,20 @@ pub fn open_sealed<'a, C: PairChecksum>(
     };
     open_envelope(bytes, header, &split)
 }
+
+/// The file adapter stages one literal block or returns the original I/O error.
+pub trait PageSink<E> {
+    fn emit(&mut self, block: &[u8]) -> Result<(), E>;
+}
+
+/// Emit the entire image in order, stopping at the first failed block.
+pub fn emit_pages<E, S: PageSink<E>>(sink: &mut S, mut bytes: &[u8]) -> Result<(), E> {
+    while !bytes.is_empty() {
+        let (page, rest) = split_page(bytes);
+        if let Err(error) = sink.emit(page) {
+            return Err(error);
+        }
+        bytes = rest;
+    }
+    Ok(())
+}

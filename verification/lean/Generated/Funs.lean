@@ -4351,4 +4351,48 @@ def replica.open_sealed
     (replica.SplitDigest.Insts.Persist_collections_proof_kernelReplicaChecksum
     PairChecksumInst) bytes header { checksum, header := i }
 
+/-- [persist_collections_proof_kernel::replica::emit_pages]: loop body 0:
+    Source: 'src/replica.rs', lines 786:4-794:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.emit_pages_loop.body
+  {E : Type _} {S : Type _} (PageSinkInst : replica.PageSink S E) (sink : S)
+  (bytes : Slice Std.U8) :
+  Result (ControlFlow (S × (Slice Std.U8)) ((core.result.Result Unit E) × S))
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok (done (core.result.Result.Ok (), sink))
+  else
+    let (page, rest) ← replica.split_page bytes
+    let (r, sink1) ← PageSinkInst.emit sink page
+    match r with
+    | core.result.Result.Ok _ => ok (cont (sink1, rest))
+    | core.result.Result.Err _ => ok (done (r, sink1))
+
+/-- [persist_collections_proof_kernel::replica::emit_pages]: loop 0:
+    Source: 'src/replica.rs', lines 786:4-794:1
+    Visibility: public -/
+@[rust_loop]
+def replica.emit_pages_loop
+  {E : Type _} {S : Type _} (PageSinkInst : replica.PageSink S E) (sink : S)
+  (bytes : Slice Std.U8) :
+  Result ((core.result.Result Unit E) × S)
+  := do
+  loop
+    (fun (sink1, bytes1) => replica.emit_pages_loop.body PageSinkInst sink1
+      bytes1)
+    (sink, bytes)
+
+/-- [persist_collections_proof_kernel::replica::emit_pages]:
+    Source: 'src/replica.rs', lines 785:0-794:1
+    Visibility: public -/
+@[reducible]
+def replica.emit_pages
+  {E : Type _} {S : Type _} (PageSinkInst : replica.PageSink S E) (sink : S)
+  (bytes : Slice Std.U8) :
+  Result ((core.result.Result Unit E) × S)
+  := do
+  replica.emit_pages_loop PageSinkInst sink bytes
+
 end PersistCollectionsProofKernel

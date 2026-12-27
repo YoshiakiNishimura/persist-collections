@@ -2118,3 +2118,14 @@ and pageGates constructs a representable count. pageRead checks literal
 headers and proves ordered readParts concatenation recovers the input,
 so finalCheck succeeds without a collision assumption. The Rust chunks
 iterator and JSON metadata still need to match these modeled inputs.
+
+[ReplicaEmitPages.lean](lean/ReplicaEmitPages.lean) replaces the writer's
+chunks iterator with extracted emit_pages using the same split_page as
+the cost model. emitLoop relates every total stateful callback to the
+canonical pages sequence. failurePrefix identifies the successful prefix
+and the first failed call. emitFailure feeds that error into the modeled
+Stage barrier and proves source recovery. emittedRead relates the recording
+callback to pageRead's observed bytes under Files. Following Claude's
+review, Rust tests compare against chunks at page boundaries and inject
+each failure position. The closure adapter, matching its file effects to
+Files, OS guarantees and panic behavior remain outside the extraction.

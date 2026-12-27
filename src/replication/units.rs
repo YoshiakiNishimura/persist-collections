@@ -165,6 +165,16 @@ pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
     (start, right, &new[start..end])
 }
 
+struct PageEmitter<F>(F);
+
+impl<F: FnMut(usize, usize, &[u8]) -> io::Result<()>> replica::PageSink<io::Error>
+    for PageEmitter<F>
+{
+    fn emit(&mut self, block: &[u8]) -> io::Result<()> {
+        (self.0)(0, 0, block)
+    }
+}
+
 pub(super) fn stage(
     dir: &Path,
     next: Generation,
@@ -215,11 +225,7 @@ pub(super) fn stage(
         Ok(())
     };
     match (next.unit, &previous) {
-        (Page, _) => {
-            for chunk in bytes.chunks(PAGE) {
-                emit(0, 0, chunk)?
-            }
-        }
+        (Page, _) => replica::emit_pages(&mut PageEmitter(&mut emit), bytes)?,
         (Log, Some((_, image))) if image.blocks.len() <= MAX_EDITS => {
             for (entry, block) in image.plan.parts.iter().zip(&image.blocks) {
                 emit(entry.left, entry.right, block)?

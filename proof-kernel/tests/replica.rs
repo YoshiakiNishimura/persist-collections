@@ -500,3 +500,43 @@ fn pair_checksum_observes_identical_boundaries() {
     let wire = [&b"headdata"[..], &sum].concat();
     assert_eq!(open_sealed(Boundary, &wire, b"head"), Some(&b"data"[..]));
 }
+
+#[test]
+fn emitted_pages_match_chunks_and_stop_at_first_error() {
+    #[derive(Default)]
+    struct Trace {
+        fail: usize,
+        calls: Vec<Vec<u8>>,
+    }
+    impl PageSink<usize> for Trace {
+        fn emit(&mut self, block: &[u8]) -> Result<(), usize> {
+            let i = self.calls.len();
+            self.calls.push(block.to_vec());
+            if i == self.fail {
+                Err(i)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    for n in [0, 1, 4095, 4096, 4097, 8192, 8193, 16387] {
+        let bytes: Vec<_> = (0..n).map(|i| (i % 251) as u8).collect();
+        let chunks = bytes.chunks(4096).collect::<Vec<_>>();
+        for fail in 0..=chunks.len() {
+            let mut trace = Trace {
+                fail,
+                ..Trace::default()
+            };
+            let result = emit_pages(&mut trace, &bytes);
+            assert_eq!(
+                result,
+                if fail < chunks.len() {
+                    Err(fail)
+                } else {
+                    Ok(())
+                }
+            );
+            assert_eq!(trace.calls, chunks[..(fail + 1).min(chunks.len())]);
+        }
+    }
+}
