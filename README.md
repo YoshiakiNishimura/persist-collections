@@ -2538,3 +2538,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Leftover staging entries](verification/lean/ReplicaLeftovers.lean) preserve restart selection and successor allocation in any listing order.
 
 [Linux rejected-stage cleanup](verification/lean/ReplicaPinnedCleanup.lean) unlinks children through the pinned directory without recursion. The final empty-directory removal still requires exclusive control of the name.
+
+[Final directory removal](verification/lean/ReplicaFinalDetach.lean) models the remaining race and limits the preservation claim to file contents and child mappings.

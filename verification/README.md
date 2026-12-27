@@ -2815,3 +2815,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Linux pinned cleanup
 
 [linuxFinishSafety](lean/ReplicaPinnedCleanup.lean) permits arbitrary rebinding of the staging name between descriptor-relative child unlinks. Partial sweeps preserve live bytes and all other directories. pinnedCleanupCTL connects uncertain outcomes and leftovers. Claude highlighted the final name-based REMOVEDIR race. detachOnlyEmpty models its empty-directory condition separately, including a replacement with a different identity. Exclusive root control is still required for creation, pinning, publication and final removal. Tests exercise rebinding, hard links, symlinks and refused recursion. The syscall adapter is hand modelled, with no assumption of complete enumeration. Other platforms retain the previous cleanup path.
+
+### Final detach after revalidation
+
+[FinishTrace](lean/ReplicaFinalDetach.lean) refines linuxFinish with the final removal event. Following Claude review, the model fixes the parent handle, permits changes of the name binding only, and assumes the kernel atomically rejects nonempty targets. replacementEmpty and emptyReplacementPossible characterize the race. dirs denotes child maps by identity, including detached objects. Preserved bytes are live regular-file contents. The removed entry, directory metadata, ACLs and namespace durability are not preserved by this claim.
