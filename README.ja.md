@@ -2269,3 +2269,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [列挙順の独立性](verification/lean/ReplicaPermutation.lean)では、順序を変えても選択世代と不正な入力の拒否が変わらないことを証明しました。最初に遭遇するOSエラーや取得回数は対象外です。
 
 [ファイル種別の遅延取得](verification/lean/ReplicaMetadata.lean)では、ロック名や作業名について種別取得を省略し、必要な取得に失敗したときは世代選択を拒否します。
+
+[抽出した世代の分類処理](verification/lean/ReplicaDirectoryStep.lean)と[確認済み番号の集合契約](verification/lean/ReplicaSeen.lean)を復旧証明に接続しました。複製数が一致しない場合も番号は記録され、選択した複製数は保持されます。BTreeSet内部の実装とOSの応答は証明対象外です。

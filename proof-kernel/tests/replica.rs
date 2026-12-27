@@ -679,3 +679,41 @@ fn fallible_scan_preserves_first_tie_and_stops_at_every_error_position() {
         assert_eq!(try_newest(Input(failing)), Err(i));
     }
 }
+
+#[test]
+fn directory_policy_checks_width_and_records_rejected_numbers() {
+    #[derive(Default)]
+    struct Seen(std::collections::BTreeSet<u64>);
+    impl SeenNumbers for Seen {
+        fn insert_number(&mut self, n: u64) -> bool {
+            self.0.insert(n)
+        }
+    }
+    for five in [false, true] {
+        let mut seen = Seen::default();
+        let entry = Some((1, (five, 'p')));
+        for (lock, stage) in [(true, false), (false, true)] {
+            assert_eq!(
+                directory_step(&mut seen, None, lock, stage, true, entry),
+                (None, Some(None))
+            );
+        }
+        assert_eq!(
+            directory_step(&mut seen, None, false, false, false, entry),
+            (None, None)
+        );
+        assert!(seen.0.is_empty());
+        assert_eq!(
+            directory_step(&mut seen, None, false, false, true, entry),
+            (Some(five), Some(entry))
+        );
+        let policy = Some(five);
+        for value in [None, entry, Some((1, (five, 'd'))), Some((2, (!five, 'l')))] {
+            assert_eq!(
+                directory_step(&mut seen, policy, false, false, true, value),
+                (policy, None)
+            );
+        }
+        assert_eq!(seen.0.into_iter().collect::<Vec<_>>(), [1, 2]);
+    }
+}

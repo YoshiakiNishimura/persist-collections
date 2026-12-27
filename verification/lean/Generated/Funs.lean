@@ -4611,4 +4611,37 @@ def replica.try_newest
   := do
   replica.try_newest_loop foldingSourceSResultOptionPairU64TEInst entries none
 
+/-- [persist_collections_proof_kernel::replica::directory_step]:
+    Source: 'src/replica.rs', lines 902:0-930:1
+    Visibility: public -/
+def replica.directory_step
+  {T : Type _} {S : Type _} (SeenNumbersInst : replica.SeenNumbers S)
+  (seen : S) (policy : Option Bool) (lock : Bool) (staging : Bool)
+  (directory : Bool) (parsed : Option (Std.U64 × (Bool × T))) :
+  Result (((Option Bool) × (Option (Option (Std.U64 × (Bool × T))))) × S)
+  := do
+  if lock
+  then ok ((policy, some none), seen)
+  else
+    if staging
+    then ok ((policy, some none), seen)
+    else
+      if directory
+      then
+        match parsed with
+        | none => ok ((policy, none), seen)
+        | some p =>
+          let (number, (five, _)) := p
+          let same ←
+            match policy with
+            | none => ok true
+            | some old => ok (old = five)
+          let (unique, seen1) ← SeenNumbersInst.insert_number seen number
+          let ek ← replica.classify false false true true same unique
+          match ek with
+          | replica.EntryKind.Skip => ok ((policy, none), seen1)
+          | replica.EntryKind.Reject => ok ((policy, none), seen1)
+          | replica.EntryKind.Admit => ok ((some five, some parsed), seen1)
+      else ok ((policy, none), seen)
+
 end PersistCollectionsProofKernel

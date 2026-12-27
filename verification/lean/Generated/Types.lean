@@ -642,4 +642,10 @@ structure replica.EditSink (Self : Type _) (B : Type _) (E : Type _) where
   emit : Self → Std.Usize → Std.Usize → B → Result ((core.result.Result
     Unit E) × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::SeenNumbers]
+    Source: 'src/replica.rs', lines 895:0-897:1
+    Visibility: public -/
+structure replica.SeenNumbers (Self : Type _) where
+  insert_number : Self → Std.U64 → Result (Bool × Self)
+
 end PersistCollectionsProofKernel

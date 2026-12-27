@@ -128,12 +128,18 @@ pub struct ReplicatedBytes {
     optimizer: Option<optimizer::Optimizer>,
 }
 
-type DirectoryEntry = (u64, (Replication, ReplicationUnit));
+type DirectoryEntry = replica::DirectoryRecord<ReplicationUnit>;
 
 #[derive(Default)]
 struct DirectoryPolicy {
     seen: std::collections::BTreeSet<u64>,
-    policy: Option<Replication>,
+    policy: Option<bool>,
+}
+
+impl replica::SeenNumbers for DirectoryPolicy {
+    fn insert_number(&mut self, number: u64) -> bool {
+        self.seen.insert(number)
+    }
 }
 
 impl DirectoryPolicy {
@@ -151,17 +157,11 @@ impl DirectoryPolicy {
         } else {
             None
         };
-        let same = gen_info.is_some_and(|g| self.policy.is_none_or(|p| g.policy == p));
-        let unique = gen_info.is_some_and(|g| self.seen.insert(g.number));
-        match replica::classify(lock, stage, directory, gen_info.is_some(), same, unique) {
-            replica::EntryKind::Skip => Ok(None),
-            replica::EntryKind::Reject => Err(invalid()),
-            replica::EntryKind::Admit => {
-                let g = gen_info.ok_or_else(invalid)?;
-                self.policy = Some(g.policy);
-                Ok(Some((g.number, (g.policy, g.unit))))
-            }
-        }
+        let parsed = gen_info.map(|g| (g.number, (g.policy == Replication::Majority5, g.unit)));
+        let (policy, result) =
+            replica::directory_step(self, self.policy, lock, stage, directory, parsed);
+        self.policy = policy;
+        result.ok_or_else(invalid)
     }
 }
 
@@ -170,9 +170,13 @@ fn scan_generations(
     entries: impl Iterator<Item = io::Result<Option<DirectoryEntry>>>,
 ) -> io::Result<Option<Generation>> {
     replica::try_newest(crate::folding::Input(entries)).map(|latest| {
-        latest.map(|(number, (policy, unit))| Generation {
+        latest.map(|(number, (five, unit))| Generation {
             number,
-            policy,
+            policy: if five {
+                Replication::Majority5
+            } else {
+                Replication::Majority3
+            },
             unit,
         })
     })
@@ -797,12 +801,7 @@ fn generation_name_boundaries() {
 
 #[test]
 fn scan_discards_winner_and_stops_at_first_error() {
-    let admit = |number| {
-        Ok(Some((
-            number,
-            (Replication::Majority3, ReplicationUnit::Page),
-        )))
-    };
+    let admit = |number| Ok(Some((number, (false, ReplicationUnit::Page))));
     let entries = [
         admit(12),
         Ok(None),
@@ -856,4 +855,32 @@ fn private_names_do_not_query_file_type() {
             .is_some()
     );
     assert!(state.classify(name.as_ref(), || Ok(true)).is_err());
+}
+
+#[test]
+fn classifier_keeps_width_and_records_a_mismatched_number_before_rejection() {
+    for policy in [Replication::Majority3, Replication::Majority5] {
+        let mut state = DirectoryPolicy::default();
+        let first = Generation {
+            number: 8,
+            policy,
+            unit: ReplicationUnit::Log,
+        };
+        let other = Generation {
+            number: 9,
+            policy: match policy {
+                Replication::Majority3 => Replication::Majority5,
+                Replication::Majority5 => Replication::Majority3,
+            },
+            unit: ReplicationUnit::Page,
+        };
+        let accepted = state.classify(first.name().as_ref(), || Ok(true)).unwrap();
+        let winner = scan_generations([Ok(accepted)].into_iter())
+            .unwrap()
+            .unwrap();
+        assert_eq!(winner.name(), first.name());
+        assert!(state.classify(other.name().as_ref(), || Ok(true)).is_err());
+        assert_eq!(state.policy, Some(policy == Replication::Majority5));
+        assert_eq!(state.seen.into_iter().collect::<Vec<_>>(), [8, 9]);
+    }
 }

@@ -890,3 +890,41 @@ where
     }
     Ok(best)
 }
+
+/// True exactly on the first insertion of a generation number.
+pub trait SeenNumbers {
+    fn insert_number(&mut self, number: u64) -> bool;
+}
+
+pub type DirectoryRecord<T> = (u64, (bool, T));
+
+/// The outer None rejects the scan. Some(None) skips a private entry.
+pub fn directory_step<T, S: SeenNumbers>(
+    seen: &mut S,
+    policy: Option<bool>,
+    lock: bool,
+    staging: bool,
+    directory: bool,
+    parsed: Option<DirectoryRecord<T>>,
+) -> (Option<bool>, Option<Option<DirectoryRecord<T>>>) {
+    if lock || staging {
+        return (policy, Some(None));
+    }
+    if !directory {
+        return (policy, None);
+    }
+    match parsed {
+        None => (policy, None),
+        Some((number, (five, unit))) => {
+            let same = match policy {
+                None => true,
+                Some(old) => old == five,
+            };
+            let unique = seen.insert_number(number);
+            match classify(false, false, true, true, same, unique) {
+                EntryKind::Admit => (Some(five), Some(Some((number, (five, unit))))),
+                _ => (policy, None),
+            }
+        }
+    }
+}
