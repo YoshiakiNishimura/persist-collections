@@ -2844,3 +2844,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Error traces](verification/lean/ReplicaTaggedTrace.lean) relate every lowered ledger step to the failing operation, handle state and reader safety.
 
 [Replica handle verification](verification/lean/ReplicaHandleAdapter.lean) covers reply classification, blocking after an uncertain publication and recovery reads. It assumes direct recognition of the uncertainty marker.
+
+[Handle traces](verification/lean/ReplicaHandleTrace.lean) check reuse decisions for every publication across finite reopen schedules, including generation exhaustion as a separate case.
