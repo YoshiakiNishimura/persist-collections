@@ -879,3 +879,22 @@ fn prior_history_gate() {
         }
     }
 }
+
+#[test]
+fn receipt_window_tracks_possible_heads_without_wraparound() {
+    let uncertain = receipt_window((4, 4), None);
+    assert_eq!(uncertain, (4, 5));
+    assert_eq!(receipt_window(uncertain, Some(5)), (5, 5));
+    assert_eq!(receipt_window(uncertain, Some(6)), (6, 6));
+    assert_eq!(receipt_window((1, u64::MAX), None), (1, u64::MAX));
+    for mask in 0..256 {
+        let mut state = (1, 1);
+        let mut head = 1;
+        for i in 0..4 {
+            let outcome = (mask >> (2 * i)) & 3;
+            head += u64::from(outcome != 0);
+            state = receipt_window(state, (outcome >= 2).then_some(head));
+            assert!((state.0..=state.1).contains(&head));
+        }
+    }
+}

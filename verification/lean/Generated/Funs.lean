@@ -4931,4 +4931,18 @@ def replica.use_prior
        then ok same_unit
        else ok false
 
+/-- [persist_collections_proof_kernel::replica::receipt_window]:
+    Source: 'src/replica.rs', lines 1110:0-1115:1
+    Visibility: public -/
+def replica.receipt_window
+  (window : (Std.U64 × Std.U64)) (acknowledged : Option Std.U64) :
+  Result (Std.U64 × Std.U64)
+  := do
+  match acknowledged with
+  | none =>
+    let (i, i1) := window
+    let i2 ← lift (core.num.U64.saturating_add i1 1#u64)
+    ok (i, i2)
+  | some head => ok (head, head)
+
 end PersistCollectionsProofKernel

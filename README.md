@@ -3006,3 +3006,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Generation uncertainty](verification/lean/ReplicaFloorSlack.lean) bounds the difference between the saved floor and recovered generation from ordered model events.
 
 [Boolean acknowledgement history](verification/lean/ReplicaFloorSlack.lean) bounds rollback distance without needing internal failure tags.
+
+[Receipt intervals](verification/lean/ReplicaReceiptWindow.lean) verify a Rust kernel for tracking possible generations from ordered receipts.

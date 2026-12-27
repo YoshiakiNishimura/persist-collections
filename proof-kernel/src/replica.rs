@@ -1103,3 +1103,13 @@ pub fn check_generation<T>(minimum: u64, selected: Option<(u64, T)>) -> OpenDeci
 pub fn use_prior(fresh: bool, generation: u64, same_unit: bool) -> bool {
     !fresh && generation > 0 && same_unit
 }
+
+/// Update a trusted generation interval for one ordered publication attempt.
+/// Some(n) must be the current acknowledged head, never a replayed receipt.
+/// None covers at most one possible advance. Do not omit unconfirmed attempts.
+pub fn receipt_window(window: (u64, u64), acknowledged: Option<u64>) -> (u64, u64) {
+    match acknowledged {
+        Some(head) => (head, head),
+        None => (window.0, window.1.saturating_add(1)),
+    }
+}
