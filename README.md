@@ -2472,3 +2472,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Shared directory recovery](verification/lean/ReplicaSameDir.lean) keeps Unix manifest and part reads under one directory handle and holds manifest files through size voting.
 
 [Relative hard-link sources](verification/lean/ReplicaRelativeLink.lean) reuse Unix parts from the same directory handle used to decode their generation.
+
+[Staging handles](verification/lean/ReplicaStageHandle.lean) bind Unix slot creation, link destinations and directory sync to the same open directory.

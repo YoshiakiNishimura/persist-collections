@@ -4,7 +4,9 @@ use super::{Generation, invalid};
 use crate::folding::Input;
 use persist_collections_proof_kernel::{folding, replica};
 use serde::{Deserialize, Serialize};
-use std::{fs, fs::File, io, path::Path};
+#[cfg(any(test, not(unix)))]
+use std::fs;
+use std::{fs::File, io, path::Path};
 
 pub(super) const PAGE: usize = 4096;
 pub(super) const MAX_EDITS: usize = 32;
@@ -55,6 +57,7 @@ struct Image {
 fn part_name(i: usize, slot: usize) -> String {
     format!("part-{i}-{slot}")
 }
+#[cfg(any(test, not(unix)))]
 fn path(dir: &Path, i: usize, slot: usize) -> std::path::PathBuf {
     dir.join(part_name(i, slot))
 }
@@ -64,6 +67,7 @@ fn frame(origin: u64, i: usize, data: &[u8]) -> Vec<u8> {
     buf.extend(data);
     buf
 }
+#[cfg(any(test, not(unix)))]
 fn open_part(path: &Path) -> Option<File> {
     // Avoid opening known special files. Only the handle supplies the read length.
     if !fs::symlink_metadata(path).ok()?.is_file() {
@@ -88,6 +92,7 @@ fn load_part(file: File, len: usize) -> Option<Vec<u8>> {
     super::read_slot(file, meta.len())
 }
 
+#[cfg(test)]
 fn load(path: &Path, len: usize) -> Option<Vec<u8>> {
     load_part(open_part(path)?, len)
 }
@@ -133,14 +138,14 @@ impl replica::ReplayBuffer<&[u8]> for ReplayImage {
 }
 
 #[cfg(unix)]
-pub(super) struct PartDirectory(rustix::fd::OwnedFd);
+pub(super) struct PartDirectory(File);
 
 #[cfg(unix)]
 impl PartDirectory {
     pub(super) fn pin(dir: &Path) -> io::Result<Self> {
         use rustix::fs::{Mode, OFlags, open};
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        Ok(Self(open(dir, flags, Mode::empty())?))
+        Ok(Self(open(dir, flags, Mode::empty())?.into()))
     }
 
     fn open_name(&self, name: &str) -> Option<File> {
@@ -172,16 +177,67 @@ impl PartDirectory {
 pub(super) struct PinnedEnvelope(pub(super) PartDirectory, pub(super) Vec<u8>);
 
 impl PartDirectory {
-    fn link_to(&self, dir: &Path, i: usize, slot: usize) -> io::Result<()> {
-        let dest = path(dir, i, slot);
+    fn link_to(&self, dir: &Self, i: usize, slot: usize) -> io::Result<()> {
+        let name = part_name(i, slot);
         #[cfg(unix)]
         {
-            use rustix::fs::{AtFlags, CWD, linkat};
-            linkat(&self.0, part_name(i, slot), CWD, dest, AtFlags::empty())?;
+            use rustix::fs::{AtFlags, linkat};
+            linkat(
+                &self.0,
+                name.as_str(),
+                &dir.0,
+                name.as_str(),
+                AtFlags::empty(),
+            )?;
             Ok(())
         }
         #[cfg(not(unix))]
-        fs::hard_link(path(&self.0, i, slot), dest)
+        fs::hard_link(self.0.join(&name), dir.0.join(name))
+    }
+
+    fn create(&self, name: &str) -> io::Result<File> {
+        #[cfg(unix)]
+        {
+            use rustix::fs::{Mode, OFlags, openat};
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+            Ok(openat(&self.0, name, flags, Mode::from_raw_mode(0o666))?.into())
+        }
+        #[cfg(not(unix))]
+        File::create_new(self.0.join(name))
+    }
+
+    pub(super) fn create_manifest(&self, i: usize) -> io::Result<File> {
+        self.create(&i.to_string())
+    }
+
+    fn remove(&self, i: usize, slot: usize) -> io::Result<()> {
+        let name = part_name(i, slot);
+        #[cfg(unix)]
+        {
+            rustix::fs::unlinkat(&self.0, name, rustix::fs::AtFlags::empty())?;
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        fs::remove_file(self.0.join(name))
+    }
+
+    pub(super) fn sync(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        return self.0.sync_all();
+        #[cfg(not(unix))]
+        File::open(&self.0)?.sync_all()
+    }
+
+    pub(super) fn matches_path(&self, path: &Path) -> io::Result<bool> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let held = self.0.metadata()?;
+            let named = std::fs::symlink_metadata(path)?;
+            Ok((held.dev(), held.ino()) == (named.dev(), named.ino()))
+        }
+        #[cfg(not(unix))]
+        Ok(self.0 == path)
     }
 
     pub(super) fn manifest(&self, slot: usize) -> Option<(u64, File)> {
@@ -214,9 +270,10 @@ fn pinned_parts_ignore_replaced_parent() -> io::Result<()> {
     fs::write(moved.join("0"), b"alt")?;
     assert_eq!(super::read_slot(handle, size), Some(b"old".to_vec()));
     let staging = tempfile::tempdir_in(root.path())?;
-    pinned.link_to(staging.path(), 0, 0)?;
+    let dest = PartDirectory::pin(staging.path())?;
+    pinned.link_to(&dest, 0, 0)?;
     assert_eq!(fs::read(path(staging.path(), 0, 0))?, b"abc");
-    assert!(pinned.link_to(staging.path(), 0, 0).is_err());
+    assert!(pinned.link_to(&dest, 0, 0).is_err());
     assert_eq!(pinned.read(0, 0, 3), Some(b"abc".to_vec()));
     assert_eq!(
         PartDirectory::pin(&dir)?.read(0, 0, 3),
@@ -315,7 +372,7 @@ pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
 }
 
 struct UnitFiles<'a> {
-    dir: &'a Path,
+    dir: &'a PartDirectory,
     base: Option<&'a PartDirectory>,
     index: usize,
     expected: &'a [u8],
@@ -328,16 +385,18 @@ impl replica::UnitSink<io::Error> for UnitFiles<'_> {
     }
 
     fn matches(&mut self, slot: usize) -> bool {
-        load(&path(self.dir, self.index, slot), self.expected.len()).as_deref()
+        self.dir
+            .read(self.index, slot, self.expected.len())
+            .as_deref()
             == Some(self.expected)
     }
 
     fn remove(&mut self, slot: usize) -> io::Result<()> {
-        fs::remove_file(path(self.dir, self.index, slot))
+        self.dir.remove(self.index, slot)
     }
 
     fn write_sync(&mut self, slot: usize) -> io::Result<()> {
-        let mut file = File::create_new(path(self.dir, self.index, slot))?;
+        let mut file = self.dir.create(&part_name(self.index, slot))?;
         crate::byte_writer::exact(&mut file, self.expected)?;
         #[cfg(test)]
         super::cut("part");
@@ -364,7 +423,7 @@ impl<'a, F: FnMut(usize, usize, &'a [u8]) -> io::Result<()>> replica::EditSink<&
 }
 
 pub(super) fn stage(
-    dir: &Path,
+    dir: &PartDirectory,
     next: Generation,
     prior: Option<(Generation, PinnedEnvelope)>,
     bytes: &[u8],
@@ -606,7 +665,7 @@ fn reject_noncanonical_base_even_with_valid_payload() {
             number: 1,
             policy: super::Replication::Majority3,
         };
-        let envelope = stage(dir.path(), g, None, b"abc").unwrap();
+        let envelope = stage(&PartDirectory::pin(dir.path()).unwrap(), g, None, b"abc").unwrap();
         assert_eq!(decode(dir.path(), g, &envelope).unwrap().bytes, b"abc");
         let mut plan: Manifest = serde_json::from_slice(&envelope).unwrap();
         for (left, right) in [(0, 1), (1, 0), (usize::MAX, usize::MAX)] {
@@ -630,7 +689,7 @@ fn final_image_checks_reject_invalid_manifest_with_intact_slots() {
                 policy: super::Replication::Majority3,
             };
             let data = vec![42; len];
-            let envelope = stage(dir.path(), g, None, &data).unwrap();
+            let envelope = stage(&PartDirectory::pin(dir.path()).unwrap(), g, None, &data).unwrap();
             assert_eq!(decode(dir.path(), g, &envelope).unwrap().bytes, data);
             let mut plan: Manifest = serde_json::from_slice(&envelope).unwrap();
             plan.crc ^= 1;
@@ -640,4 +699,31 @@ fn final_image_checks_reject_invalid_manifest_with_intact_slots() {
             assert!(decode(dir.path(), g, &serde_json::to_vec(&plan).unwrap()).is_err());
         }
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn staging_writes_stay_with_open_directory() -> io::Result<()> {
+    use std::io::Write;
+    let root = tempfile::tempdir()?;
+    let name = root.path().join("stage");
+    let moved = root.path().join("moved");
+    fs::create_dir(&name)?;
+    let held = PartDirectory::pin(&name)?;
+    assert!(held.matches_path(&name)?);
+    fs::rename(&name, &moved)?;
+    fs::create_dir(&name)?;
+    assert!(!held.matches_path(&name)?);
+    held.create_manifest(0)?.write_all(b"m")?;
+    assert!(held.create_manifest(0).is_err());
+    held.create(&part_name(0, 0))?.write_all(b"x")?;
+    fs::write(path(&name, 0, 0), b"y")?;
+    assert_eq!(held.read(0, 0, 1), Some(vec![b'x']));
+    held.remove(0, 0)?;
+    held.sync()?;
+    assert_eq!(fs::read(moved.join("0"))?, b"m");
+    assert!(!name.join("0").exists());
+    assert!(!path(&moved, 0, 0).exists());
+    assert_eq!(fs::read(path(&name, 0, 0))?, b"y");
+    Ok(())
 }

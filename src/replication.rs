@@ -312,7 +312,9 @@ impl ReplicatedBytes {
             .prefix(".replica-stage-")
             .tempdir_in(&self.root)?;
         let five = matches!(next.policy, Replication::Majority5);
+        let pinned = units::PartDirectory::pin(staging.path())?;
         let mut files = PublicationFiles {
+            pinned: &pinned,
             db: self,
             next,
             fresh,
@@ -324,9 +326,16 @@ impl ReplicatedBytes {
             parent: None,
             error: None,
         };
-        match replica::publish(&mut files, five) {
+        let outcome = replica::publish(&mut files, five);
+        let error = files.error;
+        if !matches!(outcome, Outcome::Rejected)
+            || !pinned.matches_path(staging.path()).unwrap_or(false)
+        {
+            let _ = staging.keep();
+        }
+        match outcome {
             Outcome::Published => Ok(()),
-            Outcome::Uncertain | Outcome::Rejected => Err(files.error.unwrap_or_else(invalid)),
+            Outcome::Uncertain | Outcome::Rejected => Err(error.unwrap_or_else(invalid)),
         }
     }
     /// Repair lost copies by publishing a fresh generation, never by patching live slots.
@@ -335,16 +344,17 @@ impl ReplicatedBytes {
     }
 }
 
-struct Slot {
-    path: PathBuf,
+struct Slot<'a> {
+    dir: &'a units::PartDirectory,
+    index: usize,
     file: Option<File>,
     error: Option<io::Error>,
     #[cfg(test)]
     header_left: usize,
 }
-impl replica::PrivateSlot for Slot {
+impl replica::PrivateSlot for Slot<'_> {
     fn create(&mut self) -> bool {
-        match File::create_new(&self.path) {
+        match self.dir.create_manifest(self.index) {
             Ok(f) => {
                 self.file = Some(f);
                 true
@@ -356,7 +366,7 @@ impl replica::PrivateSlot for Slot {
         }
     }
 }
-impl persist_collections_proof_kernel::writing::Sink for Slot {
+impl persist_collections_proof_kernel::writing::Sink for Slot<'_> {
     fn attempt(&mut self, bytes: &[u8]) -> persist_collections_proof_kernel::writing::Attempt {
         let Some(file) = self.file.as_mut() else {
             return persist_collections_proof_kernel::writing::Attempt::Error;
@@ -374,7 +384,7 @@ impl persist_collections_proof_kernel::writing::Sink for Slot {
         result
     }
 }
-impl replica::SlotFile for Slot {
+impl replica::SlotFile for Slot<'_> {
     fn sync(&mut self) -> bool {
         match self
             .file
@@ -396,6 +406,7 @@ struct PublicationFiles<'a> {
     next: Generation,
     fresh: bool,
     staging: &'a Path,
+    pinned: &'a units::PartDirectory,
     bytes: &'a [u8],
     name: String,
     manifest: Option<Vec<u8>>,
@@ -427,7 +438,7 @@ impl PublicationFiles<'_> {
                     } else {
                         None
                     };
-                    self.manifest = Some(units::stage(self.staging, self.next, prior, self.bytes)?);
+                    self.manifest = Some(units::stage(self.pinned, self.next, prior, self.bytes)?);
                 }
                 let body = self.manifest.as_deref().unwrap_or(self.bytes);
                 if !replica::fits_envelope(self.name.len(), body.len(), isize::MAX as usize) {
@@ -437,7 +448,8 @@ impl PublicationFiles<'_> {
             }
             Barrier::Slot(i) => {
                 let mut slot = Slot {
-                    path: self.staging.join(i.to_string()),
+                    dir: self.pinned,
+                    index: i,
                     file: None,
                     error: None,
                     #[cfg(test)]
@@ -455,14 +467,14 @@ impl PublicationFiles<'_> {
                 }
             }
             Barrier::SyncStage => {
-                File::open(self.staging)?.sync_all()?;
+                self.pinned.sync()?;
                 #[cfg(test)]
                 cut("staged");
             }
             Barrier::Rename => {
                 self.parent = Some(File::open(&self.db.root)?);
                 let target = self.db.root.join(&self.name);
-                if target.try_exists()? {
+                if target.try_exists()? || !self.pinned.matches_path(self.staging)? {
                     return Err(invalid());
                 }
                 fs::rename(self.staging, target)?;
