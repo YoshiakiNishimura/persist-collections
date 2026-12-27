@@ -2213,3 +2213,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [一時ファイル名の解決](verification/lean/ReplicaTargets.lean)では、リンクと新規作成の両方について、成功後のファイル名から各コピーの識別子と観測内容を導きます。
 [全パーツの配置と読み戻し](verification/lean/ReplicaAssembly.lean)では、各パーツの実行履歴から全体の配置を導き、ログ・差分更新後の読み戻しが元のデータと一致することを示します。
 [書き込み成功の導出](verification/lean/ReplicaDerived.lean)では、復元した入力と各パーツの成功履歴から、編集ループの成功と最大33件の上限を証明します。
+[実行履歴とマニフェストのCTL復旧](verification/lean/ReplicaTraceCTL.lean)では、選択された更新世代の書き込みと生存条件を履歴から導き、同一の多数決結果で復旧を検証します。

@@ -2484,3 +2484,15 @@ capacity. The logical record count is at most 33 from the writer
 timeline. Rust allocation success remains external. Successful part
 traces, stable reads, source survival and publication evidence remain
 inputs. Next carry the derived destination facts into manifest CTL.
+
+### From decoded edits to selected-generation CTL
+
+[ReplicaTraceCTL](lean/ReplicaTraceCTL.lean) packages successful ordered
+parts, initial reads and post-publication observations as WrittenTrace.
+decodedTrace supplies UpdatedTrace from decoded source inputs and the
+modeled update. traceManifestCTL derives destination Writer, writeEdits
+and survival for the selected updated generation. As Claude advised,
+one manifest witness flows from publish through vote, load and replay.
+The generation must actually be selected. Trace evidence does not imply
+visibility. Preserving the staged part mapping through publication is
+still an external observation law. Next isolate that namespace transition.
