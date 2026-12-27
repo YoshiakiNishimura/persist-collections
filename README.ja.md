@@ -2755,3 +2755,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ディレクトリ名の検証と復旧](verification/lean/ReplicaStrictDirectory.lean)では、正常な一覧の UTF-8 妥当性と、不正な名前で走査が停止することを証明しています。
 
 [列挙エラーと不正な名前](verification/lean/ReplicaStrictDirectory.lean)がある場合、一覧が不完全でもモデル上は復元用データを読みません。
+
+[復旧と古い世代の拒否](verification/lean/ReplicaRawSafety.lean)では、列挙や名前検証、必要なメタデータ取得に失敗した場合、一覧の完全性を仮定せずデータの読み取りを防げることを証明しています。
