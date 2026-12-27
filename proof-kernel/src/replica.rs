@@ -432,3 +432,89 @@ impl Source for Pages<'_> {
 pub fn changed_pages(old: &[u8], new: &[u8]) -> u64 {
     touched(Pages { old, new })
 }
+
+/// The replacement keeps both ends of the previous image. Only edits
+/// strictly newer than their predecessor may extend the chain.
+pub fn replay_window(
+    size: usize,
+    left: usize,
+    right: usize,
+    prior: u64,
+    origin: u64,
+    head: u64,
+) -> Option<usize> {
+    if origin <= prior || origin > head || right > size {
+        return None;
+    }
+    let end = size - right;
+    if left > end {
+        None
+    } else {
+        Some(end)
+    }
+}
+
+pub fn base_delta(base: &[u8], next: &[u8]) -> Option<(usize, usize)> {
+    if base.is_empty() {
+        return None;
+    }
+    let (l, r) = edges(base, next);
+    Some((base.len(), next.len() - r - l))
+}
+
+pub trait SlotFile: crate::writing::Sink {
+    fn sync(&mut self) -> bool;
+}
+pub fn write_slot<F: SlotFile>(f: &mut F, name: &[u8], payload: &[u8], trailer: &[u8]) -> bool {
+    crate::writing::complete(f, name)
+        && crate::writing::complete(f, payload)
+        && crate::writing::complete(f, trailer)
+        && f.sync()
+}
+
+pub struct Newest;
+impl<T> Step<(u64, T), Option<(u64, T)>> for Newest {
+    fn apply(&self, prev: Option<(u64, T)>, next: (u64, T)) -> Option<(u64, T)> {
+        if let Some((number, _)) = prev {
+            if number >= next.0 {
+                return prev;
+            }
+        }
+        Some(next)
+    }
+}
+/// The directory adapter checks canonical names, policy and uniqueness.
+pub fn newest<T, S: Source<Item = (u64, T)>>(entries: S) -> Option<(u64, T)> {
+    fold(entries, None, Newest)
+}
+
+/// A failed exclusive create cannot advance to a write or sync.
+pub trait PrivateSlot: SlotFile {
+    fn create(&mut self) -> bool;
+}
+pub fn stage_slot<F: PrivateSlot>(f: &mut F, name: &[u8], payload: &[u8], trailer: &[u8]) -> bool {
+    f.create() && write_slot(f, name, payload, trailer)
+}
+
+/// Directory adapters supply results of OS type checks and canonical parsing.
+pub enum EntryKind {
+    Skip,
+    Reject,
+    Admit,
+}
+pub fn classify(
+    lock: bool,
+    staging: bool,
+    directory: bool,
+    canonical: bool,
+    same_width: bool,
+    unique: bool,
+) -> EntryKind {
+    if lock || staging {
+        EntryKind::Skip
+    } else if directory && canonical && same_width && unique {
+        EntryKind::Admit
+    } else {
+        EntryKind::Reject
+    }
+}

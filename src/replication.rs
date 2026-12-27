@@ -115,26 +115,54 @@ impl ReplicatedBytes {
         let root = fs::canonicalize(path)?;
         let guard = lock(&root.join("replicas"), false)?;
         File::open(&root)?.sync_all()?;
-        let mut latest: Option<Generation> = None;
-        for entry in fs::read_dir(&root)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let name = name.to_str().ok_or_else(invalid)?;
-            if name == "replicas.lock" || name.starts_with(".replica-") {
-                continue;
-            }
-            if !entry.file_type()?.is_dir() {
-                return Err(invalid());
-            }
-            let g = Generation::parse(name)?;
-            if let Some(old) = latest
-                && (old.policy != g.policy || old.number == g.number)
-            {
-                return Err(invalid());
-            }
-            if latest.is_none_or(|old| old.number < g.number) {
-                latest = Some(g)
-            }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut policy = None;
+        let mut error = None;
+        let entries = fs::read_dir(&root)?
+            .map_while(|entry| {
+                let item = (|| -> io::Result<Option<(u64, Generation)>> {
+                    let entry = entry?;
+                    let file_name = entry.file_name();
+                    let name = file_name.to_str().ok_or_else(invalid)?;
+                    let lock = name == "replicas.lock";
+                    let stage = name.starts_with(".replica-");
+                    let directory = !lock && !stage && entry.file_type()?.is_dir();
+                    let gen_info = if directory {
+                        Generation::parse(name).ok()
+                    } else {
+                        None
+                    };
+                    let same = gen_info.is_some_and(|g| policy.is_none_or(|p| g.policy == p));
+                    let unique = gen_info.is_some_and(|g| seen.insert(g.number));
+                    match replica::classify(
+                        lock,
+                        stage,
+                        directory,
+                        gen_info.is_some(),
+                        same,
+                        unique,
+                    ) {
+                        replica::EntryKind::Skip => Ok(None),
+                        replica::EntryKind::Reject => Err(invalid()),
+                        replica::EntryKind::Admit => {
+                            let g = gen_info.ok_or_else(invalid)?;
+                            policy = Some(g.policy);
+                            Ok(Some((g.number, g)))
+                        }
+                    }
+                })();
+                match item {
+                    Ok(value) => Some(value),
+                    Err(e) => {
+                        error = Some(e);
+                        None
+                    }
+                }
+            })
+            .flatten();
+        let latest = replica::newest(crate::folding::Input(entries)).map(|(_, g)| g);
+        if let Some(e) = error {
+            return Err(e);
         }
         Ok((guard, root, latest))
     }
@@ -312,6 +340,62 @@ impl ReplicatedBytes {
     }
 }
 
+struct Slot {
+    path: PathBuf,
+    file: Option<File>,
+    error: Option<io::Error>,
+    #[cfg(test)]
+    header_left: usize,
+}
+impl replica::PrivateSlot for Slot {
+    fn create(&mut self) -> bool {
+        match File::create_new(&self.path) {
+            Ok(f) => {
+                self.file = Some(f);
+                true
+            }
+            Err(e) => {
+                self.error = Some(e);
+                false
+            }
+        }
+    }
+}
+impl persist_collections_proof_kernel::writing::Sink for Slot {
+    fn attempt(&mut self, bytes: &[u8]) -> persist_collections_proof_kernel::writing::Attempt {
+        let Some(file) = self.file.as_mut() else {
+            return persist_collections_proof_kernel::writing::Attempt::Error;
+        };
+        let result = crate::byte_writer::attempt(file, bytes, &mut self.error);
+        #[cfg(test)]
+        if let persist_collections_proof_kernel::writing::Attempt::Written(n) = result
+            && self.header_left > 0
+        {
+            self.header_left -= n;
+            if self.header_left == 0 {
+                cut("partial");
+            }
+        }
+        result
+    }
+}
+impl replica::SlotFile for Slot {
+    fn sync(&mut self) -> bool {
+        match self
+            .file
+            .as_ref()
+            .ok_or_else(invalid)
+            .and_then(File::sync_all)
+        {
+            Ok(()) => true,
+            Err(e) => {
+                self.error = Some(e);
+                false
+            }
+        }
+    }
+}
+
 struct PublicationFiles<'a> {
     db: &'a mut ReplicatedBytes,
     next: Generation,
@@ -357,16 +441,23 @@ impl PublicationFiles<'_> {
                 self.trailer = crc.finalize().to_le_bytes();
             }
             Barrier::Slot(i) => {
-                let mut slot = File::create_new(self.staging.join(i.to_string()))?;
-                crate::byte_writer::exact(&mut slot, self.name.as_bytes())?;
-                #[cfg(test)]
-                cut("partial");
-                crate::byte_writer::exact(
+                let mut slot = Slot {
+                    path: self.staging.join(i.to_string()),
+                    file: None,
+                    error: None,
+                    #[cfg(test)]
+                    header_left: self.name.len(),
+                };
+                if !replica::stage_slot(
                     &mut slot,
+                    self.name.as_bytes(),
                     self.manifest.as_deref().unwrap_or(self.bytes),
-                )?;
-                crate::byte_writer::exact(&mut slot, &self.trailer)?;
-                slot.sync_all()?;
+                    &self.trailer,
+                ) {
+                    return Err(slot
+                        .error
+                        .unwrap_or_else(|| io::ErrorKind::WriteZero.into()));
+                }
             }
             Barrier::SyncStage => {
                 File::open(self.staging)?.sync_all()?;
@@ -519,5 +610,24 @@ mod tests {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn reject_duplicate_older_generations() {
+    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+        let root = tempfile::tempdir().unwrap();
+        let names = [
+            "gen-00000000000000000001-3",
+            "gen-00000000000000000001-3-p",
+            "gen-00000000000000000002-3",
+        ];
+        for i in order {
+            fs::create_dir(root.path().join(names[i])).unwrap();
+        }
+        assert!(
+            matches!(ReplicatedBytes::acquire(root.path()),Err(e) if e.kind()==io::ErrorKind::InvalidData)
+        );
     }
 }

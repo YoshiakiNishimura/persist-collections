@@ -3632,6 +3632,46 @@ def replica.changed_pages
     replica.Pages.Insts.Persist_collections_proof_kernelFoldingSourceBool
     { old, new }
 
+/-- [persist_collections_proof_kernel::replica::replay_window]:
+    Source: 'src/replica.rs', lines 438:0-455:1
+    Visibility: public -/
+def replica.replay_window
+  (size : Std.Usize) (left : Std.Usize) (right : Std.Usize) (prior : Std.U64)
+  (origin : Std.U64) (head : Std.U64) :
+  Result (Option Std.Usize)
+  := do
+  if origin <= prior
+  then ok none
+  else
+    if origin > head
+    then ok none
+    else
+      if right > size
+      then ok none
+      else
+        let «end» ← size - right
+        if left > «end»
+        then ok none
+        else ok (some «end»)
+
+/-- [persist_collections_proof_kernel::replica::base_delta]:
+    Source: 'src/replica.rs', lines 457:0-463:1
+    Visibility: public -/
+def replica.base_delta
+  (base : Slice Std.U8) (next : Slice Std.U8) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let b ← core.slice.Slice.is_empty base
+  if b
+  then ok none
+  else
+    let (l, r) ← replica.edges base next
+    let i := Slice.len base
+    let i1 := Slice.len next
+    let i2 ← i1 - r
+    let i3 ← i2 - l
+    ok (some (i, i3))
+
 /-- [persist_collections_proof_kernel::writing::complete]: loop body 0:
     Source: 'src/writing.rs', lines 13:4-26:1
     Visibility: public -/
@@ -3683,5 +3723,108 @@ def writing.complete
   Result (Bool × S)
   := do
   writing.complete_loop SinkInst sink bytes
+
+/-- [persist_collections_proof_kernel::replica::write_slot]:
+    Source: 'src/replica.rs', lines 468:0-473:1
+    Visibility: public -/
+def replica.write_slot
+  {F : Type _} (SlotFileInst : replica.SlotFile F) (f : F)
+  («name» : Slice Std.U8) (payload : Slice Std.U8) (trailer : Slice Std.U8) :
+  Result (Bool × F)
+  := do
+  let (b, f1) ← writing.complete SlotFileInst.writingSinkInst f «name»
+  if b
+  then
+    let (b1, f2) ← writing.complete SlotFileInst.writingSinkInst f1 payload
+    if b1
+    then
+      let (b2, f3) ← writing.complete SlotFileInst.writingSinkInst f2 trailer
+      if b2
+      then SlotFileInst.sync f3
+      else ok (false, f3)
+    else ok (false, f2)
+  else ok (false, f1)
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<(u64, T), core::option::Option<(u64, T)>> for persist_collections_proof_kernel::replica::Newest}::apply]:
+    Source: 'src/replica.rs', lines 477:4-484:5
+    Visibility: public -/
+def
+  replica.Newest.Insts.Persist_collections_proof_kernelFoldingStepPairU64TOptionPairU64T.apply
+  {T : Type _} (self : replica.Newest) (prev : Option (Std.U64 × T))
+  (next : (Std.U64 × T)) :
+  Result (Option (Std.U64 × T))
+  := do
+  match prev with
+  | none => ok (some next)
+  | some p =>
+    let (number, _) := p
+    let (i, _) := next
+    if number >= i
+    then ok prev
+    else ok (some next)
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::folding::Step<(u64, T), core::option::Option<(u64, T)>> for persist_collections_proof_kernel::replica::Newest}]
+    Source: 'src/replica.rs', lines 476:0-485:1 -/
+@[reducible]
+def
+  replica.Newest.Insts.Persist_collections_proof_kernelFoldingStepPairU64TOptionPairU64T
+  (T : Type _) : folding.Step replica.Newest (Std.U64 × T) (Option (Std.U64 ×
+  T)) := {
+  apply :=
+    replica.Newest.Insts.Persist_collections_proof_kernelFoldingStepPairU64TOptionPairU64T.apply
+}
+
+/-- [persist_collections_proof_kernel::replica::newest]:
+    Source: 'src/replica.rs', lines 487:0-489:1
+    Visibility: public -/
+def replica.newest
+  {T : Type _} {S : Type _} (foldingSourceSPairU64TInst : folding.Source S
+  (Std.U64 × T)) (entries : S) :
+  Result (Option (Std.U64 × T))
+  := do
+  folding.fold foldingSourceSPairU64TInst
+    (replica.Newest.Insts.Persist_collections_proof_kernelFoldingStepPairU64TOptionPairU64T
+    T) entries none ()
+
+/-- [persist_collections_proof_kernel::replica::stage_slot]:
+    Source: 'src/replica.rs', lines 495:0-497:1
+    Visibility: public -/
+def replica.stage_slot
+  {F : Type _} (PrivateSlotInst : replica.PrivateSlot F) (f : F)
+  («name» : Slice Std.U8) (payload : Slice Std.U8) (trailer : Slice Std.U8) :
+  Result (Bool × F)
+  := do
+  let (b, f1) ← PrivateSlotInst.create f
+  if b
+  then
+    replica.write_slot PrivateSlotInst.SlotFileInst f1 «name» payload trailer
+  else ok (false, f1)
+
+/-- [persist_collections_proof_kernel::replica::classify]:
+    Source: 'src/replica.rs', lines 505:0-520:1
+    Visibility: public -/
+def replica.classify
+  (lock : Bool) (staging : Bool) (directory : Bool) (canonical : Bool)
+  (same_width : Bool) (unique : Bool) :
+  Result replica.EntryKind
+  := do
+  if lock
+  then ok replica.EntryKind.Skip
+  else
+    if staging
+    then ok replica.EntryKind.Skip
+    else
+      if directory
+      then
+        if canonical
+        then
+          if same_width
+          then
+            if unique
+            then ok replica.EntryKind.Admit
+            else ok replica.EntryKind.Reject
+          else ok replica.EntryKind.Reject
+        else ok replica.EntryKind.Reject
+      else ok replica.EntryKind.Reject
 
 end PersistCollectionsProofKernel

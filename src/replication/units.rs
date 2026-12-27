@@ -1,7 +1,8 @@
 //! Each committed directory contains all its own names. Reuse is limited
 //! to immutable files in the same slot at the same logical position.
 use super::{Generation, invalid};
-use persist_collections_proof_kernel::replica;
+use crate::folding::Input;
+use persist_collections_proof_kernel::{folding, replica};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -117,10 +118,15 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
             }
             bytes.extend_from_slice(block);
         } else {
-            let end = bytes.len().checked_sub(e.right).ok_or_else(invalid)?;
-            if e.left > end || e.origin <= plan.parts[i - 1].origin {
-                return Err(invalid());
-            }
+            let end = replica::replay_window(
+                bytes.len(),
+                e.left,
+                e.right,
+                plan.parts[i - 1].origin,
+                e.origin,
+                g.number,
+            )
+            .ok_or_else(invalid)?;
             bytes.splice(e.left..end, block.iter().copied());
         }
         blocks.push(block.to_vec());
@@ -234,9 +240,14 @@ pub(super) fn observe(
         ReplicationUnit::Whole => (envelope, None, 0, 0),
         unit => {
             let image = decode(dir, g, &envelope)?;
-            let delta = (unit == ReplicationUnit::Differential && !image.blocks[0].is_empty())
-                .then(|| (image.blocks[0].len(), edit(&image.blocks[0], next).2.len()));
-            let history = image.blocks.iter().map(Vec::len).sum();
+            let delta = if unit == ReplicationUnit::Differential {
+                replica::base_delta(&image.blocks[0], next)
+            } else {
+                None
+            };
+            let history = folding::sum(Input(image.blocks.iter().map(|b| b.len() as u64)))
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(invalid)?;
             (image.bytes, delta, history, image.blocks.len())
         }
     };

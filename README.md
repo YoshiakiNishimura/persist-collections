@@ -1497,6 +1497,11 @@ comparisons and checked edit spans to the publication sequence for three
 or five copies. After rename, a parent-directory sync error leaves the
 outcome uncertain. A later cleanup error cannot roll back the new version.
 
+Restart rejects duplicate generation numbers even among older directories,
+regardless of enumeration order. The [storage proof](verification/lean/ReplicaStorage.lean)
+covers accepted log edits, partial private writes and selection of the newest
+generation. Keep the replica directory exclusive to the store.
+
 The space filter uses filesystem availability minus the reserve, capped
 by the optional staging limit. This is an estimate, not a reservation.
 If no candidate fits, publication stops with `StorageFull`. After an update

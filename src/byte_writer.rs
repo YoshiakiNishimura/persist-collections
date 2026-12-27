@@ -55,6 +55,18 @@ impl<W: Write> Sink for Device<'_, W> {
     }
 }
 
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
+pub(crate) fn attempt(
+    out: &mut impl Write,
+    bytes: &[u8],
+    error: &mut Option<io::Error>,
+) -> Attempt {
+    let mut device = Device(out, None);
+    let result = device.attempt(bytes);
+    *error = device.1;
+    result
+}
+
 pub(crate) fn exact(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
     let mut device = Device(out, None);
     if writing::complete(&mut device, bytes) {

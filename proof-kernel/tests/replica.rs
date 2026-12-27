@@ -181,3 +181,71 @@ fn compare_slice_sources_to_standard_iterators() {
         }
     }
 }
+
+#[test]
+fn replay_and_recovery_boundaries() {
+    assert_eq!(base_delta(b"", b"new"), None);
+    assert_eq!(base_delta(b"aa", b"a"), Some((2, 0)));
+    assert_eq!(base_delta(b"old", b"oXYZd"), Some((3, 3)));
+    assert_eq!(replay_window(5, 2, 3, 4, 5, 5), Some(2));
+    for (l, r, o) in [(3, 3, 5), (0, 6, 5), (0, 1, 4), (0, 1, 6)] {
+        assert_eq!(replay_window(5, l, r, 4, o, 5), None);
+    }
+    for order in [[1, 3, 2], [3, 1, 2], [2, 1, 3]] {
+        assert_eq!(
+            newest(Input(order.into_iter().map(|n| (n, n + 10)))),
+            Some((3, 13))
+        );
+    }
+}
+
+#[test]
+fn private_slot_faults() {
+    use persist_collections_proof_kernel::writing::{Attempt, Sink};
+    struct File {
+        create_ok: bool,
+        limit: usize,
+        bytes: Vec<u8>,
+        sync_ok: bool,
+        syncs: usize,
+    }
+    impl PrivateSlot for File {
+        fn create(&mut self) -> bool {
+            self.create_ok
+        }
+    }
+    impl SlotFile for File {
+        fn sync(&mut self) -> bool {
+            self.syncs += 1;
+            self.sync_ok
+        }
+    }
+    impl Sink for File {
+        fn attempt(&mut self, b: &[u8]) -> Attempt {
+            if self.bytes.len() >= self.limit {
+                return Attempt::Error;
+            }
+            self.bytes.push(b[0]);
+            Attempt::Written(1)
+        }
+    }
+    for limit in 0..=9 {
+        for create_ok in [false, true] {
+            for sync_ok in [false, true] {
+                let mut f = File {
+                    limit,
+                    create_ok,
+                    sync_ok,
+                    bytes: vec![],
+                    syncs: 0,
+                };
+                assert_eq!(
+                    stage_slot(&mut f, b"abc", b"def", b"ghi"),
+                    create_ok && limit == 9 && sync_ok
+                );
+                assert_eq!(f.syncs, usize::from(create_ok && limit == 9));
+                assert_eq!(f.bytes, &b"abcdefghi"[..if create_ok { limit } else { 0 }]);
+            }
+        }
+    }
+}

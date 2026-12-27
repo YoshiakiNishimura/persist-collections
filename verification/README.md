@@ -1688,3 +1688,25 @@ when the new image is exhausted. An absent old page compares as empty.
 to usize, and `sliceEndToEnd` specializes the publication and recovery
 result without caller-supplied iterators. The base slice and decoded
 history metadata are still supplied by the storage layer.
+
+### Decoding, private writes and restart
+
+[ReplicaStorage.lean](lean/ReplicaStorage.lean) covers three boundaries.
+
+* `replay` characterizes accepted edit windows including strictly increasing
+  origin numbers. `replayExact` folds an accepted chain of replacements.
+  `deltaSpec` computes the base-relative span with no base for an empty
+  image. `storedPlan` carries depth and the checked sum of retained lengths
+  from a decoded chain through the slice optimizer to CTL recovery.
+* `slotSpec` composes exclusive creation, three extracted exact writes and
+  file sync. An error leaves at most a prefix. `privateCut` maps failure of
+  any slot to rejection before rename and recovery of the source.
+* `classify` checks directory admission flags. `headSpec` proves maximality
+  in arbitrary enumeration order. `directoryRecovery` connects a unique
+  visible maximum and older debris to the packed generation and CTL.
+
+The OS directory stream, canonical filename parsing, set membership, manifest
+and checksum validation, Vec splice semantics and actual device responses
+remain adapter assumptions. The chain theorem concerns accepted frames,
+not arbitrary serialized manifests. A missing durable generation is outside
+the namespace model. Older damaged entries cannot replace an unreadable head.

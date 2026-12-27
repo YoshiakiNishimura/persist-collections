@@ -565,4 +565,33 @@ inductive writing.Attempt where
 structure writing.Sink (Self : Type _) where
   attempt : Self → Slice Std.U8 → Result (writing.Attempt × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::SlotFile]
+    Source: 'src/replica.rs', lines 465:0-467:1
+    Visibility: public -/
+structure replica.SlotFile (Self : Type _) where
+  writingSinkInst : writing.Sink Self
+  sync : Self → Result (Bool × Self)
+
+/-- [persist_collections_proof_kernel::replica::Newest]
+    Source: 'src/replica.rs', lines 475:0-475:18
+    Visibility: public -/
+@[reducible]
+def replica.Newest := Unit
+
+/-- Trait declaration: [persist_collections_proof_kernel::replica::PrivateSlot]
+    Source: 'src/replica.rs', lines 492:0-494:1
+    Visibility: public -/
+structure replica.PrivateSlot (Self : Type _) where
+  SlotFileInst : replica.SlotFile Self
+  create : Self → Result (Bool × Self)
+
+/-- [persist_collections_proof_kernel::replica::EntryKind]
+    Source: 'src/replica.rs', lines 500:0-504:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.EntryKind where
+| Skip : replica.EntryKind
+| Reject : replica.EntryKind
+| Admit : replica.EntryKind
+
 end PersistCollectionsProofKernel
