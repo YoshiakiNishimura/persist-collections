@@ -2359,3 +2359,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [親とステージの復旧履歴](verification/lean/ReplicaParentHistory.lean)を一つの公開処理から導き、親の名前と各スロットを同じ復旧時点で扱います。
 
 [ディスク公開から復旧まで](verification/lean/ReplicaDiskHistory.lean)では、初回作成の公開成功・結果不明の両方で、同じ書き込み実行から復旧段階と両ディレクトリの履歴を導きます。
+
+[初回作成の失敗](verification/lean/ReplicaRejectedHistory.lean)では、排他的作成の競合や途中の書き込み失敗で公開されなかった場合に再試行できることを示しました。

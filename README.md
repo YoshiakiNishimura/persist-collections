@@ -2586,3 +2586,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Joint crash history](verification/lean/ReplicaParentHistory.lean) tracks stage sync, rename and parent sync in one extracted publication run.
 
 [Disk publication to recovery](verification/lean/ReplicaDiskHistory.lean) derives the crash phase and both directory histories for published and uncertain first creations.
+
+[Rejected creation](verification/lean/ReplicaRejectedHistory.lean) permits retry after private slot failures, including exclusive-create conflicts.
