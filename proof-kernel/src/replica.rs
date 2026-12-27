@@ -1142,3 +1142,33 @@ pub fn receipt_prepend(byte: u8, higher: u64) -> Option<u64> {
         Some(higher * 256 + byte as u64)
     }
 }
+
+/// Supply the next tag and number of bytes after it, read one little-endian
+/// word, and append decoded slots. A failed append aborts the entire decode.
+pub trait ReceiptCursor {
+    fn next_tag(&mut self) -> Option<(u8, usize)>;
+    fn word(&mut self) -> Option<u64>;
+    fn push_slot(&mut self, slot: Option<u64>) -> bool;
+}
+
+/// Decode the receipt body after its version header. Discard output on failure.
+pub fn receipt_body<C: ReceiptCursor>(cursor: &mut C, mut budget: usize) -> bool {
+    loop {
+        let Some((byte, tail)) = cursor.next_tag() else {
+            return false;
+        };
+        let slot = match receipt_tag(byte, tail, budget == 0) {
+            Some(255) => return true,
+            Some(0) => None,
+            Some(1) => match cursor.word() {
+                Some(word) => Some(word),
+                None => return false,
+            },
+            _ => return false,
+        };
+        if !cursor.push_slot(slot) {
+            return false;
+        }
+        budget -= 1;
+    }
+}

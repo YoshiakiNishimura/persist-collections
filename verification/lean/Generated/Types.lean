@@ -716,4 +716,12 @@ inductive replica.OpenDecision (T : Type _) where
 | Stale : Std.U64 → replica.OpenDecision T
 | Accepted : Std.U64 → T → replica.OpenDecision T
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::ReceiptCursor]
+    Source: 'src/replica.rs', lines 1148:0-1152:1
+    Visibility: public -/
+structure replica.ReceiptCursor (Self : Type _) where
+  next_tag : Self → Result ((Option (Std.U8 × Std.Usize)) × Self)
+  word : Self → Result ((Option Std.U64) × Self)
+  push_slot : Self → Option Std.U64 → Result (Bool × Self)
+
 end PersistCollectionsProofKernel

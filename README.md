@@ -3038,3 +3038,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Verified receipt primitives](verification/lean/ReplicaWireScalar.lean) check tags, remaining bytes, capacity and little-endian arithmetic.
 
 [Receipt decoding and replay](verification/lean/ReplicaWireLoop.lean) connects the extracted primitives to bounded decoding and recovery.
+
+[Receipt decoder loop](verification/lean/ReplicaWireCursor.lean) verifies the extracted body loop with a fallible output cursor.

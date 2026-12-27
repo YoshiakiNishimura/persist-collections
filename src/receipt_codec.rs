@@ -1,7 +1,9 @@
 //! Versioned binary receipts for [crate::ReplicatedBytes::open_with_receipts].
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
-use persist_collections_proof_kernel::replica::{receipt_prepend, receipt_split, receipt_tag};
+use persist_collections_proof_kernel::replica::{
+    ReceiptCursor, receipt_body, receipt_prepend, receipt_split,
+};
 use std::io;
 
 const HEADER: &[u8] = &[b'R', 1];
@@ -36,28 +38,46 @@ pub fn decode(bytes: &[u8], max_slots: usize) -> io::Result<Vec<Option<u64>>> {
             "invalid receipt file or slot limit",
         )
     };
-    let mut remaining = bytes.strip_prefix(HEADER).ok_or_else(invalid)?;
-    let mut out = Vec::new();
-    loop {
-        let (&tag, tail) = remaining.split_first().ok_or_else(invalid)?;
-        remaining = tail;
-        let slot = match receipt_tag(tag, tail.len(), out.len() == max_slots) {
-            Some(255) => return Ok(out),
-            Some(0) => None,
-            Some(1) => {
-                let (word, rest) = tail.split_first_chunk::<8>().ok_or_else(invalid)?;
-                remaining = rest;
-                Some(
-                    word.iter()
-                        .rev()
-                        .try_fold(0, |n, &byte| receipt_prepend(byte, n))
-                        .ok_or_else(invalid)?,
-                )
-            }
-            _ => return Err(invalid()),
-        };
-        out.try_reserve(1).map_err(io::Error::other)?;
-        out.push(slot);
+    let mut cursor = Decoder {
+        remaining: bytes.strip_prefix(HEADER).ok_or_else(invalid)?,
+        out: Vec::new(),
+        error: None,
+    };
+    if receipt_body(&mut cursor, max_slots) {
+        Ok(cursor.out)
+    } else {
+        Err(cursor.error.unwrap_or_else(invalid))
+    }
+}
+
+struct Decoder<'a> {
+    remaining: &'a [u8],
+    out: Vec<Option<u64>>,
+    error: Option<io::Error>,
+}
+
+impl ReceiptCursor for Decoder<'_> {
+    fn next_tag(&mut self) -> Option<(u8, usize)> {
+        let (&byte, tail) = self.remaining.split_first()?;
+        self.remaining = tail;
+        Some((byte, tail.len()))
+    }
+
+    fn word(&mut self) -> Option<u64> {
+        let (word, rest) = self.remaining.split_first_chunk::<8>()?;
+        self.remaining = rest;
+        word.iter()
+            .rev()
+            .try_fold(0, |n, &byte| receipt_prepend(byte, n))
+    }
+
+    fn push_slot(&mut self, slot: Option<u64>) -> bool {
+        if let Err(error) = self.out.try_reserve(1) {
+            self.error = Some(io::Error::other(error));
+            return false;
+        }
+        self.out.push(slot);
+        true
     }
 }
 

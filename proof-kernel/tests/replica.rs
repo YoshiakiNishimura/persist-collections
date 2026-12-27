@@ -917,3 +917,46 @@ fn receipt_scalars_match_little_endian_and_tag_limits() {
         }
     }
 }
+
+#[test]
+fn receipt_body_stops_on_first_push_or_format_failure() {
+    struct Cursor {
+        tags: std::vec::IntoIter<(u8, usize)>,
+        words: usize,
+        attempts: usize,
+        fail: usize,
+    }
+    impl ReceiptCursor for Cursor {
+        fn next_tag(&mut self) -> Option<(u8, usize)> {
+            self.tags.next()
+        }
+        fn word(&mut self) -> Option<u64> {
+            self.words += 1;
+            Some(42)
+        }
+        fn push_slot(&mut self, slot: Option<u64>) -> bool {
+            self.attempts += 1;
+            assert_eq!(slot, (self.attempts == 2).then_some(42));
+            self.attempts != self.fail
+        }
+    }
+    let script = |fail, last| Cursor {
+        tags: vec![(0, 10), (1, 9), (last, 0)].into_iter(),
+        words: 0,
+        attempts: 0,
+        fail,
+    };
+    for fail in [1, 2] {
+        let mut c = script(fail, 99);
+        assert!(!receipt_body(&mut c, 2));
+        assert_eq!(c.attempts, fail);
+        assert_eq!(c.tags.len(), 3 - fail);
+        assert_eq!(c.words, fail - 1);
+    }
+    let mut limited = script(2, 255);
+    assert!(!receipt_body(&mut limited, 1));
+    assert_eq!((limited.attempts, limited.words), (1, 0));
+    let mut complete = script(3, 255);
+    assert!(receipt_body(&mut complete, 2));
+    assert_eq!((complete.attempts, complete.words), (2, 1));
+}

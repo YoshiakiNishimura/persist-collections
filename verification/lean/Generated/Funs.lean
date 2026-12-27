@@ -5004,4 +5004,67 @@ def replica.receipt_prepend
     let i3 ← i1 + i2
     ok (some i3)
 
+/-- [persist_collections_proof_kernel::replica::receipt_body]: loop body 0:
+    Source: 'src/replica.rs', lines 1156:4-1174:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.receipt_body_loop.body
+  {C : Type _} (ReceiptCursorInst : replica.ReceiptCursor C) (cursor : C)
+  (budget : Std.Usize) :
+  Result (ControlFlow (C × Std.Usize) (Bool × C))
+  := do
+  let (o, cursor1) ← ReceiptCursorInst.next_tag cursor
+  match o with
+  | none => ok (done (false, cursor1))
+  | some p =>
+    let (byte, tail) := p
+    let o1 ← replica.receipt_tag byte tail (budget = 0#usize)
+    match o1 with
+    | none => ok (done (false, cursor1))
+    | some i =>
+      match i with
+      | 255#uscalar => ok (done (true, cursor1))
+      | 0#uscalar =>
+        let (b, cursor2) ← ReceiptCursorInst.push_slot cursor1 none
+        if b
+        then let budget1 ← budget - 1#usize
+             ok (cont (cursor2, budget1))
+        else ok (done (false, cursor2))
+      | 1#uscalar =>
+        let (o2, cursor2) ← ReceiptCursorInst.word cursor1
+        match o2 with
+        | none => ok (done (false, cursor2))
+        | some _ =>
+          let (b, cursor3) ← ReceiptCursorInst.push_slot cursor2 o2
+          if b
+          then let budget1 ← budget - 1#usize
+               ok (cont (cursor3, budget1))
+          else ok (done (false, cursor3))
+      | _ => ok (done (false, cursor1))
+
+/-- [persist_collections_proof_kernel::replica::receipt_body]: loop 0:
+    Source: 'src/replica.rs', lines 1156:4-1174:1
+    Visibility: public -/
+@[rust_loop]
+def replica.receipt_body_loop
+  {C : Type _} (ReceiptCursorInst : replica.ReceiptCursor C) (cursor : C)
+  (budget : Std.Usize) :
+  Result (Bool × C)
+  := do
+  loop
+    (fun (cursor1, budget1) => replica.receipt_body_loop.body ReceiptCursorInst
+      cursor1 budget1)
+    (cursor, budget)
+
+/-- [persist_collections_proof_kernel::replica::receipt_body]:
+    Source: 'src/replica.rs', lines 1155:0-1174:1
+    Visibility: public -/
+@[reducible]
+def replica.receipt_body
+  {C : Type _} (ReceiptCursorInst : replica.ReceiptCursor C) (cursor : C)
+  (budget : Std.Usize) :
+  Result (Bool × C)
+  := do
+  replica.receipt_body_loop ReceiptCursorInst cursor budget
+
 end PersistCollectionsProofKernel
