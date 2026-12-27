@@ -326,12 +326,47 @@ impl ReplicatedBytes {
     /// A stale minimum cannot detect rollback to a generation at or above it.
     /// Zero is invalid. See [StaleGeneration] for a selected but outdated generation.
     pub fn open_at_least(path: impl AsRef<Path>, minimum: u64) -> io::Result<Self> {
-        Self::open_checked(path.as_ref(), minimum).map(|(store, _)| store)
+        Self::open_checked(path.as_ref(), minimum, u64::MAX).map(|(store, _)| store)
+    }
+    /// Reopen only at the highest generation consistent with trusted receipts.
+    ///
+    /// Start from an independently verified exact generation of this store.
+    /// Supply one entry per publication attempt in order, including repairs and
+    /// layout changes. Use Some(generation) for confirmed publication and None
+    /// for an unconfirmed attempt, even if the process crashed before replying.
+    /// Serialize receipt capture and reopening with every writer. The caller must
+    /// durably retain the complete history. Plausibility checks cannot detect
+    /// omitted attempts, forged receipts or a checkpoint from a different store.
+    ///
+    /// A failed attempt that did not advance the head can prevent reopening.
+    /// Do not silently fall back to a weaker minimum after an error.
+    pub fn open_with_receipts(
+        path: impl AsRef<Path>,
+        initial: u64,
+        receipts: &[Option<u64>],
+    ) -> io::Result<Self> {
+        if initial == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "zero checkpoint",
+            ));
+        }
+        let mut window = (initial, initial);
+        for &receipt in receipts {
+            if receipt.is_some_and(|head| head <= window.0 || head > window.1.saturating_add(1)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "inconsistent receipt",
+                ));
+            }
+            window = replica::receipt_window(window, receipt);
+        }
+        Self::open_checked(path.as_ref(), window.1, window.1).map(|(store, _)| store)
     }
     pub(crate) fn open_with_bytes(path: &Path) -> io::Result<(Self, Vec<u8>)> {
-        Self::open_checked(path, 1)
+        Self::open_checked(path, 1, u64::MAX)
     }
-    fn open_checked(path: &Path, minimum: u64) -> io::Result<(Self, Vec<u8>)> {
+    fn open_checked(path: &Path, minimum: u64, maximum: u64) -> io::Result<(Self, Vec<u8>)> {
         if minimum == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -354,6 +389,12 @@ impl ReplicatedBytes {
                 unit,
             },
         };
+        if current.number > maximum {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "generation exceeds receipt window",
+            ));
+        }
         let store = Self {
             _lock: guard,
             #[cfg(target_os = "linux")]
@@ -1813,6 +1854,46 @@ fn checked_reopen_rejects_stale_generation_and_releases_lock() -> io::Result<()>
         }
         assert_eq!(open(floor)?.read()?, b"same");
         assert_eq!(open(1)?.generation(), floor);
+    }
+    Ok(())
+}
+
+#[test]
+fn receipt_reopen_requires_exact_conservative_head() -> io::Result<()> {
+    for policy in [Replication::Majority3, Replication::Majority5] {
+        let tmp = tempfile::tempdir()?;
+        let mut db = ReplicatedBytes::create(tmp.path(), policy, b"first")?;
+        db.write(b"second")?;
+        db.repair()?;
+        drop(db);
+        let open = |n, xs: &[Option<u64>]| ReplicatedBytes::open_with_receipts(tmp.path(), n, xs);
+        for (n, xs) in [
+            (0, vec![]),
+            (1, vec![Some(3)]),
+            (1, vec![Some(2), Some(2)]),
+            (u64::MAX, vec![Some(u64::MAX)]),
+        ] {
+            assert_eq!(
+                open(n, &xs).err().unwrap().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        assert_eq!(
+            open(1, &[]).err().unwrap().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            open(3, &[None]).err().unwrap().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(open(1, &[None, Some(3)])?.read()?, b"second");
+        assert_eq!(open(1, &[None, None])?.generation(), 3);
+        assert_eq!(open(3, &[])?.generation(), 3);
+        assert_eq!(open(1, &[None, Some(2), Some(3)])?.generation(), 3);
+        assert_eq!(
+            ReplicatedBytes::open_at_least(tmp.path(), 1)?.generation(),
+            3
+        );
     }
     Ok(())
 }
