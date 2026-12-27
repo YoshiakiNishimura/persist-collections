@@ -409,7 +409,7 @@ impl ReplicatedBytes {
         };
         #[cfg(not(target_os = "linux"))]
         let parent = File::open(&self.root)?;
-        let staging = PublicationStage::create(&self.root)?;
+        let staging = PublicationStage::create(&self.root, &parent)?;
         #[cfg(target_os = "linux")]
         staging
             .pinned
@@ -533,7 +533,40 @@ struct PublicationStage {
 }
 
 impl PublicationStage {
-    fn create(root: &Path) -> io::Result<Self> {
+    #[cfg(target_os = "linux")]
+    fn create(_root: &Path, parent: &File) -> io::Result<Self> {
+        Self::create_at(parent, || {
+            use rustix::rand::{GetRandomFlags, getrandom};
+            let mut bytes = [0u8; 16];
+            if getrandom(&mut bytes[..], GetRandomFlags::empty())? != bytes.len() {
+                return Err(io::Error::other("incomplete stage nonce"));
+            }
+            Ok(u128::from_le_bytes(bytes))
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn create_at(parent: &File, mut nonce: impl FnMut() -> io::Result<u128>) -> io::Result<Self> {
+        use rustix::fs::{Mode, mkdirat};
+        for _ in 0..32 {
+            let name = format!(".replica-stage-{:032x}", nonce()?);
+            match mkdirat(parent, name.as_str(), Mode::RWXU) {
+                Err(rustix::io::Errno::EXIST) => continue,
+                Err(e) => return Err(e.into()),
+                Ok(()) => {
+                    let pinned = units::PartDirectory::pin_at(parent, name.as_ref())?;
+                    return Ok(Self {
+                        path: name.into(),
+                        pinned,
+                    });
+                }
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn create(root: &Path, _parent: &File) -> io::Result<Self> {
         let path = tempfile::Builder::new()
             .prefix(".replica-stage-")
             .tempdir_in(root)?
@@ -773,6 +806,37 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn stage_creation_uses_held_root_and_never_adopts_collisions() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("root");
+        let moved = tmp.path().join("moved");
+        fs::create_dir(&root)?;
+        let parent = File::open(&root)?;
+        fs::rename(&root, &moved)?;
+        fs::create_dir(&root)?;
+        let old = moved.join(format!(".replica-stage-{:032x}", 1));
+        fs::create_dir(&old)?;
+        fs::write(old.join("marker"), b"old")?;
+        let mut attempts = 0;
+        let result = PublicationStage::create_at(&parent, || {
+            attempts += 1;
+            Ok(1)
+        });
+        assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists));
+        assert_eq!(attempts, 32);
+        let mut ids = [1, 2].into_iter();
+        let stage = PublicationStage::create_at(&parent, || Ok(ids.next().unwrap()))?;
+        let created = moved.join(&stage.path);
+        assert!(stage.pinned.matches_path(&created)?);
+        assert!(fs::read_dir(root)?.next().is_none());
+        stage.finish(&Outcome::Rejected, &parent);
+        assert!(!created.try_exists()?);
+        assert_eq!(fs::read(old.join("marker"))?, b"old");
+        Ok(())
+    }
+
+    #[test]
     fn stage_cleanup_requires_rejection() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         #[cfg(target_os = "linux")]
@@ -780,8 +844,8 @@ mod tests {
         #[cfg(not(target_os = "linux"))]
         let parent = tempfile::tempfile()?; // unused by the path-based fallback
         for outcome in [Outcome::Published, Outcome::Uncertain, Outcome::Rejected] {
-            let stage = PublicationStage::create(root.path())?;
-            let path = stage.path.clone();
+            let stage = PublicationStage::create(root.path(), &parent)?;
+            let path = root.path().join(&stage.path);
             stage.finish(&outcome, &parent);
             assert_eq!(path.try_exists()?, !matches!(outcome, Outcome::Rejected));
         }
@@ -793,12 +857,12 @@ mod tests {
     fn replaced_stage_survives_rejection_and_unwind() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         for unwind in [false, true] {
-            let stage = PublicationStage::create(root.path())?;
-            let path = stage.path.clone();
+            let parent = File::open(root.path())?;
+            let stage = PublicationStage::create(root.path(), &parent)?;
+            let path = root.path().join(&stage.path);
             fs::rename(&path, root.path().join(unwind.to_string()))?;
             fs::create_dir(&path)?;
             fs::write(path.join("marker"), b"replacement")?;
-            let parent = File::open(root.path())?;
             let result = std::panic::catch_unwind(move || {
                 assert!(!unwind, "interrupted publication");
                 stage.finish(&Outcome::Rejected, &parent);

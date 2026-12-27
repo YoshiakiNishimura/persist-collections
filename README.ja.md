@@ -2463,3 +2463,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [Linuxでの復旧走査](verification/lean/ReplicaPinnedScan.lean)では、同期したディレクトリを基準に列挙と属性確認を行い、ルートやロックの差し替えを検出するとオープンを中止します。
 
 [ルートの保持](verification/lean/ReplicaHeldRoot.lean)により、Linuxではオープン時に同期したディレクトリを保持し、読み取りや公開時にルートやロックの不一致を検出すると処理を中止します。
+
+[作業ディレクトリの確保](verification/lean/ReplicaStageAt.lean)では、Linuxで保持中のディレクトリを基準に作成し、既存の名前を避けます。32回連続で衝突した場合はエラーを返します。

@@ -142,6 +142,7 @@ pub(super) struct PartDirectory(File);
 
 #[cfg(unix)]
 impl PartDirectory {
+    #[cfg(any(test, not(target_os = "linux")))]
     pub(super) fn pin(dir: &Path) -> io::Result<Self> {
         use rustix::fs::{Mode, OFlags, open};
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
