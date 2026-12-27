@@ -2840,3 +2840,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Every ledger run](verification/lean/ReplicaAllLedger.lean) checks reader agreement and CTL safety at intermediate states and bounds backlog growth at each prefix.
 
 [Publication error location](verification/lean/ReplicaTaggedLatch.lean) distinguishes the attempted operation from the projected failure barrier.
+
+[Error traces](verification/lean/ReplicaTaggedTrace.lean) relate every lowered ledger step to the failing operation, handle state and reader safety.
