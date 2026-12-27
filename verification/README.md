@@ -2835,3 +2835,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Retirement to payload recovery
 
 [retireRecoveryCTL](lean/ReplicaRetireRecovery.lean) uses evidence for the active folder before cleanup. It returns the actual selected generation, slot relation, vote, readFull bytes, decoded version and CTL guarantee. It applies to every modelled sweep prefix with the old directory visible or absent. As Claude noted, manifest rows and the fault budget are still inputs. The result covers log and differential FolderEvidence and assumes a stable listing.
+
+### Manifest row construction
+
+[observedEvidence](lean/ReplicaManifestRows.lean) constructs FolderEvidence for the inode-derived rows from stored slot outputs, distinct slot identities, fault budget and directory trace. Faulty rows remain unrestricted. Following Claude review, readRefines compares an arbitrary successful bounded ReadChunks trace to this specification given accurate metadata on the same observed file. This does not prove OS read success, slot lookup identity or absence of additional faults.

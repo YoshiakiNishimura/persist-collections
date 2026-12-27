@@ -2321,3 +2321,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧根拠の保存](verification/lean/ReplicaLocalEvidence.lean)では旧世代の回収で他のディレクトリが変化しても新世代の読み取り根拠が維持されることを示します。
 
 [旧世代回収後の復旧](verification/lean/ReplicaRetireRecovery.lean)ではログ・差分複製について再起動時の選択から多数決、復号、CTL安全性まで接続しています。
+
+[マニフェストの観測](verification/lean/ReplicaManifestRows.lean)では正常なファイルの長さと内容から多数決の入力を導き、分割読み取りと一致することを示します。

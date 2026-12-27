@@ -2548,3 +2548,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Local recovery evidence](verification/lean/ReplicaLocalEvidence.lean) survives changes to other generation directories during retirement.
 
 [Recovery after retirement](verification/lean/ReplicaRetireRecovery.lean) links the restart scan to manifest voting, full decoding and CTL safety for log and differential layouts.
+
+[Manifest observations](verification/lean/ReplicaManifestRows.lean) derive healthy row sizes and contents from inode observations and verify bounded reads against them.
