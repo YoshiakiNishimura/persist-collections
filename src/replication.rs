@@ -128,25 +128,19 @@ pub struct ReplicatedBytes {
     optimizer: Option<optimizer::Optimizer>,
 }
 
+type DirectoryEntry = (u64, (Replication, ReplicationUnit));
+
 // A terminal error overrides any generation accumulated before it.
 fn scan_generations(
-    entries: impl Iterator<Item = io::Result<Option<(u64, Generation)>>>,
+    entries: impl Iterator<Item = io::Result<Option<DirectoryEntry>>>,
 ) -> io::Result<Option<Generation>> {
-    let mut error = None;
-    let admitted = entries
-        .map_while(|item| match item {
-            Ok(value) => Some(value),
-            Err(e) => {
-                error = Some(e);
-                None
-            }
+    replica::try_newest(crate::folding::Input(entries)).map(|latest| {
+        latest.map(|(number, (policy, unit))| Generation {
+            number,
+            policy,
+            unit,
         })
-        .flatten();
-    let latest = replica::newest(crate::folding::Input(admitted)).map(|(_, g)| g);
-    match error {
-        Some(e) => Err(e),
-        None => Ok(latest),
-    }
+    })
 }
 
 impl ReplicatedBytes {
@@ -176,7 +170,7 @@ impl ReplicatedBytes {
                 replica::EntryKind::Admit => {
                     let g = gen_info.ok_or_else(invalid)?;
                     policy = Some(g.policy);
-                    Ok(Some((g.number, g)))
+                    Ok(Some((g.number, (g.policy, g.unit))))
                 }
             }
         }))?;
@@ -792,11 +786,7 @@ fn scan_discards_winner_and_stops_at_first_error() {
     let admit = |number| {
         Ok(Some((
             number,
-            Generation {
-                number,
-                policy: Replication::Majority3,
-                unit: ReplicationUnit::Page,
-            },
+            (Replication::Majority3, ReplicationUnit::Page),
         )))
     };
     let entries = [
