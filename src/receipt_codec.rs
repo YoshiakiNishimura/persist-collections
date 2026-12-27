@@ -77,3 +77,38 @@ fn wire_boundaries() {
         assert!(decode(&[82, 1, tag, 255], 3).is_err());
     }
 }
+
+#[test]
+fn every_accepted_mutation_has_a_unique_encoding() {
+    let mut bytes = encode(&[None, Some(0), Some(u64::MAX), None]);
+    for i in 0..bytes.len() {
+        let original = bytes[i];
+        for replacement in u8::MIN..=u8::MAX {
+            bytes[i] = replacement;
+            if let Ok(slots) = decode(&bytes, bytes.len()) {
+                assert_eq!(encode(&slots), bytes);
+                assert!(decode(&bytes, slots.len() - 1).is_err());
+            }
+        }
+        bytes[i] = original;
+    }
+}
+
+#[test]
+fn framing_edits_are_rejected_or_round_trip_exactly() {
+    let bytes = encode(&[Some(0), None, Some(255), Some(u64::MAX)]);
+    let check = |candidate: &[u8]| {
+        if let Ok(slots) = decode(candidate, candidate.len()) {
+            assert_eq!(encode(&slots), candidate);
+        }
+    };
+    for i in 0..bytes.len() {
+        for j in i + 1..=bytes.len() {
+            check(&[&bytes[..i], &bytes[j..]].concat());
+            check(&[&bytes[..i], &[1, 255, 0], &bytes[j..]].concat());
+        }
+        for tag in [0, 1, 2, 255] {
+            check(&[&bytes[..i], &[tag], &bytes[i..]].concat());
+        }
+    }
+}

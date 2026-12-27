@@ -2801,3 +2801,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [予約・確認の保存失敗](verification/lean/ReplicaReservationFile.lean)を統合モデルに接続しました。予約保存の成功を確認できない場合は公開を開始できません。
 
 [バイナリ確認履歴](verification/lean/ReplicaReceiptCodec.lean)は `receipt_codec::encode(&slots)` と `receipt_codec::decode(&bytes, max_slots)` で変換できます。ストアの識別、開始世代の保存、任意の破損に対する保護は別途必要です。
+
+[確認履歴の形式検証](verification/lean/ReplicaReceiptCodec.lean)では、末尾が欠けたファイルを必ず拒否することを証明しました。別の正しい形式に変わる破損は検出できません。
