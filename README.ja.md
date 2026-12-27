@@ -2635,3 +2635,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [二つの復旧結果の検証](verification/lean/ReplicaPairedImages.lean)では、同じ更新要求に同じ結果不明の応答が返った場合でも、名前変更の永続化状況に応じて旧版と新版の両方が復旧候補になることを示しました。
 
 [復旧時の世代選択](verification/lean/ReplicaImageGeneration.lean)では、更新前後の内容が同一でも、完全なディレクトリ列挙から旧世代と次世代を区別できることを証明しました。
+
+[復旧先の列挙](verification/lean/ReplicaImageListing.lean)では、モデルの復旧先からメタデータを構成し、すべての列挙順で同じ世代が選ばれることを証明しました。

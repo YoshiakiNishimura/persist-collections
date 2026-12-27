@@ -2862,3 +2862,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Paired recovery images](verification/lean/ReplicaPairedImages.lean) establish why the same uncertain response requires reopening even when the old and new versions differ.
 
 [Generation selection](verification/lean/ReplicaImageGeneration.lean) distinguishes old and new generations even when they store identical bytes.
+
+[Successor listings](verification/lean/ReplicaImageListing.lean) show that every permutation of the modeled complete directory selects the same generation.
