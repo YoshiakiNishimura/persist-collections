@@ -204,8 +204,8 @@ fn verify_root(root: &Path, directory: &File, guard: &StoreLock) -> io::Result<(
     let named = lstat(root)?;
     let locked = fstat(guard)?;
     let entry = statat(directory, "replicas.lock", AtFlags::SYMLINK_NOFOLLOW)?;
-    if (held.st_dev, held.st_ino) != (named.st_dev, named.st_ino)
-        || (locked.st_dev, locked.st_ino) != (entry.st_dev, entry.st_ino)
+    if !replica::same_object((held.st_dev, held.st_ino), (named.st_dev, named.st_ino))
+        || !replica::same_object((locked.st_dev, locked.st_ino), (entry.st_dev, entry.st_ino))
     {
         return Err(invalid());
     }
@@ -218,7 +218,7 @@ fn scan_pinned(directory: &File) -> io::Result<Option<Generation>> {
     use std::os::unix::ffi::OsStrExt;
     let mut classifier = DirectoryPolicy::default();
     let entries = Dir::read_from(directory)?.filter(
-        |entry| !matches!(entry, Ok(item) if matches!(item.file_name().to_bytes(), b"." | b"..")),
+        |entry| !matches!(entry, Ok(item) if replica::navigation_entry(item.file_name().to_bytes())),
     );
     scan_generations(entries.map(|entry| {
         let entry = entry?;

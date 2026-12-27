@@ -4757,4 +4757,61 @@ def replica.Latched.Insts.Persist_collections_proof_kernelReplicaPublication {P
     PerformInst
 }
 
+/-- [persist_collections_proof_kernel::replica::same_object]:
+    Source: 'src/replica.rs', lines 1007:0-1009:1
+    Visibility: public -/
+def replica.same_object
+  (held : (Std.U64 × Std.U64)) (named : (Std.U64 × Std.U64)) :
+  Result Bool
+  := do
+  let (i, i1) := held
+  let (i2, i3) := named
+  if i = i2
+  then ok (i1 = i3)
+  else ok false
+
+/-- [persist_collections_proof_kernel::replica::stage_permissions]:
+    Source: 'src/replica.rs', lines 1011:0-1013:1
+    Visibility: public -/
+def replica.stage_permissions
+  (device : Std.U64) (parent : Std.U64) (uid : Std.U32) (owner : Std.U32)
+  (mode : Std.U32) :
+  Result Bool
+  := do
+  if device = parent
+  then
+    if uid = owner
+    then let i ← mode % 512#u32
+         ok (i = 448#u32)
+    else ok false
+  else ok false
+
+/-- [persist_collections_proof_kernel::replica::stable_permissions]:
+    Source: 'src/replica.rs', lines 1015:0-1017:1
+    Visibility: public -/
+def replica.stable_permissions
+  (uid : Std.U32) (mode : Std.U32) (later_uid : Std.U32) (later_mode : Std.U32)
+  :
+  Result Bool
+  := do
+  if uid = later_uid
+  then ok (mode = later_mode)
+  else ok false
+
+/-- [persist_collections_proof_kernel::replica::navigation_entry]:
+    Source: 'src/replica.rs', lines 1020:0-1026:1
+    Visibility: public -/
+def replica.navigation_entry («name» : Slice Std.U8) : Result Bool := do
+  let i := Slice.len «name»
+  match i.val with
+  | 1 => let i1 ← Slice.index_usize «name» 0#usize
+         ok (i1 = 46#u8)
+  | 2 =>
+    let i1 ← Slice.index_usize «name» 0#usize
+    if i1 = 46#u8
+    then let i2 ← Slice.index_usize «name» 1#usize
+         ok (i2 = 46#u8)
+    else ok false
+  | _ => ok false
+
 end PersistCollectionsProofKernel

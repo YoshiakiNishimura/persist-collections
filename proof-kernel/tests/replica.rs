@@ -776,3 +776,25 @@ fn lost_rename_stops_before_parent_io() {
         assert_eq!(p.inner.0.len(), if five { 8 } else { 6 });
     }
 }
+
+#[test]
+fn stage_metadata_and_navigation_boundaries() {
+    for mode in 0..=0o7777 {
+        assert_eq!(stage_permissions(7, 7, 42, 42, mode), mode & 0o777 == 0o700);
+    }
+    assert!(!stage_permissions(1, 2, 3, 3, 0o700));
+    assert!(!stage_permissions(1, 1, 3, 4, 0o700));
+    assert!(!stable_permissions(1, 0o700, 1, 0o2700));
+    assert!(!stable_permissions(1, 0o700, 2, 0o700));
+    assert!(same_object((u64::MAX, 1), (u64::MAX, 1)));
+    assert!(!same_object((0, 1), (1, 1)));
+    assert!(!same_object((1, 0), (1, 1)));
+    for a in 0..=255 {
+        assert_eq!(navigation_entry(&[a]), a == b'.');
+        for b in 0..=255 {
+            assert_eq!(navigation_entry(&[a, b]), [a, b] == *b"..");
+        }
+    }
+    assert!(!navigation_entry(b""));
+    assert!(!navigation_entry(b"..."));
+}

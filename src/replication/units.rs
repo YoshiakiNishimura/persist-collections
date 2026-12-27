@@ -234,7 +234,7 @@ impl PartDirectory {
         use rustix::fs::{AtFlags, fstat, statat};
         let held = fstat(&self.0)?;
         let entry = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        if (held.st_dev, held.st_ino) != (entry.st_dev, entry.st_ino) {
+        if !replica::same_object((held.st_dev, held.st_ino), (entry.st_dev, entry.st_ino)) {
             return Err(invalid());
         }
         Ok(())
@@ -246,24 +246,31 @@ impl PartDirectory {
         parent: &File,
         name: &std::ffi::OsStr,
     ) -> io::Result<()> {
-        use rustix::fs::{Dir, fstat};
+        use rustix::fs::{AtFlags, Dir, fstat, statat};
         let stat = fstat(&self.0)?;
-        if stat.st_dev != fstat(parent)?.st_dev
-            || stat.st_uid != rustix::process::geteuid().as_raw()
-            || stat.st_mode & 0o777 != 0o700
-        {
+        if !replica::stage_permissions(
+            stat.st_dev,
+            fstat(parent)?.st_dev,
+            stat.st_uid,
+            rustix::process::geteuid().as_raw(),
+            stat.st_mode,
+        ) {
             return Err(invalid());
         }
         for entry in Dir::read_from(&self.0)? {
-            if !matches!(entry?.file_name().to_bytes(), b"." | b"..") {
+            if !replica::navigation_entry(entry?.file_name().to_bytes()) {
                 return Err(invalid());
             }
         }
         let after = fstat(&self.0)?;
-        if (stat.st_uid, stat.st_mode) != (after.st_uid, after.st_mode) {
+        if !replica::stable_permissions(stat.st_uid, stat.st_mode, after.st_uid, after.st_mode) {
             return Err(invalid());
         }
-        self.verify_at(parent, name)
+        let entry = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        if !replica::same_object((stat.st_dev, stat.st_ino), (entry.st_dev, entry.st_ino)) {
+            return Err(invalid());
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "linux")]
@@ -294,7 +301,7 @@ impl PartDirectory {
         use rustix::fs::fstat;
         let old = fstat(&self.0)?;
         let new = fstat(&published.0)?;
-        if (old.st_dev, old.st_ino) == (new.st_dev, new.st_ino) {
+        if replica::same_object((old.st_dev, old.st_ino), (new.st_dev, new.st_ino)) {
             return Err(invalid());
         }
         self.cleanup_at(parent, name)
@@ -307,7 +314,7 @@ impl PartDirectory {
         for entry in Dir::read_from(&self.0)? {
             let entry = entry?;
             let child = entry.file_name();
-            if !matches!(child.to_bytes(), b"." | b"..") {
+            if !replica::navigation_entry(child.to_bytes()) {
                 unlinkat(&self.0, child, AtFlags::empty())?;
             }
         }

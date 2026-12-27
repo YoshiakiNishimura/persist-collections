@@ -1002,3 +1002,25 @@ impl<P: Perform> Publication for Latched<P> {
         }
     }
 }
+
+/// The Linux adapter supplies identities from successful stat calls.
+pub fn same_object(held: (u64, u64), named: (u64, u64)) -> bool {
+    held.0 == named.0 && held.1 == named.1
+}
+
+pub fn stage_permissions(device: u64, parent: u64, uid: u32, owner: u32, mode: u32) -> bool {
+    device == parent && uid == owner && mode % 0o1000 == 0o700
+}
+
+pub fn stable_permissions(uid: u32, mode: u32, later_uid: u32, later_mode: u32) -> bool {
+    uid == later_uid && mode == later_mode
+}
+
+/// Only the two navigation entries are skipped, even for non-UTF-8 names.
+pub fn navigation_entry(name: &[u8]) -> bool {
+    match name.len() {
+        1 => name[0] == b'.',
+        2 => name[0] == b'.' && name[1] == b'.',
+        _ => false,
+    }
+}
