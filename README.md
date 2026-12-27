@@ -2435,3 +2435,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Part execution order](verification/lean/ReplicaPartsOrder.lean) chains successful parts into the exact failing frame, preserving live bytes and unused paths.
 [Arbitrary staging traces](verification/lean/ReplicaAllEffects.lean) preserve pinned source recovery for any modeled sequence of attempts, slots and parts under shared fault limits.
 [Bounded link reads](verification/lean/ReplicaLinkRead.lean) rule out matching a strict prefix of a longer stable file under the extracted length check.
+[Fresh slot writes](verification/lean/ReplicaFreshIO.lean) derive final stored bytes from successful ordered slot effects and preserve earlier slots across later writes.

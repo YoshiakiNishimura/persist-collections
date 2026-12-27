@@ -2208,3 +2208,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [パーツ間の実行順序](verification/lean/ReplicaPartsOrder.lean)では、成功した全パーツから最初の失敗までを接続し、元データと未処理のパスが保護されることを示します。
 [任意の一時書き込み履歴](verification/lean/ReplicaAllEffects.lean)について、破損数の上限と新規作成の前提の下で、固定した元世代からのCTL復旧を示します。
 [リンク先の上限付き読み取り](verification/lean/ReplicaLinkRead.lean)では、長いファイルの先頭部分だけを誤って一致と判定しないことを証明します。
+[新規スロットの書き込み](verification/lean/ReplicaFreshIO.lean)では、後続の書き込みが先行スロットを変更せず、最終的な内容が書き込んだバイト列と一致することを示します。

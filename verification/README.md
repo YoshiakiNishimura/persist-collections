@@ -2427,3 +2427,14 @@ regular file opened at offset zero, stable between metadata, open,
 read and observation, with faithful EOF. Failed reads yield no match.
 loadedPlacement still assumes fresh write effects. Next derive these
 from ordered attempts without allowing later writes to alias them.
+
+### Fresh slot contents
+
+[ReplicaFreshIO](lean/ReplicaFreshIO.lean) derives FileIO for a successful
+ordered part. Fresh bytes follow from the extracted complete_loop output
+and distinct allocation offsets. As Claude noted, pre-state reads can
+be used for final placement only because Allocation.above separates
+live old identities from the fresh block. orderedPlacement also derives
+extracted slot success from the trace. The bounded read law, mapping
+of final storage and disjointness across different parts remain external
+to this lemma. Next connect the latter to a multi-part allocation scheme.
