@@ -3072,3 +3072,5 @@ Single-buffer publication preserves the receipt model’s acknowledgement and re
 The receipt cycle derives both acknowledgements from write events and crash cuts. Without a reservation acknowledgement the data state and update log stay unchanged.
 
 [Receipt commands](verification/lean/ReplicaReceiptCommand.lean) derive write and repair steps after reservation and preserve the receipt history across modeled faults.
+
+Starting with the empty receipt stream, every finite command sequence admits a modeled execution. The reopen guarantee holds at every command boundary of each such execution.
