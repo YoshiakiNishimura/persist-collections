@@ -2417,3 +2417,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Edit emission](verification/lean/ReplicaEditLoop.lean) checks ordered delivery and first-error termination for retained log edits, differential pairs and literal resets.
 [Edit inputs](verification/lean/ReplicaEditInput.lean) relate the writer's log, differential and reset branches to the extracted emission loop.
 [Decoded edit input](verification/lean/ReplicaDecodedInput.lean) derives the next writer's typed headers and blocks from the previous manifest vote and part reads.
+[Positional reuse](verification/lean/ReplicaPosition.lean) checks the prior block and both edit boundaries at the next output position before retaining an origin.

@@ -2220,3 +2220,11 @@ review, convertImage checks integer bounds, nonempty base and matching counts.
 readPriorSpec uses typed input representability and checkedFold. decodedEmission
 covers success and first failure. The model starts with a voted Summary and
 retains the inner JSON decoder law and the finite Rust iterator adapter.
+
+[ReplicaPosition.lean](lean/ReplicaPosition.lean) replaces a precomputed
+origin list in the edit callback with lookup at the accumulated output
+length. Following Claude's review, positionalEmission derives equal counts
+for headers, blocks and prior records. sameEdit uses exact body and both
+boundary comparisons. positionSequence preserves the full result, including
+the state on failure. The model uses prior record origins and assumes
+their correspondence to the Rust manifest. It does not verify JSON or OS I/O.
