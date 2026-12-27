@@ -2916,3 +2916,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Exact tolerance](verification/lean/ReplicaPinMinimum.lean) proves a held read survives all changes to one distinct slot for three replicas or two for five on robust backing.
 
 [Held intermediate generations](verification/lean/ReplicaHeldSuffix.lean) connect each logged generation to later reads and the final CTL guarantee.
+
+[Scoped damage](verification/lean/ReplicaRowScope.lean) excludes unrelated addresses from the pinned-read budget.

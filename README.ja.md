@@ -2689,3 +2689,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保証できる破損数の厳密な上限](verification/lean/ReplicaPinMinimum.lean)は、独立スロットを持つ正常な保護領域で3複製なら1か所、5複製なら2か所です。同じ場所への繰り返し変更は1か所と数えます。
 
 [途中で保持した版](verification/lean/ReplicaHeldSuffix.lean)についても、保持時点までの破損を含む累積上限から、その後の読み取りと最終状態のCTL保証を導出しました。
+
+[破損範囲の限定](verification/lean/ReplicaRowScope.lean)により、読み取り対象のデータ行とマニフェスト行に属さない場所の破損を集計から除外できます。
