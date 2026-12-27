@@ -410,10 +410,6 @@ impl ReplicatedBytes {
         #[cfg(not(target_os = "linux"))]
         let parent = File::open(&self.root)?;
         let staging = PublicationStage::create(&self.root, &parent)?;
-        #[cfg(target_os = "linux")]
-        staging
-            .pinned
-            .verify_at(&parent, staging.path.file_name().ok_or_else(invalid)?)?;
         let five = matches!(next.policy, Replication::Majority5);
         // Pin before publishing. A failed pin only disables best-effort retirement.
         #[cfg(target_os = "linux")]
@@ -555,6 +551,7 @@ impl PublicationStage {
                 Err(e) => return Err(e.into()),
                 Ok(()) => {
                     let pinned = units::PartDirectory::pin_at(parent, name.as_ref())?;
+                    pinned.verify_empty_stage(parent, name.as_ref())?;
                     return Ok(Self {
                         path: name.into(),
                         pinned,

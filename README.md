@@ -2692,3 +2692,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Held replica root](verification/lean/ReplicaHeldRoot.lean) keeps the Linux directory handle across reads and publication. A detected root or lock mismatch stops the operation.
 
 [Private stage allocation](verification/lean/ReplicaStageAt.lean) uses the held Linux directory for creation. Existing names are skipped and 32 collisions return an error.
+
+[Stage validation](verification/lean/ReplicaStageGate.lean) requires an empty Linux staging directory on the same device, owned by the effective user with 0700 permission bits. Filesystems that cannot represent these permissions may reject publication.

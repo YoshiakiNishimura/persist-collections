@@ -241,6 +241,32 @@ impl PartDirectory {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn verify_empty_stage(
+        &self,
+        parent: &File,
+        name: &std::ffi::OsStr,
+    ) -> io::Result<()> {
+        use rustix::fs::{Dir, fstat};
+        let stat = fstat(&self.0)?;
+        if stat.st_dev != fstat(parent)?.st_dev
+            || stat.st_uid != rustix::process::geteuid().as_raw()
+            || stat.st_mode & 0o777 != 0o700
+        {
+            return Err(invalid());
+        }
+        for entry in Dir::read_from(&self.0)? {
+            if !matches!(entry?.file_name().to_bytes(), b"." | b"..") {
+                return Err(invalid());
+            }
+        }
+        let after = fstat(&self.0)?;
+        if (stat.st_uid, stat.st_mode) != (after.st_uid, after.st_mode) {
+            return Err(invalid());
+        }
+        self.verify_at(parent, name)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn publish_new(&self, parent: &File, staging: &Path, name: &str) -> io::Result<()> {
         use rustix::fs::{RenameFlags, renameat_with};
         let source = staging.file_name().ok_or_else(invalid)?;
@@ -876,5 +902,29 @@ fn delayed_manifest_write_after_name_reuse() -> io::Result<()> {
     old.write_all(b"abandoned")?;
     old.sync_all()?;
     assert_eq!(fs::read(path)?, b"fresh");
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn stage_gate_rejects_nonempty_public_and_replaced_directories() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir()?;
+    let root = File::open(tmp.path())?;
+    let path = tmp.path().join("stage");
+    fs::create_dir(&path)?;
+    let stage = PartDirectory::pin_at(&root, "stage".as_ref())?;
+    let check = || stage.verify_empty_stage(&root, "stage".as_ref());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+    assert!(check().is_err());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+    check()?;
+    fs::write(path.join("marker"), b"keep")?;
+    assert!(check().is_err());
+    assert_eq!(fs::read(path.join("marker"))?, b"keep");
+    fs::remove_file(path.join("marker"))?;
+    fs::rename(&path, tmp.path().join("moved"))?;
+    fs::create_dir(&path)?;
+    assert!(check().is_err());
     Ok(())
 }
