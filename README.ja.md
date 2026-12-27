@@ -2471,3 +2471,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業領域の検査の抽出](verification/lean/ReplicaStatBridge.lean)では、Linuxで使うデバイス・inode・権限・ドット項目の判定をRustから抽出し、復旧証明に接続しました。
 
 [作業領域の検索](verification/lean/ReplicaStageLookup.lean)では、列挙結果からマニフェストが存在しないことを導き、列挙エラー時に処理を中止することを示しました。
+
+[同一性の検査](verification/lean/ReplicaIdentityChecks.lean)では、ルートとロックの照合をCTL復旧に接続し、許可された旧版の回収が現行ディレクトリを保つことを証明しました。

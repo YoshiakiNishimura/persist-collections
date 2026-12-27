@@ -2698,3 +2698,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Extracted stage checks](verification/lean/ReplicaStatBridge.lean) connect the Linux device, inode, permission and navigation-entry predicates to the recovery proof.
 
 [Stage lookup](verification/lean/ReplicaStageLookup.lean) derives missing manifest slots from complete stage enumeration and rejects iterator errors.
+
+[Identity checks](verification/lean/ReplicaIdentityChecks.lean) connect root and lock checks to CTL recovery and show that a permitted retirement preserves the active directory.
