@@ -2515,3 +2515,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [部品の配置](verification/lean/ReplicaBlockNames.lean)では、書き込み手順から各スロットのinodeと保存済みフレーム列を導出しました。
 
 [部品書き込みからCTLまで](verification/lean/ReplicaBlockCTL.lean)では、同じ書き込み履歴から編集の成功、配置、後続処理で保護するinode集合を導出します。
+
+[前回保存した状態の復元](verification/lean/ReplicaNamedPrior.lean)では、同じマニフェストの投票結果から次回更新用のヘッダー、部品、現在のバイト列を復元します。

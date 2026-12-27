@@ -2742,3 +2742,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Part placement](verification/lean/ReplicaBlockNames.lean) derives every in-range inode binding and the installed frame sequence from the ordered staging steps.
 
 [Ordered writes through CTL](verification/lean/ReplicaBlockCTL.lean) derives successful edit writes, placement and the next private run’s protected IDs from one part trace.
+
+[Named prior image](verification/lean/ReplicaNamedPrior.lean) reconstructs headers, blocks and current bytes from a single voted manifest for the next log or differential update.
