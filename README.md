@@ -2858,3 +2858,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Publication paths](verification/lean/ReplicaCallPath.lean) show that parent synchronization is skipped after preflight rejection or an unacknowledged rename.
 
 [Crash path reads](verification/lean/ReplicaPathImage.lean) distinguish a rename that never took effect from a lost reply after rename and check the recovered bytes after reuse.
+
+[Paired recovery images](verification/lean/ReplicaPairedImages.lean) establish why the same uncertain response requires reopening even when the old and new versions differ.
