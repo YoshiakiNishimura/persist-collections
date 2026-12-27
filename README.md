@@ -2508,3 +2508,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Restart suffix slicing](verification/lean/ReplicaLayoutSlices.lean) covers truncated names and all replication layouts.
 
 [Strict UTF-8 classification](verification/lean/ReplicaNameUTF8.lean) proves accepted generation names are ASCII and models invalid encoding as a directory error.
+
+[Generation formatter](verification/lean/ReplicaFormat.lean) proves the extracted decimal step, fixed-width rendering model and nonzero restart round trip.

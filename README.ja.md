@@ -2281,3 +2281,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧時の末尾判定](verification/lean/ReplicaLayoutSlices.lean)では途中で切れた名前と全複製方式についてスライスの安全性を証明しています。
 
 [UTF-8 の検証](verification/lean/ReplicaNameUTF8.lean)では受理する世代名が ASCII であることと、不正な符号化でディレクトリ処理がエラーになることを示します。
+
+[世代名の生成](verification/lean/ReplicaFormat.lean)では抽出した十進桁の計算と固定幅の生成モデルを検証し、正の世代番号を復元できることを示します。

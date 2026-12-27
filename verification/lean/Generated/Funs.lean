@@ -4700,4 +4700,15 @@ def replica.generation_number
                 | 0#uscalar => ok none
                 | _ => ok o
 
+/-- [persist_collections_proof_kernel::replica::generation_digit]:
+    Source: 'src/replica.rs', lines 960:0-962:1
+    Visibility: public -/
+def replica.generation_digit
+  (number : Std.U64) : Result (Std.U64 × Std.U8) := do
+  let i ← number / 10#u64
+  let i1 ← number % 10#u64
+  let i2 ← lift (UScalar.cast .U8 i1)
+  let i3 ← 48#u8 + i2
+  ok (i, i3)
+
 end PersistCollectionsProofKernel

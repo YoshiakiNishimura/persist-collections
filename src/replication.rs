@@ -66,12 +66,21 @@ struct Generation {
 }
 impl Generation {
     fn name(self) -> String {
-        format!(
-            "gen-{:020}-{}{}",
-            self.number,
-            self.policy.width(),
-            self.unit.suffix()
-        )
+        let mut n = self.number;
+        let mut digits = [0u8; 20];
+        for digit in &mut digits {
+            (n, *digit) = replica::generation_digit(n);
+        }
+        let mut name = String::with_capacity(28);
+        name.push_str("gen-");
+        name.extend(digits.into_iter().rev().map(char::from));
+        name.push('-');
+        name.push(match self.policy {
+            Replication::Majority3 => '3',
+            Replication::Majority5 => '5',
+        });
+        name.push_str(self.unit.suffix());
+        name
     }
     fn parse(name: &str) -> io::Result<Self> {
         // These are byte offsets. The canonical comparison below also checks the prefix.
@@ -536,6 +545,40 @@ fn cut(point: &str) {
 mod tests {
     use super::*;
     use std::process::Command;
+    #[test]
+    fn generation_format_compatibility() {
+        let mut numbers = vec![0, u64::MAX - 1, u64::MAX];
+        for power in 0..20 {
+            let n = 10u64.pow(power);
+            numbers.extend([n - 1, n, n + 1]);
+        }
+        for number in numbers {
+            for policy in [Replication::Majority3, Replication::Majority5] {
+                for unit in [
+                    ReplicationUnit::Whole,
+                    ReplicationUnit::Page,
+                    ReplicationUnit::Log,
+                    ReplicationUnit::Differential,
+                ] {
+                    let name = Generation {
+                        number,
+                        policy,
+                        unit,
+                    }
+                    .name();
+                    assert_eq!(
+                        name,
+                        format!("gen-{number:020}-{}{}", policy.width(), unit.suffix())
+                    );
+                    assert_eq!(
+                        Generation::parse(&name).ok().map(|g| g.number),
+                        (number != 0).then_some(number)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn child() {
         if let Some(root) = std::env::var_os("PC_REPLICA_PATH") {

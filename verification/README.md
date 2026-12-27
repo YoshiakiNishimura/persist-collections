@@ -2757,3 +2757,7 @@ Rust now isolates bytes 4 through 23 of a generation name, passes the byte itera
 ### Strict name decoding
 
 [acceptedBytes and classifyBytesEq](lean/ReplicaNameUTF8.lean) connect accepted buffers to valid UTF-8 and strict decoding to kernelProduce. Every canonical byte is ASCII. The parser alone returns no generation on invalid encoding, while DirectoryPolicy.classify fails before checking even a staging prefix. Following Claude's platform caveat, these statements use Lean UTF-8 on byte names and assume the platform adapter implements that convention. They do not verify OsStr, Windows encoding, or the Rust formatter.
+
+### Fixed-width generation rendering
+
+[ReplicaFormat](lean/ReplicaFormat.lean) uses the production generation_digit extracted by Aeneas. The quotient and ASCII remainder specification iterates for arbitrary widths. Twenty steps followed by reversal reproduce the fixed decimal field, including leading zeros. The parser round trip excludes generation zero by design. Claude recommended differential tests at zero, decimal transitions and the u64 limit across all layouts. The Rust loop uses safe array iteration. Iteration, string assembly and suffix dispatch are modelled by hand. Directory ordering uses decoded numbers.

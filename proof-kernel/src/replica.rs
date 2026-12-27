@@ -955,3 +955,8 @@ pub fn generation_number<S: Source<Item = u8>>(digits: S, length: usize) -> Opti
         other => other,
     }
 }
+
+/// One right-to-left digit of the fixed-width generation field, including zero padding.
+pub fn generation_digit(number: u64) -> (u64, u8) {
+    (number / 10, b'0' + (number % 10) as u8)
+}
