@@ -2270,3 +2270,16 @@ and `maskedRestart` combines it with the staged manifest vote. This is
 a sufficient fault model, not a reduction in required physical durability.
 The next gap is linking these observations across generations sharing
 an inode. No independence of linked copies follows from slot counts.
+
+### Physical faults at one restart
+
+[ReplicaInode](lean/ReplicaInode.lean) uses a shared inode table and bad
+list for all layouts at one restart. Following Claude's review, IDs must
+be distinct within a part, with no freshness between generations.
+The projected mask count is bounded by the bad list length. Installed
+requires equal edit/origin lengths and links modeled outputs to stored
+bytes. Stable unmarked inode reads then imply coverage and exact read-back.
+This sufficient global minority bound is stronger than per-part damage
+limits. Use the same table across layouts to model aliases. No claim
+is made about OS durability, transient per-path errors or stability
+between different restarts. Next derive distinctness from slot reuse.
