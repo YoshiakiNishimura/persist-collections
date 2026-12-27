@@ -2213,3 +2213,10 @@ the extracted edge and bounds calculations. nextEmission handles success
 and failure, while literalEmission handles a fresh start. Prior typed
 headers and blocks must represent the decoded image. The iterator adapter
 is modeled as a finite list, without proving the Rust standard library.
+
+[ReplicaDecodedInput.lean](lean/ReplicaDecodedInput.lean) discharges the
+header and block correspondence premises of nextEmission. Following Claude's
+review, convertImage checks integer bounds, nonempty base and matching counts.
+readPriorSpec uses typed input representability and checkedFold. decodedEmission
+covers success and first failure. The model starts with a voted Summary and
+retains the inner JSON decoder law and the finite Rust iterator adapter.
