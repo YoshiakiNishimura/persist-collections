@@ -2968,3 +2968,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Observed version floors](verification/lean/ReplicaUnifiedPrefix.lean) protect a generation witnessed at any completed command boundary, even when the client acknowledgement lags.
 
 [Retry generation numbers](verification/lean/ReplicaGenerationReuse.lean) distinguish an unseen attempt from a generation already observed after restart.
+
+[Private staging entries](verification/lean/ReplicaPrivateOpen.lean) can be added, removed and reordered without changing checked reopen after a mixed trace.
