@@ -2638,3 +2638,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Publication isolation](verification/lean/ReplicaPublicationFrame.lean) preserves every previously occupied slot across all publication outcomes, including early rejection.
 
 [Second-generation fallback](verification/lean/ReplicaSecondFallback.lean) derives the selected head from a recovered parent entry. If the new name is absent, reopening returns the first payload.
+
+[Changing faults](verification/lean/ReplicaChangingFaults.lean) allow different damaged copies during planning and fallback within each read's majority budget.

@@ -2411,3 +2411,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開処理の分離](verification/lean/ReplicaPublicationFrame.lean)では、途中で拒否された場合も使用中のスロットが上書きされず、以前の世代の多数決が維持されることを示しました。
 
 [第2世代からの復旧](verification/lean/ReplicaSecondFallback.lean)では、親ディレクトリに新しい名前が残らなかった場合に旧世代の本文を読み戻せることを示しました。
+
+[故障箇所の変化](verification/lean/ReplicaChangingFaults.lean)では、最初に読む時と復旧時に異なるコピーが故障していても、各回に過半数が正常なら旧版を復元できることを証明しました。
