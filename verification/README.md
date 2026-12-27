@@ -2767,3 +2767,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Generation string assembly
 
 [ReplicaString](lean/ReplicaString.lean) derives canonical UTF-8 bytes from reverse iteration, character conversion and string concatenation in Lean. As Claude suggested, stringRoundTrip and stringUnique cover the complete name component including the suffix. This verifies the string model around the extracted digit step. Rust iterator and String internals and OS path comparison remain outside it.
+
+### Mutable digit traversal
+
+[fillSpec](lean/ReplicaDigitCursor.lean) models the mutable array iterator with written and remaining cells. Following Claude review it preserves the written prefix and derives the final quotient for every remaining length. At twenty cells the quotient is zero regardless of initial contents. cursorStrict connects reversal and strict decoding. This is a cursor model of traversal, not extraction of Rust standard library iterators.

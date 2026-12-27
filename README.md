@@ -2514,3 +2514,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 The rendered name fits in 28 bytes. The checked slice parser recovers every nonzero generation without a separate buffer-size assumption.
 
 [Generation strings](verification/lean/ReplicaString.lean) round-trip through strict decoding and distinguish every nonzero generation, policy and unit.
+
+[Digit cursor](verification/lean/ReplicaDigitCursor.lean) proves twenty writes exhaust any u64 and preserve the generated name.
