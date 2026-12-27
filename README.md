@@ -2453,3 +2453,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Stateful publication](verification/lean/ReplicaDiskSequence.lean) derives the final manifest file table from the extracted three- or five-slot publisher and connects it to folder recovery.
 [Occupied file preservation](verification/lean/ReplicaOccupied.lean) proves the extracted publisher leaves pre-existing objects unchanged on every outcome.
 [Source recovery after rejection](verification/lean/ReplicaSourceFiles.lean) derives source part occupancy and preserves the pinned version through failed publication.
+[Joint source retention](verification/lean/ReplicaSourceUnion.lean) protects both manifest and parts through a later rejected publication using one restart fault budget.

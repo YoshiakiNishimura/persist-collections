@@ -2632,3 +2632,14 @@ rejectedRestartCTL decodes the actual source read-back to the version
 in the pinned CTL history. The history and source manifest evidence
 are still supplied separately. Next extend retention to the source
 manifest and its shared fault set.
+
+### Joint source retention after rejection
+
+[ReplicaSourceUnion](lean/ReplicaSourceUnion.lean) derives manifest
+occupancy from the prior stateful publisher and checks the wire bound
+at the actual width. As Claude noted, the live set must include both
+part and manifest objects. sourceUnionCTL protects that union through
+staging and a later rejected publication. Both read paths use the
+same post-attempt fault set and budget. No separate StagedPlan premise
+is needed. Pinned history, source part placement, stable healthy reads
+and codec laws remain. Next derive placement from prior part execution.
