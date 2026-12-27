@@ -2566,3 +2566,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Initial creation](verification/lean/ReplicaFirstCreate.lean) admits retries only after a successful scan with no generation. Unix process-exit tests cover four layouts and both copy counts.
 
 [Initial publication barriers](verification/lean/ReplicaFirstBarrier.lean) relate rename and sync results to retry policy under an explicit restart listing contract.
+
+[Initial crash prefixes](verification/lean/ReplicaFirstPrefix.lean) connect private partial writes and atomic directory visibility to complete generation-one slot bytes.

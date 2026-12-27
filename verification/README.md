@@ -2871,3 +2871,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### First publication barriers
 
 [firstDiskWire](lean/ReplicaFirstBarrier.lean) ties the first generation layout to the encoded header and proves every accepted slot in the final disk image contains that wire. Claude identified that diskPublisher models slot bytes only. Initial namespace emptiness and reboot enumeration are represented by the firstListing contract, independent of the slot disk. The completed callback proof permits no generation after rejection, either outcome on uncertainty and generation one after parent sync. It excludes an interrupted call with no returned outcome.
+
+### Initial crash prefixes
+
+[prefixRestart](lean/ReplicaFirstPrefix.lean) starts with an empty public namespace. An interrupted slot can contain arbitrary bytes. Publication requires a full DiskSequence, and sequenceWire derives the exact bytes from each extracted slot operation. The listing projects the names of the same disk bindings. Following Claude review, successful synchronization, atomic rename, stable enumeration and no later media damage are explicit model boundaries. The terminal private case cannot resume an incomplete file. This concerns manifest envelopes for split layouts and does not yet establish part-file decoding.
