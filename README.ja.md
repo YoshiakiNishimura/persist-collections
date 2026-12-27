@@ -2805,3 +2805,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [確認履歴の形式検証](verification/lean/ReplicaReceiptCodec.lean)では、末尾が欠けたファイルを必ず拒否することを証明しました。別の正しい形式に変わる破損は検出できません。
 
 [確認履歴の復旧](verification/lean/ReplicaWireRun.lean)では、バイナリ形式の予約・確認保存が繰り返し中断されても、各時点で復旧モデルに対応する履歴を読み戻せることを示しました。
+
+`ReplicatedBytes::open_with_receipt_bytes(path, initial, &bytes, max_slots)` はストアへのアクセス前に[確認履歴の形式と件数上限](verification/lean/ReplicaWireRun.lean)を検査します。信頼できる履歴が必要な点は同じです。

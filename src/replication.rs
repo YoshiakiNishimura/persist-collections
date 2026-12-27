@@ -363,6 +363,18 @@ impl ReplicatedBytes {
         }
         Self::open_checked(path.as_ref(), window.1, window.1).map(|(store, _)| store)
     }
+    /// Decode a bounded binary receipt history before accessing the store.
+    /// The trust and serialization requirements of [Self::open_with_receipts] apply.
+    /// Framing does not authenticate the bytes or bind them to a particular store.
+    pub fn open_with_receipt_bytes(
+        path: impl AsRef<Path>,
+        initial: u64,
+        bytes: &[u8],
+        max_slots: usize,
+    ) -> io::Result<Self> {
+        let receipts = crate::receipt_codec::decode(bytes, max_slots)?;
+        Self::open_with_receipts(path, initial, &receipts)
+    }
     pub(crate) fn open_with_bytes(path: &Path) -> io::Result<(Self, Vec<u8>)> {
         Self::open_checked(path, 1, u64::MAX)
     }
@@ -1907,5 +1919,29 @@ fn receipt_reopen_requires_exact_conservative_head() -> io::Result<()> {
             3
         );
     }
+    Ok(())
+}
+
+#[test]
+fn receipt_bytes_validate_before_access() -> io::Result<()> {
+    struct Unreachable;
+    impl AsRef<Path> for Unreachable {
+        fn as_ref(&self) -> &Path {
+            panic!("invalid receipts must not resolve the store path")
+        }
+    }
+    let bytes = crate::receipt_codec::encode(&[Some(2), None]);
+    let open = ReplicatedBytes::open_with_receipt_bytes;
+    for end in 0..bytes.len() {
+        assert!(open(Unreachable, 1, &bytes[..end], 2).is_err());
+    }
+    assert!(open(Unreachable, 1, &bytes, 1).is_err());
+    let tmp = tempfile::tempdir()?;
+    let mut db = ReplicatedBytes::create(tmp.path(), Replication::Majority3, b"first")?;
+    db.write(b"second")?;
+    db.write(b"third")?;
+    drop(db);
+    let db = ReplicatedBytes::open_with_receipt_bytes(tmp.path(), 1, &bytes, 2)?;
+    assert_eq!(db.read()?, b"third");
     Ok(())
 }

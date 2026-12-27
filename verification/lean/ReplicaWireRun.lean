@@ -117,6 +117,49 @@ theorem replayDisk {s t u : Damaged diff} {ps log bs prior slots}
     have one : UnifiedRun s [p] [] [xs] (moreDamage s xs bound) := .fault cmd .nil
     exact ih (.fault pre one)
 
+
+-- None rejects before evaluating the store continuation.
+def withDecoded {α : Type} (fuel : Nat) (disk : Bytes)
+    (access : List (Option Word) → α) : Option α :=
+  (decode fuel disk).map access
+
+theorem rejectPrefix {α : Type} (fuel : Nat) (xs : List (Option Word)) (n : Nat)
+    (short : n < (encode xs).length) (access : List (Option Word) → α) :
+    withDecoded fuel ((encode xs).take n) access = none := by
+  rw [withDecoded,truncated _ _ _ short]; rfl
+
+theorem boundedRead {α : Type} (fuel : Nat) (disk : Bytes)
+    (xs : List (Option Word)) (read : codec.decode disk = some xs)
+    (access : List (Option Word) → α) :
+    withDecoded fuel disk access = if xs.length ≤ fuel then some (access xs) else none := by
+  have encoded := ((canonical _ _ _).mp read).1
+  unfold withDecoded
+  split
+  · rename_i fits
+    rw [(canonical _ _ _).mpr ⟨encoded,fits⟩]; rfl
+  · rename_i over
+    cases result : decode fuel disk with
+    | none => rfl
+    | some ys =>
+      obtain ⟨same,le⟩ := (canonical _ _ _).mp result
+      have unique : codec.decode disk = some ys := by
+        rw [← same]
+        simpa [codec,serialized] using codec.roundtrip ys
+      rw [read] at unique
+      cases Option.some.inj unique
+      contradiction
+
+theorem boundedReplay {s t : Damaged diff} {log disk} (run : FileRun s t log disk)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val) (fuel : Nat) :
+    ∃ slots final, codec.decode disk = some slots ∧
+      withDecoded fuel disk (checkedReplay (start,start)) =
+        (if slots.length ≤ fuel then some (ok (some final)) else none) ∧
+      final.1.val ≤ t.recovered.round.head.val ∧ t.recovered.round.head.val ≤ final.2.val ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) := by
+  obtain ⟨slots,read,_,final,replay,lo,hi,ctl,_⟩ := fileCTL run start exactStart
+  refine ⟨slots,final,read,?_,lo,hi,ctl⟩
+  rw [boundedRead _ _ _ read,replay]
+
 end ReceiptWire
 end Reopened
 end HeldRoot
