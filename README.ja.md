@@ -2683,3 +2683,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保持した旧版の復旧](verification/lean/ReplicaLifetimePin.lean)では、初期破損とその後の破損の累積が旧版の許容範囲内なら、最終時点のディスクモデルから旧版を読めることを証明しています。
 
 [破損途中の旧版読み取り](verification/lean/ReplicaPinPrefixes.lean)では、生涯の破損上限から各段階と破損バッチ途中の読み取り保証を導出します。
+
+[マニフェスト消失の限界](verification/lean/ReplicaPinThreshold.lean)では、3個中先頭2個、または5個中先頭3個を消失させると、保持した版の多数決読み取りが成立しないことを示します。
