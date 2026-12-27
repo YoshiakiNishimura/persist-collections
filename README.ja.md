@@ -2417,3 +2417,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [全体複製から全体複製への更新](verification/lean/ReplicaWholeSwitch.lean)では、親ディレクトリの復旧結果に応じて旧版・新版のどちらを読む場合もCTLの安全条件につなげました。
 
 [任意の世代からの公開計画](verification/lean/ReplicaWholePlan.lean)では、現世代から次の番号と正規の名前を導き、u64の上限で採番が止まることを証明しました。
+
+[現世代の不変条件](verification/lean/ReplicaWholeStep.lean)では、任意の世代で更新が成功しても旧版に戻っても、復旧後の世代を次の更新に使えることを示しました。
