@@ -2345,3 +2345,15 @@ and the unchanged count used by probe and emit_slots. The slot error
 conclusion requires representable index and body size. The Rust closure
 is modeled, not extracted. Partial files may remain in staging. Next
 connect this failure to restart from the source generation.
+
+### Guarded failures and source CTL
+
+[ReplicaStopCTL](lean/ReplicaStopCTL.lean) derives the index and body
+bounds from writer invariants, as recommended in Claude's review.
+The extracted edit error identifies a failing slot at the final record
+count. The positional origin equivalence converts it into the failed
+writeEdits premise of failedUpdate. Publication rejects irrespective of
+later barriers. Source read-back and the CTL guarantee use pinned
+history, codec correctness and surviving source copies. We still need
+to connect that survival premise to shared inode faults during failed
+staging. No physical rollback of private writes is assumed.
