@@ -2391,3 +2391,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [任意のコピーでの失敗](verification/lean/ReplicaAnyFailure.lean)では、最初に失敗した位置で公開処理が止まり、以降のスロットは未使用のまま再試行できることを示しました。
 
 [スロットの同期失敗](verification/lean/ReplicaSyncFailure.lean)では、失敗位置まで全バイトを書き終えていても公開が拒否されることを証明しました。
+
+[空きスロットへの再試行](verification/lean/ReplicaFreshStageRun.lean)では、書き込み先だけが空いていれば、ほかのデータを変更せずに公開と復旧ができることを示しました。

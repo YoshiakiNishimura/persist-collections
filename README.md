@@ -2618,3 +2618,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Failure at any slot](verification/lean/ReplicaAnyFailure.lean) stops publication at the first failed slot and leaves later addresses untouched.
 
 [Slot sync failure](verification/lean/ReplicaSyncFailure.lean) rejects publication even if every byte through the failing slot was written.
+
+[Fresh slot ranges](verification/lean/ReplicaFreshStageRun.lean) allow publication on a nonempty disk. Only the destination slots must be free.

@@ -21,26 +21,27 @@ def bootBarriers (synced : Bool) : replica.Barrier → Bool
 def bootResult (synced : Bool) : replica.Outcome :=
   if synced then .Published else .Uncertain
 
-theorem constructSequence (pre body trailer : Buffer) (attempt : Nat → Attempt)
-    (base n : Nat) (success : ∀ i, i < n → completed (attempt i) pre body trailer = true) :
-    ∃ d, DiskSequence pre body trailer attempt base freshStage n d := by
+theorem constructOnFree (pre body trailer : Buffer) (attempt : Nat → Attempt)
+    (base n : Nat) (start : DiskBytes) (freeSlots : ∀ i, i < n → start (base+i) = none) (success : ∀ i, i < n → completed (attempt i) pre body trailer = true) :
+    ∃ d, DiskSequence pre body trailer attempt base start n d := by
   induction n with
   | zero => exact ⟨_,.empty⟩
   | succ n ih =>
-    obtain ⟨d,seq⟩ := ih (fun i hi => success i (by omega))
+    obtain ⟨d,seq⟩ := ih (fun i hi => freeSlots i (by omega)) (fun i hi => success i (by omega))
     have free := (sequenceStore seq).2.2 n le_rfl
-    change d (base+n) = none at free
+    rw [freeSlots n (by omega)] at free
     refine ⟨nextDisk pre body trailer (attempt n) (base+n) d,.write seq ?_⟩
     rw [runAction,ite_eq_left free,success n (by omega)]
 
-theorem bootRun (pre body trailer : Buffer) (attempt : Nat → Attempt)
-    (base : Nat) (five synced : Bool) (limit : Std.Usize)
+theorem bootOnFree (pre body trailer : Buffer) (attempt : Nat → Attempt)
+    (base : Nat) (five synced : Bool) (limit : Std.Usize) (start : DiskBytes)
+    (freeSlots : ∀ i, i < (width five).val → start (base+i) = none)
     (fit : replica.fits_envelope pre.len body.len limit = ok true)
     (success : ∀ i, i < (width five).val → completed (attempt i) pre body trailer = true) :
     ∃ disk, replica.publish (diskPublisher pre body trailer attempt base
-      (checkedStage pre.len body.len limit (bootBarriers synced))) freshStage five =
+      (checkedStage pre.len body.len limit (bootBarriers synced))) start five =
       ok (bootResult synced,disk) := by
-  obtain ⟨d,seq⟩ := constructSequence pre body trailer attempt base _ success
+  obtain ⟨d,seq⟩ := constructOnFree pre body trailer attempt base _ start freeSlots success
   refine ⟨d,?_⟩
   cases five
   · change DiskSequence _ _ _ _ _ _ 3 _ at seq
@@ -60,6 +61,20 @@ theorem bootRun (pre body trailer : Buffer) (attempt : Nat → Attempt)
               simp only [Nat.zero_add] at e3 e4
               simp only [Nat.add_zero,Nat.zero_add] at e0 e1 e2
               cases synced <;> simp [replica.publish,diskPublisher,checkedStage,fit,bootBarriers,e0,e1,e2,e3,e4,bootResult]
+
+theorem constructSequence (pre body trailer : Buffer) (attempt : Nat → Attempt)
+    (base n : Nat) (success : ∀ i, i < n → completed (attempt i) pre body trailer = true) :
+    ∃ d, DiskSequence pre body trailer attempt base freshStage n d := by
+  exact constructOnFree pre body trailer attempt base n freshStage (fun _ _ => rfl) success
+
+theorem bootRun (pre body trailer : Buffer) (attempt : Nat → Attempt)
+    (base : Nat) (five synced : Bool) (limit : Std.Usize)
+    (fit : replica.fits_envelope pre.len body.len limit = ok true)
+    (success : ∀ i, i < (width five).val → completed (attempt i) pre body trailer = true) :
+    ∃ disk, replica.publish (diskPublisher pre body trailer attempt base
+      (checkedStage pre.len body.len limit (bootBarriers synced))) freshStage five =
+      ok (bootResult synced,disk) := by
+  exact bootOnFree pre body trailer attempt base five synced limit freshStage (fun _ _ => rfl) fit success
 
 theorem scriptedRecovery {pre body f a} (attempt : Nat → Attempt)
     (base : Nat) (five synced : Bool) (limit : Std.Usize)
