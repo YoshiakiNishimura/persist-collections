@@ -2018,3 +2018,15 @@ supply that bound after filtering. unpackTotal equates the pure wire decoder
 with extracted open_sealed for every input, including None. commitGroup
 requires an inner decoder correct on the original body. Its result applies
 to the generation envelope, not the separately formatted unit files.
+
+[ReplicaWhole.lean](lean/ReplicaWhole.lean) follows the Whole branch in
+units::read, which returns the envelope body directly. wholeRestart derives
+the selected directory and debris bound from the namespace cut and constructs
+the Group used by Replication.recovery. restartSafety supplies AG after reboot.
+The inner bundle codec law, canonical OS listing after the cut, uniform policy,
+and historical publication trace for the selected generation remain inputs.
+The damage budget compares restart observations with that trace. Following
+Claude's visibility review, selectedOutcome derives non-rejection for a newly
+selected generation at the modeled barrier cut and requires retention after
+Uncertain. A surviving source has its own earlier trace. This proof does not
+establish the concrete Rust bundle codec or separately stored unit file reads.
