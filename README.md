@@ -3052,3 +3052,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Vector decoding and recovery](verification/lean/ReplicaVecRecovery.lean) proves exact head reads for valid runs whose last decoded slot is acknowledged, given successful allocation, sufficient budget and a clean listing containing the head.
 
 The receipt decoder uses extracted Rust helpers for appending slots and releasing completed output. Rejection never exposes a partial vector.
+
+The extracted decoder helper consumes the actual `try_reserve` result. It forwards the original error without adding a slot on failure. Allocator internals remain outside the proof.

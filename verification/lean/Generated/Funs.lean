@@ -5179,4 +5179,20 @@ def replica.receipt_output
   then ok (some out)
   else ok none
 
+/-- [persist_collections_proof_kernel::replica::receipt_reserved]:
+    Source: 'src/replica.rs', lines 1226:0-1235:1
+    Visibility: public -/
+def replica.receipt_reserved
+  {E : Type _} (out : alloc.vec.Vec (Option Std.U64)) (slot : Option Std.U64)
+  (reservation : core.result.Result Unit E) :
+  Result ((Bool × (Option E)) × (alloc.vec.Vec (Option Std.U64)))
+  := do
+  match reservation with
+  | core.result.Result.Ok _ =>
+    let (b, out1) ← replica.receipt_append out slot true
+    ok ((b, none), out1)
+  | core.result.Result.Err error =>
+    let (b, out1) ← replica.receipt_append out slot false
+    ok ((b, some error), out1)
+
 end PersistCollectionsProofKernel

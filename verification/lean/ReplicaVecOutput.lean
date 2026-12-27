@@ -97,6 +97,68 @@ theorem vectorLoop (allow : CanPush) (fuel : Std.Usize) (input : Input) :
   rw [executeEq _ fuel.val _ rfl _ input.property,executeEq allow fuel.val _ rfl _ input.property]
   rw [budgetInvariant _ _ _ _ (by simp; scalar_tac)]
 
+abbrev Reservation (E : Type) := core.result.Result Unit E
+
+def granted {E : Type} : Reservation E → Bool
+  | .Ok _ => true
+  | .Err _ => false
+
+theorem reservedFailure {E : Type} (v : Output) (slot : Option Word) (e : E) :
+    replica.receipt_reserved v slot (.Err e) = ok ((false,some e),v) := by
+  simp [replica.receipt_reserved,replica.receipt_append]
+
+theorem reservedSuccess {E : Type} (v : Output) (slot : Option Word)
+    (room : v.val.length < Usize.max) :
+    ∃ out, replica.receipt_reserved v slot (.Ok () : Reservation E) = ok ((true,none),out) ∧
+      out.val.reverse = slot :: v.val.reverse ∧ out.val.length = v.val.length + 1 := by
+  obtain ⟨out,h,rev,size⟩ := appendSuccess v slot room
+  unfold appendSlot at h
+  exact ⟨out,by simp [replica.receipt_reserved,h],rev,size⟩
+
+def reservedStep {E : Type} (v : Output) (slot : Option Word) (r : Reservation E) :
+    Result (Bool × Output) := do
+  let ((success,_),out) ← replica.receipt_reserved v slot r
+  ok (success,out)
+
+theorem reservedStepEq {E : Type} (v : Output) (slot : Option Word) (r : Reservation E)
+    (room : v.val.length < Usize.max) :
+    reservedStep v slot r = appendSlot v slot (granted r) := by
+  cases r with
+  | Err e => simp [reservedStep,reservedFailure,granted,reserveFailure]
+  | Ok u =>
+    obtain ⟨out,h,_⟩ := appendSuccess v slot room
+    unfold appendSlot at h
+    simp [reservedStep,replica.receipt_reserved,granted,appendSlot,h]
+
+abbrev Reservations (E : Type) := SlotsOut → Option Word → Reservation E
+
+def permissions {E : Type} (reserve : Reservations E) : CanPush :=
+  fun acc slot => granted (reserve acc slot)
+
+def reservedPush {E : Type} (reserve : Reservations E) (s : State) (slot : Option Word) :
+    Result (Bool × State) := do
+  if h : s.rev.length < Usize.max then
+    let v : Output := alloc.vec.Vec.from s.rev.reverse (by simp; omega)
+    let (success,out) ← reservedStep v slot (reserve s.rev slot)
+    ok (success,⟨s.bytes,out.val.reverse,s.failed || !success⟩)
+  else ok (false,{s with failed := true})
+
+def reservedCursor {E : Type} (reserve : Reservations E) : replica.ReceiptCursor State :=
+  { sliceCursor (permissions reserve) with push_slot := reservedPush reserve }
+
+theorem reservedCursorEq {E : Type} (reserve : Reservations E) :
+    reservedCursor reserve = vectorCursor (permissions reserve) := by
+  have eq : reservedPush reserve = vectorPush (permissions reserve) := by
+    funext s slot
+    unfold reservedPush vectorPush
+    split
+    · dsimp only
+      rw [reservedStepEq _ _ _ (by simpa using ‹s.rev.length < Usize.max›)]
+      rfl
+    · rfl
+  rw [reservedCursor,eq]
+  rfl
+
 end ReceiptWire
 end Reopened
 end HeldRoot

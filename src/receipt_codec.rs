@@ -2,7 +2,7 @@
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
 use persist_collections_proof_kernel::replica::{
-    ReceiptCursor, receipt_append, receipt_body, receipt_header, receipt_next, receipt_output,
+    ReceiptCursor, receipt_body, receipt_header, receipt_next, receipt_output, receipt_reserved,
     receipt_split, receipt_word,
 };
 use std::io;
@@ -69,11 +69,11 @@ impl ReceiptCursor for Decoder<'_> {
 
     fn push_slot(&mut self, slot: Option<u64>) -> bool {
         let reservation = self.out.try_reserve(1);
-        let reserved = reservation.is_ok();
-        if let Err(error) = reservation {
+        let (success, error) = receipt_reserved(&mut self.out, slot, reservation);
+        if let Some(error) = error {
             self.error = Some(io::Error::other(error));
         }
-        receipt_append(&mut self.out, slot, reserved)
+        success
     }
 }
 

@@ -1221,3 +1221,15 @@ pub fn receipt_append(out: &mut Vec<Option<u64>>, slot: Option<u64>, reserved: b
 pub fn receipt_output(accepted: bool, out: Vec<Option<u64>>) -> Option<Vec<Option<u64>>> {
     if accepted { Some(out) } else { None }
 }
+
+/// Consume the reservation result, retaining the original error for the caller.
+pub fn receipt_reserved<E>(
+    out: &mut Vec<Option<u64>>,
+    slot: Option<u64>,
+    reservation: Result<(), E>,
+) -> (bool, Option<E>) {
+    match reservation {
+        Ok(()) => (receipt_append(out, slot, true), None),
+        Err(error) => (receipt_append(out, slot, false), Some(error)),
+    }
+}

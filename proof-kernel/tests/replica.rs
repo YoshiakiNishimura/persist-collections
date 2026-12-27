@@ -1002,3 +1002,17 @@ fn receipt_output_is_atomic_on_reservation_failure() {
         Some(vec![Some(2), None, Some(3)])
     );
 }
+
+#[test]
+fn receipt_reservation_forwards_errors_without_appending() {
+    let mut out = vec![None];
+    let error = out.try_reserve(usize::MAX).unwrap_err();
+    let (success, returned) = receipt_reserved(&mut out, Some(9), Err(error));
+    assert!(!success);
+    assert!(returned.is_some());
+    assert_eq!(out, [None]);
+    let reservation = out.try_reserve(1);
+    let (success, returned) = receipt_reserved(&mut out, Some(9), reservation);
+    assert!(success && returned.is_none());
+    assert_eq!(out, [None, Some(9)]);
+}

@@ -207,6 +207,61 @@ theorem vectorConfirmed {s t : Damaged diff} {log} {disk : Input} (run : FileRun
   rw [lastAck xs g _ _ hr] at lo hi
   exact Nat.le_antisymm lo hi
 
+def reservedDecode {E : Type} (reserve : Reservations E) (fuel : Std.Usize) (input : Input) :
+    Result (Bool × Option SlotsOut) := do
+  let checked ← replica.receipt_header input
+  match checked with
+  | none => ok (false,none)
+  | some tail =>
+    let r ← replica.receipt_body (reservedCursor reserve) ⟨tail.val,[],false⟩ fuel
+    deliver r
+
+def reservedOpen {E : Type} (reserve : Reservations E) (fuel : Std.Usize) (input : Input) (start : Word)
+    (front : List RawPull) (reader : ImageReader) : Result OpenTrace := do
+  let (failed,slots) ← reservedDecode reserve fuel input
+  if failed then ok .allocation else
+    match slots with
+    | none => ok .invalidReceipt
+    | some xs =>
+      let window ← checkedReplay (start,start) xs
+      match window with
+      | none => ok .invalidReceipt
+      | some w =>
+        let trace ← exactRead w.2 front reader
+        ok (.scanned trace)
+
+theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) {E : Type} (reserve : Reservations E) :
+    ∃ slots final, encode slots = disk.val ∧
+      checkedReplay (start,start) slots = ok (some final) ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) ∧
+      ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ images other,
+      let result := reservedOpen reserve fuel disk start front (atHead t.recovered images other)
+      (result = ok .allocation ∧ ∃ acc x e, reserve acc x = .Err e) ∨
+      result = ok (if slots.length > fuel.val then .invalidReceipt else
+        .scanned (if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
+          final.2.val = t.recovered.round.head.val then
+          ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        else ([],none))) := by
+  have eq : reservedOpen reserve = vectorOpen (permissions reserve) := by
+    unfold reservedOpen reservedDecode vectorOpen vectorDecode
+    rw [reservedCursorEq]
+  rw [eq]
+  obtain ⟨slots,final,bytes,replay,ctl,all⟩ :=
+    vectorOpenCTL run start exactStart fuel (permissions reserve)
+  refine ⟨slots,final,bytes,replay,ctl,?_⟩
+  intro front listing images other
+  rcases all front listing images other with ⟨fail,acc,x,bad⟩|answer
+  · left
+    refine ⟨fail,acc,x,?_⟩
+    unfold permissions at bad
+    cases h : reserve acc x with
+    | Ok _ => simp [h,granted] at bad
+    | Err e => exact ⟨e,rfl⟩
+  · exact .inr answer
+
 end ReceiptWire
 end Reopened
 end HeldRoot
