@@ -884,3 +884,25 @@ fn classifier_keeps_width_and_records_a_mismatched_number_before_rejection() {
         assert_eq!(state.seen.into_iter().collect::<Vec<_>>(), [8, 9]);
     }
 }
+
+#[test]
+fn seen_numbers_match_first_occurrence_across_tree_splits() {
+    use replica::SeenNumbers;
+    let mut table = DirectoryPolicy::default();
+    let mut reference = Vec::new();
+    let keys = (0..1024u64).map(|i| (i * 503) % 1024);
+    for n in keys
+        .clone()
+        .chain([u64::MAX, 1 << 63, u64::MAX])
+        .chain(keys.rev())
+    {
+        let first = !reference.contains(&n);
+        assert_eq!(table.insert_number(n), first);
+        if first {
+            reference.push(n);
+        }
+        assert_eq!(table.seen.len(), reference.len());
+    }
+    reference.sort_unstable();
+    assert_eq!(table.seen.into_iter().collect::<Vec<_>>(), reference);
+}

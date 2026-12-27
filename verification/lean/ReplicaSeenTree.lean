@@ -1,0 +1,91 @@
+import ReplicaSeen
+import Std.Data.TreeSet.Lemmas
+namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
+open Aeneas Aeneas.Std Result ReplicaVote ReplicaStorage
+open Adaptive.TypedGraph
+open ReplicationUnits (Edit Data literal header)
+open Planner.Folding (source)
+open scoped Classical
+noncomputable section
+open Adaptive.TypedGraph.AdaptiveReplication
+open PersistCollections RepeatedRecoveryCTL RecoveryCTL.Mode
+open MigrationCTL (Side engine)
+open Replication (chosen bundle)
+open ReplicaName ReplicaNamespace ReplicaAdapter ReplicaPipeline
+
+open MigrationCTL.Phase
+abbrev NumberTree := _root_.Std.TreeSet Nat
+
+def treeView (s : NumberTree) : Finset Word :=
+  let f := fun n : Word => n.val
+  have inj : Function.Injective f := fun _ _ h => UScalar.eq_of_val_eq h
+  s.toList.toFinset.preimage f inj.injOn
+
+theorem treeMember (s : NumberTree) (n : Word) : n ∈ treeView s ↔ n.val ∈ s := by
+  simp [treeView,Finset.mem_preimage,_root_.Std.TreeSet.mem_toList]
+
+def treeTable : replica.SeenNumbers NumberTree where
+  insert_number s n :=
+    let result := s.containsThenInsert n.val
+    ok (!result.1,result.2)
+
+theorem treeLaw : InsertsOnce treeTable treeView := by
+  intro s n
+  refine ⟨s.insert n.val,?_,?_⟩
+  · simp [treeTable,treeMember]
+    apply Bool.eq_iff_iff.mpr
+    simp
+  · ext x
+    rw [treeMember,Finset.mem_insert,treeMember,_root_.Std.TreeSet.mem_insert]
+    have eq : n.val = x.val ↔ x = n :=
+      ⟨fun h => UScalar.eq_of_val_eq h.symm,fun h => by rw [h]⟩
+    simp [eq]
+
+theorem treeEmpty : treeView ∅ = ∅ := by
+  ext x
+  simp [treeMember]
+
+theorem treeRead (es : List RawEntry) :
+    replica.try_newest (seenProducer treeTable) ⟨es,none,∅⟩ = readDirectory es :=
+  seenRead treeTable treeView treeLaw ∅ treeEmpty es
+
+theorem treeCTL {c q w last} (h : History c q (w,pinned,running) last)
+    {live fd initial stageFS destination after syncStage renamed syncParent good}
+    (steps : AtStage live fd initial stageFS)
+    {n} {xs : List Gen} (prior : Live n xs) (x : Gen) (fresh : x.1.val = n+1)
+    (items : List (Name (Bool × UnitKind)))
+    (five : Bool) (policy : ∀ y ∈ xs, y.2.1 = five) (next : x.2.1 = five)
+    (run : replica.publish (barriers
+      (publishGates fd stageFS destination after syncStage renamed syncParent) good) () five =
+      ok (.Uncertain,()))
+    (attrs : Side → Payload) (decode : Data → Option Replication.Bundle)
+    (inner : Payload → Option Manifest)
+    {before : Folders} (listed : ListsTree (folderParts before) xs) (rows : Nat → ReplicaSize.Row)
+    {actual : Folders}
+    {es : List RawEntry} (scan : es.mapM classifyRaw = some items)
+    (unique : (es.map Prod.fst).Nodup)
+    (complete : ∀ y : Gen, ((some (name y),true) ∈ es ∧ y.1.val ≠ 0) ↔ actual y ≠ none)
+    (outside : ∀ y, y ≠ x → actual y = before y)
+    (atomic : actual x = none ∨ actual x = some ⟨stageFS.dirs fd,rows⟩)
+    (evidence :
+      let kept := detected x (publicEntries items)
+      let staged : Folder := ⟨stageFS.dirs fd,rows⟩
+      let tree := actual
+      let expected := bundle w n attrs (chosen switching kept)
+      if Replication.visible switching kept then FolderEvidence tree x staged inner decode expected
+      else ∀ old ∈ xs, old.1.val = n → ∀ dir, before old = some dir →
+        FolderEvidence tree old dir inner decode expected) :
+    let kept := detected x (publicEntries items)
+    let side := chosen switching kept
+    let v := MigrationCTL.version w side
+    ∃ target, replica.try_newest (seenProducer treeTable) ⟨es,none,∅⟩ = ok (.Ok (some target)) ∧
+      Runs (seenProducer treeTable) ⟨es,none,∅⟩ none (pullsNeeded (classifiedEvents none [] es)) (.Ok (some target)) ∧
+      (∃ diff storage, ∃ (m : Manifest) (g : Replication.Group Manifest m) (vote : Concrete g)
+        (data : Data), readFull vote target.1 diff storage = ok (some data) ∧
+        decoded decode target.1.val v.number (some data) = some (attrs side,v)) ∧
+      v.value.Valid ∧ Above v last ∧ AG engine (w,switching,recovered side) (guarantee engine last) := by
+  exact seenCTL treeTable treeView treeLaw ∅ treeEmpty h steps prior x fresh items five policy
+    next run attrs decode inner listed rows scan unique complete outside atomic evidence
+
+end
+end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal

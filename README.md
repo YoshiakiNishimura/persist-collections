@@ -2498,3 +2498,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Lazy metadata](verification/lean/ReplicaMetadata.lean) requires file type evidence only for entries outside the lock and staging namespace.
 
 [Extracted directory policy](verification/lean/ReplicaDirectoryStep.lean) and the [seen-set contract](verification/lean/ReplicaSeen.lean) connect width and duplicate checks to restart selection.
+
+[Ordered-set witness](verification/lean/ReplicaSeenTree.lean) instantiates the restart selection proof with a concrete Lean tree.
