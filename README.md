@@ -2908,3 +2908,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Byte replay](verification/lean/ReplicaDamageFrame.lean) identifies exactly which changes below the initial allocation ceiling can persist across generations.
 
 [Pinned recovery](verification/lean/ReplicaLifetimePin.lean) covers the initial generation on the final modeled disk under a lifetime fault budget.
+
+[Partial batches](verification/lean/ReplicaPinPrefixes.lean) use one lifetime bound for all prefix reads of a held generation.
