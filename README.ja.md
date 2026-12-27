@@ -2651,3 +2651,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [再オープンの判定](verification/lean/ReplicaOpenDecision.lean)では、候補なし・下限未満・受理の分岐をRustから抽出し、受理した世代の複製方式と配置情報が保持されることを証明しました。
 
 [再オープンと読み取り](verification/lean/ReplicaOpenRead.lean)では、完全な列挙から復旧データの読み取りまでを接続し、モデル上で読み取り失敗時に旧世代へ切り替えないことを証明しました。
+
+[物理配置からの再オープン](verification/lean/ReplicaPhysicalReopen.lean)では、最後のディスクモデルからマニフェストの多数決をやり直し、一部のコピーが破損していても選択した世代を読み出せることを証明しました。

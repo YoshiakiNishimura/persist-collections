@@ -2878,3 +2878,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Checked reopen](verification/lean/ReplicaOpenDecision.lean) verifies the extracted decision to reject missing or outdated generations and retain accepted layout metadata.
 
 [Open and read](verification/lean/ReplicaOpenRead.lean) connects complete scans to recovered bytes and verifies that a failed payload read does not trigger fallback to an older generation in the model.
+
+[Physical reopen](verification/lean/ReplicaPhysicalReopen.lean) checks the final modeled folder with a fresh manifest majority vote, including a minority of damaged manifest copies.
