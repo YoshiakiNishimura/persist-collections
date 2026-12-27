@@ -52,8 +52,11 @@ struct Image {
     bytes: Vec<u8>,
 }
 
+fn part_name(i: usize, slot: usize) -> String {
+    format!("part-{i}-{slot}")
+}
 fn path(dir: &Path, i: usize, slot: usize) -> std::path::PathBuf {
-    dir.join(format!("part-{i}-{slot}"))
+    dir.join(part_name(i, slot))
 }
 fn frame(origin: u64, i: usize, data: &[u8]) -> Vec<u8> {
     let mut buf = Vec::with_capacity(16 + data.len());
@@ -129,6 +132,69 @@ impl replica::ReplayBuffer<&[u8]> for ReplayImage {
     }
 }
 
+#[cfg(unix)]
+struct PartDirectory(rustix::fd::OwnedFd);
+
+#[cfg(unix)]
+impl PartDirectory {
+    fn pin(dir: &Path) -> io::Result<Self> {
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(Self(open(dir, flags, Mode::empty())?))
+    }
+
+    fn read(&self, i: usize, slot: usize, len: usize) -> Option<Vec<u8>> {
+        use rustix::fs::{AtFlags, FileType, Mode, OFlags, openat, statat};
+        let name = part_name(i, slot);
+        let stat = statat(&self.0, name.as_str(), AtFlags::SYMLINK_NOFOLLOW).ok()?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return None;
+        }
+        let flags =
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
+        let file = openat(&self.0, name.as_str(), flags, Mode::empty()).ok()?;
+        load_part(file.into(), len)
+    }
+}
+
+#[cfg(not(unix))]
+struct PartDirectory(std::path::PathBuf);
+
+#[cfg(not(unix))]
+impl PartDirectory {
+    fn pin(dir: &Path) -> io::Result<Self> {
+        Ok(Self(dir.to_owned()))
+    }
+    fn read(&self, i: usize, slot: usize, len: usize) -> Option<Vec<u8>> {
+        load(&path(&self.0, i, slot), len)
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn pinned_parts_ignore_replaced_parent() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let dir = root.path().join("generation");
+    let moved = root.path().join("old");
+    fs::create_dir(&dir)?;
+    fs::write(path(&dir, 0, 0), b"abc")?;
+    let pinned = PartDirectory::pin(&dir)?;
+    fs::rename(&dir, &moved)?;
+    fs::create_dir(&dir)?;
+    fs::write(path(&dir, 0, 0), b"xyz")?;
+    assert_eq!(pinned.read(0, 0, 3), Some(b"abc".to_vec()));
+    assert_eq!(
+        PartDirectory::pin(&dir)?.read(0, 0, 3),
+        Some(b"xyz".to_vec())
+    );
+    std::os::unix::fs::symlink(path(&dir, 0, 0), path(&moved, 0, 1))?;
+    assert_eq!(pinned.read(0, 1, 3), None);
+    let alias = root.path().join("alias");
+    std::os::unix::fs::symlink(&dir, &alias)?;
+    assert!(PartDirectory::pin(&alias).is_err());
+    Ok(())
+}
+
 fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
     use ReplicationUnit::*;
     let plan: Manifest = serde_json::from_slice(manifest)?;
@@ -138,6 +204,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         Log | Differential if replica::replay_count(n, g.unit == Differential) => (),
         _ => return Err(invalid()),
     }
+    let parts = PartDirectory::pin(dir)?;
     let mut blocks = Vec::new();
     let mut bytes = Vec::new();
     for (i, e) in plan.parts.iter().enumerate() {
@@ -146,7 +213,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         }
         let len = replica::frame_len(e.length).ok_or_else(invalid)?;
         let slots: Vec<_> = (0..g.policy.width())
-            .map(|s| load(&path(dir, i, s), len))
+            .map(|s| parts.read(i, s, len))
             .collect();
         let block = replica::strip_frame(
             g.policy.select(&slots)?,

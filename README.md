@@ -2464,3 +2464,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Bounded slot reads](verification/lean/ReplicaSlotIO.lean) derive the pinned restart rows from completed chunk reads and missing observations.
 
 [Replica part handles](verification/lean/ReplicaHandle.lean) keep metadata and reads on the same file across later pathname changes.
+
+[Unix part directory pinning](verification/lean/ReplicaPinnedDir.lean) keeps all part opens relative to one directory during decode.
