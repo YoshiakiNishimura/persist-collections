@@ -2529,3 +2529,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [部品障害の変化](verification/lean/ReplicaRoundMask.lean)では、公開世代の復元に使う故障位置と応答を、部品ごとの上限内で変更できることを示しました。
 
 [更新中断と故障位置の変化](verification/lean/ReplicaHiddenMask.lean)では、再起動ごとに部品の故障位置や応答が変わっても、上限内なら復旧結果が保たれることを示しました。
+
+[マニフェストの再投票](verification/lean/ReplicaRevote.lean)では、同じ計画への再投票と部品障害の観測をどちらの順で行っても復旧履歴が保たれることを示しました。

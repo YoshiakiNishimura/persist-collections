@@ -2756,3 +2756,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Changing part faults](verification/lean/ReplicaRoundMask.lean) rebuilds the visible generation’s recovery witness for any new per-part minority of faulty inode positions.
 
 [Interrupted updates with changing faults](verification/lean/ReplicaHiddenMask.lean) preserve generation selection and both reads as bounded part faults move between restarts.
+
+[Manifest revoting](verification/lean/ReplicaRevote.lean) preserves crash history when replacing a vote for the same plan and commutes with part fault observation.
