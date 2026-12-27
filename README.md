@@ -3044,3 +3044,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Decoder dispatch](verification/lean/ReplicaCursorRecovery.lean) rules out replay on truncation, allocation failure or an insufficient slot budget in the model.
 
 [Receipt input verification](verification/lean/ReplicaWireInput.lean) covers header rejection, tag consumption and little-endian word reads.
+
+[Slice-based receipt recovery](verification/lean/ReplicaSliceRecovery.lean) verifies that every continuing decoder step consumes bytes and reduces the slot budget.

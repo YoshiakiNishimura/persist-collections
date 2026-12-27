@@ -2817,3 +2817,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [デコード後の復旧判定](verification/lean/ReplicaCursorRecovery.lean)では、途中切断・出力確保失敗・件数上限超過のいずれでも、モデル上で復旧処理を呼び出さないことを証明しました。
 
 [確認履歴の入力処理](verification/lean/ReplicaWireInput.lean)では、ヘッダー・タグ・8バイト整数の読み取りを抽出し、読み取った値と残りのバイト列が正しいことを証明しました。
+
+[入力スライスから復旧までの証明](verification/lean/ReplicaSliceRecovery.lean)では、ループ継続時に残りバイト数と件数上限がともに減ること、失敗時の途中結果も含めてモデルと一致することを確認しました。
