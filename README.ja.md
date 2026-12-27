@@ -2479,3 +2479,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業領域の後始末](verification/lean/ReplicaFinishLoop.lean)では、公開結果から削除の可否を導出し、結果不明のときに復旧候補を維持することを証明しました。
 
 [初回公開の拒否](verification/lean/ReplicaRejectLoop.lean)では、後始末後に非公開の作業ディレクトリが再出現しても、新規作成の判定を妨げないことを示します。
+
+[作業ディレクトリの確保](verification/lean/ReplicaStageRetry.lean)では最大32回の試行で最初の空き名を選びます。検証失敗で残った非公開ディレクトリは復旧版の選択に影響しません。
