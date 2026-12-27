@@ -2738,3 +2738,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Folder selection](verification/lean/ReplicaFolderScan.lean) proves that a complete scan opens the winning folder from the same directory image, even after retirement.
 
 [Folder-backed recovery](verification/lean/ReplicaFolderIO.lean) uses the selected folder for both manifest voting and part lookup under a local fault bound.
+
+[Part placement](verification/lean/ReplicaBlockNames.lean) derives every in-range inode binding and the installed frame sequence from the ordered staging steps.

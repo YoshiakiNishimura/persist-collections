@@ -2511,3 +2511,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧フォルダの選択](verification/lean/ReplicaFolderScan.lean)では、世代の列挙とフォルダの取得を同じディレクトリ状態から導出しました。
 
 [選択したフォルダからの復旧](verification/lean/ReplicaFolderIO.lean)では、マニフェストの投票と部品の取得に同じフォルダを使い、復元結果をCTLの保証に接続しました。
+
+[部品の配置](verification/lean/ReplicaBlockNames.lean)では、書き込み手順から各スロットのinodeと保存済みフレーム列を導出しました。
