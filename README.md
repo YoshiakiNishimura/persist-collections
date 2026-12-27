@@ -3022,3 +3022,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Reservation protocol](verification/lean/ReplicaReservations.lean) proves the recovery invariant through reserve, publish, finish and repeated crashes.
 
 [Joint runs](verification/lean/ReplicaJointRun.lean) derive receipt alignment from publication, reservation and crash transitions.
+
+[Receipt file replacement](verification/lean/ReplicaReservationFile.lean) models interrupted byte writes and independent file and directory synchronization.
