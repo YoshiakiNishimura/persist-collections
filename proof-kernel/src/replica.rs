@@ -643,3 +643,25 @@ pub fn frame_len(payload: usize) -> Option<usize> {
 pub fn valid_base(left: usize, right: usize) -> bool {
     left == 0 && right == 0
 }
+
+/// Avoid rounding up by adding to a possibly maximal image size.
+pub fn valid_page_count(total: usize, count: usize) -> bool {
+    if total == 0 {
+        return count == 0;
+    }
+    count != 0 && count - 1 == (total - 1) / 4096
+}
+
+/// Reject out-of-range indices without forming an unchecked byte offset.
+pub fn valid_page_len(total: usize, index: usize, length: usize) -> bool {
+    let full = total / 4096;
+    if index < full {
+        return length == 4096;
+    }
+    let tail = total % 4096;
+    index == full && tail != 0 && length == tail
+}
+
+pub fn final_len(actual: usize, expected: usize) -> bool {
+    actual == expected
+}

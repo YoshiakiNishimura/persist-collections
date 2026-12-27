@@ -358,3 +358,20 @@ fn checked_frame_size_and_base_offsets() {
         }
     }
 }
+
+#[test]
+fn page_layout_extremes() {
+    for total in [0, 1, 4095, 4096, 4097, 8192, usize::MAX - 4095, usize::MAX] {
+        let count = total.div_ceil(4096);
+        for i in [0, 1, count.saturating_sub(1), count, count + 1, usize::MAX] {
+            assert_eq!(valid_page_count(total, i), count == i);
+            assert_eq!(final_len(i, total), i == total);
+            for len in [0, 1, 4095, 4096, total % 4096, usize::MAX] {
+                assert_eq!(
+                    valid_page_len(total, i, len),
+                    i < count && len == 4096.min(total - i * 4096)
+                );
+            }
+        }
+    }
+}

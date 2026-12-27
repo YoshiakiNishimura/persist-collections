@@ -1851,3 +1851,17 @@ those entries whose splice discards every prior byte for every seed.
 including the base, starting from any seed. The same gate runs on every
 page in Rust. Page sizing and concatenation are outside this replay
 theorem, as are OS reads, allocation and the final image checksum.
+
+### Page reassembly
+
+[ReplicaPages.lean](lean/ReplicaPages.lean) proves the extracted page count,
+per-index length and final length gates, including empty images, aligned
+last pages and invalid indices. Rust avoids multiplying an unchecked index
+by 4096. `pageReassembly` derives every page offset, recovers the page by
+slicing the concatenation and proves that the final length check succeeds.
+`pageLoad` constructs the page list from indexed, majority-backed reads
+and base validation. This proves ordering and byte preservation relative
+to the accepted pages. The Vec concatenation is modeled by List.flatten.
+File reads, manifest validity, allocation, the CRC implementation and the
+final checksum comparison remain separate. A matching length alone says
+nothing about the integrity of the bytes.

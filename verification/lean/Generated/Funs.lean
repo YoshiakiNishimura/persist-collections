@@ -4098,4 +4098,45 @@ def replica.valid_base
   then ok (right = 0#usize)
   else ok false
 
+/-- [persist_collections_proof_kernel::replica::valid_page_count]:
+    Source: 'src/replica.rs', lines 648:0-653:1
+    Visibility: public -/
+def replica.valid_page_count
+  (total : Std.Usize) (count : Std.Usize) : Result Bool := do
+  if total = 0#usize
+  then ok (count = 0#usize)
+  else
+    if count != 0#usize
+    then
+      let i ← count - 1#usize
+      let i1 ← total - 1#usize
+      let i2 ← i1 / 4096#usize
+      ok (i = i2)
+    else ok false
+
+/-- [persist_collections_proof_kernel::replica::valid_page_len]:
+    Source: 'src/replica.rs', lines 656:0-663:1
+    Visibility: public -/
+def replica.valid_page_len
+  (total : Std.Usize) (index : Std.Usize) (length : Std.Usize) :
+  Result Bool
+  := do
+  let full ← total / 4096#usize
+  if index < full
+  then ok (length = 4096#usize)
+  else
+    let tail ← total % 4096#usize
+    if index = full
+    then if tail != 0#usize
+         then ok (length = tail)
+         else ok false
+    else ok false
+
+/-- [persist_collections_proof_kernel::replica::final_len]:
+    Source: 'src/replica.rs', lines 665:0-667:1
+    Visibility: public -/
+def replica.final_len
+  (actual : Std.Usize) (expected : Std.Usize) : Result Bool := do
+  ok (actual = expected)
+
 end PersistCollectionsProofKernel

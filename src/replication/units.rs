@@ -105,7 +105,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
     let plan: Manifest = serde_json::from_slice(manifest)?;
     let n = plan.parts.len();
     match g.unit {
-        Page if n == plan.length.div_ceil(PAGE) => (),
+        Page if replica::valid_page_count(plan.length, n) => (),
         Log | Differential if replica::replay_count(n, g.unit == Differential) => (),
         _ => return Err(invalid()),
     }
@@ -130,7 +130,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         }
         if g.unit == Page || i == 0 {
             if !replica::valid_base(e.left, e.right)
-                || (g.unit == Page && block.len() != PAGE.min(plan.length - i * PAGE))
+                || (g.unit == Page && !replica::valid_page_len(plan.length, i, block.len()))
             {
                 return Err(invalid());
             }
@@ -151,7 +151,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         }
         bytes = image.0;
     }
-    if bytes.len() != plan.length || crc32fast::hash(&bytes) != plan.crc {
+    if !replica::final_len(bytes.len(), plan.length) || crc32fast::hash(&bytes) != plan.crc {
         return Err(invalid());
     }
     Ok(Image {
