@@ -4241,4 +4241,54 @@ def replica.majority_size
   then ok none
   else replica.majority_size_loop slots width 0#usize
 
+/-- [persist_collections_proof_kernel::replica::trailer]:
+    Source: 'src/replica.rs', lines 707:0-714:1
+    Visibility: public -/
+def replica.trailer (sum : Std.U32) : Result (Array Std.U8 4#usize) := do
+  let i ← lift (UScalar.cast .U8 sum)
+  let i1 ← sum >>> 8#i32
+  let i2 ← lift (UScalar.cast .U8 i1)
+  let i3 ← sum >>> 16#i32
+  let i4 ← lift (UScalar.cast .U8 i3)
+  let i5 ← sum >>> 24#i32
+  let i6 ← lift (UScalar.cast .U8 i5)
+  ok (Array.make 4#usize [ i, i2, i4, i6 ])
+
+/-- [persist_collections_proof_kernel::replica::open_envelope]:
+    Source: 'src/replica.rs', lines 717:0-735:1
+    Visibility: public -/
+def replica.open_envelope
+  {C : Type _} (ChecksumInst : replica.Checksum C) (bytes : Slice Std.U8)
+  («name» : Slice Std.U8) (checksum : C) :
+  Result (Option (Slice Std.U8))
+  := do
+  let i := Slice.len bytes
+  if i < 4#usize
+  then ok none
+  else
+    let i1 := Slice.len bytes
+    let «end» ← i1 - 4#usize
+    let content ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) bytes { «end» }
+    let i2 ← ChecksumInst.digest checksum content
+    let expected ← replica.trailer i2
+    let s ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) bytes
+        { start := «end» }
+    let s1 ← lift (Array.to_slice expected)
+    let o ← replica.strip_frame s s1 0#usize
+    let b := core.option.Option.is_none o
+    if b
+    then ok none
+    else
+      let i3 := Slice.len «name»
+      if «end» < i3
+      then ok none
+      else
+        let i4 := Slice.len «name»
+        let i5 ← «end» - i4
+        replica.strip_frame content «name» i5
+
 end PersistCollectionsProofKernel

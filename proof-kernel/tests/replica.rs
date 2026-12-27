@@ -416,3 +416,30 @@ fn size_quorum_matches_reference() {
         }
     }
 }
+
+#[test]
+fn envelope_matches_native_trailer_and_prefix() {
+    struct Fixed(u32);
+    impl Checksum for Fixed {
+        fn digest(&self, _: &[u8]) -> u32 {
+            self.0
+        }
+    }
+    for word in (0..32).map(|i| 1u32 << i).chain([0, u32::MAX, 0x12345678]) {
+        assert_eq!(trailer(word), word.to_le_bytes());
+        for name in [&b""[..], b"gen", b"gen-00000000000000000001-3"] {
+            for body in [&b""[..], b"\x00\xffabc"] {
+                let mut wire = [name, body, &word.to_le_bytes()].concat();
+                assert_eq!(open_envelope(&wire, name, &Fixed(word)), Some(body));
+                assert_eq!(open_envelope(&wire, b"other", &Fixed(word)), None);
+                for n in 0..4 {
+                    assert_eq!(open_envelope(&wire[..n], name, &Fixed(word)), None);
+                    let j = wire.len() - 1 - n;
+                    wire[j] ^= 1;
+                    assert_eq!(open_envelope(&wire, name, &Fixed(word)), None);
+                    wire[j] ^= 1;
+                }
+            }
+        }
+    }
+}

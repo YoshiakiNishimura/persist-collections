@@ -601,4 +601,10 @@ structure replica.ReplayBuffer (Self : Type _) (B : Type _) where
   size : Self → Result Std.Usize
   replace : Self → Std.Usize → Std.Usize → B → Result (Bool × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::Checksum]
+    Source: 'src/replica.rs', lines 703:0-705:1
+    Visibility: public -/
+structure replica.Checksum (Self : Type _) where
+  digest : Self → Slice Std.U8 → Result Std.U32
+
 end PersistCollectionsProofKernel

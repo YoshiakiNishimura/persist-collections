@@ -1942,3 +1942,19 @@ Out-of-band directory renaming or transplanting slots can invalidate the
 premise. Formatting, parsing, trailer splitting and CRC remain modeled
 or external operations. Rust regression tests cover both interpretations
 and rejection of duplicate generation numbers.
+
+### Outer envelope and checksum trailer
+
+[ReplicaSeal.lean](lean/ReplicaSeal.lean) characterizes the extracted
+reader on arbitrary bytes. `openTotal` covers malformed and short inputs.
+`openIff` requires the exact prefix, body and four little-endian trailer
+bytes computed over prefix plus body. `votedEnvelope` connects metadata
+and whole-byte majorities to this reader. For names in the same live
+namespace the intended generation recovers the original body, and a
+different live generation cannot accept it.
+
+The adapter supplies a pure, total digest function. CRC uniqueness is
+unnecessary. The Rust writer streams two updates while the reader hashes
+one slice. Their equality is tested, not proved for crc32fast. Canonical
+name formatting, slot reads, namespace membership and the writer's
+concatenation remain boundaries of the result.

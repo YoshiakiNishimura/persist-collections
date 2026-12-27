@@ -101,16 +101,17 @@ impl Generation {
     }
 }
 
+struct Crc32;
+impl replica::Checksum for Crc32 {
+    fn digest(&self, content: &[u8]) -> u32 {
+        crc32fast::hash(content)
+    }
+}
+
 // A whole generation's name may prefix a different layout at the same
 // number. The namespace admits only one layout per generation number.
 fn open_envelope<'a>(envelope: &'a [u8], generation: &Generation) -> io::Result<&'a [u8]> {
-    let (content, crc) = envelope.split_last_chunk::<4>().ok_or_else(invalid)?;
-    if crc32fast::hash(content) != u32::from_le_bytes(*crc) {
-        return Err(invalid());
-    }
-    let name = generation.name();
-    let length = content.len().checked_sub(name.len()).ok_or_else(invalid)?;
-    replica::strip_frame(content, name.as_bytes(), length).ok_or_else(invalid)
+    replica::open_envelope(envelope, generation.name().as_bytes(), &Crc32).ok_or_else(invalid)
 }
 
 /// Exclusive, generation-based replication of an opaque byte string (e.g. metadata).
@@ -435,7 +436,7 @@ impl PublicationFiles<'_> {
                 let mut crc = crc32fast::Hasher::new();
                 crc.update(self.name.as_bytes());
                 crc.update(self.manifest.as_deref().unwrap_or(self.bytes));
-                self.trailer = crc.finalize().to_le_bytes();
+                self.trailer = replica::trailer(crc.finalize());
             }
             Barrier::Slot(i) => {
                 let mut slot = Slot {
@@ -694,6 +695,30 @@ fn envelope_generation_boundaries() {
                     assert!(open_envelope(&bytes, &g).is_err());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn streamed_envelope_matches_one_shot_checksum() {
+    for len in [0, 1, 15, 16, 31, 32, 63, 64, 4095, 4096, 4097] {
+        let body: Vec<_> = (0..len).map(|i| i as u8).collect();
+        for unit in [ReplicationUnit::Whole, ReplicationUnit::Page] {
+            let g = Generation {
+                unit,
+                number: u64::MAX,
+                policy: Replication::Majority5,
+            };
+            let mut bytes = g.name().into_bytes();
+            let mut state = crc32fast::Hasher::new();
+            state.update(&bytes);
+            state.update(&body);
+            bytes.extend_from_slice(&body);
+            let sum = state.finalize();
+            assert_eq!(sum, crc32fast::hash(&bytes));
+            bytes.extend(replica::trailer(sum));
+            assert_eq!(open_envelope(&bytes, &g).unwrap(), body);
         }
     }
 }

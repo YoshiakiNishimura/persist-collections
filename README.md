@@ -2390,3 +2390,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Exact slot reads](verification/lean/ReplicaRead.lean) exclude short or oversized votes while preserving a strict majority of correctly sized copies.
 [Two-stage voting](verification/lean/ReplicaSize.lean) verifies that a majority for the file size cannot substitute for a majority of identical bytes.
 [Generation names](verification/lean/ReplicaName.lean) rely on unique generation numbers. Do not rename replica directories or move slots between layouts.
+[Envelope decoding](verification/lean/ReplicaSeal.lean) verifies the extracted reader against the four-byte checksum trailer and generation prefix.

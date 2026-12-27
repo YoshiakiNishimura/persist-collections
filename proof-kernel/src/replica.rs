@@ -699,3 +699,37 @@ pub fn majority_size(slots: &[Option<u64>], five: bool) -> Option<u64> {
     }
     None
 }
+
+pub trait Checksum {
+    fn digest(&self, content: &[u8]) -> u32;
+}
+
+pub fn trailer(sum: u32) -> [u8; 4] {
+    [
+        sum as u8,
+        (sum >> 8) as u8,
+        (sum >> 16) as u8,
+        (sum >> 24) as u8,
+    ]
+}
+
+/// Verify the checksum over the entire tagged content before returning its body.
+pub fn open_envelope<'a, C: Checksum>(
+    bytes: &'a [u8],
+    name: &[u8],
+    checksum: &C,
+) -> Option<&'a [u8]> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let end = bytes.len() - 4;
+    let content = &bytes[..end];
+    let expected = trailer(checksum.digest(content));
+    if strip_frame(&bytes[end..], &expected, 0).is_none() {
+        return None;
+    }
+    if end < name.len() {
+        return None;
+    }
+    strip_frame(content, name, end - name.len())
+}
