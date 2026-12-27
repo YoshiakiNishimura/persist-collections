@@ -2582,3 +2582,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Directory rollback](verification/lean/ReplicaBindingCrash.lean) allows recovery of intermediate bindings since the last directory sync. Unrelated edits cannot redirect a protected slot.
 
 [Stage sync](verification/lean/ReplicaStageHistory.lean) connects the extracted publication callbacks to directory recovery and first-generation voting.
+
+[Joint crash history](verification/lean/ReplicaParentHistory.lean) tracks stage sync, rename and parent sync in one extracted publication run.
