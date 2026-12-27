@@ -2484,3 +2484,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Generation name parsing](verification/lean/ReplicaParse.lean) accepts exactly the canonical nonzero names in the byte model.
 
 [Directory entry classification](verification/lean/ReplicaRawNames.lean) connects successful raw name scans to generation selection and CTL recovery.
+
+[Streaming selection](verification/lean/ReplicaStream.lean) checks the restart winner against batch validation, including late malformed names.

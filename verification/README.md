@@ -2703,3 +2703,7 @@ Linux uses renameat2 with RENAME_NOREPLACE under the same open parent that will 
 ### From directory entry bytes to CTL
 
 [rawNamesCTL](lean/ReplicaRawNames.lean) connects the byte parser to detectedCTL. On Claude's advice the classifier rejects a failed UTF-8 conversion before checking private names. It recognizes exactly replicas.lock and the .replica- prefix as ignored entries. Public membership and absence of duplicate generations as full tuples follow from successful classification, complete canonical directory observations and unique raw filenames. Distinct layouts with one number are handled separately by namespace liveness and inspect. The model assumes the conversion result, file type and complete unique directory enumeration supplied by the OS. It does not prove that arbitrary input succeeds or that the Rust iterator implements mapM.
+
+### Streaming restart selection
+
+[streamFold](lean/ReplicaStream.lean) relates single-pass selection to batch classification, stateful validity and the fold underlying extracted newest. A malformed entry anywhere discards the current winner. streamCTL links the streamed target to the selected read and CTL result. Following Claude's review the induction generalizes policy, seen numbers and the current winner. The terminal error hides any insertion into seen on a rejected entry. This is a manual stream model. It does not extract map_while, flatten, BTreeSet or read_dir failures.
