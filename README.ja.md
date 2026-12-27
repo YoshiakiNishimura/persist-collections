@@ -2539,3 +2539,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開したマニフェストの書き込み](verification/lean/ReplicaPutSource.lean)では、部品の割り当て履歴と同じ公開処理から、保存済みマニフェストと復旧履歴の対応を導出しました。
 
 [マニフェストの投票](verification/lean/ReplicaSharedMask.lean)では、更新先の投票結果を入力せず、受理された書き込みと故障数の上限から読み取り成功を導きます。
+
+[更新先の構築](verification/lean/ReplicaBootstrap.lean)では、公開が確認できた場合の投票結果と復旧履歴を同じ書き込みから導出します。

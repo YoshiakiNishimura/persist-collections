@@ -1,0 +1,102 @@
+import ReplicaPutSource
+namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
+open Aeneas Aeneas.Std Result ReplicaVote ReplicaStorage
+open Adaptive.TypedGraph
+open ReplicationUnits (Edit Data literal header)
+open Planner.Folding (source)
+open scoped Classical
+noncomputable section
+open Adaptive.TypedGraph.AdaptiveReplication
+open PersistCollections RepeatedRecoveryCTL RecoveryCTL.Mode
+open MigrationCTL (Side engine)
+open Replication (chosen bundle)
+open ReplicaName ReplicaNamespace ReplicaAdapter ReplicaPipeline
+
+open ReplicaDecimal
+namespace HeldRoot
+
+theorem bootstrap {diff history r last}
+    (past : CrashRounds diff history r last)
+    (head : Word) (bytes : Buffer) (store : Storage)
+    (alloc : cachedNext (roundGen diff r) false = some head)
+    (same : store.five = r.store.five)
+    (ghost : Nat → ReplicaVote.Slots)
+    {p : PriorImage} {xs : List DiskEdit}
+    (read : readNamedPrior r.files ghost r.vote r.head diff r.store = ok (some p))
+    (stage : typedStage diff p.headers p.blocks p.current bytes = ok (some xs))
+    (inc : r.head.val < head.val) (limit : bytes.val.length ≤ vecLimit)
+    {live : Nat → Prop} {b : Blocks live store.five} {start final}
+    (steps : PartSteps b.toPartPaths store head p
+      (r.plan.parts.map Descriptor.origin) 0 xs start final)
+    (reads : InitialReads (d := store) b start.bytes head p
+      (r.plan.parts.map Descriptor.origin) 0 xs)
+    (bad : List Nat) (damage : PartKey → ReplicaSize.Row) (fault : Nat → ReplicaSize.Row)
+    (budget : ∀ i, i < xs.length →
+      2 * ((blockRow store.five final.names b.name i).map
+        (fun j => bad.contains j)).count true < (width store.five).val)
+    (mb : 2 * ((List.range (width store.five).val).map
+      (fun j => bad.contains (b.floor + 5*xs.length+j))).count true < (width store.five).val)
+    (f : PairDigest) (pre body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
+    (other : replica.Barrier → Bool) (result : replica.Outcome)
+    (inner : Payload → Option Manifest)
+    (named : raw pre.val = ReplicaName.name (head,store.five,if diff then .diff else .log))
+    (checked : inner (raw body.val) = some (writtenPlan store bytes
+      (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs))
+    {a} (enc : replica.seal_trailer pairAdapter f pre body = ok a)
+    (fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
+    (run : replica.publish (barriers other (fun i => completed (attempt i) pre body
+      (Array.to_slice a))) () store.five = ok (result,()))
+    (kept removed : Bool) (visible : firstVisible kept result = true) :
+    let x : Gen := (head,store.five,if diff then .diff else .log)
+    let cut := cacheCut history r.head.val x kept removed result
+    let first := b.floor + 5*xs.length
+    let out := fun i => output (attempt i) pre body (Array.to_slice a)
+    let disk : PartBacking := ⟨⟨final.names,fault⟩,b.name,
+      putSlots final.bytes first out (width store.five).val⟩
+    let rows := manifestResponse disk first bad fault
+    ∃ next : NamedRound, next.bytes = bytes ∧ roundGen diff next = x ∧
+      next.group.envelope = wire f (raw pre.val) (raw body.val) ∧
+      ReplicaVote.read next.vote = ok (some next.plan) ∧
+      CompletedRound diff r next ∧ CrashRounds diff cut.2 next (acknowledged last x result) ∧
+      ∃ (len : Word) (size : Size) (slots : ReplicaVote.Slots),
+        len.val = size.val ∧
+        slots.val = ((List.range (width store.five).val).map rows).map (ReplicaSize.gated len) ∧
+        next.vote.slots = exactSlots size slots := by
+  intro x cut first out disk rows
+  have accepted : result ≠ .Rejected := by intro eq; simp [eq,firstVisible] at visible
+  obtain ⟨_,stored⟩ := acceptedStore enc run accepted fits final.bytes first
+  let plan := writtenPlan store bytes (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs
+  have writes : ∀ t, replica.seal_trailer pairAdapter f pre body = ok t →
+      replica.publish (barriers other (fun i => completed (attempt i) pre body
+        (Array.to_slice t))) () store.five = ok (result,()) ∧
+      ∀ j, j < (width store.five).val →
+        (disk.bytes (first+j)).map (fun v => v.val) =
+          some (output (attempt j) pre body (Array.to_slice t)) := by
+    intro t eq
+    rw [enc,Result.ok.injEq] at eq
+    subst t
+    exact ⟨run,fun j hj => (stored j hj).1⟩
+  let seed : VoteSeed x plan store.five disk :=
+    ⟨first,f,pre,body,attempt,other,result,inner,named,checked,accepted,writes⟩
+  obtain ⟨g,v,len,size,slots,env,_,policy,sz,io,actual,voted⟩ := seedVote seed bad fault mb
+  let base : PartBacking := ⟨⟨final.names,rows⟩,b.name,final.bytes⟩
+  let next : NamedRound := ⟨head,bytes,store,
+    folderFiles base.folder b.name (snapshotOf base bad) store.five xs.length damage,plan,g,v⟩
+  have done : CompletedRound diff r next :=
+    .finish ghost read stage inc limit policy rfl (b := b) (fs := snapshotOf base bad)
+      (folder := base.folder) steps rfl reads rfl budget damage rfl
+  have cached : replica.publish (cacheBarriers x other (fun i => completed (attempt i)
+      pre body (Array.to_slice a))) (roundGen diff r,false) r.store.five =
+      ok (result,cacheAfter (roundGen diff r) x result) := by
+    rw [barrierCacheEq,← same,run]
+    simp only [bind_ok]
+    rfl
+  refine ⟨next,rfl,rfl,?_,voted,done,?_,len,size,slots,sz,io,actual⟩
+  · rw [named]; exact env
+  · apply CrashRounds.reboot (removed := removed) past alloc same cached
+    rw [visible]
+    exact .shown rfl done
+
+end HeldRoot
+end
+end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal

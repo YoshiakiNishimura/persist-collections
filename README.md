@@ -2766,3 +2766,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Visible manifest writes](verification/lean/ReplicaPutSource.lean) derive the stored manifest responses and crash history from one publication run and the part allocation trace.
 
 [Manifest vote](verification/lean/ReplicaSharedMask.lean) derives a read from sealed writes before a round is supplied.
+
+[Bootstrap](verification/lean/ReplicaBootstrap.lean) constructs a visible successor and its vote from one publication.
