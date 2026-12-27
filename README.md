@@ -2990,3 +2990,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Silent directory truncation](verification/lean/ReplicaStrictPrefix.lean) covers raw prefixes with a trusted minimum at or above the full winner.
 
 [Unified recovery after silent EOF](verification/lean/ReplicaStrictPrefix.lean) returns the expected bytes or reads no payload under a head-matching saved floor and a faithfully extendible clean prefix.
+
+[Head coverage](verification/lean/ReplicaHeadCoverage.lean) characterizes exact recovery with a potentially older saved floor.

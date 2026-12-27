@@ -2763,3 +2763,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [列挙途中の無通知終了](verification/lean/ReplicaStrictPrefix.lean)でも、完全な列挙で選ばれる世代以上の下限があれば、それより古い世代を読みません。
 
 [無通知終了と統合復旧](verification/lean/ReplicaStrictPrefix.lean)では、保存済み下限が復旧先の最新世代と一致し、正常な列挙部分を正しい一覧へ補完できれば、期待したバイト列を取得するかデータを一切読まないことを証明しました。
+
+[最新世代の列挙条件](verification/lean/ReplicaHeadCoverage.lean)では、正しい一覧に補完できる正常な列挙部分について、保存済み下限が古くても最新世代の読み取りに成功する必要十分条件を示しました。
