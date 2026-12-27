@@ -2771,3 +2771,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Mutable digit traversal
 
 [fillSpec](lean/ReplicaDigitCursor.lean) models the mutable array iterator with written and remaining cells. Following Claude review it preserves the written prefix and derives the final quotient for every remaining length. At twenty cells the quotient is zero regardless of initial contents. cursorStrict connects reversal and strict decoding. This is a cursor model of traversal, not extraction of Rust standard library iterators.
+
+### Generated directory scans
+
+[renderedCTL](lean/ReplicaRenderedScan.lean) specializes decimalCTL to listings produced by the formatter model plus lock and staging entries. Successful classification follows from this shape. Following Claude review, renderedPerm handles reordered entries and renderedClassify separates reserved names. The namespace shape is a condition, not a guarantee about arbitrary foreign files. OS uniqueness, completeness, atomicity and evidence bounds remain explicit.
