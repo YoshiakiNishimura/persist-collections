@@ -2367,3 +2367,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [再試行の合間の遅延書き込み](verification/lean/ReplicaRetryTrace.lean)によって、使用中の名前や同じ入出力条件での次のスロットの成否が変わらないことを証明しました。
 
 [公開処理の再実行](verification/lean/ReplicaRetryOutcome.lean)では、同じ入出力条件で使用中の内容だけが変わっても、公開成功・結果不明・拒否の判定が一致することを証明しました。
+
+[初回作成後の再起動](verification/lean/ReplicaBootChoice.lean)では、再試行可能な空の公開領域と、多数決で内容を確認できる初回世代を区別します。
