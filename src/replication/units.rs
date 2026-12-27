@@ -120,12 +120,10 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         let slots: Vec<_> = (0..g.policy.width())
             .map(|s| load(&path(dir, i, s), len))
             .collect();
-        let block = g
-            .policy
-            .select(&slots)?
-            .strip_prefix(frame(e.origin, i, &[]).as_slice())
-            .ok_or_else(invalid)?;
-        if block.len() != e.length || crc32fast::hash(block) != e.crc {
+        let block =
+            replica::strip_frame(g.policy.select(&slots)?, &frame(e.origin, i, &[]), e.length)
+                .ok_or_else(invalid)?;
+        if crc32fast::hash(block) != e.crc {
             return Err(invalid());
         }
         if g.unit == Page || i == 0 {

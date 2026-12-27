@@ -2381,3 +2381,4 @@ For successful per-entry loads, `paired` and `loadedPlan` show that zipping the 
 The extracted manifest checks now establish that a base exists, the edit count is bounded and the base generation is valid.
 A strict majority of intact frames feeds the replay model. Without a majority the model rejects the frame.
 [Frame validation](verification/lean/ReplicaFrame.lean) proves exactly when a majority of framed bytes passes the modeled decoder, without assuming unique checksums.
+[Extracted frame checks](verification/lean/ReplicaStrip.lean) verify complete prefix matching and exact payload length after majority selection.

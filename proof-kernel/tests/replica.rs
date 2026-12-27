@@ -312,3 +312,28 @@ fn manifest_limits() {
         }
     }
 }
+
+#[test]
+fn strip_frame_matches_standard_slice() {
+    let bytes: Vec<u8> = (0..32).collect();
+    for end in 0..=32 {
+        for n in 0..=32 {
+            let input = &bytes[..end];
+            let mut tag = bytes[..n].to_vec();
+            for mismatch in 0..=n {
+                if mismatch < n {
+                    tag[mismatch] ^= 255;
+                }
+                for len in [0, end.saturating_sub(n), 32, usize::MAX] {
+                    assert_eq!(
+                        strip_frame(input, &tag, len),
+                        input.strip_prefix(&tag[..]).filter(|b| b.len() == len)
+                    );
+                }
+                if mismatch < n {
+                    tag[mismatch] ^= 255;
+                }
+            }
+        }
+    }
+}

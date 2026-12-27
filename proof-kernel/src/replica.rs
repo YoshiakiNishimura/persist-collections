@@ -593,3 +593,20 @@ pub fn replay_count(parts: usize, differential: bool) -> bool {
 pub fn valid_origin(origin: u64, head: u64) -> bool {
     origin != 0 && origin <= head
 }
+
+/// Match the entire frame tag before exposing the borrowed payload.
+pub fn strip_frame<'a>(bytes: &'a [u8], tag: &[u8], length: usize) -> Option<&'a [u8]> {
+    let n = matched(Pairs {
+        a: tag,
+        b: bytes,
+        reverse: false,
+    });
+    if n != tag.len() {
+        return None;
+    }
+    let body = &bytes[n..];
+    if body.len() != length {
+        return None;
+    }
+    Some(body)
+}

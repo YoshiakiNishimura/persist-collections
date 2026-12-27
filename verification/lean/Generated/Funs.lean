@@ -4018,4 +4018,28 @@ def replica.valid_origin
   then ok (origin <= head)
   else ok false
 
+/-- [persist_collections_proof_kernel::replica::strip_frame]:
+    Source: 'src/replica.rs', lines 598:0-612:1
+    Visibility: public -/
+def replica.strip_frame
+  (bytes : Slice Std.U8) (tag : Slice Std.U8) (length : Std.Usize) :
+  Result (Option (Slice Std.U8))
+  := do
+  let n ←
+    replica.matched
+      replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8
+      { a := tag, b := bytes, reverse := false }
+  let i := Slice.len tag
+  if n != i
+  then ok none
+  else
+    let body ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) bytes
+        { start := n }
+    let i1 := Slice.len body
+    if i1 != length
+    then ok none
+    else ok (some body)
+
 end PersistCollectionsProofKernel

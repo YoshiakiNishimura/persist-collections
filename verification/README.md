@@ -1800,3 +1800,20 @@ serialization and prefix stripping. File reads, representable framed lengths,
 manifest authenticity and the final image checks remain separate.
 The Rust test varies every majority threshold for both widths with stale,
 misindexed, altered and truncated copies.
+
+### Extracted frame prefix and payload length
+
+[ReplicaStrip.lean](lean/ReplicaStrip.lean) proves `stripSpec` for arbitrary
+input and tag slices. The extracted pair loop must match the full tag,
+so a shorter matching input cannot pass. Slicing stays in bounds and the
+remaining length must equal the manifest length. The Rust tests compare
+the borrowed result with the standard slice operation over short inputs,
+every mismatch position, empty tags and extreme requested lengths.
+
+`checkedStrip` composes the extracted gate with a checksum comparison.
+`readSlotsSpec` connects the extracted majority and strip operations to
+the decoder in `frameLoad`, including rejection without a winner. It
+models the Rust wiring, assuming the supplied tag encodes the origin and
+index. Checksum computation, frame construction and file I/O remain
+separate from extraction.
+For 64-bit indices, `tagInj` proves that equal modeled tags imply equal origins and indices.
