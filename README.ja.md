@@ -2637,3 +2637,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧時の世代選択](verification/lean/ReplicaImageGeneration.lean)では、更新前後の内容が同一でも、完全なディレクトリ列挙から旧世代と次世代を区別できることを証明しました。
 
 [復旧先の列挙](verification/lean/ReplicaImageListing.lean)では、モデルの復旧先からメタデータを構成し、すべての列挙順で同じ世代が選ばれることを証明しました。
+
+[列挙エラーの検証](verification/lean/ReplicaListingError.lean)では、走査中にエラーが報告された場合に途中の候補を採用せず、再試行時には最後の完全な列挙から世代を選ぶことを示しました。

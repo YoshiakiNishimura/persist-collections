@@ -2864,3 +2864,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Generation selection](verification/lean/ReplicaImageGeneration.lean) distinguishes old and new generations even when they store identical bytes.
 
 [Successor listings](verification/lean/ReplicaImageListing.lean) show that every permutation of the modeled complete directory selects the same generation.
+
+[Interrupted listings](verification/lean/ReplicaListingError.lean) show that a reported enumeration error discards the partial winner. A fresh complete scan selects its own latest generation.
