@@ -707,4 +707,13 @@ inductive replica.FailureSite where
 | SyncParent : replica.FailureSite
 | Retire : replica.FailureSite
 
+/-- [persist_collections_proof_kernel::replica::OpenDecision]
+    Source: 'src/replica.rs', lines 1083:0-1087:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.OpenDecision (T : Type _) where
+| Missing : replica.OpenDecision T
+| Stale : Std.U64 → replica.OpenDecision T
+| Accepted : Std.U64 → T → replica.OpenDecision T
+
 end PersistCollectionsProofKernel

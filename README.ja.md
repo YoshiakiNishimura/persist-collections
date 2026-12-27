@@ -2647,3 +2647,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 同じストアについて独立に保存した正の世代番号を `ReplicatedBytes::open_at_least(path, minimum)?` に渡します。選ばれた世代が下限未満なら、データを読む前に `StaleGeneration` を原因とする `InvalidData` を返します。候補がない場合も失敗します。通常の `open` の下限は1です。下限自体が古い場合、その下限以上への巻き戻りは検出できません。[証明と制約](verification/lean/ReplicaGenerationFloor.lean)
 
 [過去の観測値の検証](verification/lean/ReplicaExecutionFloor.lean)では、同じ実行履歴の任意の2時点で、先に観測した世代番号を下限にしても後の完全な列挙が最新世代を返すことを証明しました。
+
+[再オープンの判定](verification/lean/ReplicaOpenDecision.lean)では、候補なし・下限未満・受理の分岐をRustから抽出し、受理した世代の複製方式と配置情報が保持されることを証明しました。

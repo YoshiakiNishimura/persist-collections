@@ -844,3 +844,25 @@ fn publication_uncertainty_window() {
         assert!(matches!(failure_at(site, 7), BarrierError::Lost(7)));
     }
 }
+
+#[test]
+fn checked_generation_preserves_the_selected_metadata() {
+    use OpenDecision::*;
+    assert!(matches!(check_generation::<()>(1, None), Missing));
+    for minimum in [0, 1, 2, u64::MAX] {
+        for number in [0, 1, 2, u64::MAX] {
+            let decision = check_generation(minimum, Some((number, String::from("layout"))));
+            match decision {
+                Accepted(n, layout) => {
+                    assert!(minimum > 0 && minimum <= number);
+                    assert_eq!((n, layout.as_str()), (number, "layout"));
+                }
+                Stale(n) => {
+                    assert!(minimum == 0 || minimum > number);
+                    assert_eq!(n, number);
+                }
+                Missing => panic!("selected generation was discarded"),
+            }
+        }
+    }
+}

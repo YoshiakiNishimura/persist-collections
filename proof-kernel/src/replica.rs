@@ -1078,3 +1078,23 @@ pub fn failure_at<E>(site: FailureSite, cause: E) -> BarrierError<E> {
         Stage | Slot | SyncStage | Preflight | Retire => BarrierError::Ordinary(cause),
     }
 }
+
+/// Only Accepted authorizes loading the selected generation.
+pub enum OpenDecision<T> {
+    Missing,
+    Stale(u64),
+    Accepted(u64, T),
+}
+
+pub fn check_generation<T>(minimum: u64, selected: Option<(u64, T)>) -> OpenDecision<T> {
+    match selected {
+        None => OpenDecision::Missing,
+        Some((number, value)) => {
+            if valid_origin(minimum, number) {
+                OpenDecision::Accepted(number, value)
+            } else {
+                OpenDecision::Stale(number)
+            }
+        }
+    }
+}

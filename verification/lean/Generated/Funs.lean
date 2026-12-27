@@ -4904,4 +4904,20 @@ def replica.failure_at
   | replica.FailureSite.SyncParent => ok (replica.BarrierError.Lost cause)
   | replica.FailureSite.Retire => ok (replica.BarrierError.Ordinary cause)
 
+/-- [persist_collections_proof_kernel::replica::check_generation]:
+    Source: 'src/replica.rs', lines 1089:0-1100:1
+    Visibility: public -/
+def replica.check_generation
+  {T : Type _} (minimum : Std.U64) (selected : Option (Std.U64 × T)) :
+  Result (replica.OpenDecision T)
+  := do
+  match selected with
+  | none => ok replica.OpenDecision.Missing
+  | some p =>
+    let (number, value) := p
+    let b ← replica.valid_origin minimum number
+    if b
+    then ok (replica.OpenDecision.Accepted number value)
+    else ok (replica.OpenDecision.Stale number)
+
 end PersistCollectionsProofKernel

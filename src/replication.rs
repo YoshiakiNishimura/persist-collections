@@ -339,16 +339,21 @@ impl ReplicatedBytes {
             ));
         }
         let (guard, root, _directory, current) = Self::acquire(path)?;
-        let current = current.ok_or_else(invalid)?;
-        if !replica::valid_origin(minimum, current.number) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                StaleGeneration {
-                    minimum,
-                    found: current.number,
-                },
-            ));
-        }
+        let selected = current.map(|g| (g.number, (g.policy, g.unit)));
+        let current = match replica::check_generation(minimum, selected) {
+            replica::OpenDecision::Missing => return Err(invalid()),
+            replica::OpenDecision::Stale(found) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    StaleGeneration { minimum, found },
+                ));
+            }
+            replica::OpenDecision::Accepted(number, (policy, unit)) => Generation {
+                number,
+                policy,
+                unit,
+            },
+        };
         let store = Self {
             _lock: guard,
             #[cfg(target_os = "linux")]
