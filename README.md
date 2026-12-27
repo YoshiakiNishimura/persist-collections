@@ -2848,3 +2848,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Handle traces](verification/lean/ReplicaHandleTrace.lean) check reuse decisions for every publication across finite reopen schedules, including generation exhaustion as a separate case.
 
 [Blocked retries](verification/lean/ReplicaBlockedRetry.lean) supersedes the marker recognition assumption. Explicit barrier tags control reuse. Reopen after an uncertain publication before reading, writing or repairing.
+
+[Typed failure decoding](verification/lean/ReplicaDecodedFailure.lean) proves that the Rust decoder preserves each error payload and classifies it independently of its contents.

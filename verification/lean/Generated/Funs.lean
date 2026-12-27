@@ -4843,4 +4843,48 @@ def replica.finish_failed
 def replica.handle_open (failed : Bool) : Result Bool := do
   ok (¬ failed)
 
+/-- [persist_collections_proof_kernel::replica::{impl core::fmt::Debug for persist_collections_proof_kernel::replica::BarrierError<E>}::fmt]:
+    Source: 'src/replica.rs', lines 1047:9-1047:14
+    Visibility: public -/
+def replica.BarrierError.Insts.CoreFmtDebug.fmt
+  {E : Type _} (corefmtDebugInst : core.fmt.Debug E)
+  (self : replica.BarrierError E) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | replica.BarrierError.Ordinary __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared corefmtDebugInst) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Ordinary")
+      __self_01
+  | replica.BarrierError.Lost __self_0 =>
+    let __self_01 := Dyn.mk _ (core.fmt.DebugShared corefmtDebugInst) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Lost") __self_01
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl core::fmt::Debug for persist_collections_proof_kernel::replica::BarrierError<E>}]
+    Source: 'src/replica.rs', lines 1047:9-1047:14 -/
+@[reducible]
+def replica.BarrierError.Insts.CoreFmtDebug {E : Type _} (corefmtDebugInst :
+  core.fmt.Debug E) : core.fmt.Debug (replica.BarrierError E) := {
+  fmt := replica.BarrierError.Insts.CoreFmtDebug.fmt corefmtDebugInst
+}
+
+/-- [persist_collections_proof_kernel::replica::decode_failure]:
+    Source: 'src/replica.rs', lines 1053:0-1059:1
+    Visibility: public -/
+def replica.decode_failure
+  {E : Type _} (failure : Option (replica.BarrierError E)) :
+  Result (replica.Reply × (Option E))
+  := do
+  match failure with
+  | none => let r ← replica.classify_reply none
+            ok (r, none)
+  | some be =>
+    match be with
+    | replica.BarrierError.Ordinary e =>
+      let r ← replica.classify_reply (some false)
+      ok (r, some e)
+    | replica.BarrierError.Lost e =>
+      let r ← replica.classify_reply (some true)
+      ok (r, some e)
+
 end PersistCollectionsProofKernel

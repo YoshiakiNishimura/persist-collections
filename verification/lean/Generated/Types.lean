@@ -685,4 +685,12 @@ structure replica.Latched (P : Type _) where
   inner : P
   state : replica.Latch
 
+/-- [persist_collections_proof_kernel::replica::BarrierError]
+    Source: 'src/replica.rs', lines 1048:0-1051:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.BarrierError (E : Type _) where
+| Ordinary : E → replica.BarrierError E
+| Lost : E → replica.BarrierError E
+
 end PersistCollectionsProofKernel

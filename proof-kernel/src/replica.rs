@@ -1042,3 +1042,18 @@ pub fn finish_failed(failed: bool, state: Latch) -> bool {
 pub fn handle_open(failed: bool) -> bool {
     !failed
 }
+
+/// Preserve the barrier's decision independently of the public error payload.
+#[derive(Debug)]
+pub enum BarrierError<E> {
+    Ordinary(E),
+    Lost(E),
+}
+
+pub fn decode_failure<E>(failure: Option<BarrierError<E>>) -> (Reply, Option<E>) {
+    match failure {
+        None => (classify_reply(None), None),
+        Some(BarrierError::Ordinary(e)) => (classify_reply(Some(false)), Some(e)),
+        Some(BarrierError::Lost(e)) => (classify_reply(Some(true)), Some(e)),
+    }
+}

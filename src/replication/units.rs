@@ -862,8 +862,9 @@ fn publish_never_replaces_an_existing_directory() -> io::Result<()> {
     fs::create_dir(&target)?;
     let held = PartDirectory::pin(&stage)?;
     let err = held.publish_new(&parent, &stage, "published").unwrap_err();
-    let (lost, error) = err.parts();
-    assert!(lost);
+    let super::BarrierError::Lost(error) = err else {
+        panic!("rename failure must be uncertain")
+    };
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert!(held.matches_path(&stage)?);
     fs::remove_dir(&target)?;

@@ -600,30 +600,15 @@ struct PublicationFiles<'a> {
     parent: File,
     error: Option<io::Error>,
 }
-// Preserve the barrier's decision independently of the public error payload.
-#[derive(Debug)]
-enum BarrierError {
-    Ordinary(io::Error),
-    Lost(io::Error),
-}
-
-impl BarrierError {
-    fn parts(self) -> (bool, io::Error) {
-        match self {
-            Self::Ordinary(e) => (false, e),
-            Self::Lost(e) => (true, e),
-        }
-    }
-}
+type BarrierError = replica::BarrierError<io::Error>;
 
 impl replica::Perform for PublicationFiles<'_> {
     fn perform(&mut self, op: Barrier) -> replica::Reply {
-        let error = self.perform_io(op).err().map(|failure| {
-            let (lost, e) = failure.parts();
-            self.error = Some(e);
-            lost
-        });
-        replica::classify_reply(error)
+        let (reply, error) = replica::decode_failure(self.perform_io(op).err());
+        if error.is_some() {
+            self.error = error;
+        }
+        reply
     }
 }
 #[cfg(test)]

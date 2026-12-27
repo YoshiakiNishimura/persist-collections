@@ -811,3 +811,25 @@ fn publication_adapter_preserves_failure_and_distinguishes_lost_ack() {
         assert!(finish_failed(failed, Latch::Uncertain));
     }
 }
+
+#[test]
+fn barrier_payload_survives_decoding() {
+    assert!(matches!(
+        decode_failure::<String>(None),
+        (Reply::Acknowledged, None)
+    ));
+    let payload = String::from("same");
+    for lost in [false, true] {
+        let error = if lost {
+            BarrierError::Lost(payload.clone())
+        } else {
+            BarrierError::Ordinary(payload.clone())
+        };
+        let (reply, returned) = decode_failure(Some(error));
+        assert!(matches!(
+            (reply, lost),
+            (Reply::Lost, true) | (Reply::Rejected, false)
+        ));
+        assert_eq!(returned.as_ref(), Some(&payload));
+    }
+}
