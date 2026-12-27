@@ -248,6 +248,34 @@ fn private_slot_faults() {
             }
         }
     }
+    // A complete, decodable envelope may still be private after sync failure.
+    struct Fixed;
+    impl Checksum for Fixed {
+        fn digest(&self, _: &[u8]) -> u32 {
+            0x12345678
+        }
+    }
+    let tag = b"gen-00000000000000000001-3";
+    let body = b"opaque";
+    let crc = trailer(Fixed.digest(b""));
+    let wire = [&tag[..], body, &crc].concat();
+    for limit in 0..=wire.len() {
+        for sync_ok in [false, true] {
+            let mut file = File {
+                create_ok: true,
+                limit,
+                bytes: vec![],
+                sync_ok,
+                syncs: 0,
+            };
+            let staged = stage_slot(&mut file, tag, body, &crc);
+            assert_eq!(file.bytes, wire[..limit]);
+            assert_eq!(staged, limit == wire.len() && sync_ok);
+            if limit == wire.len() {
+                assert_eq!(open_envelope(&file.bytes, tag, &Fixed), Some(&body[..]));
+            }
+        }
+    }
 }
 
 #[test]

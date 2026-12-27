@@ -1958,3 +1958,15 @@ unnecessary. The Rust writer streams two updates while the reader hashes
 one slice. Their equality is tested, not proved for crc32fast. Canonical
 name formatting, slot reads, namespace membership and the writer's
 concatenation remain boundaries of the result.
+
+### Private slot writes and sealed reads
+
+[ReplicaSealWrite.lean](lean/ReplicaSealWrite.lean) threads the extracted
+trailer through the staged byte writer. Given agreement between streaming
+and one-shot checksum calculation, a successful slot contains exactly
+the sealed bytes. Reading those bytes under the same prefix returns the
+original body. Failure may leave any prefix, including the complete
+envelope after a sync failure. In that branch `sealedCut` uses the
+existing private publication and CTL proof to keep the source. Decoding
+alone does not establish publication. Surviving published copies are still
+required by the two-stage voting theorem.
