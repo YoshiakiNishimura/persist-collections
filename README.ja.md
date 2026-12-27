@@ -2351,3 +2351,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [遅延書き込み](verification/lean/ReplicaLateWrites.lean)では保持された旧ファイルへの書き込みが再試行で新規作成したスロットに影響しないことを示します。
 
 [名前の再利用](verification/lean/ReplicaObjectReuse.lean)では、同じ起動中に削除したファイルへの遅延書き込みと、同名で再作成したファイルへの書き込みを区別します。
+
+[ディレクトリの巻き戻り](verification/lean/ReplicaBindingCrash.lean)では、同期後の中間状態も復旧候補に含め、別の名前の変更が保護対象の参照先を変えないことを証明しました。
