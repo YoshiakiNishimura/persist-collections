@@ -2550,3 +2550,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Recovery after retirement](verification/lean/ReplicaRetireRecovery.lean) links the restart scan to manifest voting, full decoding and CTL safety for log and differential layouts.
 
 [Manifest observations](verification/lean/ReplicaManifestRows.lean) derive healthy row sizes and contents from inode observations and verify bounded reads against them.
+
+[Disk-backed manifest rows](verification/lean/ReplicaDiskRows.lean) derive healthy read witnesses from accepted slot writes in the stable-inode model.

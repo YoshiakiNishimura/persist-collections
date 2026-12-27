@@ -2839,3 +2839,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Manifest row construction
 
 [observedEvidence](lean/ReplicaManifestRows.lean) constructs FolderEvidence for the inode-derived rows from stored slot outputs, distinct slot identities, fault budget and directory trace. Faulty rows remain unrestricted. Following Claude review, readRefines compares an arbitrary successful bounded ReadChunks trace to this specification given accurate metadata on the same observed file. This does not prove OS read success, slot lookup identity or absence of additional faults.
+
+### Disk-derived manifest observations
+
+[diskRows](lean/ReplicaDiskRows.lean) specializes diskEvidence to observedRows. publishSequence and acceptedStore supply slot outputs, acceptedCapacity supplies the bound, and mediaOfRows constructs the healthy read witnesses. No separate reads premise is needed for this model. Claude flagged that accepted writes alone do not imply durability. The stored disk correspondence, stable inode observations, reader limit, fault budget and part reads remain explicit.
