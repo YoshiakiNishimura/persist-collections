@@ -2680,3 +2680,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Publication totality](verification/lean/ReplicaTotalPublish.lean) derives a seal and a publication result for every modeled slot attempt after successful planning, including failed writes.
 
 [Planning through recovery](verification/lean/ReplicaPlannedRead.lean) derives the next whole-replica plan from a modeled read and keeps the old head readable when generation numbers run out.
+
+[Directory walks](verification/lean/ReplicaDirectoryWalk.lean) connect complete enumeration to generation selection and CTL reads. A reported error after any prefix rejects the scan.
