@@ -2882,3 +2882,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Physical reopen](verification/lean/ReplicaPhysicalReopen.lean) checks the final modeled folder with a fresh manifest majority vote, including a minority of damaged manifest copies.
 
 [Shared fault mask](verification/lean/ReplicaSplicedMask.lean) combines faults in the backed part observations and fresh manifest reads on one modeled disk.
+
+[Fresh part faults](verification/lean/ReplicaRenewable.lean) cover new minority faults in both data and manifest copies on the constructed physical executions.

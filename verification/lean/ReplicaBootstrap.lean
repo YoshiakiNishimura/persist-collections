@@ -131,6 +131,7 @@ theorem bootstrap {diff history r last}
       (∀ slots, readNamedFull next.files slots next.vote next.head diff next.store =
         ok (some (raw bytes.val))) ∧
       (∃ img : DiskImage diff next, img.base.bytes = disk.bytes ∧ img.src.first = first ∧
+        Refreshable diff cut.2 next (acknowledged last x result) img.base ∧
         ∀ k, k < b.floor → img.base.bytes k = start.bytes k) ∧
       ∃ (len : Word) (size : Size) (slots : ReplicaVote.Slots),
         len.val = size.val ∧
@@ -217,7 +218,22 @@ theorem bootstrap {diff history r last}
       rw [count] at hi
       change file.id < b.floor + 5*(stagedEdits past ghost bytes).length
       simpa using usedBelow steps i (Nat.zero_le _) (by simpa using hi) j hj file hit
-    refine ⟨⟨physical,src,back,below⟩,rfl,rfl,?_⟩
+    have refresh : Refreshable diff cut.2 next (acknowledged last x result) physical := by
+      refine ⟨back,?_⟩
+      intro mask corrupt small
+      have apart : separated base next first :=
+        steppedSeparation (r := next) (folder := base.folder) steps rfl rfl final.bytes
+      rw [show physical = replaceDisk base disk.bytes from rfl,
+        manifestFrame apart changes mask corrupt]
+      apply CrashRounds.reboot (removed := removed) past alloc same cached
+      rw [visible]
+      refine .shown rfl ?_
+      refine CompletedRound.finish ghost read stage inc limit policy rfl (b := b)
+        (fs := snapshotOf base mask) (folder := base.folder) steps rfl reads rfl ?_ corrupt ?_
+      · intro i hi
+        exact small i (by rwa [count])
+      · simp only [observeRound,count]; rfl
+    refine ⟨⟨physical,src,back,below⟩,rfl,rfl,refresh,?_⟩
     intro k hk
     have apart : k ∉ manifestIds first (width store.five).val := by
       intro mem

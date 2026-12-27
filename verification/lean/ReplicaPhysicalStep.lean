@@ -29,16 +29,20 @@ structure Input (s : Backed diff) extends Request s.world where
 def ExtendsDisk (s t : Backed diff) :=
   Preserves s.image t.image.base.bytes ∧ s.image.ceiling ≤ t.image.ceiling
 
-theorem physicalStep (s : Backed diff) (input : Input s) :
+def Renewable (s : Backed diff) :=
+  Refreshable diff s.world.generations s.world.round s.world.last s.image.base
+
+theorem physicalStepFresh (s : Backed diff) (input : Input s) :
     ∃ event t, observed input.toRequest event t.world ∧ ExtendsDisk s t ∧
-      Reach (machine diff) (point s.world) (point t.world) := by
+      Reach (machine diff) (point s.world) (point t.world) ∧
+      (Renewable s ∨ t.world.round.head ≠ s.world.round.head → Renewable t) := by
   rcases input with ⟨q,disk,fresh⟩
   let w := s.world
   let r := w.round
   cases alloc : cachedNext (roundGen diff r) false with
   | none =>
     have blocked := (cacheBlocked (crashInvariant w.history).2.1).mp alloc
-    refine ⟨none,s,?_,⟨fun _ _ => rfl,le_rfl⟩,.refl⟩
+    refine ⟨none,s,?_,⟨fun _ _ => rfl,le_rfl⟩,.refl,fun h => h.resolve_right (fun ne => ne rfl)⟩
     change observed q none w
     unfold observed
     change cachedNext (roundGen diff w.round) false = none at alloc
@@ -77,8 +81,17 @@ theorem physicalStep (s : Backed diff) (input : Input s) :
         exact .hidden
       let u : World diff := ⟨_,r,_,reboot⟩
       let t : Backed diff := ⟨u,s.image⟩
+      have keep : Renewable s ∨ t.world.round.head ≠ s.world.round.head → Renewable t := by
+        intro prior
+        have old := prior.resolve_right (fun ne => ne rfl)
+        change Refreshable diff cut.2 r (acknowledged w.last x result) s.image.base
+        refine ⟨s.image.backed,?_⟩
+        intro mask damage small
+        apply CrashRounds.reboot (x := x) (removed := q.removed) (old.2 mask damage small) alloc same cached
+        rw [visible]
+        exact .hidden
       refine ⟨some (result,tag),t,?_,⟨fun _ _ => rfl,le_rfl⟩,
-        (nextRead w u advance (.inl rfl)).1⟩
+        (nextRead w u advance (.inl rfl)).1,keep⟩
       change observed q _ u
       unfold observed
       rw [show cachedNext (roundGen diff s.world.round) false = some head from alloc]
@@ -101,18 +114,24 @@ theorem physicalStep (s : Backed diff) (input : Input s) :
         List.Nodup.map_on (fun i _ j _ => Nat.add_left_cancel) List.nodup_range
       have mb := bound _ unique
       rw [List.map_map] at mb
-      obtain ⟨next,be,_,_,_,_,done,reboot,_,_,img,_,_,_,_,stable,above⟩ :=
+      obtain ⟨next,be,_,_,_,_,done,reboot,_,_,img,_,_,_,_,stable,above,refresh⟩ :=
         handoff w.history s.image head q.bytes store alloc q.policy q.ghost q.limit
           (b := q.blocks) fresh steps reads q.bad q.damage q.fault budget mb
           q.digest body q.attempt gated result q.inner checked plain q.kept q.removed visible
       let u : World diff := ⟨_,next,_,reboot⟩
       let t : Backed diff := ⟨u,img⟩
       refine ⟨some (result,tag),t,?_,⟨stable,le_trans above (Nat.le_add_right _ _)⟩,
-        (nextRead w u advance (.inr done)).1⟩
+        (nextRead w u advance (.inr done)).1,fun _ => refresh⟩
       change observed q _ u
       unfold observed
       rw [show cachedNext (roundGen diff s.world.round) false = some head from alloc]
       exact ⟨run,err,rfl,rfl,by simpa [visible] using be⟩
+
+theorem physicalStep (s : Backed diff) (input : Input s) :
+    ∃ event t, observed input.toRequest event t.world ∧ ExtendsDisk s t ∧
+      Reach (machine diff) (point s.world) (point t.world) := by
+  obtain ⟨e,t,hit,ext,path,_⟩ := physicalStepFresh s input
+  exact ⟨e,t,hit,ext,path⟩
 
 end Reopened
 end HeldRoot
