@@ -2650,3 +2650,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Whole-step CTL](verification/lean/ReplicaWholeStepCTL.lean) covers any generation. A recovered head retains its number or advances by exactly one.
 
 [Whole traces](verification/lean/ReplicaWholeTrace.lean) count exactly the surviving publications across any finite series of updates and recoveries. At the u64 limit only a blocked step is possible.
+
+[Checked traces](verification/lean/ReplicaCheckedTrace.lean) construct actual read inputs after any finite capacity-checked trace, including one faulty slot of three or two of five.
