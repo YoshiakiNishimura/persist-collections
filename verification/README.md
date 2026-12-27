@@ -2166,3 +2166,13 @@ the aligned body votes and readHead result. It assumes a valid previous
 layout or fresh start, successful staging of the selected image, bounded
 restart damage, the namespace cut and the existing codec laws. The previous
 generation's files need not survive retirement.
+
+[ReplicaChainSlots.lean](lean/ReplicaChainSlots.lean) derives Emissions for
+retained histories from the same extracted slot loop as page storage.
+chainRestart returns the extracted replay witness and CTL guarantee for
+the selected image. Successful allocation is needed for completion.
+Following Claude's review, writeShape tracks lengths and origin positions.
+The outer edit traversal is a Lean model. Its strict pairing of writer
+origins and entries is distinct from Rust's zip of prior headers and blocks.
+Codec correspondence, observed damage bounds and filesystem semantics
+remain external.
