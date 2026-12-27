@@ -1490,6 +1490,11 @@ counts, update prediction, capacity, selection and publication to CTL recovery.
 A failed publication keeps the controller state unchanged. Reopen to resolve
 which generation reached disk.
 
+The [adapter proof](verification/lean/ReplicaIO.lean) connects byte
+comparisons and checked edit spans to the publication sequence for three
+or five copies. After rename, a parent-directory sync error leaves the
+outcome uncertain. A later cleanup error cannot roll back the new version.
+
 The space filter uses filesystem availability minus the reserve, capped
 by the optional staging limit. This is an estimate, not a reservation.
 If no candidate fits, publication stops with `StorageFull`. After an update

@@ -3333,6 +3333,180 @@ def replica.finish
   then ok next
   else ok old
 
+/-- [persist_collections_proof_kernel::replica::matched]: loop body 0:
+    Source: 'src/replica.rs', lines 287:4-292:5
+    Visibility: public -/
+@[rust_loop_body]
+def replica.matched_loop.body
+  {S : Type _} (foldingSourceSPairU8U8Inst : folding.Source S (Std.U8 ×
+  Std.U8)) (pairs : S) (n : Std.Usize) :
+  Result (ControlFlow (S × Std.Usize) Std.Usize)
+  := do
+  let (o, pairs1) ← foldingSourceSPairU8U8Inst.next_item pairs
+  match o with
+  | none => ok (done n)
+  | some p =>
+    let (a, b) := p
+    if a != b
+    then ok (done n)
+    else let n1 ← n + 1#usize
+         ok (cont (pairs1, n1))
+
+/-- [persist_collections_proof_kernel::replica::matched]: loop 0:
+    Source: 'src/replica.rs', lines 287:4-292:5
+    Visibility: public -/
+@[rust_loop]
+def replica.matched_loop
+  {S : Type _} (foldingSourceSPairU8U8Inst : folding.Source S (Std.U8 ×
+  Std.U8)) (pairs : S) (n : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (pairs1, n1) => replica.matched_loop.body foldingSourceSPairU8U8Inst
+      pairs1 n1)
+    (pairs, n)
+
+/-- [persist_collections_proof_kernel::replica::matched]:
+    Source: 'src/replica.rs', lines 285:0-294:1
+    Visibility: public -/
+@[reducible]
+def replica.matched
+  {S : Type _} (foldingSourceSPairU8U8Inst : folding.Source S (Std.U8 ×
+  Std.U8)) (pairs : S) :
+  Result Std.Usize
+  := do
+  replica.matched_loop foldingSourceSPairU8U8Inst pairs 0#usize
+
+/-- [persist_collections_proof_kernel::replica::equal_len]:
+    Source: 'src/replica.rs', lines 295:0-297:1
+    Visibility: public -/
+def replica.equal_len
+  (a : Std.Usize) (b : Std.Usize) (matched : Std.Usize) : Result Bool := do
+  if a = b
+  then ok (matched = a)
+  else ok false
+
+/-- [persist_collections_proof_kernel::replica::bounds]:
+    Source: 'src/replica.rs', lines 299:0-308:1
+    Visibility: public -/
+def replica.bounds
+  (old : Std.Usize) (new : Std.Usize) (left : Std.Usize) (right : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  if right > old
+  then ok none
+  else
+    if right > new
+    then ok none
+    else
+      let «end» ← new - right
+      let i ← old - right
+      if left > i
+      then ok none
+      else if left > «end»
+           then ok none
+           else ok (some (left, «end»))
+
+/-- [persist_collections_proof_kernel::replica::drift]:
+    Source: 'src/replica.rs', lines 309:0-326:1
+    Visibility: public -/
+def replica.drift
+  (size : Std.Usize) (left : Std.Usize) («end» : Std.Usize)
+  (prev : Option (Std.Usize × Std.Usize)) :
+  Result Std.Usize
+  := do
+  let (lo, hi) ←
+    match prev with
+    | none => ok (left, «end»)
+    | some p =>
+      do
+      let (a, b) := p
+      let i ← if a < left
+                then ok a
+                else ok left
+      let i1 ← if b > «end»
+                 then ok b
+                 else ok «end»
+      ok (i, i1)
+  if hi < lo
+  then ok 0#usize
+  else
+    let distance ← hi - lo
+    if distance > size
+    then ok size
+    else ok distance
+
+/-- [persist_collections_proof_kernel::replica::publish]:
+    Source: 'src/replica.rs', lines 344:0-361:1
+    Visibility: public -/
+def replica.publish
+  {P : Type _} (PublicationInst : replica.Publication P) (p : P) (five : Bool)
+  :
+  Result (replica.Outcome × P)
+  := do
+  let (b, p1) ← PublicationInst.run p replica.Barrier.Stage
+  if b
+  then
+    let (b1, p2) ← PublicationInst.run p1 (replica.Barrier.Slot 0#usize)
+    if b1
+    then
+      let (b2, p3) ← PublicationInst.run p2 (replica.Barrier.Slot 1#usize)
+      if b2
+      then
+        let (b3, p4) ← PublicationInst.run p3 (replica.Barrier.Slot 2#usize)
+        if b3
+        then
+          if five
+          then
+            let (b4, p5) ←
+              PublicationInst.run p4 (replica.Barrier.Slot 3#usize)
+            if b4
+            then
+              let (b5, p6) ←
+                PublicationInst.run p5 (replica.Barrier.Slot 4#usize)
+              if b5
+              then
+                let (b6, p7) ←
+                  PublicationInst.run p6 replica.Barrier.SyncStage
+                if b6
+                then
+                  let (b7, p8) ←
+                    PublicationInst.run p7 replica.Barrier.Rename
+                  if b7
+                  then
+                    let (b8, p9) ←
+                      PublicationInst.run p8 replica.Barrier.SyncParent
+                    if b8
+                    then
+                      let (_, p10) ←
+                        PublicationInst.run p9 replica.Barrier.Retire
+                      ok (replica.Outcome.Published, p10)
+                    else ok (replica.Outcome.Uncertain, p9)
+                  else ok (replica.Outcome.Rejected, p8)
+                else ok (replica.Outcome.Rejected, p7)
+              else ok (replica.Outcome.Rejected, p6)
+            else ok (replica.Outcome.Rejected, p5)
+          else
+            let (b4, p5) ← PublicationInst.run p4 replica.Barrier.SyncStage
+            if b4
+            then
+              let (b5, p6) ← PublicationInst.run p5 replica.Barrier.Rename
+              if b5
+              then
+                let (b6, p7) ←
+                  PublicationInst.run p6 replica.Barrier.SyncParent
+                if b6
+                then
+                  let (_, p8) ← PublicationInst.run p7 replica.Barrier.Retire
+                  ok (replica.Outcome.Published, p8)
+                else ok (replica.Outcome.Uncertain, p7)
+              else ok (replica.Outcome.Rejected, p6)
+            else ok (replica.Outcome.Rejected, p5)
+        else ok (replica.Outcome.Rejected, p4)
+      else ok (replica.Outcome.Rejected, p3)
+    else ok (replica.Outcome.Rejected, p2)
+  else ok (replica.Outcome.Rejected, p1)
+
 /-- [persist_collections_proof_kernel::writing::complete]: loop body 0:
     Source: 'src/writing.rs', lines 13:4-26:1
     Visibility: public -/

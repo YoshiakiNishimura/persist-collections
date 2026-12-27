@@ -280,3 +280,82 @@ pub fn finish<T>(old: T, next: T, success: bool) -> T {
         old
     }
 }
+
+/// Zip in forward or reverse slice order, stopping on the first mismatch.
+pub fn matched<S: Source<Item = (u8, u8)>>(mut pairs: S) -> usize {
+    let mut n = 0;
+    while let Some((a, b)) = pairs.next_item() {
+        if a != b {
+            break;
+        }
+        n += 1;
+    }
+    n
+}
+pub fn equal_len(a: usize, b: usize, matched: usize) -> bool {
+    a == b && matched == a
+}
+/// Reject overlapping prefix and suffix even on malformed adapter input.
+pub fn bounds(old: usize, new: usize, left: usize, right: usize) -> Option<(usize, usize)> {
+    if right > old || right > new {
+        return None;
+    }
+    let end = new - right;
+    if left > old - right || left > end {
+        return None;
+    }
+    Some((left, end))
+}
+pub fn drift(size: usize, left: usize, end: usize, prev: Option<(usize, usize)>) -> usize {
+    let (lo, hi) = match prev {
+        None => (left, end),
+        Some((a, b)) => (
+            if a < left { a } else { left },
+            if b > end { b } else { end },
+        ),
+    };
+    if hi < lo {
+        return 0;
+    }
+    let distance = hi - lo;
+    if distance > size {
+        size
+    } else {
+        distance
+    }
+}
+
+pub enum Barrier {
+    Stage,
+    Slot(usize),
+    SyncStage,
+    Rename,
+    SyncParent,
+    Retire,
+}
+pub trait Publication {
+    fn run(&mut self, op: Barrier) -> bool;
+}
+pub enum Outcome {
+    Rejected,
+    Uncertain,
+    Published,
+}
+pub fn publish<P: Publication>(p: &mut P, five: bool) -> Outcome {
+    use Barrier::*;
+    if !p.run(Stage) || !p.run(Slot(0)) || !p.run(Slot(1)) || !p.run(Slot(2)) {
+        return Outcome::Rejected;
+    }
+    if five && (!p.run(Slot(3)) || !p.run(Slot(4))) {
+        return Outcome::Rejected;
+    }
+    if !p.run(SyncStage) || !p.run(Rename) {
+        return Outcome::Rejected;
+    }
+    if !p.run(SyncParent) {
+        return Outcome::Uncertain;
+    }
+    // Cleanup is best-effort after durable publication.
+    p.run(Retire);
+    Outcome::Published
+}

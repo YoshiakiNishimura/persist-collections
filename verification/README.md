@@ -1651,3 +1651,28 @@ four layout bindings. Lean models this glue and the callback outcome.
 The theorem does not verify OS calls, slice adapters, diagnostic fields,
 or predictive accuracy. Disk safety retains the validation, atomic
 publication and replica survival assumptions described above.
+
+### Replica slice and publication adapters
+
+[ReplicaAdapter.lean](lean/ReplicaAdapter.lean) checks the Aeneas extraction
+of the production byte-pair loop, length check, edit bounds, drift and
+publication driver. Given finite paired bytes in slice order, `page` proves
+page equality including length, and `edit` proves that retaining the old
+prefix and suffix and replacing the middle reconstructs the new bytes.
+`publication` verifies the attempted trace for every first failure or
+successful run with three or five copies. A failure at parent sync leaves
+the outcome uncertain. Retirement failure cannot undo publication.
+
+[ReplicaIO.lean](lean/ReplicaIO.lean) relates the measured edit to the
+forecast's span and later patch length. `ioEndToEnd` specializes `endToEnd`
+to these observations and the extracted publication result. It derives
+reachability of the corresponding protocol phase from a pinned history,
+including the acknowledgement on commit. `visible` characterizes the
+possible recovered side at each cut. The same surviving-replica and
+atomic namespace assumptions apply.
+
+The adapter still supplies the page pairs, zip and reverse iteration order,
+decoded base/history, and OS observations. Each slot write and sync is one
+callback here. The individual OS effects, path exclusivity and restart
+directory listing are outside this extraction. A younger unacknowledged
+image can be recovered after an uncertain result.

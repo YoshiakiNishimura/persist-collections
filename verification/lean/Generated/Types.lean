@@ -510,6 +510,33 @@ structure replica.Select where
   space : Std.U64
   weight : Std.U64
 
+/-- [persist_collections_proof_kernel::replica::Barrier]
+    Source: 'src/replica.rs', lines 328:0-335:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.Barrier where
+| Stage : replica.Barrier
+| Slot : Std.Usize → replica.Barrier
+| SyncStage : replica.Barrier
+| Rename : replica.Barrier
+| SyncParent : replica.Barrier
+| Retire : replica.Barrier
+
+/-- Trait declaration: [persist_collections_proof_kernel::replica::Publication]
+    Source: 'src/replica.rs', lines 336:0-338:1
+    Visibility: public -/
+structure replica.Publication (Self : Type _) where
+  run : Self → replica.Barrier → Result (Bool × Self)
+
+/-- [persist_collections_proof_kernel::replica::Outcome]
+    Source: 'src/replica.rs', lines 339:0-343:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.Outcome where
+| Rejected : replica.Outcome
+| Uncertain : replica.Outcome
+| Published : replica.Outcome
+
 /-- [persist_collections_proof_kernel::writing::Attempt]
     Source: 'src/writing.rs', lines 2:0-6:1
     Visibility: public -/

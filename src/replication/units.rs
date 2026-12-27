@@ -145,15 +145,17 @@ pub(super) fn read(dir: &Path, g: Generation, envelope: Vec<u8>) -> io::Result<V
 }
 
 pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
-    let left = replica::common(Input(old.iter().zip(new).map(|(a, b)| a == b))) as usize;
-    let right = replica::common(Input(
+    let left = replica::matched(Input(old.iter().copied().zip(new.iter().copied())));
+    let right = replica::matched(Input(
         old[left..]
             .iter()
             .rev()
-            .zip(new[left..].iter().rev())
-            .map(|(a, b)| a == b),
-    )) as usize;
-    (left, right, &new[left..new.len() - right])
+            .copied()
+            .zip(new[left..].iter().rev().copied()),
+    ));
+    let (start, end) =
+        replica::bounds(old.len(), new.len(), left, right).expect("disjoint matched slices");
+    (start, right, &new[start..end])
 }
 
 pub(super) fn stage(
@@ -249,7 +251,13 @@ pub(super) fn observe(
     let (start, _, body) = edit(&old, next);
     let comparisons = next.chunks(PAGE).enumerate().map(|(i, page)| {
         let pos = i * PAGE;
-        old.get(pos..).and_then(|tail| tail.chunks(PAGE).next()) == Some(page)
+        old.get(pos..)
+            .and_then(|tail| tail.chunks(PAGE).next())
+            .is_some_and(|before| {
+                let matched =
+                    replica::matched(Input(before.iter().copied().zip(page.iter().copied())));
+                replica::equal_len(before.len(), page.len(), matched)
+            })
     });
     let touched = replica::touched(Input(comparisons)) as usize;
     Ok(super::optimizer::Sample {
@@ -261,4 +269,28 @@ pub(super) fn observe(
         history,
         depth,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn reconstruct_all_short_binary_edits() {
+    let images: Vec<Vec<u8>> = (1u32..128)
+        .map(|v| (0..v.ilog2()).map(|i| ((v >> i) & 1) as u8).collect())
+        .collect();
+    for a in &images {
+        for b in &images {
+            let (l, r, body) = edit(a, b);
+            assert_eq!([&a[..l], body, &a[a.len() - r..]].concat(), *b);
+            assert_eq!(l, a.iter().zip(b).take_while(|(x, y)| x == y).count());
+            assert_eq!(
+                r,
+                a[l..]
+                    .iter()
+                    .rev()
+                    .zip(b[l..].iter().rev())
+                    .take_while(|(x, y)| x == y)
+                    .count()
+            );
+        }
+    }
 }

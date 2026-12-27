@@ -2,6 +2,7 @@ mod optimizer;
 pub use optimizer::{ReplicationCost, ReplicationPlan, ReplicationTuning};
 mod units;
 use crate::record_store::{StoreLock, lock};
+use persist_collections_proof_kernel::replica::{self, Barrier, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -287,60 +288,120 @@ impl ReplicatedBytes {
         let staging = tempfile::Builder::new()
             .prefix(".replica-stage-")
             .tempdir_in(&self.root)?;
-        let manifest;
-        let bytes = if unit == ReplicationUnit::Whole {
-            bytes
-        } else {
-            let old = self.root.join(self.current.name());
-            let prior = if !fresh && self.generation() > 0 && self.unit() == unit {
-                Some((old.as_path(), self.current, self.envelope()?))
-            } else {
-                None
-            };
-            manifest = units::stage(staging.path(), next, prior, bytes)?;
-            &manifest
+        let five = matches!(next.policy, Replication::Majority5);
+        let mut files = PublicationFiles {
+            db: self,
+            next,
+            fresh,
+            staging: staging.path(),
+            bytes,
+            name: next.name(),
+            manifest: None,
+            trailer: [0; 4],
+            parent: None,
+            error: None,
         };
-        let name = next.name();
-        let mut crc = crc32fast::Hasher::new();
-        crc.update(name.as_bytes());
-        crc.update(bytes);
-        let trailer = crc.finalize().to_le_bytes();
-        for i in 0..self.policy().width() {
-            let mut slot = File::create_new(staging.path().join(i.to_string()))?;
-            crate::byte_writer::exact(&mut slot, name.as_bytes())?;
-            #[cfg(test)]
-            cut("partial");
-            crate::byte_writer::exact(&mut slot, bytes)?;
-            crate::byte_writer::exact(&mut slot, &trailer)?;
-            slot.sync_all()?;
+        match replica::publish(&mut files, five) {
+            Outcome::Published => Ok(()),
+            Outcome::Uncertain | Outcome::Rejected => Err(files.error.unwrap_or_else(invalid)),
         }
-        File::open(staging.path())?.sync_all()?;
-        #[cfg(test)]
-        cut("staged");
-        let parent = File::open(&self.root)?;
-        let target = self.root.join(name);
-        if target.try_exists()? {
-            return Err(invalid());
-        }
-        fs::rename(staging.path(), target)?;
-        #[cfg(test)]
-        cut("renamed");
-        self.failed = true;
-        parent
-            .sync_all()
-            .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
-        #[cfg(test)]
-        cut("synced");
-        self.failed = false;
-        let old = std::mem::replace(&mut self.current, next);
-        if old.number != 0 {
-            let _ = fs::remove_dir_all(self.root.join(old.name()));
-        }
-        Ok(())
     }
     /// Repair lost copies by publishing a fresh generation, never by patching live slots.
     pub fn repair(&mut self) -> io::Result<()> {
         self.publish(&self.read()?, self.unit(), true)
+    }
+}
+
+struct PublicationFiles<'a> {
+    db: &'a mut ReplicatedBytes,
+    next: Generation,
+    fresh: bool,
+    staging: &'a Path,
+    bytes: &'a [u8],
+    name: String,
+    manifest: Option<Vec<u8>>,
+    trailer: [u8; 4],
+    parent: Option<File>,
+    error: Option<io::Error>,
+}
+impl replica::Publication for PublicationFiles<'_> {
+    fn run(&mut self, op: Barrier) -> bool {
+        match self.perform(op) {
+            Ok(()) => true,
+            Err(e) => {
+                self.error = Some(e);
+                false
+            }
+        }
+    }
+}
+impl PublicationFiles<'_> {
+    fn perform(&mut self, op: Barrier) -> io::Result<()> {
+        match op {
+            Barrier::Stage => {
+                if self.next.unit != ReplicationUnit::Whole {
+                    let old = self.db.root.join(self.db.current.name());
+                    let prior = if !self.fresh
+                        && self.db.generation() > 0
+                        && self.db.unit() == self.next.unit
+                    {
+                        Some((old.as_path(), self.db.current, self.db.envelope()?))
+                    } else {
+                        None
+                    };
+                    self.manifest = Some(units::stage(self.staging, self.next, prior, self.bytes)?);
+                }
+                let mut crc = crc32fast::Hasher::new();
+                crc.update(self.name.as_bytes());
+                crc.update(self.manifest.as_deref().unwrap_or(self.bytes));
+                self.trailer = crc.finalize().to_le_bytes();
+            }
+            Barrier::Slot(i) => {
+                let mut slot = File::create_new(self.staging.join(i.to_string()))?;
+                crate::byte_writer::exact(&mut slot, self.name.as_bytes())?;
+                #[cfg(test)]
+                cut("partial");
+                crate::byte_writer::exact(
+                    &mut slot,
+                    self.manifest.as_deref().unwrap_or(self.bytes),
+                )?;
+                crate::byte_writer::exact(&mut slot, &self.trailer)?;
+                slot.sync_all()?;
+            }
+            Barrier::SyncStage => {
+                File::open(self.staging)?.sync_all()?;
+                #[cfg(test)]
+                cut("staged");
+            }
+            Barrier::Rename => {
+                self.parent = Some(File::open(&self.db.root)?);
+                let target = self.db.root.join(&self.name);
+                if target.try_exists()? {
+                    return Err(invalid());
+                }
+                fs::rename(self.staging, target)?;
+                self.db.failed = true;
+                #[cfg(test)]
+                cut("renamed");
+            }
+            Barrier::SyncParent => {
+                self.parent
+                    .as_ref()
+                    .ok_or_else(invalid)?
+                    .sync_all()
+                    .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
+                #[cfg(test)]
+                cut("synced");
+            }
+            Barrier::Retire => {
+                self.db.failed = false;
+                let old = std::mem::replace(&mut self.db.current, self.next);
+                if old.number != 0 {
+                    fs::remove_dir_all(self.db.root.join(old.name()))?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

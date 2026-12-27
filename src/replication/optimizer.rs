@@ -179,11 +179,7 @@ impl Sample {
         let n = self.size as u64;
         let span = self.span as u64;
         let switch = active != unit;
-        let drift = prev
-            .map_or(self.span, |(start, end)| {
-                end.max(self.start + self.span) - start.min(self.start)
-            })
-            .min(self.size) as u64;
+        let drift = replica::drift(self.size, self.start, self.start + self.span, prev) as u64;
         let (base, delta) = self.delta.unwrap_or((self.size, self.span));
         let layout = match unit {
             Whole => replica::Layout::Whole,

@@ -95,3 +95,60 @@ fn observation_prediction_and_capacity_edges() {
         );
     }
 }
+
+#[test]
+fn every_publication_cut() {
+    struct Device {
+        calls: Vec<usize>,
+        fail: usize,
+    }
+    impl Publication for Device {
+        fn run(&mut self, op: Barrier) -> bool {
+            use Barrier::*;
+            self.calls.push(match op {
+                Stage => 0,
+                Slot(i) => i + 1,
+                SyncStage => 6,
+                Rename => 7,
+                SyncParent => 8,
+                Retire => 9,
+            });
+            self.calls.len() != self.fail
+        }
+    }
+    for five in [false, true] {
+        let trace = if five {
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        } else {
+            vec![0, 1, 2, 3, 6, 7, 8, 9]
+        };
+        for fail in 1..=trace.len() + 1 {
+            let mut d = Device {
+                calls: vec![],
+                fail,
+            };
+            let result = publish(&mut d, five);
+            assert_eq!(d.calls, trace[..fail.min(trace.len())]);
+            assert!(match result {
+                Outcome::Rejected => fail < trace.len() - 1,
+                Outcome::Uncertain => fail == trace.len() - 1,
+                Outcome::Published => fail >= trace.len(),
+            });
+        }
+    }
+}
+
+#[test]
+fn ranges_and_drift() {
+    for a in 0..9 {
+        for b in 0..9 {
+            for l in 0..10 {
+                for r in 0..10 {
+                    assert_eq!(bounds(a, b, l, r), (l + r <= a.min(b)).then(|| (l, b - r)));
+                }
+            }
+        }
+    }
+    assert_eq!(drift(10, 4, 7, Some((2, usize::MAX))), 10);
+    assert_eq!(drift(10, 4, 7, None), 3);
+}
