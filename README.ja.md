@@ -2220,3 +2220,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェストの媒体障害](verification/lean/ReplicaFolderMedia.lean)では、各コピーの実体が異なることと正常ファイルの読み取りから、破損行数の上限を導きます。
 [共通の媒体障害](verification/lean/ReplicaSharedMedia.lean)では、マニフェストとパーツの復旧に同じファイル実体の表と破損数上限を適用します。
 [マニフェストの保存](verification/lean/ReplicaManifestStore.lean)では、公開処理が拒否されなかった場合の書き込み範囲と、破損前に保存された内容を証明します。
+[マニフェストの割り当て境界](verification/lean/ReplicaFloor.lean)では、パーツの書き込み履歴から、既存ファイルと重複しない論理識別子の範囲を導きます。

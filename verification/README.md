@@ -2564,3 +2564,14 @@ evidence. The disk model assumes exclusive creation, stable reads and
 that accepted slot effects are installed. An uncertain result does
 not establish visibility. Next derive the fresh interval from actual
 part targets and connect storedMedia directly to sharedEvidence.
+
+### Manifest allocation boundary
+
+[ReplicaFloor](lean/ReplicaFloor.lean) bounds every name after a modeled
+attempt, including failed attempts. Following Claude's review, partsBelow
+generalizes over the starting part and name bound. Each complete part
+consumes at most five logical identities. stagedEvidence derives the
+manifest separation premise from an empty private namespace and connects
+storedMedia to sharedEvidence. The allocation model uses logical lifetime
+identities. Physical exclusivity, wire capacity, stable observations and
+the installation of the modeled disk still require external justification.
