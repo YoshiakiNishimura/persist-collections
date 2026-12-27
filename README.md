@@ -2636,3 +2636,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Reopening after publication](verification/lean/ReplicaReopenCut.lean) blocks the uncertain handle. A fresh scan advances to generation three or retries generation two.
 
 [Publication isolation](verification/lean/ReplicaPublicationFrame.lean) preserves every previously occupied slot across all publication outcomes, including early rejection.
+
+[Second-generation fallback](verification/lean/ReplicaSecondFallback.lean) derives the selected head from a recovered parent entry. If the new name is absent, reopening returns the first payload.
