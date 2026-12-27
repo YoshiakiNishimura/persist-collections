@@ -78,6 +78,37 @@ theorem cutSafe (front rest : List RawPull) (g : Gen)
       subst a
       exact .inr ⟨by omega,rfl⟩
 
+-- Only fault-free prefixes need a faithful completion. The OS need not deliver it.
+def Completes (w : World diff) (front : List RawPull) :=
+  (¬ ∃ x ∈ front, pullFault x) → ∃ rest,
+    CompleteIfClean w (front ++ rest) ∧ ¬ ∃ x ∈ front ++ rest, pullFault x
+
+theorem cutRecovery {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (pos : 0 < start.val) (prior : start.val ≤ s.recovered.round.head.val)
+    (tight : savedFloor start log = t.recovered.round.head.val) :
+    ∃ m : Word, m.val = savedFloor start log ∧ ∀ front, Completes t.recovered front →
+      ∀ slots other, let answer := readSelected m (strictScan front) (atHead t.recovered slots other)
+      answer = ok ([],none) ∨
+      answer = ok ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val)) := by
+  obtain ⟨m,eq,_,success⟩ := privateOpen run start pos prior
+  refine ⟨m,eq,?_⟩
+  intro front completion slots other
+  by_cases bad : ∃ x ∈ front, pullFault x
+  · exact .inl (strictFailure _ ((rawFaults _).mpr bad) _ _)
+  obtain ⟨rest,listing,good⟩ := completion bad
+  have clean := mt (rawFaults _).mp good
+  obtain ⟨tails,rows,after,walk,changes,paired⟩ := listing clean
+  have accurate := cleanProbes paired clean
+  have win := privateWinner _ tails walk changes accurate
+  have bound : (roundGen diff t.recovered.round).1.val ≤ m.val := by
+    rw [eq,tight]; exact le_rfl
+  rcases cutSafe front rest _ win m bound (atHead t.recovered slots other) with stop|⟨_,hit⟩
+  · exact .inl stop
+  · right
+    have full := success tails rows after _ walk changes accurate slots other
+    rw [win] at full
+    simpa only [hit] using full
+
 end Reopened
 end HeldRoot
 end
