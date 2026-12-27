@@ -2319,3 +2319,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [回収後の再起動](verification/lean/ReplicaRetireScan.lean)では旧世代の削除が途中でも公開済みの新世代を選択し、分類不能な項目があればエラーになることを示します。
 
 [復旧根拠の保存](verification/lean/ReplicaLocalEvidence.lean)では旧世代の回収で他のディレクトリが変化しても新世代の読み取り根拠が維持されることを示します。
+
+[旧世代回収後の復旧](verification/lean/ReplicaRetireRecovery.lean)ではログ・差分複製について再起動時の選択から多数決、復号、CTL安全性まで接続しています。

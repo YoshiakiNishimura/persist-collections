@@ -2546,3 +2546,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Retirement and restart](verification/lean/ReplicaRetireScan.lean) connects the published cache to the extracted directory scan even with incomplete cleanup.
 
 [Local recovery evidence](verification/lean/ReplicaLocalEvidence.lean) survives changes to other generation directories during retirement.
+
+[Recovery after retirement](verification/lean/ReplicaRetireRecovery.lean) links the restart scan to manifest voting, full decoding and CTL safety for log and differential layouts.

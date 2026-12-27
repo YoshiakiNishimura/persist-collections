@@ -2831,3 +2831,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Local recovery evidence
 
 [retireEvidence](lean/ReplicaLocalEvidence.lean) transports FolderEvidence across a pinned sweep without requiring the old directory to survive intact. Claude recommended a separate transport lemma. traceLocal shows that publicSlots uses only the selected directory. The same manifest observations, decoder and media fault budget are retained. This does not cover additional corruption during retirement.
+
+### Retirement to payload recovery
+
+[retireRecoveryCTL](lean/ReplicaRetireRecovery.lean) uses evidence for the active folder before cleanup. It returns the actual selected generation, slot relation, vote, readFull bytes, decoded version and CTL guarantee. It applies to every modelled sweep prefix with the old directory visible or absent. As Claude noted, manifest rows and the fault budget are still inputs. The result covers log and differential FolderEvidence and assumes a stable listing.
