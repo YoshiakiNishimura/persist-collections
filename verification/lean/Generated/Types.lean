@@ -625,4 +625,14 @@ structure replica.SplitDigest (C : Type _) where
 structure replica.PageSink (Self : Type _) (E : Type _) where
   emit : Self → Slice Std.U8 → Result ((core.result.Result Unit E) × Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::UnitSink]
+    Source: 'src/replica.rs', lines 797:0-802:1
+    Visibility: public -/
+structure replica.UnitSink (Self : Type _) (E : Type _) where
+  link : Self → Std.Usize → Result (Bool × Self)
+  «matches» : Self → Std.Usize → Result (Bool × Self)
+  remove : Self → Std.Usize → Result ((core.result.Result Unit E) × Self)
+  write_sync : Self → Std.Usize → Result ((core.result.Result Unit E) ×
+    Self)
+
 end PersistCollectionsProofKernel

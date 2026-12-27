@@ -792,3 +792,36 @@ pub fn emit_pages<E, S: PageSink<E>>(sink: &mut S, mut bytes: &[u8]) -> Result<(
     }
     Ok(())
 }
+
+/// One destination per slot. A failed link leaves no new destination.
+pub trait UnitSink<E> {
+    fn link(&mut self, slot: usize) -> bool;
+    fn matches(&mut self, slot: usize) -> bool;
+    fn remove(&mut self, slot: usize) -> Result<(), E>;
+    fn write_sync(&mut self, slot: usize) -> Result<(), E>;
+}
+
+pub fn emit_unit<E, S: UnitSink<E>>(sink: &mut S, slot: usize) -> Result<(), E> {
+    if sink.link(slot) {
+        if sink.matches(slot) {
+            return Ok(());
+        }
+        if let Err(error) = sink.remove(slot) {
+            return Err(error);
+        }
+    }
+    sink.write_sync(slot)
+}
+
+/// Complete the whole configured width before the caller records the part.
+pub fn emit_slots<E, S: UnitSink<E>>(sink: &mut S, five: bool) -> Result<(), E> {
+    let width = if five { 5 } else { 3 };
+    let mut slot = 0;
+    while slot < width {
+        if let Err(error) = emit_unit(sink, slot) {
+            return Err(error);
+        }
+        slot += 1;
+    }
+    Ok(())
+}

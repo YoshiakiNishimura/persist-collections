@@ -4395,4 +4395,71 @@ def replica.emit_pages
   := do
   replica.emit_pages_loop PageSinkInst sink bytes
 
+/-- [persist_collections_proof_kernel::replica::emit_unit]:
+    Source: 'src/replica.rs', lines 804:0-814:1
+    Visibility: public -/
+def replica.emit_unit
+  {E : Type _} {S : Type _} (UnitSinkInst : replica.UnitSink S E) (sink : S)
+  (slot : Std.Usize) :
+  Result ((core.result.Result Unit E) × S)
+  := do
+  let (b, sink1) ← UnitSinkInst.link sink slot
+  if b
+  then
+    let (b1, sink2) ← UnitSinkInst.«matches» sink1 slot
+    if b1
+    then ok (core.result.Result.Ok (), sink2)
+    else
+      let (r, sink3) ← UnitSinkInst.remove sink2 slot
+      match r with
+      | core.result.Result.Ok _ => UnitSinkInst.write_sync sink3 slot
+      | core.result.Result.Err _ => ok (r, sink3)
+  else UnitSinkInst.write_sync sink1 slot
+
+/-- [persist_collections_proof_kernel::replica::emit_slots]: loop body 0:
+    Source: 'src/replica.rs', lines 820:4-827:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.emit_slots_loop.body
+  {E : Type _} {S : Type _} (UnitSinkInst : replica.UnitSink S E)
+  (width : Std.Usize) (sink : S) (slot : Std.Usize) :
+  Result (ControlFlow (S × Std.Usize) ((core.result.Result Unit E) × S))
+  := do
+  if slot < width
+  then
+    let (r, sink1) ← replica.emit_unit UnitSinkInst sink slot
+    match r with
+    | core.result.Result.Ok _ =>
+      let slot1 ← slot + 1#usize
+      ok (cont (sink1, slot1))
+    | core.result.Result.Err _ => ok (done (r, sink1))
+  else ok (done (core.result.Result.Ok (), sink))
+
+/-- [persist_collections_proof_kernel::replica::emit_slots]: loop 0:
+    Source: 'src/replica.rs', lines 820:4-827:1
+    Visibility: public -/
+@[rust_loop]
+def replica.emit_slots_loop
+  {E : Type _} {S : Type _} (UnitSinkInst : replica.UnitSink S E) (sink : S)
+  (width : Std.Usize) (slot : Std.Usize) :
+  Result ((core.result.Result Unit E) × S)
+  := do
+  loop
+    (fun (sink1, slot1) => replica.emit_slots_loop.body UnitSinkInst width
+      sink1 slot1)
+    (sink, slot)
+
+/-- [persist_collections_proof_kernel::replica::emit_slots]:
+    Source: 'src/replica.rs', lines 817:0-827:1
+    Visibility: public -/
+def replica.emit_slots
+  {E : Type _} {S : Type _} (UnitSinkInst : replica.UnitSink S E) (sink : S)
+  (five : Bool) :
+  Result ((core.result.Result Unit E) × S)
+  := do
+  let width ← if five
+                then ok 5#usize
+                else ok 3#usize
+  replica.emit_slots_loop UnitSinkInst sink width 0#usize
+
 end PersistCollectionsProofKernel

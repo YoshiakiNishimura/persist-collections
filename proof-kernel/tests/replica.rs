@@ -540,3 +540,65 @@ fn emitted_pages_match_chunks_and_stop_at_first_error() {
         }
     }
 }
+
+#[test]
+fn slot_publication_stops_on_unlink_or_write_failure() {
+    struct Trace {
+        fail: usize,
+        fail_remove: bool,
+        calls: Vec<(usize, char)>,
+    }
+    impl UnitSink<usize> for Trace {
+        fn link(&mut self, i: usize) -> bool {
+            self.calls.push((i, 'l'));
+            i == self.fail || i % 2 == 0
+        }
+        fn matches(&mut self, i: usize) -> bool {
+            self.calls.push((i, 'm'));
+            i != self.fail
+        }
+        fn remove(&mut self, i: usize) -> Result<(), usize> {
+            self.calls.push((i, 'r'));
+            if self.fail_remove {
+                Err(i)
+            } else {
+                Ok(())
+            }
+        }
+        fn write_sync(&mut self, i: usize) -> Result<(), usize> {
+            self.calls.push((i, 'w'));
+            if i == self.fail {
+                Err(i)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    for five in [false, true] {
+        let width = if five { 5 } else { 3 };
+        for fail in 0..=width {
+            for fail_remove in [false, true] {
+                let mut sink = Trace {
+                    fail,
+                    fail_remove,
+                    calls: vec![],
+                };
+                let result = emit_slots(&mut sink, five);
+                let mut expected = Vec::new();
+                for i in 0..fail {
+                    expected.extend([(i, 'l'), (i, if i % 2 == 0 { 'm' } else { 'w' })]);
+                }
+                if fail < width {
+                    expected.extend([(fail, 'l'), (fail, 'm'), (fail, 'r')]);
+                    if !fail_remove {
+                        expected.push((fail, 'w'));
+                    }
+                    assert_eq!(result, Err(fail));
+                } else {
+                    assert_eq!(result, Ok(()));
+                }
+                assert_eq!(sink.calls, expected);
+            }
+        }
+    }
+}

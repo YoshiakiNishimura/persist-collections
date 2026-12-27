@@ -2138,3 +2138,13 @@ derives PageWriter and Files for the new image and proves read-back in
 callback order. SlotContract is a local assumption about successful calls,
 including their observed damage budget. It does not verify the OS or closure
 adapter and does not infer publication from private staging.
+
+[ReplicaSlotLoop.lean](lean/ReplicaSlotLoop.lean) connects extracted
+emit_unit and emit_slots to the file attempt model. slotSuccess and
+slotFailure characterize the result under indexed responses, collapsing
+I/O error details to Unit. emittedSlots derives Emitted with the actual
+read-back mismatch count. As flagged by Claude, failed links fall through
+to exclusive creation, while a mismatched existing link must first be
+removed. Shared inode faults need not be independent. UnitFiles, bounded
+load accuracy, directory durability and the restart damage limit remain
+external. The Rust tests check exact error positions and short-circuiting.

@@ -165,6 +165,42 @@ pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
     (start, right, &new[start..end])
 }
 
+struct UnitFiles<'a> {
+    dir: &'a Path,
+    base: Option<&'a Path>,
+    index: usize,
+    expected: &'a [u8],
+}
+
+impl replica::UnitSink<io::Error> for UnitFiles<'_> {
+    fn link(&mut self, slot: usize) -> bool {
+        self.base.is_some_and(|base| {
+            fs::hard_link(
+                path(base, self.index, slot),
+                path(self.dir, self.index, slot),
+            )
+            .is_ok()
+        })
+    }
+
+    fn matches(&mut self, slot: usize) -> bool {
+        load(&path(self.dir, self.index, slot), self.expected.len()).as_deref()
+            == Some(self.expected)
+    }
+
+    fn remove(&mut self, slot: usize) -> io::Result<()> {
+        fs::remove_file(path(self.dir, self.index, slot))
+    }
+
+    fn write_sync(&mut self, slot: usize) -> io::Result<()> {
+        let mut file = File::create_new(path(self.dir, self.index, slot))?;
+        crate::byte_writer::exact(&mut file, self.expected)?;
+        #[cfg(test)]
+        super::cut("part");
+        file.sync_all()
+    }
+}
+
 struct PageEmitter<F>(F);
 
 impl<F: FnMut(usize, usize, &[u8]) -> io::Result<()>> replica::PageSink<io::Error>
@@ -199,22 +235,13 @@ pub(super) fn stage(
         });
         let origin = reuse.map_or(next.number, |(_, img)| img.plan.parts[i].origin);
         let expected = frame(origin, i, block);
-        for slot in 0..next.policy.width() {
-            let dest = path(dir, i, slot);
-            if let Some((base, _)) = reuse
-                && fs::hard_link(path(base, i, slot), &dest).is_ok()
-            {
-                if load(&dest, expected.len()).as_ref() == Some(&expected) {
-                    continue;
-                }
-                fs::remove_file(&dest)?;
-            }
-            let mut file = File::create_new(dest)?;
-            crate::byte_writer::exact(&mut file, &expected)?;
-            #[cfg(test)]
-            super::cut("part");
-            file.sync_all()?;
-        }
+        let mut sink = UnitFiles {
+            dir,
+            base: reuse.map(|(base, _)| *base),
+            index: i,
+            expected: &expected,
+        };
+        replica::emit_slots(&mut sink, next.policy == super::Replication::Majority5)?;
         plan.parts.push(Entry {
             origin,
             length: block.len(),
