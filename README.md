@@ -2596,3 +2596,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Publication replay](verification/lean/ReplicaRetryOutcome.lean) proves that changing occupied bytes alone preserves the publication outcome under the same I/O script.
 
 [First restart](verification/lean/ReplicaBootChoice.lean) separates a retryable empty namespace from a visible first generation with a verified envelope.
+
+[Repeated first creation](verification/lean/ReplicaBootEpoch.lean) proves that every earlier restart permitted another attempt and only the last can expose a generation.
