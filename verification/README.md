@@ -2519,3 +2519,13 @@ explicit because physical WrittenTrace alone cannot establish valid
 logical updates. Prior and new directory evidence still supply the
 manifest rows separately from part names. Next bind manifest slot
 observations to the selected directory as well.
+
+### One folder for manifest and parts
+
+[ReplicaFolder](lean/ReplicaFolder.lean) projects one directory cut to
+the part namespace and computes the manifest rows by slot number in
+that same folder. Following Claude's review, the inner decoder is fixed
+before selection. The proof uses seal_trailer success from manifestRestart
+and returns the exact size-gated vote inputs. The cut cannot by itself
+bound media faults. Folder.manifest still models observed metadata and
+payloads. Next derive its fault count from per-slot storage observations.

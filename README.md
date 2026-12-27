@@ -2443,3 +2443,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Trace-based manifest CTL](verification/lean/ReplicaTraceCTL.lean) derives destination writes and survival from ordered traces for the selected updated generation, using one manifest vote throughout recovery.
 [Generation directory recovery](verification/lean/ReplicaDirectory.lean) derives the selected child mapping across rename, interrupted parent sync and retirement.
 [Directory CTL](verification/lean/ReplicaDirectoryCTL.lean) connects the selected old or new child mapping to the same manifest vote, exact bytes and recovered version.
+[Joint directory recovery](verification/lean/ReplicaFolder.lean) projects manifest slots and part names from the same selected directory under a fixed manifest decoder.
