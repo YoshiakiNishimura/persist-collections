@@ -2892,3 +2892,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Cumulative read faults](verification/lean/ReplicaCumulative.lean) require only a final minority bound per replica group when failed IDs accumulate on a fixed image.
 
 [Persistent damage](verification/lean/ReplicaDamagedBytes.lean) models replaced or missing replica contents. Tests reopen after each corruption, truncation and removal of individual slots.
+
+[Shared disk damage](verification/lean/ReplicaPinnedDamage.lean) checks pinned reads and current-generation recovery against the same changed bytes, with separate fault bounds for each image.
