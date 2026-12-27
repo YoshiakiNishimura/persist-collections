@@ -2510,3 +2510,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Strict UTF-8 classification](verification/lean/ReplicaNameUTF8.lean) proves accepted generation names are ASCII and models invalid encoding as a directory error.
 
 [Generation formatter](verification/lean/ReplicaFormat.lean) proves the extracted decimal step, fixed-width rendering model and nonzero restart round trip.
+
+The rendered name fits in 28 bytes. The checked slice parser recovers every nonzero generation without a separate buffer-size assumption.

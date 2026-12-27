@@ -2761,3 +2761,5 @@ Rust now isolates bytes 4 through 23 of a generation name, passes the byte itera
 ### Fixed-width generation rendering
 
 [ReplicaFormat](lean/ReplicaFormat.lean) uses the production generation_digit extracted by Aeneas. The quotient and ASCII remainder specification iterates for arbitrary widths. Twenty steps followed by reversal reproduce the fixed decimal field, including leading zeros. The parser round trip excludes generation zero by design. Claude recommended differential tests at zero, decimal transitions and the u64 limit across all layouts. The Rust loop uses safe array iteration. Iteration, string assembly and suffix dispatch are modelled by hand. Directory ordering uses decoded numbers.
+
+Following Claude review, renderedBuffer derives the 28-byte bound before constructing typedBlock, then proves exact byte identity and checkedName acceptance for each nonzero generation. This bounds the name component only, not the OS path.

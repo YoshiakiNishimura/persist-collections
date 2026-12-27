@@ -51,4 +51,20 @@ theorem renderRoundTrip (g : Gen) (nz : g.1.val ≠ 0) :
     (do let bytes ← render g; readName bytes) = ok (some g) := by
   simp [renderEq,readCanonical g nz]
 
+theorem nameFits (g : Gen) : (ReplicaName.name g).length ≤ 28 := by
+  cases h : g.2.2 <;> simp [ReplicaName.name,fixed,digitsLen,h,suffix]
+
+theorem renderedBuffer (g : Gen) (nz : g.1.val ≠ 0) :
+    ∃ bytes b, render g = ok bytes ∧ typedBlock bytes = some b ∧
+      raw b.val = bytes ∧ checkedName b = ok (some g) := by
+  have bound : ((ReplicaName.name g).map unpack).length ≤ Usize.max := by
+    rw [List.length_map]
+    exact le_trans (nameFits g) (by scalar_tac)
+  let b := Slice.from ((ReplicaName.name g).map unpack) bound
+  have bytes : raw b.val = ReplicaName.name g := by
+    simp [b,raw,List.map_map,Function.comp_def,unpack,UScalar.ofNatCore_val_eq]
+  refine ⟨_,b,renderEq g,?_,bytes,?_⟩
+  · rw [← bytes,blockInverse]
+  · rw [checkedNameEq,bytes,← readEq,readCanonical g nz]
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
