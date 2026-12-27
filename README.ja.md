@@ -2519,3 +2519,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [前回保存した状態の復元](verification/lean/ReplicaNamedPrior.lean)では、同じマニフェストの投票結果から次回更新用のヘッダー、部品、現在のバイト列を復元します。
 
 [復元後の更新](verification/lean/ReplicaNamedAdvance.lean)では、前回の復元結果から次の編集列と由来を導出し、書き込み手順が成功した場合の抽出済みループの結果を証明しました。
+
+[複数回の更新と復元](verification/lean/ReplicaNamedRounds.lean)では、成功した各更新後に全体の読み戻しと次回更新に使う状態が一致することを帰納的に証明しました。
