@@ -2834,3 +2834,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Exact latch state](verification/lean/ReplicaExactLatch.lean) distinguishes lost rename, parent sync failure and retirement failure.
 
 [Raw publisher recovery](verification/lean/ReplicaRawCTL.lean) covers every extracted latch return, including successful publication with failed cleanup.
+
+[Universal read safety](verification/lean/ReplicaUniversal.lean) covers every matching finite observation trace, including intermediate restarts.

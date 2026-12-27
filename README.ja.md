@@ -2607,3 +2607,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開処理の内部状態](verification/lean/ReplicaExactLatch.lean)では、名前変更の応答消失、親ディレクトリ同期失敗、旧版削除失敗を区別します。
 
 [公開処理の戻り値と復旧](verification/lean/ReplicaRawCTL.lean)では、旧版の削除に失敗しても公開済みの新版を利用できることを検証します。
+
+[全観測履歴の安全性](verification/lean/ReplicaUniversal.lean)では、モデルの条件を満たす任意の有限履歴について、復旧版と確定版の下限が後退しないことを証明します。
