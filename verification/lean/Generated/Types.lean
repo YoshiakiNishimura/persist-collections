@@ -635,4 +635,11 @@ structure replica.UnitSink (Self : Type _) (E : Type _) where
   write_sync : Self → Std.Usize → Result ((core.result.Result Unit E) ×
     Self)
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::EditSink]
+    Source: 'src/replica.rs', lines 830:0-832:1
+    Visibility: public -/
+structure replica.EditSink (Self : Type _) (B : Type _) (E : Type _) where
+  emit : Self → Std.Usize → Std.Usize → B → Result ((core.result.Result
+    Unit E) × Self)
+
 end PersistCollectionsProofKernel

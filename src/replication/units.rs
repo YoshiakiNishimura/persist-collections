@@ -201,13 +201,21 @@ impl replica::UnitSink<io::Error> for UnitFiles<'_> {
     }
 }
 
-struct PageEmitter<F>(F);
+struct PartEmitter<F>(F);
 
 impl<F: FnMut(usize, usize, &[u8]) -> io::Result<()>> replica::PageSink<io::Error>
-    for PageEmitter<F>
+    for PartEmitter<F>
 {
     fn emit(&mut self, block: &[u8]) -> io::Result<()> {
         (self.0)(0, 0, block)
+    }
+}
+
+impl<'a, F: FnMut(usize, usize, &'a [u8]) -> io::Result<()>> replica::EditSink<&'a [u8], io::Error>
+    for PartEmitter<F>
+{
+    fn emit(&mut self, left: usize, right: usize, block: &'a [u8]) -> io::Result<()> {
+        (self.0)(left, right, block)
     }
 }
 
@@ -221,6 +229,13 @@ pub(super) fn stage(
     let previous = prior
         .map(|(p, g, m)| decode(p, g, &m).map(|image| (p, image)))
         .transpose()?;
+    // Validate before any file creation or indexed reuse of a prior header.
+    if let Some((_, image)) = &previous
+        && (image.plan.parts.len() != image.blocks.len()
+            || (next.unit != Page && image.blocks.is_empty()))
+    {
+        return Err(invalid());
+    }
     let mut plan = Manifest {
         length: bytes.len(),
         crc: crc32fast::hash(bytes),
@@ -251,22 +266,25 @@ pub(super) fn stage(
         });
         Ok(())
     };
+    let mut sink = PartEmitter(&mut emit);
     match (next.unit, &previous) {
-        (Page, _) => replica::emit_pages(&mut PageEmitter(&mut emit), bytes)?,
+        (Page, _) => replica::emit_pages(&mut sink, bytes)?,
         (Log, Some((_, image))) if image.blocks.len() <= MAX_EDITS => {
-            for (entry, block) in image.plan.parts.iter().zip(&image.blocks) {
-                emit(entry.left, entry.right, block)?
-            }
-            let (l, r, b) = edit(&image.bytes, bytes);
-            emit(l, r, b)?;
+            let retained = image
+                .plan
+                .parts
+                .iter()
+                .zip(&image.blocks)
+                .map(|(entry, block)| (entry.left, entry.right, block.as_slice()));
+            let delta = std::iter::once_with(|| edit(&image.bytes, bytes));
+            replica::emit_edits(Input(retained.chain(delta)), &mut sink)?;
         }
         (Differential, Some((_, image))) if !image.blocks[0].is_empty() => {
-            let base = &image.blocks[0];
-            emit(0, 0, base)?;
-            let (l, r, b) = edit(base, bytes);
-            emit(l, r, b)?;
+            let base = image.blocks[0].as_slice();
+            let delta = std::iter::once_with(|| edit(base, bytes));
+            replica::emit_edits(Input(std::iter::once((0, 0, base)).chain(delta)), &mut sink)?;
         }
-        _ => emit(0, 0, bytes)?,
+        _ => replica::emit_edits(Input(std::iter::once((0, 0, bytes))), &mut sink)?,
     }
     Ok(serde_json::to_vec(&plan)?)
 }

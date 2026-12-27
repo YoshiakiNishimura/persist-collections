@@ -825,3 +825,21 @@ pub fn emit_slots<E, S: UnitSink<E>>(sink: &mut S, five: bool) -> Result<(), E> 
     }
     Ok(())
 }
+
+/// One retained or newly computed edit. Literal bases use zero boundaries.
+pub trait EditSink<B, E> {
+    fn emit(&mut self, left: usize, right: usize, body: B) -> Result<(), E>;
+}
+
+/// Record edits in source order, without pulling another item after failure.
+pub fn emit_edits<B, E, S: Source<Item = (usize, usize, B)>, T: EditSink<B, E>>(
+    mut edits: S,
+    sink: &mut T,
+) -> Result<(), E> {
+    while let Some((left, right, body)) = edits.next_item() {
+        if let Err(error) = sink.emit(left, right, body) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}

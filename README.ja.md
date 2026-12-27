@@ -2187,3 +2187,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ログ・差分のスロット復旧](verification/lean/ReplicaChainSlots.lean)では、基準版だけのリセットを含め、各パーツの書き込みと再起動時の障害数上限を履歴再生とCTL復旧保証に接続しました。
 [復号した履歴の再利用](verification/lean/ReplicaRestage.lean)では、ヘッダーとブロックが欠落なく対応し、先頭ブロックが差分の基準版になることを証明しました。
 [更新失敗時の復旧](verification/lean/ReplicaEditFailure.lean)では、ログ・差分の最初に失敗したパーツを特定し、読み取り可能な旧版が復旧対象に残ることを証明しました。
+[編集出力の検証](verification/lean/ReplicaEditLoop.lean)では、ログ履歴・差分・基準版だけの出力を順に処理し、最初のエラーで停止することを確認しました。

@@ -602,3 +602,38 @@ fn slot_publication_stops_on_unlink_or_write_failure() {
         }
     }
 }
+
+#[test]
+fn edits_preserve_bounds_and_never_pull_after_error() {
+    struct Log {
+        fail: usize,
+        seen: Vec<(usize, usize, usize)>,
+    }
+    impl EditSink<usize, usize> for Log {
+        fn emit(&mut self, left: usize, right: usize, body: usize) -> Result<(), usize> {
+            self.seen.push((left, right, body));
+            if body == self.fail {
+                Err(body)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    for n in [0, 1, 2, 32, 33] {
+        for fail in 0..=n {
+            let mut sink = Log { fail, seen: vec![] };
+            let input = (0..n).map(|i| {
+                assert!(i <= fail, "pulled after first error");
+                (i, 2 * i, i)
+            });
+            let got = emit_edits(Input(input), &mut sink);
+            assert_eq!(got, if fail < n { Err(fail) } else { Ok(()) });
+            assert_eq!(
+                sink.seen,
+                (0..n.min(fail + 1))
+                    .map(|i| (i, 2 * i, i))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}

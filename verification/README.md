@@ -2193,3 +2193,14 @@ Claude's review, failedUpdate uses independent source observations and
 proves readChain and source decoding alongside CTL recovery. It assumes
 a surviving source manifest, bounded damage and the source codec law.
 No cleanup or physical isolation of shared inodes is inferred.
+
+[ReplicaEditLoop.lean](lean/ReplicaEditLoop.lean) verifies extracted
+emit_edits for a finite source and stateful callback. emittedEdits and
+failedEdits relate success and the failed prefix to writeEdits when the
+input projects to the writer entries. inputExists gives representability
+and the 2/33 bounds. Following Claude's review, Rust checks prior counts
+and base availability before any emission. Tests check error identity and
+that later items are never pulled. The slice iterator, adapter effects and
+the correspondence between actual inputs and projected edits remain
+separate. The generic theorem preserves errors, while recordEdit models
+the failure status only.

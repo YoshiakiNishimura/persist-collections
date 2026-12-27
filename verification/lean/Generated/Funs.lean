@@ -4462,4 +4462,55 @@ def replica.emit_slots
                 else ok 3#usize
   replica.emit_slots_loop UnitSinkInst sink width 0#usize
 
+/-- [persist_collections_proof_kernel::replica::emit_edits]: loop body 0:
+    Source: 'src/replica.rs', lines 839:4-845:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.emit_edits_loop.body
+  {B : Type _} {E : Type _} {S : Type _} {T : Type _}
+  (foldingSourceSTupleUsizeUsizeBInst : folding.Source S (Std.Usize ×
+  Std.Usize × B)) (EditSinkInst : replica.EditSink T B E) (edits : S)
+  (sink : T) :
+  Result (ControlFlow (S × T) ((core.result.Result Unit E) × T))
+  := do
+  let (o, edits1) ← foldingSourceSTupleUsizeUsizeBInst.next_item edits
+  match o with
+  | none => ok (done (core.result.Result.Ok (), sink))
+  | some t =>
+    let (left, right, body) := t
+    let (r, sink1) ← EditSinkInst.emit sink left right body
+    match r with
+    | core.result.Result.Ok _ => ok (cont (edits1, sink1))
+    | core.result.Result.Err _ => ok (done (r, sink1))
+
+/-- [persist_collections_proof_kernel::replica::emit_edits]: loop 0:
+    Source: 'src/replica.rs', lines 839:4-845:1
+    Visibility: public -/
+@[rust_loop]
+def replica.emit_edits_loop
+  {B : Type _} {E : Type _} {S : Type _} {T : Type _}
+  (foldingSourceSTupleUsizeUsizeBInst : folding.Source S (Std.Usize ×
+  Std.Usize × B)) (EditSinkInst : replica.EditSink T B E) (edits : S)
+  (sink : T) :
+  Result ((core.result.Result Unit E) × T)
+  := do
+  loop
+    (fun (edits1, sink1) => replica.emit_edits_loop.body
+      foldingSourceSTupleUsizeUsizeBInst EditSinkInst edits1 sink1)
+    (edits, sink)
+
+/-- [persist_collections_proof_kernel::replica::emit_edits]:
+    Source: 'src/replica.rs', lines 835:0-845:1
+    Visibility: public -/
+@[reducible]
+def replica.emit_edits
+  {B : Type _} {E : Type _} {S : Type _} {T : Type _}
+  (foldingSourceSTupleUsizeUsizeBInst : folding.Source S (Std.Usize ×
+  Std.Usize × B)) (EditSinkInst : replica.EditSink T B E) (edits : S)
+  (sink : T) :
+  Result ((core.result.Result Unit E) × T)
+  := do
+  replica.emit_edits_loop foldingSourceSTupleUsizeUsizeBInst EditSinkInst edits
+    sink
+
 end PersistCollectionsProofKernel
