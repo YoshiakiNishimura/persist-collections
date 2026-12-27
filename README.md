@@ -3066,3 +3066,5 @@ The encodedOpenCTL theorem connects the exact byte vector produced for a recover
 A truncated receipt file yields no slots. Reopening stops before payload lookup, including when a generation contains a byte equal to the terminator.
 
 [Receipt transfers](verification/lean/ReplicaWireTransfer.lean) connect short writes to decoder rejection. A failed flush retains the previous file even if all bytes were transferred.
+
+Single-buffer publication preserves the receipt model’s acknowledgement and recovered bytes, including an unacknowledged rename that survives a crash.
