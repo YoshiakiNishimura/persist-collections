@@ -2992,3 +2992,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Unified recovery after silent EOF](verification/lean/ReplicaStrictPrefix.lean) returns the expected bytes or reads no payload under a head-matching saved floor and a faithfully extendible clean prefix.
 
 [Head coverage](verification/lean/ReplicaHeadCoverage.lean) characterizes exact recovery with a potentially older saved floor.
+
+[Raw head detection](verification/lean/ReplicaHeadCoverage.lean) uses the canonical directory name and its metadata result.
