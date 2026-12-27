@@ -50,9 +50,17 @@ theorem snapshotResponse (folder : Folder) (path : Nat → Nat → Nat) (fs : In
     · simp [snapshotOf,observedRows,bad]
     · simp [snapshotOf,observedRows,bad,fs.stable _ bad]
 
-theorem backingOfStep {diff r next}
+inductive BuiltAt (r : NamedRound) : PartBacking → Prop where
+  | build {live : Nat → Prop} (b : Blocks live r.store.five)
+      {p os xs start final folder}
+      (steps : PartSteps b.toPartPaths r.store r.head p os 0 xs start final)
+      (eq : r.plan = writtenPlan r.store r.bytes (originsAt r.head p os 0 xs) xs)
+      (names : final.names = Folder.parts folder) :
+      BuiltAt r ⟨folder,b.name,final.bytes⟩
+
+theorem physicalBacking {diff r next}
     (edge : CompletedRound diff r next) :
-    ∃ base, backs base next ∧ ∀ bad damage, withinBudget base next bad →
+    ∃ base, BuiltAt next base ∧ backs base next ∧ ∀ bad damage, withinBudget base next bad →
       CompletedRound diff r (observeRound base next bad damage) := by
   cases edge with
   | @finish ghost p xs _ read stage inc limit policy planEq live b start final fs folder
@@ -65,7 +73,10 @@ theorem backingOfStep {diff r next}
         rw [← (writeShape write).2,List.length_map,(writeShape write).1,List.length_map]
       simp [len]
     let base : PartBacking := ⟨folder,b.name,fs.stored⟩
-    refine ⟨base,⟨fs.bad,damage,?_,?_⟩,?_⟩
+    refine ⟨base,?_,⟨fs.bad,damage,?_,?_⟩,?_⟩
+    · unfold base
+      rw [stored]
+      exact .build b steps planEq names
     · intro i hi
       rw [count] at hi
       have small := budget i hi
@@ -85,6 +96,13 @@ theorem backingOfStep {diff r next}
         rw [names]
         exact bound i (by rwa [count])
       · simp only [observeRound,count]; rfl
+
+theorem backingOfStep {diff r next}
+    (edge : CompletedRound diff r next) :
+    ∃ base, backs base next ∧ ∀ bad damage, withinBudget base next bad →
+      CompletedRound diff r (observeRound base next bad damage) := by
+  obtain ⟨base,_,facts⟩ := physicalBacking edge
+  exact ⟨base,facts⟩
 
 def Refreshable (diff : Bool) (xs : List Gen) (r : NamedRound) (last : Nat)
     (base : PartBacking) :=

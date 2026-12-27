@@ -2762,3 +2762,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Shared fault observations](verification/lean/ReplicaSharedMask.lean) derives a fresh manifest vote and part reads from the same inode image and fault set.
 
 [Manifest isolation](verification/lean/ReplicaManifestFrame.lean) proves that writes within the allocated manifest range cannot change any referenced part response.
+
+[Visible manifest writes](verification/lean/ReplicaPutSource.lean) derive the stored manifest responses and crash history from one publication run and the part allocation trace.
