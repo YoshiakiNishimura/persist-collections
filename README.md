@@ -2774,3 +2774,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Edit generation](verification/lean/ReplicaBootstrap.lean) derives the unique staged edits from the recovered prior and new bytes.
 
 [Trailer generation](verification/lean/ReplicaBootstrap.lean) binds publication and disk output to the same four checksum bytes.
+
+[Header generation](verification/lean/ReplicaBootstrap.lean) derives the exact publication prefix from the generation.

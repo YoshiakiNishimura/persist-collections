@@ -1,3 +1,4 @@
+import ReplicaFormat
 import ReplicaPutSource
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
 open Aeneas Aeneas.Std Result ReplicaVote ReplicaStorage
@@ -65,6 +66,16 @@ theorem sealBytesSpec (f : PairDigest) (pre body : Buffer) :
   simp only [replica.seal_trailer,pairAdapter,bind_ok]
   exact (trailerSpec (f (raw pre.val) (raw body.val))).choose_spec
 
+def generationHeader (g : Gen) : Buffer :=
+  Slice.from ((ReplicaName.name g).map unpack) (by
+    rw [List.length_map]
+    exact le_trans (nameFits g) (by scalar_tac))
+
+theorem headerSpec (g : Gen) :
+    render g = ok (raw (generationHeader g).val) ∧
+    raw (generationHeader g).val = ReplicaName.name g := by
+  simp [renderEq,generationHeader,raw,List.map_map,Function.comp_def,unpack,UScalar.ofNatCore_val_eq]
+
 theorem bootstrap {diff history r last}
     (past : CrashRounds diff history r last)
     (head : Word) (bytes : Buffer) (store : Storage)
@@ -83,16 +94,16 @@ theorem bootstrap {diff history r last}
         (fun j => bad.contains j)).count true < (width store.five).val)
     (mb : 2 * ((List.range (width store.five).val).map
       (fun j => bad.contains (b.floor + 5*(stagedEdits past ghost bytes).length+j))).count true < (width store.five).val)
-    (f : PairDigest) (pre body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
+    (f : PairDigest) (body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
     (other : replica.Barrier → Bool) (result : replica.Outcome)
     (inner : Payload → Option Manifest)
-    (named : raw pre.val = ReplicaName.name (head,store.five,if diff then .diff else .log))
     (checked : inner (raw body.val) = some (writtenPlan store bytes
       (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes)) (stagedEdits past ghost bytes)))
-    (fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
-    (run : replica.publish (barriers other (fun i => completed (attempt i) pre body
+    : let pre := generationHeader (head,store.five,if diff then .diff else .log)
+      ∀ (_fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
+    (_run : replica.publish (barriers other (fun i => completed (attempt i) pre body
       (Array.to_slice (sealBytes f pre body)))) () store.five = ok (result,()))
-    (kept removed : Bool) (visible : firstVisible kept result = true) :
+    (kept removed : Bool) (_visible : firstVisible kept result = true),
     let x : Gen := (head,store.five,if diff then .diff else .log)
     let cut := cacheCut history r.head.val x kept removed result
     let first := b.floor + 5*(stagedEdits past ghost bytes).length
@@ -111,7 +122,8 @@ theorem bootstrap {diff history r last}
         len.val = size.val ∧
         slots.val = ((List.range (width store.five).val).map rows).map (ReplicaSize.gated len) ∧
         next.vote.slots = exactSlots size slots := by
-  intro x cut first out disk rows
+  intro pre fits run kept removed visible x cut first out disk rows
+  have named : raw pre.val = ReplicaName.name x := (headerSpec x).2
   let p := recoveredPrior past ghost
   let xs := stagedEdits past ghost bytes
   have stage := (recoveredStage past ghost bytes).choose_spec
