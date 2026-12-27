@@ -2748,3 +2748,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Next update](verification/lean/ReplicaNamedAdvance.lean) derives the next writer and edit origins from the recovered prior and proves guarded emission for successful ordered part steps.
 
 [Repeated named updates](verification/lean/ReplicaNamedRounds.lean) proves by induction that full recovery and the next update’s prior image agree after every successful round.
+
+[Repeated publication crashes](verification/lean/ReplicaNamedCrash.lean) keep the selected generation at or above the last acknowledged generation and preserve full and prior-image reads.
