@@ -2846,3 +2846,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Replica handle verification](verification/lean/ReplicaHandleAdapter.lean) covers reply classification, blocking after an uncertain publication and recovery reads. It assumes direct recognition of the uncertainty marker.
 
 [Handle traces](verification/lean/ReplicaHandleTrace.lean) check reuse decisions for every publication across finite reopen schedules, including generation exhaustion as a separate case.
+
+[Blocked retries](verification/lean/ReplicaBlockedRetry.lean) supersedes the marker recognition assumption. Explicit barrier tags control reuse. Reopen after an uncertain publication before reading, writing or repairing.

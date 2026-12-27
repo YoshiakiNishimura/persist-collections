@@ -2619,3 +2619,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [複製ハンドルの検証](verification/lean/ReplicaHandleAdapter.lean)では、応答の分類、公開結果が不明な場合の再利用禁止、復旧後の読み取りを証明しました。結果不明を表すエラーが直接識別できることは前提です。
 
 [ハンドルの反復検証](verification/lean/ReplicaHandleTrace.lean)では、再オープンを伴う任意の有限実行で各公開の再利用判定と読み取りの安全性を証明し、世代番号の上限到達を区別しました。
+
+[再試行の検証](verification/lean/ReplicaBlockedRetry.lean)では、エラー内部の直接識別への依存を解消しました。公開結果が不明な場合、再オープンまでは読み取り・書き込み・修復を拒否します。

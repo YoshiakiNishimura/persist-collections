@@ -274,10 +274,18 @@ impl PartDirectory {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn publish_new(&self, parent: &File, staging: &Path, name: &str) -> io::Result<()> {
+    pub(super) fn publish_new(
+        &self,
+        parent: &File,
+        staging: &Path,
+        name: &str,
+    ) -> Result<(), super::BarrierError> {
         use rustix::fs::{RenameFlags, renameat_with};
-        let source = staging.file_name().ok_or_else(invalid)?;
-        self.verify_at(parent, source)?;
+        let source = staging
+            .file_name()
+            .ok_or_else(|| super::BarrierError::Ordinary(invalid()))?;
+        self.verify_at(parent, source)
+            .map_err(super::BarrierError::Ordinary)?;
         super::rename_barrier(|| {
             renameat_with(parent, source, parent, name, RenameFlags::NOREPLACE)?;
             Ok(())
@@ -854,15 +862,20 @@ fn publish_never_replaces_an_existing_directory() -> io::Result<()> {
     fs::create_dir(&target)?;
     let held = PartDirectory::pin(&stage)?;
     let err = held.publish_new(&parent, &stage, "published").unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    let (lost, error) = err.parts();
+    assert!(lost);
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert!(held.matches_path(&stage)?);
     fs::remove_dir(&target)?;
-    held.publish_new(&parent, &stage, "published")?;
+    held.publish_new(&parent, &stage, "published").unwrap();
     held.verify_at(&parent, "published".as_ref())?;
     fs::rename(&target, &stage)?;
     fs::create_dir(&target)?;
     assert!(held.verify_at(&parent, "published".as_ref()).is_err());
-    assert!(held.publish_new(&parent, &target, "new").is_err());
+    assert!(matches!(
+        held.publish_new(&parent, &target, "new"),
+        Err(super::BarrierError::Ordinary(_))
+    ));
     Ok(())
 }
 

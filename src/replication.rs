@@ -600,12 +600,26 @@ struct PublicationFiles<'a> {
     parent: File,
     error: Option<io::Error>,
 }
+// Preserve the barrier's decision independently of the public error payload.
+#[derive(Debug)]
+enum BarrierError {
+    Ordinary(io::Error),
+    Lost(io::Error),
+}
+
+impl BarrierError {
+    fn parts(self) -> (bool, io::Error) {
+        match self {
+            Self::Ordinary(e) => (false, e),
+            Self::Lost(e) => (true, e),
+        }
+    }
+}
+
 impl replica::Perform for PublicationFiles<'_> {
     fn perform(&mut self, op: Barrier) -> replica::Reply {
-        let error = self.perform_io(op).err().map(|e| {
-            let lost = e
-                .get_ref()
-                .is_some_and(|cause| cause.is::<crate::SaveOutcomeUnknown>());
+        let error = self.perform_io(op).err().map(|failure| {
+            let (lost, e) = failure.parts();
             self.error = Some(e);
             lost
         });
@@ -617,7 +631,7 @@ thread_local! {
     static FAIL_PARENT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 }
 
-fn rename_barrier(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+fn rename_barrier(run: impl FnOnce() -> io::Result<()>) -> Result<(), BarrierError> {
     #[cfg(test)]
     let run = || {
         if FAIL_PARENT.get() == Some("before-rename") {
@@ -631,10 +645,12 @@ fn rename_barrier(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
         }
         Ok(())
     };
-    run().map_err(|e| io::Error::new(e.kind(), crate::SaveOutcomeUnknown::new(e)))
+    run().map_err(|e| {
+        BarrierError::Lost(io::Error::new(e.kind(), crate::SaveOutcomeUnknown::new(e)))
+    })
 }
 
-fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> Result<T, BarrierError> {
     #[cfg(test)]
     let run = || {
         if FAIL_PARENT.get() == Some(_point) {
@@ -643,11 +659,11 @@ fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> io::R
         }
         run()
     };
-    run().map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))
+    run().map_err(|e| BarrierError::Lost(io::Error::other(crate::SaveOutcomeUnknown::new(e))))
 }
 
 impl PublicationFiles<'_> {
-    fn perform_io(&mut self, op: Barrier) -> io::Result<()> {
+    fn perform_io(&mut self, op: Barrier) -> Result<(), BarrierError> {
         match op {
             Barrier::Stage => {
                 if self.next.unit != ReplicationUnit::Whole {
@@ -655,15 +671,21 @@ impl PublicationFiles<'_> {
                         && self.db.generation() > 0
                         && self.db.unit() == self.next.unit
                     {
-                        Some((self.db.current, self.db.envelope()?))
+                        Some((
+                            self.db.current,
+                            self.db.envelope().map_err(BarrierError::Ordinary)?,
+                        ))
                     } else {
                         None
                     };
-                    self.manifest = Some(units::stage(self.pinned, self.next, prior, self.bytes)?);
+                    self.manifest = Some(
+                        units::stage(self.pinned, self.next, prior, self.bytes)
+                            .map_err(BarrierError::Ordinary)?,
+                    );
                 }
                 let body = self.manifest.as_deref().unwrap_or(self.bytes);
                 if !replica::fits_envelope(self.name.len(), body.len(), isize::MAX as usize) {
-                    return Err(invalid());
+                    return Err(BarrierError::Ordinary(invalid()));
                 }
                 self.trailer = replica::seal_trailer(&Crc32, self.name.as_bytes(), body);
             }
@@ -682,13 +704,14 @@ impl PublicationFiles<'_> {
                     self.manifest.as_deref().unwrap_or(self.bytes),
                     &self.trailer,
                 ) {
-                    return Err(slot
-                        .error
-                        .unwrap_or_else(|| io::ErrorKind::WriteZero.into()));
+                    return Err(BarrierError::Ordinary(
+                        slot.error
+                            .unwrap_or_else(|| io::ErrorKind::WriteZero.into()),
+                    ));
                 }
             }
             Barrier::SyncStage => {
-                self.pinned.sync()?;
+                self.pinned.sync().map_err(BarrierError::Ordinary)?;
                 #[cfg(test)]
                 cut("staged");
             }
@@ -696,7 +719,7 @@ impl PublicationFiles<'_> {
                 #[cfg(test)]
                 if FAIL_PARENT.get() == Some("preflight") {
                     FAIL_PARENT.set(None);
-                    return Err(invalid());
+                    return Err(BarrierError::Ordinary(invalid()));
                 }
                 #[cfg(target_os = "linux")]
                 self.pinned
@@ -704,8 +727,13 @@ impl PublicationFiles<'_> {
                 #[cfg(not(target_os = "linux"))]
                 {
                     let target = self.db.root.join(&self.name);
-                    if target.try_exists()? || !self.pinned.matches_path(self.staging)? {
-                        return Err(invalid());
+                    if target.try_exists().map_err(BarrierError::Ordinary)?
+                        || !self
+                            .pinned
+                            .matches_path(self.staging)
+                            .map_err(BarrierError::Ordinary)?
+                    {
+                        return Err(BarrierError::Ordinary(invalid()));
                     }
                     rename_barrier(|| fs::rename(self.staging, target))?;
                 }
@@ -727,13 +755,15 @@ impl PublicationFiles<'_> {
                 let old = std::mem::replace(&mut self.db.current, self.next);
                 if old.number != 0 {
                     #[cfg(target_os = "linux")]
-                    self.retiring.take().ok_or_else(invalid)??.retire_at(
-                        &self.parent,
-                        old.name().as_ref(),
-                        self.pinned,
-                    )?;
+                    self.retiring
+                        .take()
+                        .unwrap_or_else(|| Err(invalid()))
+                        .map_err(BarrierError::Ordinary)?
+                        .retire_at(&self.parent, old.name().as_ref(), self.pinned)
+                        .map_err(BarrierError::Ordinary)?;
                     #[cfg(not(target_os = "linux"))]
-                    fs::remove_dir_all(self.db.root.join(old.name()))?;
+                    fs::remove_dir_all(self.db.root.join(old.name()))
+                        .map_err(BarrierError::Ordinary)?;
                 }
             }
         }
@@ -1263,6 +1293,9 @@ mod tests {
                 assert_eq!(db.generation(), 1);
                 assert!(db.read().is_err());
                 assert!(db.write(b"retry").is_err());
+                assert!(db.repair().is_err());
+                assert!(db.set_unit(db.unit()).is_err());
+                assert_eq!(db.generation(), 1);
                 drop(db);
                 let fresh = ReplicatedBytes::open(tmp.path())?;
                 assert_eq!(fresh.generation(), 2);
