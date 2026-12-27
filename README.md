@@ -2640,3 +2640,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Second-generation fallback](verification/lean/ReplicaSecondFallback.lean) derives the selected head from a recovered parent entry. If the new name is absent, reopening returns the first payload.
 
 [Changing faults](verification/lean/ReplicaChangingFaults.lean) allow different damaged copies during planning and fallback within each read's majority budget.
+
+[Whole-to-Whole recovery](verification/lean/ReplicaWholeSwitch.lean) connects both generation choices to the CTL guarantee, allowing different faults on restart.

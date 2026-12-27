@@ -2413,3 +2413,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [第2世代からの復旧](verification/lean/ReplicaSecondFallback.lean)では、親ディレクトリに新しい名前が残らなかった場合に旧世代の本文を読み戻せることを示しました。
 
 [故障箇所の変化](verification/lean/ReplicaChangingFaults.lean)では、最初に読む時と復旧時に異なるコピーが故障していても、各回に過半数が正常なら旧版を復元できることを証明しました。
+
+[全体複製から全体複製への更新](verification/lean/ReplicaWholeSwitch.lean)では、親ディレクトリの復旧結果に応じて旧版・新版のどちらを読む場合もCTLの安全条件につなげました。
