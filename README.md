@@ -2974,3 +2974,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Metadata probe failures](verification/lean/ReplicaProbeFailure.lean) stop checked reopen before any modeled payload read.
 
 [Probe error precedence](verification/lean/ReplicaProbeCodes.lean) preserves the first observed metadata failure through the extracted scan.
+
+[Lazy metadata scans](verification/lean/ReplicaLazyProbe.lean) count extracted loop iterations through the first failed probe.

@@ -2747,3 +2747,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [メタデータ取得失敗](verification/lean/ReplicaProbeFailure.lean)があると読み取りを開始せず、公開世代名の対象がディレクトリでない場合にも拒否することを証明しました。
 
 [メタデータ取得エラーの優先順位](verification/lean/ReplicaProbeCodes.lean)では、列挙順で最初のエラーが返され、読み取りを開始しないことを検証しました。
+
+[遅延メタデータ走査](verification/lean/ReplicaLazyProbe.lean)では、最初に失敗した項目を取得した時点で走査が終了することを、抽出したループの反復数から証明しました。
