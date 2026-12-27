@@ -2496,3 +2496,14 @@ one manifest witness flows from publish through vote, load and replay.
 The generation must actually be selected. Trace evidence does not imply
 visibility. Preserving the staged part mapping through publication is
 still an external observation law. Next isolate that namespace transition.
+
+### Directory publication and child mappings
+
+[ReplicaDirectory](lean/ReplicaDirectory.lean) lifts the namespace cut
+to a table of child maps. Following Claude's review, interrupted rename
+durability is represented by kept. The Rust publication order permits
+retirement only after successful parent sync. selectedChildren derives
+the selected map and directoryTraceFacts converts public observations
+to WrittenTrace. Atomic directory rename, durable sync, isolated names
+and the association of staged children with their trace remain external.
+Next integrate the child map with the selected manifest CTL witness.

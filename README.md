@@ -2441,3 +2441,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Whole edit layout](verification/lean/ReplicaAssembly.lean) assembles successful part traces into an installed layout and proves exact read-back after log or differential staging.
 [Derived emission](verification/lean/ReplicaDerived.lean) proves extracted edit success and the 33-record bound from successful ordered part traces and decoded inputs.
 [Trace-based manifest CTL](verification/lean/ReplicaTraceCTL.lean) derives destination writes and survival from ordered traces for the selected updated generation, using one manifest vote throughout recovery.
+[Generation directory recovery](verification/lean/ReplicaDirectory.lean) derives the selected child mapping across rename, interrupted parent sync and retirement.
