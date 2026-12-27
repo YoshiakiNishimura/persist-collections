@@ -2517,3 +2517,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [部品書き込みからCTLまで](verification/lean/ReplicaBlockCTL.lean)では、同じ書き込み履歴から編集の成功、配置、後続処理で保護するinode集合を導出します。
 
 [前回保存した状態の復元](verification/lean/ReplicaNamedPrior.lean)では、同じマニフェストの投票結果から次回更新用のヘッダー、部品、現在のバイト列を復元します。
+
+[復元後の更新](verification/lean/ReplicaNamedAdvance.lean)では、前回の復元結果から次の編集列と由来を導出し、書き込み手順が成功した場合の抽出済みループの結果を証明しました。
