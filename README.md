@@ -2580,3 +2580,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Reused names](verification/lean/ReplicaObjectReuse.lean) distinguish writes through a held Unix file from writes to a replacement under the same name within one live namespace.
 
 [Directory rollback](verification/lean/ReplicaBindingCrash.lean) allows recovery of intermediate bindings since the last directory sync. Unrelated edits cannot redirect a protected slot.
+
+[Stage sync](verification/lean/ReplicaStageHistory.lean) connects the extracted publication callbacks to directory recovery and first-generation voting.

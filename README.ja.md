@@ -2353,3 +2353,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [名前の再利用](verification/lean/ReplicaObjectReuse.lean)では、同じ起動中に削除したファイルへの遅延書き込みと、同名で再作成したファイルへの書き込みを区別します。
 
 [ディレクトリの巻き戻り](verification/lean/ReplicaBindingCrash.lean)では、同期後の中間状態も復旧候補に含め、別の名前の変更が保護対象の参照先を変えないことを証明しました。
+
+[公開前の同期](verification/lean/ReplicaStageHistory.lean)では、抽出した公開処理からステージの同期成功を導き、復旧後の初回世代の多数決につなげました。
