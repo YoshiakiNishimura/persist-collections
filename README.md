@@ -2918,3 +2918,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Held intermediate generations](verification/lean/ReplicaHeldSuffix.lean) connect each logged generation to later reads and the final CTL guarantee.
 
 [Scoped damage](verification/lean/ReplicaRowScope.lean) excludes unrelated addresses from the pinned-read budget.
+
+[Recovery after repairs](verification/lean/ReplicaEndpointRepair.lean) counts only unresolved changes on the held generation’s footprint at a given observation.

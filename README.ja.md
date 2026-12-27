@@ -2691,3 +2691,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [途中で保持した版](verification/lean/ReplicaHeldSuffix.lean)についても、保持時点までの破損を含む累積上限から、その後の読み取りと最終状態のCTL保証を導出しました。
 
 [破損範囲の限定](verification/lean/ReplicaRowScope.lean)により、読み取り対象のデータ行とマニフェスト行に属さない場所の破損を集計から除外できます。
+
+[修復後の読み取り](verification/lean/ReplicaEndpointRepair.lean)では、保持した版が参照する領域のうち、観測時点で元の内容と異なる場所だけで復旧条件を判定できます。
