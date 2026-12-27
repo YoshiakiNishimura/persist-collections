@@ -199,7 +199,13 @@ impl ReplicatedBytes {
     fn acquire(path: &Path) -> io::Result<(StoreLock, PathBuf, Option<Generation>)> {
         let root = fs::canonicalize(path)?;
         let guard = lock(&root.join("replicas"), false)?;
-        File::open(&root)?.sync_all()?;
+        let directory = File::open(&root)?;
+        #[cfg(test)]
+        if FAIL_PARENT.get() == Some("acquire") {
+            FAIL_PARENT.set(None);
+            return Err(io::Error::other("injected root sync failure"));
+        }
+        directory.sync_all()?;
         let mut classifier = DirectoryPolicy::default();
         let latest = scan_generations(fs::read_dir(&root)?.map(|entry| {
             let entry = entry?;
@@ -1008,6 +1014,31 @@ mod tests {
                 fresh.write(b"next")?;
                 drop(fresh);
                 assert_eq!(ReplicatedBytes::open(tmp.path())?.read()?, b"next");
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    fn acquire_sync_and_scan_errors_release_lock_before_retry() -> io::Result<()> {
+        for policy in [Replication::Majority3, Replication::Majority5] {
+            let tmp = tempfile::tempdir()?;
+            let mut db = ReplicatedBytes::create(tmp.path(), policy, b"old")?;
+            FAIL_PARENT.set(Some("after-rename"));
+            assert!(db.write(b"new").is_err());
+            drop(db);
+            let invalid_entry = tmp.path().join("unexpected");
+            fs::write(&invalid_entry, b"invalid")?;
+            for _ in 0..2 {
+                FAIL_PARENT.set(Some("acquire"));
+                let err = ReplicatedBytes::open(tmp.path()).err().unwrap();
+                assert_eq!(err.to_string(), "injected root sync failure");
+            }
+            assert!(ReplicatedBytes::open(tmp.path()).is_err());
+            fs::remove_file(invalid_entry)?;
+            for _ in 0..3 {
+                let fresh = ReplicatedBytes::open(tmp.path())?;
+                assert_eq!(fresh.generation(), 2);
+                assert_eq!(fresh.read()?, b"new");
             }
         }
         Ok(())

@@ -2682,3 +2682,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Planning through recovery](verification/lean/ReplicaPlannedRead.lean) derives the next whole-replica plan from a modeled read and keeps the old head readable when generation numbers run out.
 
 [Directory walks](verification/lean/ReplicaDirectoryWalk.lean) connect complete enumeration to generation selection and CTL reads. A reported error after any prefix rejects the scan.
+
+[Repeated opens](verification/lean/ReplicaRootSync.lean) cover interrupted scans and failed directory syncs before the next write. Stability of a specific parent depends on an effective durability barrier.
