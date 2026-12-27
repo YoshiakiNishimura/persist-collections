@@ -2403,3 +2403,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [初回世代のCTL証明](verification/lean/ReplicaWholeBootCTL.lean)では、公開された全体複製から読み出した本文を復旧版と世代1のキャッシュに結び付けます。
 
 [観測したコピーからの復旧](verification/lean/ReplicaObservedBootCTL.lean)では、初回世代が消えた場合と残った場合を区別し、同期失敗後の全体複製の再試行もCTL証明につなげました。
+
+[第2世代の作成](verification/lean/ReplicaSecondBoot.lean)では、全体複製の初回読み取り結果から次の世代番号とコピー数を導き、選んだ複製単位に対応する名前を検証します。
