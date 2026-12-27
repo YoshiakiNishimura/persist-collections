@@ -693,4 +693,18 @@ inductive replica.BarrierError (E : Type _) where
 | Ordinary : E → replica.BarrierError E
 | Lost : E → replica.BarrierError E
 
+/-- [persist_collections_proof_kernel::replica::FailureSite]
+    Source: 'src/replica.rs', lines 1062:0-1071:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.FailureSite where
+| Stage : replica.FailureSite
+| Slot : replica.FailureSite
+| SyncStage : replica.FailureSite
+| Preflight : replica.FailureSite
+| Rename : replica.FailureSite
+| VerifyParent : replica.FailureSite
+| SyncParent : replica.FailureSite
+| Retire : replica.FailureSite
+
 end PersistCollectionsProofKernel

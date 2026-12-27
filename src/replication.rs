@@ -600,6 +600,7 @@ struct PublicationFiles<'a> {
     parent: File,
     error: Option<io::Error>,
 }
+use replica::{FailureSite, failure_at};
 type BarrierError = replica::BarrierError<io::Error>;
 
 impl replica::Perform for PublicationFiles<'_> {
@@ -631,20 +632,31 @@ fn rename_barrier(run: impl FnOnce() -> io::Result<()>) -> Result<(), BarrierErr
         Ok(())
     };
     run().map_err(|e| {
-        BarrierError::Lost(io::Error::new(e.kind(), crate::SaveOutcomeUnknown::new(e)))
+        failure_at(
+            FailureSite::Rename,
+            io::Error::new(e.kind(), crate::SaveOutcomeUnknown::new(e)),
+        )
     })
 }
 
-fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> Result<T, BarrierError> {
+fn parent_barrier<T>(
+    site: FailureSite,
+    run: impl FnOnce() -> io::Result<T>,
+) -> Result<T, BarrierError> {
     #[cfg(test)]
     let run = || {
-        if FAIL_PARENT.get() == Some(_point) {
+        let point = match &site {
+            FailureSite::VerifyParent => "verify",
+            FailureSite::SyncParent => "sync",
+            _ => unreachable!(),
+        };
+        if FAIL_PARENT.get() == Some(point) {
             FAIL_PARENT.set(None);
             return Err(io::Error::other("injected parent failure"));
         }
         run()
     };
-    run().map_err(|e| BarrierError::Lost(io::Error::other(crate::SaveOutcomeUnknown::new(e))))
+    run().map_err(|e| failure_at(site, io::Error::other(crate::SaveOutcomeUnknown::new(e))))
 }
 
 impl PublicationFiles<'_> {
@@ -658,19 +670,21 @@ impl PublicationFiles<'_> {
                     {
                         Some((
                             self.db.current,
-                            self.db.envelope().map_err(BarrierError::Ordinary)?,
+                            self.db
+                                .envelope()
+                                .map_err(|e| failure_at(FailureSite::Stage, e))?,
                         ))
                     } else {
                         None
                     };
                     self.manifest = Some(
                         units::stage(self.pinned, self.next, prior, self.bytes)
-                            .map_err(BarrierError::Ordinary)?,
+                            .map_err(|e| failure_at(FailureSite::Stage, e))?,
                     );
                 }
                 let body = self.manifest.as_deref().unwrap_or(self.bytes);
                 if !replica::fits_envelope(self.name.len(), body.len(), isize::MAX as usize) {
-                    return Err(BarrierError::Ordinary(invalid()));
+                    return Err(failure_at(FailureSite::Stage, invalid()));
                 }
                 self.trailer = replica::seal_trailer(&Crc32, self.name.as_bytes(), body);
             }
@@ -689,14 +703,17 @@ impl PublicationFiles<'_> {
                     self.manifest.as_deref().unwrap_or(self.bytes),
                     &self.trailer,
                 ) {
-                    return Err(BarrierError::Ordinary(
+                    return Err(failure_at(
+                        FailureSite::Slot,
                         slot.error
                             .unwrap_or_else(|| io::ErrorKind::WriteZero.into()),
                     ));
                 }
             }
             Barrier::SyncStage => {
-                self.pinned.sync().map_err(BarrierError::Ordinary)?;
+                self.pinned
+                    .sync()
+                    .map_err(|e| failure_at(FailureSite::SyncStage, e))?;
                 #[cfg(test)]
                 cut("staged");
             }
@@ -704,7 +721,7 @@ impl PublicationFiles<'_> {
                 #[cfg(test)]
                 if FAIL_PARENT.get() == Some("preflight") {
                     FAIL_PARENT.set(None);
-                    return Err(BarrierError::Ordinary(invalid()));
+                    return Err(failure_at(FailureSite::Preflight, invalid()));
                 }
                 #[cfg(target_os = "linux")]
                 self.pinned
@@ -712,13 +729,15 @@ impl PublicationFiles<'_> {
                 #[cfg(not(target_os = "linux"))]
                 {
                     let target = self.db.root.join(&self.name);
-                    if target.try_exists().map_err(BarrierError::Ordinary)?
+                    if target
+                        .try_exists()
+                        .map_err(|e| failure_at(FailureSite::Preflight, e))?
                         || !self
                             .pinned
                             .matches_path(self.staging)
-                            .map_err(BarrierError::Ordinary)?
+                            .map_err(|e| failure_at(FailureSite::Preflight, e))?
                     {
-                        return Err(BarrierError::Ordinary(invalid()));
+                        return Err(failure_at(FailureSite::Preflight, invalid()));
                     }
                     rename_barrier(|| fs::rename(self.staging, target))?;
                 }
@@ -728,10 +747,10 @@ impl PublicationFiles<'_> {
             }
             Barrier::SyncParent => {
                 #[cfg(target_os = "linux")]
-                parent_barrier("verify", || {
+                parent_barrier(FailureSite::VerifyParent, || {
                     self.pinned.verify_at(&self.parent, self.name.as_ref())
                 })?;
-                parent_barrier("sync", || self.parent.sync_all())?;
+                parent_barrier(FailureSite::SyncParent, || self.parent.sync_all())?;
                 #[cfg(test)]
                 cut("synced");
             }
@@ -743,12 +762,12 @@ impl PublicationFiles<'_> {
                     self.retiring
                         .take()
                         .unwrap_or_else(|| Err(invalid()))
-                        .map_err(BarrierError::Ordinary)?
+                        .map_err(|e| failure_at(FailureSite::Retire, e))?
                         .retire_at(&self.parent, old.name().as_ref(), self.pinned)
-                        .map_err(BarrierError::Ordinary)?;
+                        .map_err(|e| failure_at(FailureSite::Retire, e))?;
                     #[cfg(not(target_os = "linux"))]
                     fs::remove_dir_all(self.db.root.join(old.name()))
-                        .map_err(BarrierError::Ordinary)?;
+                        .map_err(|e| failure_at(FailureSite::Retire, e))?;
                 }
             }
         }

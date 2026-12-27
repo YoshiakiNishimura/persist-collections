@@ -283,9 +283,9 @@ impl PartDirectory {
         use rustix::fs::{RenameFlags, renameat_with};
         let source = staging
             .file_name()
-            .ok_or_else(|| super::BarrierError::Ordinary(invalid()))?;
+            .ok_or_else(|| super::failure_at(super::FailureSite::Preflight, invalid()))?;
         self.verify_at(parent, source)
-            .map_err(super::BarrierError::Ordinary)?;
+            .map_err(|e| super::failure_at(super::FailureSite::Preflight, e))?;
         super::rename_barrier(|| {
             renameat_with(parent, source, parent, name, RenameFlags::NOREPLACE)?;
             Ok(())

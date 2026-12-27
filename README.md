@@ -2852,3 +2852,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Typed failure decoding](verification/lean/ReplicaDecodedFailure.lean) proves that the Rust decoder preserves each error payload and classifies it independently of its contents.
 
 [Publication barriers](verification/lean/ReplicaBarrierAdapter.lean) connect the extracted decoder at every publication step to the recovery trace.
+
+[Failure sites](verification/lean/ReplicaFailureSite.lean) distinguish preflight rejection from uncertain rename or parent errors. Failed retirement leaves the new version committed.

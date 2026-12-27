@@ -1057,3 +1057,24 @@ pub fn decode_failure<E>(failure: Option<BarrierError<E>>) -> (Reply, Option<E>)
         Some(BarrierError::Lost(e)) => (classify_reply(Some(true)), Some(e)),
     }
 }
+
+/// The rename syscall itself is distinct from its fallible preflight.
+pub enum FailureSite {
+    Stage,
+    Slot,
+    SyncStage,
+    Preflight,
+    Rename,
+    VerifyParent,
+    SyncParent,
+    Retire,
+}
+
+/// Ordinary retirement errors occur *after* publication.
+pub fn failure_at<E>(site: FailureSite, cause: E) -> BarrierError<E> {
+    use FailureSite::*;
+    match site {
+        Rename | VerifyParent | SyncParent => BarrierError::Lost(cause),
+        Stage | Slot | SyncStage | Preflight | Retire => BarrierError::Ordinary(cause),
+    }
+}

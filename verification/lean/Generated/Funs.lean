@@ -4887,4 +4887,21 @@ def replica.decode_failure
       let r ← replica.classify_reply (some true)
       ok (r, some e)
 
+/-- [persist_collections_proof_kernel::replica::failure_at]:
+    Source: 'src/replica.rs', lines 1074:0-1080:1
+    Visibility: public -/
+def replica.failure_at
+  {E : Type _} (site : replica.FailureSite) (cause : E) :
+  Result (replica.BarrierError E)
+  := do
+  match site with
+  | replica.FailureSite.Stage => ok (replica.BarrierError.Ordinary cause)
+  | replica.FailureSite.Slot => ok (replica.BarrierError.Ordinary cause)
+  | replica.FailureSite.SyncStage => ok (replica.BarrierError.Ordinary cause)
+  | replica.FailureSite.Preflight => ok (replica.BarrierError.Ordinary cause)
+  | replica.FailureSite.Rename => ok (replica.BarrierError.Lost cause)
+  | replica.FailureSite.VerifyParent => ok (replica.BarrierError.Lost cause)
+  | replica.FailureSite.SyncParent => ok (replica.BarrierError.Lost cause)
+  | replica.FailureSite.Retire => ok (replica.BarrierError.Ordinary cause)
+
 end PersistCollectionsProofKernel

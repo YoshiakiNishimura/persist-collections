@@ -833,3 +833,14 @@ fn barrier_payload_survives_decoding() {
         assert_eq!(returned.as_ref(), Some(&payload));
     }
 }
+
+#[test]
+fn publication_uncertainty_window() {
+    use FailureSite::*;
+    for site in [Stage, Slot, SyncStage, Preflight, Retire] {
+        assert!(matches!(failure_at(site, 7), BarrierError::Ordinary(7)));
+    }
+    for site in [Rename, VerifyParent, SyncParent] {
+        assert!(matches!(failure_at(site, 7), BarrierError::Lost(7)));
+    }
+}
