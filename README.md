@@ -2426,3 +2426,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Hard-link histories](verification/lean/ReplicaLinks.lean) preserve distinct replica identities across repeated same-slot links and fallback creates.
 [Writer placement](verification/lean/ReplicaPlacement.lean) derives slot identity and stored bytes from the same successful log or differential writer trace under explicit filesystem laws.
 [Generation histories](verification/lean/ReplicaPlacement.lean) derive base slot separation from earlier writes at fixed replica width, starting with no prior parts.
+[Extracted reuse guard](verification/lean/ReplicaReuseGuard.lean) checks both splice bounds and every body byte before retaining a prior origin or permitting a hard link.

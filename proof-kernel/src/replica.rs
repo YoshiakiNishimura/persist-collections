@@ -843,3 +843,23 @@ pub fn emit_edits<B, E, S: Source<Item = (usize, usize, B)>, T: EditSink<B, E>>(
     }
     Ok(())
 }
+
+/// Reuse requires the whole positional edit, including both splice bounds.
+pub fn reuse_edit(
+    prior: Option<(&[u8], usize, usize)>,
+    body: &[u8],
+    left: usize,
+    right: usize,
+) -> bool {
+    match prior {
+        Some((old, l, r)) if l == left && r == right => {
+            let n = matched(Pairs {
+                a: old,
+                b: body,
+                reverse: false,
+            });
+            equal_len(old.len(), body.len(), n)
+        }
+        _ => false,
+    }
+}

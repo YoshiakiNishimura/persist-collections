@@ -2321,3 +2321,16 @@ and local freshness above live base names, not globally monotone inode
 allocation. Filesystem effects are per generation. The same-edit guard
 is still supplied by FromBase. Next derive it from the Rust positional
 reuse predicate on the decoded record fields.
+
+### Extracted positional reuse
+
+[ReplicaReuseGuard](lean/ReplicaReuseGuard.lean) proves the Rust kernel
+predicate on optional prior slices and both splice lengths, including
+missing inputs and unequal lengths. Following Claude's review the stage
+adapter pairs checked block and descriptor lookups at the same index.
+probeSpec identifies those projections with retained edit lookup.
+guardOriginSpec covers the fresh fallback, and guardRestart joins typed
+decoding, the extracted edit loop, permitted links and inode recovery.
+The adapter must still pass the current count and corresponding decoded
+fields, and cannot link without an enabled base. Filesystem effects,
+successful publication evidence, fixed width and damage limits remain.

@@ -244,9 +244,13 @@ pub(super) fn stage(
     let mut emit = |left: usize, right: usize, block: &[u8]| -> io::Result<()> {
         let i = plan.parts.len();
         let reuse = previous.as_ref().filter(|(_, img)| {
-            img.blocks.get(i).is_some_and(|b| b == block)
-                && img.plan.parts[i].left == left
-                && img.plan.parts[i].right == right
+            let prior = img.blocks.get(i).zip(img.plan.parts.get(i));
+            replica::reuse_edit(
+                prior.map(|(b, p)| (b.as_slice(), p.left, p.right)),
+                block,
+                left,
+                right,
+            )
         });
         let origin = reuse.map_or(next.number, |(_, img)| img.plan.parts[i].origin);
         let expected = frame(origin, i, block);

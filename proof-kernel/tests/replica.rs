@@ -637,3 +637,18 @@ fn edits_preserve_bounds_and_never_pull_after_error() {
         }
     }
 }
+
+#[test]
+fn reuse_requires_complete_positional_edit() {
+    for a in [b"".as_slice(), b"ab", b"abc", b"ax"] {
+        assert!(!reuse_edit(None, a, 0, 0));
+        for b in [b"".as_slice(), b"ab", b"abc", b"ax"] {
+            for (l, r) in [(1, 2), (0, 2), (1, usize::MAX)] {
+                assert_eq!(
+                    reuse_edit(Some((a, l, r)), b, 1, 2),
+                    a == b && l == 1 && r == 2
+                );
+            }
+        }
+    }
+}

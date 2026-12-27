@@ -4513,4 +4513,30 @@ def replica.emit_edits
   replica.emit_edits_loop foldingSourceSTupleUsizeUsizeBInst EditSinkInst edits
     sink
 
+/-- [persist_collections_proof_kernel::replica::reuse_edit]:
+    Source: 'src/replica.rs', lines 848:0-865:1
+    Visibility: public -/
+def replica.reuse_edit
+  (prior : Option ((Slice Std.U8) × Std.Usize × Std.Usize))
+  (body : Slice Std.U8) (left : Std.Usize) (right : Std.Usize) :
+  Result Bool
+  := do
+  match prior with
+  | none => ok false
+  | some t =>
+    let (old, l, r) := t
+    if l = left
+    then
+      if r = right
+      then
+        let n ←
+          replica.matched
+            replica.Pairs.Insts.Persist_collections_proof_kernelFoldingSourcePairU8U8
+            { a := old, b := body, reverse := false }
+        let i := Slice.len old
+        let i1 := Slice.len body
+        replica.equal_len i i1 n
+      else ok false
+    else ok false
+
 end PersistCollectionsProofKernel
