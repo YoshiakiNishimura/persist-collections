@@ -2419,3 +2419,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Decoded edit input](verification/lean/ReplicaDecodedInput.lean) derives the next writer's typed headers and blocks from the previous manifest vote and part reads.
 [Positional reuse](verification/lean/ReplicaPosition.lean) checks the prior block and both edit boundaries at the next output position before retaining an origin.
 [Full manifest voting](verification/lean/ReplicaManifestVote.lean) reconstructs indexed edit records from one manifest vote and the observed slot positions, including failed reads.
+[Manifest CTL recovery](verification/lean/ReplicaManifestCTL.lean) ties the winning full manifest to the selected generation, reconstructed records, extracted replay and recovered version.

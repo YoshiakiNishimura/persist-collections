@@ -2235,3 +2235,12 @@ origins, lengths and checksums using every slot position. sameVote projects
 the same group and decoder to Summary. votedEmission uses the voted origins
 for reuse. This assumes the manifest group decodes its winning bytes to the
 writer's plan. It does not verify the Rust JSON codec or physical observations.
+
+[ReplicaManifestCTL.lean](lean/ReplicaManifestCTL.lean) addresses the
+group identity gap identified in Claude's review. manifestRestart uses
+the group constructed by commitGroup for full metadata, record hydration
+and checked read-back. The projected vote for extracted replay shares
+those slots. The decoded output is linked to the version in restartSafety.
+The inner manifest and bundle codec laws, writer history, restart damage,
+successful reserve and filesystem assumptions remain explicit. This
+theorem covers a selected generation, not repeated creation of new votes.
