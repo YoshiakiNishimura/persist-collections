@@ -2461,3 +2461,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [オープン時のエラー](verification/lean/ReplicaAcquireProbe.lean)では、メタデータ取得に失敗した場合に部分的な走査結果や新規作成を許さないことを示します。同期の再試行だけでは永続化を保証しません。
 
 [Linuxでの復旧走査](verification/lean/ReplicaPinnedScan.lean)では、同期したディレクトリを基準に列挙と属性確認を行い、ルートやロックの差し替えを検出するとオープンを中止します。
+
+[ルートの保持](verification/lean/ReplicaHeldRoot.lean)により、Linuxではオープン時に同期したディレクトリを保持し、読み取りや公開時にルートやロックの不一致を検出すると処理を中止します。

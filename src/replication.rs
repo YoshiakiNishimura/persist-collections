@@ -135,6 +135,8 @@ fn open_envelope<'a>(envelope: &'a [u8], generation: &Generation) -> io::Result<
 /// Use a dedicated existing directory. One write publishes one complete generation.
 pub struct ReplicatedBytes {
     _lock: StoreLock,
+    #[cfg(target_os = "linux")]
+    directory: File,
     root: PathBuf,
     current: Generation,
     failed: bool,
@@ -229,7 +231,7 @@ fn scan_pinned(directory: &File) -> io::Result<Option<Generation>> {
 }
 
 impl ReplicatedBytes {
-    fn acquire(path: &Path) -> io::Result<(StoreLock, PathBuf, Option<Generation>)> {
+    fn acquire(path: &Path) -> io::Result<(StoreLock, PathBuf, File, Option<Generation>)> {
         let root = fs::canonicalize(path)?;
         let guard = lock(&root.join("replicas"), false)?;
         #[cfg(target_os = "linux")]
@@ -265,7 +267,7 @@ impl ReplicatedBytes {
                 classifier.classify(&entry.file_name(), || Ok(entry.file_type()?.is_dir()))
             }))?
         };
-        Ok((guard, root, latest))
+        Ok((guard, root, directory, latest))
     }
     pub fn create(path: impl AsRef<Path>, policy: Replication, bytes: &[u8]) -> io::Result<Self> {
         Self::create_with_unit(path, policy, ReplicationUnit::Whole, bytes)
@@ -277,12 +279,14 @@ impl ReplicatedBytes {
         unit: ReplicationUnit,
         bytes: &[u8],
     ) -> io::Result<Self> {
-        let (guard, root, existing) = Self::acquire(path.as_ref())?;
+        let (guard, root, _directory, existing) = Self::acquire(path.as_ref())?;
         if existing.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let mut set = Self {
             _lock: guard,
+            #[cfg(target_os = "linux")]
+            directory: _directory,
             root,
             current: Generation {
                 number: 0,
@@ -299,9 +303,11 @@ impl ReplicatedBytes {
         Self::open_with_bytes(path.as_ref()).map(|(store, _)| store)
     }
     pub(crate) fn open_with_bytes(path: &Path) -> io::Result<(Self, Vec<u8>)> {
-        let (guard, root, current) = Self::acquire(path)?;
+        let (guard, root, _directory, current) = Self::acquire(path)?;
         let store = Self {
             _lock: guard,
+            #[cfg(target_os = "linux")]
+            directory: _directory,
             root,
             current: current.ok_or_else(invalid)?,
             failed: false,
@@ -326,8 +332,13 @@ impl ReplicatedBytes {
         if self.failed {
             return Err(io::Error::other("reopen after uncertain publication"));
         }
-        let dir = self.root.join(self.current.name());
-        let pinned = units::PartDirectory::pin(&dir)?;
+        #[cfg(target_os = "linux")]
+        let pinned = {
+            verify_root(&self.root, &self.directory, &self._lock)?;
+            units::PartDirectory::pin_at(&self.directory, self.current.name().as_ref())?
+        };
+        #[cfg(not(target_os = "linux"))]
+        let pinned = units::PartDirectory::pin(&self.root.join(self.current.name()))?;
         // Keep the handles used by the size vote until the bounded reads finish.
         let files: Vec<_> = (0..self.policy().width())
             .map(|i| pinned.manifest(i))
@@ -391,8 +402,18 @@ impl ReplicatedBytes {
             policy: self.policy(),
             unit,
         };
+        #[cfg(target_os = "linux")]
+        let parent = {
+            verify_root(&self.root, &self.directory, &self._lock)?;
+            self.directory.try_clone()?
+        };
+        #[cfg(not(target_os = "linux"))]
         let parent = File::open(&self.root)?;
         let staging = PublicationStage::create(&self.root)?;
+        #[cfg(target_os = "linux")]
+        staging
+            .pinned
+            .verify_at(&parent, staging.path.file_name().ok_or_else(invalid)?)?;
         let five = matches!(next.policy, Replication::Majority5);
         // Pin before publishing. A failed pin only disables best-effort retirement.
         #[cfg(target_os = "linux")]
@@ -1069,6 +1090,38 @@ mod tests {
                 drop(fresh);
                 assert_eq!(ReplicatedBytes::open(tmp.path())?.read()?, b"next");
             }
+        }
+        Ok(())
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn live_handle_rejects_replaced_root_or_lock() -> io::Result<()> {
+        for unit in FIRST_LAYOUTS {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path().join("root");
+            let moved = tmp.path().join("moved");
+            fs::create_dir(&root)?;
+            let create = |bytes: &[u8]| {
+                ReplicatedBytes::create_with_unit(&root, Replication::Majority3, unit, bytes)
+            };
+            let mut db = create(b"old")?;
+            fs::rename(&root, &moved)?;
+            fs::create_dir(&root)?;
+            let other = create(b"other")?;
+            assert!(db.read().is_err());
+            assert!(db.write(b"wrong").is_err());
+            assert_eq!(other.read()?, b"other");
+            drop(other);
+            fs::rename(&root, tmp.path().join("other"))?;
+            fs::rename(&moved, &root)?;
+            assert_eq!(db.read()?, b"old");
+            let lock = root.join("replicas.lock");
+            fs::rename(&lock, tmp.path().join("old-lock"))?;
+            fs::write(lock, b"")?;
+            assert!(db.read().is_err());
+            assert!(db.write(b"wrong").is_err());
+            drop(db);
+            assert_eq!(ReplicatedBytes::open(&root)?.read()?, b"old");
         }
         Ok(())
     }

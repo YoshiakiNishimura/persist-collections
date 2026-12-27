@@ -2688,3 +2688,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Acquisition errors](verification/lean/ReplicaAcquireProbe.lean) prevent a failed metadata lookup from permitting creation or selecting a partial scan winner. A retry alone does not establish durability.
 
 [Linux recovery scan](verification/lean/ReplicaPinnedScan.lean) lists and checks entries relative to the synced directory. Acquisition rejects a detected root or lock replacement.
+
+[Held replica root](verification/lean/ReplicaHeldRoot.lean) keeps the Linux directory handle across reads and publication. A detected root or lock mismatch stops the operation.
