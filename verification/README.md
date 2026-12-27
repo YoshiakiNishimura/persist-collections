@@ -2010,3 +2010,11 @@ only SyncParent can produce it. commitVote requires live membership separately.
 The adapter supplies each barrier's response once, with arbitrary non-slot
 flags. Rust path-to-index correspondence, OS durability, a common trailer
 and payload, and a strict minority of observed faults remain boundaries.
+
+[ReplicaGroup.lean](lean/ReplicaGroup.lean) constructs Replication.Group
+and Concrete from commitRows for the envelope vote. As Claude noted, a
+winning index alone cannot establish Group.budget. surviving and exactCount
+supply that bound after filtering. unpackTotal equates the pure wire decoder
+with extracted open_sealed for every input, including None. commitGroup
+requires an inner decoder correct on the original body. Its result applies
+to the generation envelope, not the separately formatted unit files.
