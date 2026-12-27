@@ -725,6 +725,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn complete_private_generation_cannot_vote_on_retry() -> io::Result<()> {
+        for policy in [Replication::Majority3, Replication::Majority5] {
+            for unit in FIRST_LAYOUTS {
+                let tmp = tempfile::tempdir()?;
+                let root = tmp.path();
+                let old = ReplicatedBytes::create_with_unit(root, policy, unit, b"old")?;
+                let public = root.join(old.current.name());
+                drop(old);
+                // Model an abandoned but byte-complete stage with the same generation name.
+                let stale = root.join(".replica-stage-abandoned");
+                fs::rename(&public, &stale)?;
+                let original = fs::read(stale.join("0"))?;
+                drop(ReplicatedBytes::create_with_unit(
+                    root, policy, unit, b"new",
+                )?);
+                assert_eq!(fs::read(stale.join("0"))?, original);
+                for i in 0..policy.width() / 2 {
+                    fs::remove_file(public.join(i.to_string()))?;
+                }
+                let reopened = ReplicatedBytes::open(root)?;
+                assert_eq!(reopened.generation(), 1);
+                assert_eq!(reopened.read()?, b"new");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn first_create_crash_and_retry() -> io::Result<()> {
         for (index, unit) in FIRST_LAYOUTS.into_iter().cycle().take(8).enumerate() {
             let policy = if index < 4 {
