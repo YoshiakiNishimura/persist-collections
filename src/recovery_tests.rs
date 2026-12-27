@@ -114,3 +114,48 @@ fn crash_child() -> io::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn interrupted_receipt_replacement_keeps_reopen_conservative() -> io::Result<()> {
+    use super::{ReplicatedBytes, Replication};
+    for (point, _, _) in POINTS {
+        let dir = tempfile::tempdir()?;
+        let snapshot = JsonSnapshot::new(dir.path().join("receipts.json"))?;
+        let path = dir.path().join("data");
+        std::fs::create_dir(&path)?;
+        let mut db = ReplicatedBytes::create(&path, Replication::Majority3, b"old")?;
+        let start = db.generation();
+        let reserved = vec![None::<u64>];
+        snapshot.create_value(&reserved)?;
+        db.write(b"new")?;
+        let confirmed = vec![Some(db.generation())];
+        drop(db);
+        let fail = |at| {
+            if at == point {
+                Err(io::Error::other("cut"))
+            } else {
+                Ok(())
+            }
+        };
+        assert!(snapshot.write_with(&confirmed, true, fail).is_err());
+        let slots = snapshot.read_value::<Vec<Option<u64>>>()?;
+        assert!(slots == reserved || slots == confirmed);
+        assert_eq!(
+            ReplicatedBytes::open_with_receipts(&path, start, &slots)?.read()?,
+            b"new"
+        );
+        // No publication is started after the next reservation fails.
+        let mut pending = slots.clone();
+        pending.push(None);
+        assert!(snapshot.write_with(&pending, true, fail).is_err());
+        let after = snapshot.read_value::<Vec<Option<u64>>>()?;
+        assert!(after == slots || after == pending);
+        let reopened = ReplicatedBytes::open_with_receipts(&path, start, &after);
+        if after == pending {
+            assert_eq!(reopened.err().unwrap().kind(), io::ErrorKind::InvalidData);
+        } else {
+            assert_eq!(reopened?.read()?, b"new");
+        }
+    }
+    Ok(())
+}

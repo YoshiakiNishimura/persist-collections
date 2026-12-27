@@ -2797,3 +2797,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開処理と予約履歴の統合モデル](verification/lean/ReplicaJointRun.lean)では、両履歴の対応を状態遷移から導出し、既存のすべてのディスク実行に対応する予約手順が存在することも証明しました。
 
 [確認履歴ファイルの置換](verification/lean/ReplicaReservationFile.lean)では、短い書き込みや同期失敗を含め、モデル上で旧版か完全な新版だけが残ることを証明しました。
+
+[予約・確認の保存失敗](verification/lean/ReplicaReservationFile.lean)を統合モデルに接続しました。予約保存の成功を確認できない場合は公開を開始できません。

@@ -69,6 +69,74 @@ theorem saveReceiptSpec (old : ByteWrite.Bytes) (buffers : List ByteWrite.Buffer
     simp [receiptCut,confirmed]
     grind
 
+structure ReceiptCodec where
+  encode : List (Option Word) → List ByteWrite.Buffer
+  decode : ByteWrite.Bytes → Option (List (Option Word))
+  roundtrip : ∀ xs, decode (ByteWrite.payload (encode xs)) = some xs
+
+theorem closePending {s t : Damaged diff} {log slots phase}
+    (run : JointRun s t log slots phase) :
+    JointRun s t log (slotImage slots phase) .idle := by
+  apply JointRun.crash run
+  generalize slotImage slots phase = xs
+  induction xs with
+  | nil => exact .nil
+  | cons _ _ ih => exact .cons (.inr rfl) ih
+
+def durableCut (codec : ReceiptCodec) (old next : List (Option Word))
+    (events : ByteWrite.Events) (c : SaveCut) :=
+  saveReceipt (ByteWrite.payload (codec.encode old)) (codec.encode next) events c
+
+theorem jointCut {s t : Damaged diff} {log old next}
+    (before : JointRun s t log old .idle) (after : JointRun s t log next .idle)
+    (codec : ReceiptCodec) (events : ByteWrite.Events) (c : SaveCut) :
+    ∃ success disk slots, durableCut codec old next events c = ok (success,some disk) ∧
+      codec.decode disk = some slots ∧ JointRun s t log slots .idle ∧
+      (success = true → slots = next) := by
+  obtain ⟨success,disk,eq,choice,committed⟩ :=
+    saveReceiptSpec (ByteWrite.payload (codec.encode old)) (codec.encode next) events c
+  have decoded : ∃ slots, codec.decode disk = some slots ∧ JointRun s t log slots .idle := by
+    rcases choice with rfl|rfl
+    · exact ⟨_,codec.roundtrip _,before⟩
+    · exact ⟨_,codec.roundtrip _,after⟩
+  obtain ⟨slots,read,run⟩ := decoded
+  refine ⟨success,disk,slots,eq,read,run,?_⟩
+  intro okSave
+  rw [committed okSave,codec.roundtrip] at read
+  exact (Option.some.inj read).symm
+
+theorem finishCut {s t : Damaged diff} {log slots row}
+    (run : JointRun s t log slots (.attempted row))
+    (codec : ReceiptCodec) (events : ByteWrite.Events) (c : SaveCut) :
+    ∃ success disk recovered,
+      durableCut codec (slots ++ [none]) (slots ++ [receiptInput row]) events c =
+        ok (success,some disk) ∧
+      codec.decode disk = some recovered ∧ JointRun s t log recovered .idle ∧
+      (success = true → recovered = slots ++ [receiptInput row]) :=
+  jointCut (closePending run) (.finish run) codec events c
+
+theorem reserveCut {s t : Damaged diff} {log slots}
+    (run : JointRun s t log slots .idle)
+    (codec : ReceiptCodec) (events : ByteWrite.Events) (c : SaveCut) :
+    ∃ success disk recovered,
+      durableCut codec slots (slots ++ [none]) events c = ok (success,some disk) ∧
+      codec.decode disk = some recovered ∧ JointRun s t log recovered .idle ∧
+      (success = true → recovered = slots ++ [none]) :=
+  jointCut run (stranded run) codec events c
+
+theorem confirmedAttempt {s t u : Damaged diff} {log slots p x}
+    (run : JointRun s t log slots .idle) (step : UnifiedRun t [p] [x] [] u)
+    {codec : ReceiptCodec} {events c disk}
+    (saved : durableCut codec slots (slots ++ [none]) events c = ok (true,some disk)) :
+    codec.decode disk = some (slots ++ [none]) ∧
+    JointRun s u (log ++ [x]) slots (.attempted x.reply) := by
+  obtain ⟨success,bytes,recovered,eq,read,_,commit⟩ := reserveCut run codec events c
+  rw [saved] at eq
+  simp at eq
+  obtain ⟨rfl,rfl⟩ := eq
+  rw [commit rfl] at read
+  exact ⟨read,.publish (.reserve run) step⟩
+
 end Reopened
 end HeldRoot
 end

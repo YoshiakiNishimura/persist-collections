@@ -3024,3 +3024,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Joint runs](verification/lean/ReplicaJointRun.lean) derive receipt alignment from publication, reservation and crash transitions.
 
 [Receipt file replacement](verification/lean/ReplicaReservationFile.lean) models interrupted byte writes and independent file and directory synchronization.
+
+[Receipt save failures](verification/lean/ReplicaReservationFile.lean) cover both reservation and confirmation. A failed reservation must stop the publication attempt.
