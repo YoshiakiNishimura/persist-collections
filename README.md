@@ -2724,3 +2724,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Named replay](verification/lean/ReplicaNamedChain.lean) proves that reading all parts from one directory recovers the current bytes of a valid log or differential timeline.
 
 [Writer to named media](verification/lean/ReplicaNamedWriter.lean) derives the timeline and ordered frame witnesses from the writer and successful slot loops.
+
+[Full manifest replay](verification/lean/ReplicaNamedFull.lean) loads voted descriptors and reads named parts independently of the placeholder slot data in those descriptors.
