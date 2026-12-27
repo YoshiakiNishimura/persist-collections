@@ -2598,3 +2598,15 @@ rejects an occupied target. diskFrame preserves every other object.
 Failed slot attempts reject publication, independently of later damage.
 The adapter models OS results via events. Next compose the slots to
 derive the disk equality used in checkedEvidence.
+
+### Stateful publication sequence
+
+[ReplicaDiskSequence](lean/ReplicaDiskSequence.lean) runs extracted
+publish with a stateful diskPublisher. Claude flagged short-circuiting
+and separate event streams. The current Rust publisher requires all
+configured slots on every non-rejected outcome. Each slot consumes
+its own events. sequenceStore derives the putSlots equality and
+diskEvidence supplies folderCTL evidence. Rejected attempts may leave
+partial bytes. OS event fidelity and the correspondence between
+pre/post file tables and observations remain external. Next prove
+preservation of occupied objects on rejected executions.
