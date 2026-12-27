@@ -2813,3 +2813,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [確認履歴の変換と復旧](verification/lean/ReplicaWireLoop.lean)では、抽出した基本処理を組み合わせたモデルが、件数制限や途中切断を含め仕様と一致することを示しました。Rust の外側のループ自体は未抽出です。
 
 [確認履歴のデコードループ](verification/lean/ReplicaWireCursor.lean)を Rust から抽出し、停止性と仕様との一致、出力追加に失敗した場合の中断をモデル化したカーソルの下で証明しました。
+
+[デコード後の復旧判定](verification/lean/ReplicaCursorRecovery.lean)では、途中切断・出力確保失敗・件数上限超過のいずれでも、モデル上で復旧処理を呼び出さないことを証明しました。
