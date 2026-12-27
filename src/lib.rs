@@ -33,6 +33,8 @@ pub use aggregation::{Aggregation, AggregationTree, Maximum, Minimum, Rope, ViaM
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
 pub use sector::UndoStrategy;
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
+pub mod receipt_codec;
+#[cfg(all(unix, feature = "json", feature = "checksum"))]
 mod replication;
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
 pub use record_store::ReplicatedStore;

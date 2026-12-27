@@ -116,6 +116,7 @@ fn crash_child() -> io::Result<()> {
 }
 
 #[test]
+#[cfg(all(unix, feature = "checksum"))]
 fn interrupted_receipt_replacement_keeps_reopen_conservative() -> io::Result<()> {
     use super::{ReplicatedBytes, Replication};
     for (point, _, _) in POINTS {

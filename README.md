@@ -3026,3 +3026,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Receipt file replacement](verification/lean/ReplicaReservationFile.lean) models interrupted byte writes and independent file and directory synchronization.
 
 [Receipt save failures](verification/lean/ReplicaReservationFile.lean) cover both reservation and confirmation. A failed reservation must stop the publication attempt.
+
+Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots)` for [versioned binary receipts](verification/lean/ReplicaReceiptCodec.lean). Store identity, initial generation and integrity protection remain separate.

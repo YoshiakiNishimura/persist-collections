@@ -2799,3 +2799,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [確認履歴ファイルの置換](verification/lean/ReplicaReservationFile.lean)では、短い書き込みや同期失敗を含め、モデル上で旧版か完全な新版だけが残ることを証明しました。
 
 [予約・確認の保存失敗](verification/lean/ReplicaReservationFile.lean)を統合モデルに接続しました。予約保存の成功を確認できない場合は公開を開始できません。
+
+[バイナリ確認履歴](verification/lean/ReplicaReceiptCodec.lean)は `receipt_codec::encode(&slots)` と `receipt_codec::decode(&bytes, max_slots)` で変換できます。ストアの識別、開始世代の保存、任意の破損に対する保護は別途必要です。

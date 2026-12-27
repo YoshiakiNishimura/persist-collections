@@ -1,0 +1,79 @@
+//! Versioned binary receipts for [crate::ReplicatedBytes::open_with_receipts].
+//! Framing detects truncation, not arbitrary corruption or missing attempts.
+//! Keep the trusted initial generation and store identity separately.
+use std::io;
+
+const HEADER: &[u8] = &[b'R', 1];
+
+/// Encode ordered reservations and confirmations, ending with a mandatory terminator.
+pub fn encode(slots: &[Option<u64>]) -> Vec<u8> {
+    let mut out = HEADER.to_vec();
+    for slot in slots {
+        match slot {
+            None => out.push(0),
+            Some(n) => {
+                out.push(1);
+                out.extend_from_slice(&n.to_le_bytes());
+            }
+        }
+    }
+    out.push(255);
+    out
+}
+
+/// Decode exactly one file. Limit expansion of runs of unconfirmed slots.
+/// Receipt ordering and generation checks happen when reopening the store.
+pub fn decode(bytes: &[u8], max_slots: usize) -> io::Result<Vec<Option<u64>>> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid receipt file or slot limit",
+        )
+    };
+    let mut remaining = bytes.strip_prefix(HEADER).ok_or_else(invalid)?;
+    let mut out = Vec::new();
+    loop {
+        let (&tag, tail) = remaining.split_first().ok_or_else(invalid)?;
+        if tag == 255 && tail.is_empty() {
+            return Ok(out);
+        }
+        if out.len() == max_slots {
+            return Err(invalid());
+        }
+        remaining = tail;
+        let slot = match tag {
+            0 => None,
+            1 => {
+                let (word, rest) = tail.split_first_chunk::<8>().ok_or_else(invalid)?;
+                remaining = rest;
+                Some(u64::from_le_bytes(*word))
+            }
+            _ => return Err(invalid()),
+        };
+        out.try_reserve(1).map_err(io::Error::other)?;
+        out.push(slot);
+    }
+}
+
+#[test]
+fn wire_boundaries() {
+    let slots = [None, Some(0x0807060504030201), Some(u64::MAX)];
+    let bytes = encode(&slots);
+    assert_eq!(
+        bytes,
+        [
+            82, 1, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 1, 255, 255, 255, 255, 255, 255, 255, 255, 255
+        ]
+    );
+    assert_eq!(decode(&bytes, 3).unwrap(), slots);
+    assert!(decode(&bytes, 2).is_err());
+    for n in 0..bytes.len() {
+        assert!(decode(&bytes[..n], 3).is_err());
+    }
+    assert_eq!(decode(&[82, 1, 255], 0).unwrap(), vec![]);
+    assert!(decode(&[82, 1, 255, 0], 3).is_err());
+    assert!(decode(&[82, 2, 255], 3).is_err());
+    for tag in 2..255 {
+        assert!(decode(&[82, 1, tag, 255], 3).is_err());
+    }
+}
