@@ -348,3 +348,13 @@ fn frame_tag_matches_wire_format() {
         }
     }
 }
+
+#[test]
+fn checked_frame_size_and_base_offsets() {
+    for n in [0, 1, usize::MAX - 16, usize::MAX - 15, usize::MAX] {
+        assert_eq!(frame_len(n), n.checked_add(16));
+        for m in [0, 1, usize::MAX] {
+            assert_eq!(valid_base(n, m), (n, m) == (0, 0));
+        }
+    }
+}

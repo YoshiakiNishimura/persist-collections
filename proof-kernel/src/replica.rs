@@ -633,3 +633,13 @@ pub fn frame_tag(origin: u64, index: usize) -> [u8; 16] {
         (index >> 56) as u8,
     ]
 }
+
+/// The on-disk envelope includes two little-endian u64 fields.
+pub fn frame_len(payload: usize) -> Option<usize> {
+    payload.checked_add(16)
+}
+
+/// A complete page or replay base must not retain any previous bytes.
+pub fn valid_base(left: usize, right: usize) -> bool {
+    left == 0 && right == 0
+}

@@ -2156,3 +2156,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [フレーム検証](verification/lean/ReplicaFrame.lean)では、チェックサムの一意性を仮定せず、過半数のバイト列が復号モデルの検査を通る必要十分条件を証明しました。
 [フレーム検査の抽出](verification/lean/ReplicaStrip.lean)では、過半数による選択後にタグ全体と本文長を検査し、途中で切れたタグを拒否することを証明しました。
 [共通タグの証明](verification/lean/ReplicaTag.lean)では、Rust の書き込みと読み取りが共有する16バイトの生成処理を検証し、各部品の読み取りを復旧保証につなげました。
+[フレーム長と基準版の検証](verification/lean/ReplicaEnvelope.lean)では、長さの加算が成功する条件と、基準版が以前の全バイトを置き換える条件を証明しました。

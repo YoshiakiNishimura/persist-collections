@@ -115,7 +115,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
         if !replica::valid_origin(e.origin, g.number) {
             return Err(invalid());
         }
-        let len = e.length.checked_add(16).ok_or_else(invalid)?;
+        let len = replica::frame_len(e.length).ok_or_else(invalid)?;
         let slots: Vec<_> = (0..g.policy.width())
             .map(|s| load(&path(dir, i, s), len))
             .collect();
@@ -129,8 +129,7 @@ fn decode(dir: &Path, g: Generation, manifest: &[u8]) -> io::Result<Image> {
             return Err(invalid());
         }
         if g.unit == Page || i == 0 {
-            if e.left != 0
-                || e.right != 0
+            if !replica::valid_base(e.left, e.right)
                 || (g.unit == Page && block.len() != PAGE.min(plan.length - i * PAGE))
             {
                 return Err(invalid());
@@ -405,6 +404,28 @@ fn frame_majority_binds_origin_index_and_payload() {
                     assert!(result.is_err());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn reject_noncanonical_base_even_with_valid_payload() {
+    use ReplicationUnit::{Differential, Log, Page};
+    for unit in [Log, Differential, Page] {
+        let dir = tempfile::tempdir().unwrap();
+        let g = Generation {
+            unit,
+            number: 1,
+            policy: super::Replication::Majority3,
+        };
+        let envelope = stage(dir.path(), g, None, b"abc").unwrap();
+        assert_eq!(decode(dir.path(), g, &envelope).unwrap().bytes, b"abc");
+        let mut plan: Manifest = serde_json::from_slice(&envelope).unwrap();
+        for (left, right) in [(0, 1), (1, 0), (usize::MAX, usize::MAX)] {
+            plan.parts[0].left = left;
+            plan.parts[0].right = right;
+            assert!(decode(dir.path(), g, &serde_json::to_vec(&plan).unwrap()).is_err());
         }
     }
 }

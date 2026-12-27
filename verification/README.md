@@ -1835,3 +1835,19 @@ the calling code. `indexedLoad` constructs the payload list from per-index reads
 deriving its length. The proof retains slot and manifest inputs, the history sum and publication
 conditions. It does not verify filesystem reads, JSON parsing, CRC
 implementation, Vec allocation or the final image validation.
+
+### Frame length and base replacement
+
+[ReplicaEnvelope.lean](lean/ReplicaEnvelope.lean) characterizes both
+branches of the extracted checked addition. `winnerLength` derives
+representability from the actual selected byte slice. `sizedReadIff`
+shows why the pre-I/O length guard cannot exclude a successful tagged
+read for the same slots. This comparison is conditional on the slot
+contents and does not move the guard past I/O in Rust.
+
+`resetIff` proves that the extracted zero-margin gate accepts exactly
+those entries whose splice discards every prior byte for every seed.
+`envelopePlan` gives the conditional replay and CTL result for a fold
+including the base, starting from any seed. The same gate runs on every
+page in Rust. Page sizing and concatenation are outside this replay
+theorem, as are OS reads, allocation and the final image checksum.

@@ -4083,4 +4083,19 @@ def replica.frame_tag
       i, i2, i4, i6, i8, i10, i12, i14, i15, i17, i19, i21, i23, i25, i27, i29
       ])
 
+/-- [persist_collections_proof_kernel::replica::frame_len]:
+    Source: 'src/replica.rs', lines 638:0-640:1
+    Visibility: public -/
+def replica.frame_len (payload : Std.Usize) : Result (Option Std.Usize) := do
+  ok (Usize.checked_add payload 16#usize)
+
+/-- [persist_collections_proof_kernel::replica::valid_base]:
+    Source: 'src/replica.rs', lines 643:0-645:1
+    Visibility: public -/
+def replica.valid_base
+  (left : Std.Usize) (right : Std.Usize) : Result Bool := do
+  if left = 0#usize
+  then ok (right = 0#usize)
+  else ok false
+
 end PersistCollectionsProofKernel
