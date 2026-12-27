@@ -3056,3 +3056,5 @@ The receipt decoder uses extracted Rust helpers for appending slots and releasin
 The extracted decoder helper consumes the actual `try_reserve` result. It forwards the original error without adding a slot on failure. Allocator internals remain outside the proof.
 
 For valid file histories, the allocation failure proof now locates a rejected slot in the encoded input strictly within the slot budget.
+
+The recovery proof identifies the first rejected slot. Successful recovery needs reservations only along the actual input path.

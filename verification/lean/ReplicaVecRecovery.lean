@@ -230,10 +230,14 @@ def reservedOpen {E : Type} (reserve : Reservations E) (fuel : Std.Usize) (input
         let trace ← exactRead w.2 front reader
         ok (.scanned trace)
 
+def grantedPath (allow : CanPush) : SlotsOut → SlotsOut → Prop
+  | _, [] => True
+  | acc, x::xs => allow acc x = true ∧ grantedPath allow (x::acc) xs
+
 theorem deniedPrefix (allow : CanPush) (xs : SlotsOut) (fuel : Nat) (acc : SlotsOut)
     (bad : (outcome allow fuel (body xs) acc).2.failed = true) :
     ∃ pre x rest, xs = pre ++ x :: rest ∧ pre.length < fuel ∧
-      allow (pre.reverse ++ acc) x = false := by
+      allow (pre.reverse ++ acc) x = false ∧ grantedPath allow acc pre := by
   induction xs generalizing fuel acc with
   | nil => cases fuel <;> simp [body,outcome] at bad
   | cons x xs ih =>
@@ -254,11 +258,11 @@ theorem deniedPrefix (allow : CanPush) (xs : SlotsOut) (fuel : Nat) (acc : Slots
           have drop : ∀ ys, (digitsLE 8 n.val ++ ys).drop 8 = ys := by intro ys; simpa only [h] using @List.drop_left _ (digitsLE 8 n.val) ys
           cases a : allow acc (some n) <;> simp [body,outcome,h,take,drop,dec,a]
       cases a : allow acc x with
-      | false => exact ⟨[],x,xs,rfl,by simp,by simpa using a⟩
+      | false => exact ⟨[],x,xs,rfl,by simp,by simpa using a, trivial⟩
       | true =>
         rw [step,ite_eq_left a] at bad
-        obtain ⟨pre,y,rest,eq,small,denied⟩ := ih k (x::acc) bad
-        exact ⟨x::pre,y,rest,by simp [eq],by simpa using small,by simpa using denied⟩
+        obtain ⟨pre,y,rest,eq,small,denied,path⟩ := ih k (x::acc) bad
+        exact ⟨x::pre,y,rest,by simp [eq],by simpa using small,by simpa using denied,by simp [grantedPath,a,path]⟩
 
 theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
     (start : Word) (exactStart : start.val = s.recovered.round.head.val)
@@ -271,7 +275,8 @@ theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun
       let result := reservedOpen reserve fuel disk start front (atHead t.recovered images other)
       (result = ok .allocation ∧ ∃ pre x rest e, slots = pre ++ x :: rest ∧
         encode (pre ++ x :: rest) = disk.val ∧
-        pre.length < fuel.val ∧ reserve pre.reverse x = .Err e) ∨
+        pre.length < fuel.val ∧ reserve pre.reverse x = .Err e ∧
+        grantedPath (permissions reserve) [] pre) ∨
       result = ok (if slots.length > fuel.val then .invalidReceipt else
         .scanned (if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
           final.2.val = t.recovered.round.head.val then
@@ -312,13 +317,71 @@ theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun
       rw [← bytes] at fail
       simp [decodeCursor,encode,bodyEq] at fail
       exact fail.1
-    obtain ⟨pre,y,rest,splitAt,small,err⟩ :=
+    obtain ⟨pre,y,rest,splitAt,small,err,path⟩ :=
       deniedPrefix (permissions reserve) slots fuel.val [] denied
     refine ⟨by simp [fail],pre,y,rest,?_⟩
     simp only [List.append_nil,permissions] at err
     cases h : reserve pre.reverse y with
     | Ok _ => simp [h,granted] at err
-    | Err e => exact ⟨e,splitAt,by rw [← splitAt,bytes],small,rfl⟩
+    | Err e => exact ⟨e,splitAt,by rw [← splitAt,bytes],small,rfl,path⟩
+
+theorem grantedAt (allow : CanPush) (pre : SlotsOut) (x : Option Word) (rest acc : SlotsOut)
+    (path : grantedPath allow acc (pre ++ x::rest)) :
+    allow (pre.reverse ++ acc) x = true := by
+  induction pre generalizing acc with
+  | nil => simpa using (show allow acc x = true from (grantedPath.eq_2 .. ▸ path).1)
+  | cons y ys ih =>
+    simp only [List.cons_append,grantedPath] at path
+    simpa using ih (y::acc) path.2
+
+theorem localDecode {E : Type} (reserve : Reservations E) (fuel : Std.Usize) (disk : Input)
+    (xs : SlotsOut) (bytes : encode xs = disk.val)
+    (path : grantedPath (permissions reserve) [] xs) :
+    reservedDecode reserve fuel disk = vectorDecode (fun _ _ => true) fuel disk := by
+  have eq : reservedDecode reserve = vectorDecode (permissions reserve) := by
+    unfold reservedDecode vectorDecode
+    rw [reservedCursorEq]
+  rw [eq,vectorDecodeEq,vectorDecodeEq]
+  rcases cursorLaw (fun _ _ => true) fuel disk.val disk.property with good|⟨_,_,_,bad⟩
+  · rw [good]
+    rcases cursorLaw (permissions reserve) fuel disk.val disk.property with done|⟨fail,_⟩
+    · exact done
+    have fit : (body xs).length ≤ Usize.max := by
+      have size := disk.property
+      rw [← bytes] at size
+      simp [encode] at size
+      omega
+    have bodyEq : replica.receipt_body (cursor (permissions reserve))
+        ⟨body xs,[],false⟩ fuel =
+        ok (outcome (permissions reserve) fuel.val (body xs) []) :=
+      executeEq _ _ _ rfl _ fit _
+    rw [← bytes] at fail
+    simp [decodeCursor,encode,bodyEq] at fail
+    obtain ⟨pre,x,rest,splitAt,_,err,_⟩ :=
+      deniedPrefix (permissions reserve) xs fuel.val [] fail.1
+    rw [splitAt] at path
+    rw [grantedAt _ _ _ _ _ path] at err
+    contradiction
+  · contradiction
+
+theorem reservedConfirmed {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) (budget : disk.val.length ≤ fuel.val)
+    (front : List RawPull) (clean : ¬ ∃ x ∈ front, pullFault x)
+    (listed : ∃ rest, PartialListing t.recovered front rest)
+    (seen : observedDir front (roundGen diff t.recovered.round))
+    {E : Type} (reserve : Reservations E) (xs : SlotsOut) (g : Word)
+    (closed : codec.decode disk.val = some (xs ++ [some g]))
+    (path : grantedPath (permissions reserve) [] (xs ++ [some g]))
+    (images : Nat → ReplicaVote.Slots) (other : ImageReader) :
+    reservedOpen reserve fuel disk start front (atHead t.recovered images other) =
+      ok (.scanned ([roundGen diff t.recovered.round],
+        some (raw (log.foldl advanceRead (readState s)).2.val))) := by
+  have eq := localDecode reserve fuel disk _ ((canonical _ _ _).mp closed).1 path
+  unfold reservedOpen
+  rw [eq]
+  exact vectorConfirmed run start exactStart fuel budget front clean listed seen
+    ⟨xs,g,closed⟩ images other
 
 end ReceiptWire
 end Reopened
