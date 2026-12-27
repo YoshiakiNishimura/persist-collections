@@ -2361,3 +2361,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ディスク公開から復旧まで](verification/lean/ReplicaDiskHistory.lean)では、初回作成の公開成功・結果不明の両方で、同じ書き込み実行から復旧段階と両ディレクトリの履歴を導きます。
 
 [初回作成の失敗](verification/lean/ReplicaRejectedHistory.lean)では、排他的作成の競合や途中の書き込み失敗で公開されなかった場合に再試行できることを示しました。
+
+[再試行の履歴](verification/lean/ReplicaRetryTrace.lean)から、複数回の失敗や削除を経た古いファイルへの書き込みが、再試行で作成したスロットを壊さないことを導きます。
