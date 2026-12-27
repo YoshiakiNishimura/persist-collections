@@ -2148,3 +2148,12 @@ to exclusive creation, while a mismatched existing link must first be
 removed. Shared inode faults need not be independent. UnitFiles, bounded
 load accuracy, directory durability and the restart damage limit remain
 external. The Rust tests check exact error positions and short-circuiting.
+
+[ReplicaSlotContract.lean](lean/ReplicaSlotContract.lean) derives the local
+callback contract from the extracted slot loop. writeRecord builds the frame
+and records success independently of restart observations. Following Claude's
+review, restrictedWrite is a proof device. sameCalls removes its extra guard
+on the actual input sequence. recoveredPages requires the configured number
+of read positions and a strict minority of damaged copies per emitted page.
+It does not require a damage bound for uncalled inputs. Actual filesystem
+responses, callback wiring and truthful restart observations remain external.

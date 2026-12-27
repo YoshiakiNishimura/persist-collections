@@ -2409,3 +2409,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Extracted page emission](verification/lean/ReplicaEmitPages.lean) verifies the writer emits 4096-byte chunks in order, skips empty input and propagates the first callback error.
 [Page callbacks](verification/lean/ReplicaPageCallback.lean) connect the extracted loop to origin reuse, accumulated page records and ordered read-back under a per-slot storage contract.
 [Unit slot loop](verification/lean/ReplicaSlotLoop.lean) checks every configured copy before recording a part. A mismatched link must be removed before writing a replacement.
+[Page storage contract](verification/lean/ReplicaSlotContract.lean) derives page read-back from successful slot writes and the damage limit for the pages actually emitted.
