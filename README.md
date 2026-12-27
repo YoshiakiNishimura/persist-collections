@@ -2646,3 +2646,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Whole publication planning](verification/lean/ReplicaWholePlan.lean) derives the next generation and canonical header at any current generation, and stops at the u64 limit.
 
 [Whole-head preservation](verification/lean/ReplicaWholeStep.lean) keeps the recovered generation readable for another update, including fallback after rejection.
+
+[Whole-step CTL](verification/lean/ReplicaWholeStepCTL.lean) covers any generation. A recovered head retains its number or advances by exactly one.

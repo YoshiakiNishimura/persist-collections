@@ -22,6 +22,23 @@ theorem selectedWholeRead {g : Gen} (whole : g.2.2 = .whole)
   have header : typedBlock (ReplicaName.name g) = some pre := by rw [← named,blockInverse]
   simp [openWhole,scan,whole,header,envelopeExecution vote]
 
+theorem selectedWholeCTLAt (n : Nat) {c q w last p}
+    (h : History c q (w,p,running) last) (kept : Bool)
+    {es rows f g bytes} (opened : openWhole es rows f = ok (some (g,bytes)))
+    (attrs : Side → Payload) (decode : Data → Option Replication.Bundle)
+    (codec : decode bytes = some (bundle w n attrs (chosen p kept)))
+    (number : (bundle w n attrs (chosen p kept)).generation = g.1.val) :
+    let side := chosen p kept
+    let v := MigrationCTL.version w side
+    decodeWhole es rows f decode v.number = ok (some (attrs side,v)) ∧
+    v.value.Valid ∧ Above v last ∧ AG engine (w,p,recovered side) (guarantee engine last) := by
+  intro side v
+  have good := StrategyWrites.bridge engine (erase h) side (Replication.allowed p kept)
+  have media : MigrationCTL.decode (bundle w n attrs side).media = some v.value := good.2.1.1
+  refine ⟨?_,good.2.1.2.1,good.2.2.1,(restartSafety h kept).2⟩
+  simp [decodeWhole,opened,decoded,codec,number,media,side]
+  rfl
+
 theorem selectedWholeCTL {c q w last p}
     (h : History c q (w,p,running) last) (kept : Bool)
     {es rows f g bytes} (opened : openWhole es rows f = ok (some (g,bytes)))
@@ -32,12 +49,8 @@ theorem selectedWholeCTL {c q w last p}
     let v := MigrationCTL.version w side
     decodeWhole es rows f decode v.number = ok (some (attrs side,v)) ∧
     v.value.Valid ∧ Above v last ∧ AG engine (w,p,recovered side) (guarantee engine last) := by
-  intro side v
-  have good := StrategyWrites.bridge engine (erase h) side (Replication.allowed p kept)
-  have media : MigrationCTL.decode (bundle w 1 attrs side).media = some v.value := good.2.1.1
-  refine ⟨?_,good.2.1.2.1,good.2.2.1,(restartSafety h kept).2⟩
-  simp [decodeWhole,opened,decoded,codec,number,media,side]
-  rfl
+  exact selectedWholeCTLAt 1 h kept opened attrs decode codec number
+
 theorem wholeSwitchCTL {es five f header payload oldBase oldAttempt before start oldA oldOther oldResult}
     (firstEnc : replica.seal_trailer pairAdapter f header payload = ok oldA)
     (first : replica.publish (diskPublisher header payload (Array.to_slice oldA) oldAttempt

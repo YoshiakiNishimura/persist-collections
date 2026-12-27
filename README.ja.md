@@ -2419,3 +2419,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [任意の世代からの公開計画](verification/lean/ReplicaWholePlan.lean)では、現世代から次の番号と正規の名前を導き、u64の上限で採番が止まることを証明しました。
 
 [現世代の不変条件](verification/lean/ReplicaWholeStep.lean)では、任意の世代で更新が成功しても旧版に戻っても、復旧後の世代を次の更新に使えることを示しました。
+
+[任意世代のCTL証明](verification/lean/ReplicaWholeStepCTL.lean)では、復旧後の世代番号が変わらないか1増えることと、復旧した論理版の安全条件を別々に示しました。
