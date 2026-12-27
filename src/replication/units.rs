@@ -429,3 +429,28 @@ fn reject_noncanonical_base_even_with_valid_payload() {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn final_image_checks_reject_invalid_manifest_with_intact_slots() {
+    use ReplicationUnit::{Differential, Log, Page};
+    for unit in [Page, Log, Differential] {
+        for len in [0, PAGE, PAGE + 1] {
+            let dir = tempfile::tempdir().unwrap();
+            let g = Generation {
+                unit,
+                number: 1,
+                policy: super::Replication::Majority3,
+            };
+            let data = vec![42; len];
+            let envelope = stage(dir.path(), g, None, &data).unwrap();
+            assert_eq!(decode(dir.path(), g, &envelope).unwrap().bytes, data);
+            let mut plan: Manifest = serde_json::from_slice(&envelope).unwrap();
+            plan.crc ^= 1;
+            assert!(decode(dir.path(), g, &serde_json::to_vec(&plan).unwrap()).is_err());
+            plan.crc ^= 1;
+            plan.length += 1;
+            assert!(decode(dir.path(), g, &serde_json::to_vec(&plan).unwrap()).is_err());
+        }
+    }
+}

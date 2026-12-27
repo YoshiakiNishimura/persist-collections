@@ -2385,3 +2385,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Shared frame tags](verification/lean/ReplicaTag.lean) prove the Rust writer and reader use the same 16-byte format and connect indexed reads to recovery.
 [Envelope validation](verification/lean/ReplicaEnvelope.lean) connects checked frame sizes and complete base replacement to replay and recovery.
 [Page reassembly](verification/lean/ReplicaPages.lean) proves that every accepted page appears at the expected offset and that the reconstructed length matches the manifest.
+[Final validation](verification/lean/ReplicaFinal.lean) connects Page, Log and Differential reconstruction to adaptive planning and conditional CTL recovery.

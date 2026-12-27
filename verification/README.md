@@ -1865,3 +1865,21 @@ to the accepted pages. The Vec concatenation is modeled by List.flatten.
 File reads, manifest validity, allocation, the CRC implementation and the
 final checksum comparison remain separate. A matching length alone says
 nothing about the integrity of the bytes.
+
+### Final validation and CTL
+
+[ReplicaFinal.lean](lean/ReplicaFinal.lean) composes the extracted length
+test with the caller's short-circuit checksum comparison. `finalCheckSpec`
+characterizes acceptance for any deterministic checksum function.
+`pagePlan` derives the exact history sum and depth from the reassembled
+pages and supplies their bytes to the adaptive controller. The Page
+length check always passes after layout validation. Acceptance still
+requires the manifest checksum to match. `replayFinal` carries both final
+checks into the Log and Differential result and uses the original block
+list for the checked history sum. Both plans conclude the same conditional
+CTL guarantee under the existing publication and survival model.
+
+The checksum comparison is modeled. Neither CRC uniqueness nor safety
+against arbitrary changes to a majority is claimed. The replay sum must
+succeed, and platform conversion, filesystem reads, parsing and allocation
+are still separate from this composition.
