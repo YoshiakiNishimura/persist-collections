@@ -2605,3 +2605,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [結果不明後の復旧](verification/lean/ReplicaLatchRead.lean)では、既存ハンドルでの読み書きの制限と、再オープン後に読み取れる内容を区別します。
 
 [公開処理の内部状態](verification/lean/ReplicaExactLatch.lean)では、名前変更の応答消失、親ディレクトリ同期失敗、旧版削除失敗を区別します。
+
+[公開処理の戻り値と復旧](verification/lean/ReplicaRawCTL.lean)では、旧版の削除に失敗しても公開済みの新版を利用できることを検証します。

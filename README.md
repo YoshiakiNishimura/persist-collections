@@ -2832,3 +2832,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Handle recovery](verification/lean/ReplicaLatchRead.lean) connects uncertain publication, blocked handle access and the full read after reopen.
 
 [Exact latch state](verification/lean/ReplicaExactLatch.lean) distinguishes lost rename, parent sync failure and retirement failure.
+
+[Raw publisher recovery](verification/lean/ReplicaRawCTL.lean) covers every extracted latch return, including successful publication with failed cleanup.
