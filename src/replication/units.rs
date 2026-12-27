@@ -172,6 +172,18 @@ impl PartDirectory {
 pub(super) struct PinnedEnvelope(pub(super) PartDirectory, pub(super) Vec<u8>);
 
 impl PartDirectory {
+    fn link_to(&self, dir: &Path, i: usize, slot: usize) -> io::Result<()> {
+        let dest = path(dir, i, slot);
+        #[cfg(unix)]
+        {
+            use rustix::fs::{AtFlags, CWD, linkat};
+            linkat(&self.0, part_name(i, slot), CWD, dest, AtFlags::empty())?;
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        fs::hard_link(path(&self.0, i, slot), dest)
+    }
+
     pub(super) fn manifest(&self, slot: usize) -> Option<(u64, File)> {
         let file = self.open_name(&slot.to_string())?;
         let stat = file.metadata().ok()?;
@@ -201,6 +213,10 @@ fn pinned_parts_ignore_replaced_parent() -> io::Result<()> {
     fs::rename(moved.join("0"), moved.join("retired"))?;
     fs::write(moved.join("0"), b"alt")?;
     assert_eq!(super::read_slot(handle, size), Some(b"old".to_vec()));
+    let staging = tempfile::tempdir_in(root.path())?;
+    pinned.link_to(staging.path(), 0, 0)?;
+    assert_eq!(fs::read(path(staging.path(), 0, 0))?, b"abc");
+    assert!(pinned.link_to(staging.path(), 0, 0).is_err());
     assert_eq!(pinned.read(0, 0, 3), Some(b"abc".to_vec()));
     assert_eq!(
         PartDirectory::pin(&dir)?.read(0, 0, 3),
@@ -300,20 +316,15 @@ pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
 
 struct UnitFiles<'a> {
     dir: &'a Path,
-    base: Option<&'a Path>,
+    base: Option<&'a PartDirectory>,
     index: usize,
     expected: &'a [u8],
 }
 
 impl replica::UnitSink<io::Error> for UnitFiles<'_> {
     fn link(&mut self, slot: usize) -> bool {
-        self.base.is_some_and(|base| {
-            fs::hard_link(
-                path(base, self.index, slot),
-                path(self.dir, self.index, slot),
-            )
-            .is_ok()
-        })
+        self.base
+            .is_some_and(|base| base.link_to(self.dir, self.index, slot).is_ok())
     }
 
     fn matches(&mut self, slot: usize) -> bool {
@@ -355,12 +366,12 @@ impl<'a, F: FnMut(usize, usize, &'a [u8]) -> io::Result<()>> replica::EditSink<&
 pub(super) fn stage(
     dir: &Path,
     next: Generation,
-    prior: Option<(&Path, Generation, PinnedEnvelope)>,
+    prior: Option<(Generation, PinnedEnvelope)>,
     bytes: &[u8],
 ) -> io::Result<Vec<u8>> {
     use ReplicationUnit::*;
     let previous = prior
-        .map(|(p, g, PinnedEnvelope(dir, m))| decode_pinned(&dir, g, &m).map(|image| (p, image)))
+        .map(|(g, PinnedEnvelope(dir, m))| decode_pinned(&dir, g, &m).map(|image| (dir, image)))
         .transpose()?;
     // Validate before any file creation or indexed reuse of a prior header.
     if let Some((_, image)) = &previous
@@ -389,7 +400,7 @@ pub(super) fn stage(
         let expected = frame(origin, i, block);
         let mut sink = UnitFiles {
             dir,
-            base: reuse.map(|(base, _)| *base),
+            base: reuse.map(|(base, _)| base),
             index: i,
             expected: &expected,
         };

@@ -419,12 +419,11 @@ impl PublicationFiles<'_> {
         match op {
             Barrier::Stage => {
                 if self.next.unit != ReplicationUnit::Whole {
-                    let old = self.db.root.join(self.db.current.name());
                     let prior = if !self.fresh
                         && self.db.generation() > 0
                         && self.db.unit() == self.next.unit
                     {
-                        Some((old.as_path(), self.db.current, self.db.envelope()?))
+                        Some((self.db.current, self.db.envelope()?))
                     } else {
                         None
                     };

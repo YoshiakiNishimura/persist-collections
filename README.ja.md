@@ -2243,3 +2243,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧時のフレーム長](verification/lean/ReplicaFrameIO.lean)を部品の書き込み履歴と目録から導出しました。usizeで表現できることとVecで確保できることは区別しています。
 
 [同一ディレクトリからの復旧](verification/lean/ReplicaSameDir.lean)ではUnixで目録と部品を同じディレクトリから読み、サイズ投票中も最大5ファイルを保持します。内容の不変性と固定前の世代選択は別の前提です。
+
+[ハードリンクの再利用元](verification/lean/ReplicaRelativeLink.lean)をUnixでは復号時と同じディレクトリに固定しました。共有ファイルの不変性と作業先パスの安定性は引き続き前提です。
