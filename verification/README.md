@@ -2651,3 +2651,7 @@ and codec laws remain. Next derive placement from prior part execution.
 ### Pinned source recovery from two publication traces
 
 [priorSourceCTL](lean/ReplicaJoint.lean) replaces the supplied AtRestart layout and writeEdits success with source PartSteps, initial reads, a disk handoff and observed part paths. Manifest publication starts above the part region. Later staging protects the occupied prefix through the manifest, a conservative requirement stronger than protecting just the live IDs. Rejected publication retains these occupied files. Following Claude's review, both paths use one final inode fault budget and the source origins come from the same steps. This proves a pinned source read and CTL safety, conditional on directory observations, codec laws and the pinned history. It does not infer visibility from an uncertain outcome.
+
+### Selecting the prior directory after a hidden successor
+
+[Two cuts](lean/ReplicaTwoCuts.lean) composes a visible cleanup (optional retirement) and a pinned, invisible successor. For any permutation of visible entries, pinnedRows proves extracted newest selects the first publication and resolves its actual child names. This addresses Claude's concern that nonempty lookup alone would not identify those names. twoCutCTL ties that generation to both the original writes and the reader. Public slot I/O on the selected tree, completeness of enumeration, and the connection between pinned phase and physical visibility remain obligations.
