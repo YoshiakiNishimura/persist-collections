@@ -3060,3 +3060,5 @@ For valid file histories, the allocation failure proof now locates a rejected sl
 The recovery proof identifies the first rejected slot. Successful recovery needs reservations only along the actual input path.
 
 [Receipt encoding](verification/lean/ReplicaWireEncoder.lean) verifies the Rust slot loop, little-endian words, header and terminator. The round trip requires a representable output length, sufficient decoding budget and successful allocations.
+
+The encodedOpenCTL theorem connects the exact byte vector produced for a recovered history to the reopen and recovery guarantees.

@@ -113,14 +113,54 @@ theorem receiptRoundtrip (s : SlotSlice) (fit : (encode s.val).length ≤ Usize.
   exact (cursorCanonical fuel w.val w.property s.val).mpr ⟨bytes.symm,budget⟩
 
 theorem encodedHistory {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val) :
-    ∃ slots : SlotSlice, ∃ w, replica.encode_receipts slots = ok w ∧ w.val = disk.val ∧
+    ∃ slots : SlotSlice, ∃ w, replica.encode_receipts slots = ok w ∧ w.val = disk.val ∧ encode slots.val = disk.val ∧
       JointRun s t log slots.val .idle := by
   obtain ⟨xs,read,joint⟩ := recoverFile run
   obtain ⟨bytes,size⟩ := (canonical _ _ _).mp read
   let slots := Slice.from xs (size.trans disk.property)
   have same : encode slots.val = disk.val := by simpa [slots] using bytes
   obtain ⟨w,h,data⟩ := encodeExact slots (by rw [same]; exact disk.property)
-  exact ⟨slots,w,h,data.trans same,by simpa [slots] using joint⟩
+  exact ⟨slots,w,h,data.trans same,same,by simpa [slots] using joint⟩
+
+theorem encodedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val)
+    (fuel : Std.Usize) {E : Type} (reserve : Reservations E) :
+    ∃ input : SlotSlice, ∃ out, replica.encode_receipts input = ok out ∧ out.val = disk.val ∧
+      JointRun s t log input.val .idle ∧ ∃ final,
+      let slots := input.val
+      encode slots = disk.val ∧
+      checkedReplay (start,start) slots = ok (some final) ∧
+      AG (machine diff) (point t.recovered) (guarantee (machine diff) (version s.recovered)) ∧
+      ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ images other,
+      let result := reservedOpen reserve fuel out.slice start front (atHead t.recovered images other)
+      (result = ok .allocation ∧ ∃ pre x rest e, slots = pre ++ x :: rest ∧
+        encode (pre ++ x :: rest) = disk.val ∧
+        pre.length < fuel.val ∧ reserve pre.reverse x = .Err e ∧
+        grantedPath (permissions reserve) [] pre) ∨
+      result = ok (if slots.length > fuel.val then .invalidReceipt else
+        .scanned (if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
+          final.2.val = t.recovered.round.head.val then
+          ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val))
+        else ([],none))) := by
+  obtain ⟨input,out,write,same,exactBytes,joint⟩ := encodedHistory run
+  obtain ⟨slots,final,bytes,replay,ctl,answer⟩ := reservedOpenCTL run start exactStart fuel reserve
+  have diskEq : out.slice = disk := by
+    apply Slice.ext
+    exact same
+  have unique : ∀ xs, encode xs = disk.val → codec.decode disk.val = some xs := by
+    intro xs eq
+    apply (canonical _ _ _).mpr
+    refine ⟨eq,?_⟩
+    rw [← eq]
+    have := enough xs
+    simp [encode]
+    omega
+  have agree := Option.some.inj ((unique _ exactBytes).symm.trans (unique _ bytes))
+  subst slots
+  refine ⟨input,out,write,same,joint,final,exactBytes,replay,ctl,?_⟩
+  rw [diskEq]
+  exact answer
 
 end ReceiptWire
 end Reopened
