@@ -2337,3 +2337,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧先の特定](verification/lean/ReplicaRestartChoice.lean)では新世代が残ればその世代、残らなければ直前のキャッシュと同じ世代が選ばれることを示します。
 
 [初回作成](verification/lean/ReplicaFirstCreate.lean)では走査成功かつ世代なしの場合だけ再作成を許します。Unix のプロセス終了試験で4方式・2種類の複製数を確認しています。
+
+[初回公開の同期処理](verification/lean/ReplicaFirstBarrier.lean)では名前変更と同期の結果を再試行条件に接続し、各スロットの書き込み内容を検証します。

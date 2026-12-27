@@ -2867,3 +2867,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### First creation
 
 [firstScan and firstRetry](lean/ReplicaFirstCreate.lean) distinguish absence from generation one for any listing order with valid private leftovers. Invalid entries never permit creation. The admission check assumes successful lock and scan infrastructure. The Rust test exercises 32 combinations of four layouts, two widths and four process exits, checking bytes, identity and duplicate rejection. As Claude emphasized, process exit retains kernel state and does not simulate power loss. The Lean listing model permits either visibility outcome and does not itself establish payload durability.
+
+### First publication barriers
+
+[firstDiskWire](lean/ReplicaFirstBarrier.lean) ties the first generation layout to the encoded header and proves every accepted slot in the final disk image contains that wire. Claude identified that diskPublisher models slot bytes only. Initial namespace emptiness and reboot enumeration are represented by the firstListing contract, independent of the slot disk. The completed callback proof permits no generation after rejection, either outcome on uncertainty and generation one after parent sync. It excludes an interrupted call with no returned outcome.
