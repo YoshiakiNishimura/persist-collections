@@ -2308,3 +2308,16 @@ fallback creation uses the actual complete_loop output and sync.
 placementRestart derives Installed for exactly the positions in writeEdits.
 Bindings still assumes base history, path resolution and storage effects.
 The next target is deriving base history from preceding generation writes.
+
+### Deriving prior slot history
+
+In [ReplicaPlacement](lean/ReplicaPlacement.lean), generationHistory
+starts with empty paths and derives each base history from successful
+writes. Following Claude's review, the prior names come from the previous
+step. Absent parts get dummy identity paths and noBaseLink excludes
+links to them under the same-edit guard. generationRestart requires
+no separately supplied LinkHistory. This models fixed replica width
+and local freshness above live base names, not globally monotone inode
+allocation. Filesystem effects are per generation. The same-edit guard
+is still supplied by FromBase. Next derive it from the Rust positional
+reuse predicate on the decoded record fields.

@@ -2198,3 +2198,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [共有inodeモデル](verification/lean/ReplicaInode.lean)では、世代をまたいで同じファイルを参照する場合に、共通の物理障害から各パーツの破損上限を導きます。
 [ハードリンク履歴](verification/lean/ReplicaLinks.lean)では、同じ位置の再利用と新規作成を繰り返しても、パーツ内のコピーが別々の実体を指すことを証明しました。
 [書き込みと配置の接続](verification/lean/ReplicaPlacement.lean)では、ファイル操作の前提を明示し、ログ・差分の同じ書き込み履歴から各スロットの識別子と保存内容を導出しました。
+[世代履歴の帰納証明](verification/lean/ReplicaPlacement.lean)では、同じ複製数で空の状態から更新した場合に、前世代のスロットの識別子が重複しないことを過去の書き込みから導きます。

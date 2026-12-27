@@ -17,15 +17,17 @@ structure Allocation (five : Bool) where
 def Allocation.names {five} (a : Allocation five) (trace : Nat → FileAttempt) (frame : Buffer) :=
   pickId a.old (fun i => a.first + i) trace frame
 
-def FileEffects (fs : Inodes) {five} (a : Allocation five) (trace : Nat → FileAttempt)
+def rawEffects (fs : Inodes) (five : Bool) (old : Nat → Nat) (first : Nat) (trace : Nat → FileAttempt)
     (frame : Buffer) : Prop :=
   ∀ i, i < (width five).val →
     let t := trace i
     (t.linked = true → t.loaded = some frame.val →
-      (fs.stored (a.old i)).map (fun v => v.val) = t.loaded) ∧
+      (fs.stored (old i)).map (fun v => v.val) = t.loaded) ∧
     (reuseLink t frame ≠ true → t.created = true → t.synced = true →
       ∀ rest out, writing.complete_loop ByteWrite.device (t.events,[]) frame = ok (true,rest,out) →
-      (fs.stored (a.first+i)).map (fun v => v.val) = some out)
+      (fs.stored (first+i)).map (fun v => v.val) = some out)
+
+def FileEffects (fs : Inodes) {five} (a : Allocation five) := rawEffects fs five a.old a.first
 
 theorem placeSlots {fs five trace frame} (a : Allocation five)
     (run : replica.emit_slots (unitSink trace frame) () five = ok (.Ok (),()))
@@ -169,6 +171,93 @@ theorem placementRestart {fs diff head s os d rs paths}
   apply placedInstall _ (writerInvariant writer).2.1
   intro j lo hi
   simpa [linkedLayout,names,show j < (entries s).length by omega] using (bound j lo hi).2
+
+abbrev Paths := Nat → Nat → Nat
+
+def FromBase (fs : Inodes) (d : Storage) (base paths : Paths) (prev : List Edit) :
+    Nat → List Word → List Edit → Prop
+  | _, [], [] => True
+  | n, o::os, e::es =>
+    (∃ (first : Nat) (i : Size) (_ : i.val = n) (hx : e.body.length ≤ vecLimit),
+      let frame := asFrame o i e.body hx
+      (∀ j, j < (width d.five).val → base n j < first) ∧
+      (∀ j, j < (width d.five).val → (d.attempts n j).linked = true →
+        prev[n]? = some e) ∧
+      rawEffects fs d.five (base n) first (d.attempts n) frame ∧
+      paths n = pickId (base n) (fun j => first+j) (d.attempts n) frame ∧
+      (d.observed n).val = ((List.range (width d.five).val).map (paths n)).map fs.observed) ∧
+    FromBase fs d base paths prev (n+1) os es
+  | _, _, _ => False
+
+theorem noBaseLink {fs d base paths prev n os es}
+    (h : FromBase fs d base paths prev n os es)
+    (j k : Nat) (lo : n ≤ j) (hi : j < n + es.length)
+    (slot : k < (width d.five).val) (absent : prev.length ≤ j) :
+    (d.attempts j k).linked = false := by
+  induction es generalizing os n with
+  | nil => simp at hi; omega
+  | cons e es ih =>
+    cases os with
+    | nil => simp [FromBase] at h
+    | cons o os =>
+      rw [FromBase] at h
+      obtain ⟨⟨_,_,_,_,_,valid,_⟩,tail⟩ := h
+      by_cases eq : j = n
+      · subst j
+        cases hit : (d.attempts n k).linked with
+        | false => rfl
+        | true =>
+          have bad := valid k slot hit
+          rw [List.getElem?_eq_none absent] at bad
+          contradiction
+      · exact ih tail (by omega) (by simp at hi; omega)
+
+def priorPaths (paths : Paths) (es : List Edit) : Paths :=
+  fun n => if n < es.length then paths n else id
+
+theorem fromBaseBindings {fs d base paths prev n os es}
+    (hist : ∀ j, LinkHistory d.five (base j))
+    (h : FromBase fs d base paths prev n os es) : Bindings fs d paths n os es := by
+  induction es generalizing n os with
+  | nil => cases os <;> simp_all [Bindings,FromBase]
+  | cons e es ih =>
+    cases os with
+    | nil => simp [FromBase] at h
+    | cons o os =>
+      rw [FromBase] at h
+      obtain ⟨⟨first,i,eq,hx,above,_,effects,names,obs⟩,tail⟩ := h
+      exact ⟨⟨⟨base n,hist n,first,above⟩,i,eq,hx,effects,names,obs⟩,ih tail⟩
+
+inductive Generations (five : Bool) : Paths → List Edit → Prop where
+  | empty : Generations five (fun _ => id) []
+  | step {base prev fs d paths os es rs}
+      (prior : Generations five base prev)
+      (widthEq : d.five = five)
+      (links : FromBase fs d base paths prev 0 os es)
+      (written : writeEdits d 0 os es = some rs) :
+      Generations five (priorPaths paths es) es
+
+theorem generationHistory {five paths es} (h : Generations five paths es) :
+    ∀ j, LinkHistory five (paths j) := by
+  induction h with
+  | empty => exact fun _ => .base (fun _ _ _ _ eq => eq)
+  | step prior widthEq links written ih =>
+    have bound := bindRecords (fromBaseBindings (by rw [widthEq]; exact ih) links) written
+    intro j
+    unfold priorPaths
+    split
+    next hj => rw [← widthEq]; exact (bound j (by omega) (by omega)).1
+    next => exact .base (fun _ _ _ _ eq => eq)
+
+theorem generationRestart {fs diff head s os d rs paths base prev}
+    (prior : Generations d.five base prev)
+    (writer : Writer diff head s os) (out : writeEdits d 0 os (entries s) = some rs)
+    (links : FromBase fs d base paths prev 0 os (entries s))
+    (budget : 2 * fs.bad.length < (width d.five).val)
+    (pub : StagedPlan d.five (fullPlan d.crc s os)) :
+    ∃ (g : Replication.Group Manifest (fullPlan d.crc s os)) (v : Concrete g),
+      v.five = d.five ∧ readFull v head diff d = ok (some (raw s.current.val)) :=
+  placementRestart writer out (fromBaseBindings (generationHistory prior) links) budget pub
 
 end
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
