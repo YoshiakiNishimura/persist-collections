@@ -2049,3 +2049,14 @@ review, the scope is canonical ReplicationUnits.plan. The header decoder
 law and Parts describe that plan. The model does not yet derive those facts
 from JSON, the concrete writer's history, or hard links. The final bundle
 codec, listing after a cut and per-read damage bounds remain assumptions.
+
+[ReplicaEmit.lean](lean/ReplicaEmit.lean) models the Rust emit branch
+around the extracted complete_loop and frame_tag. A linked file must pass
+a byte comparison. A failed comparison requires unlink before a fresh
+create, complete write and sync. emittedParts supplies the Parts argument
+of unitRestart, deriving frame size and vote counts from positional traces.
+Following Claude's review, damage is measured per part at restart without
+independence across hard links. The emit wrapper is a Lean model, not an
+extracted filesystem implementation. Directory durability, truthful I/O,
+manifest fields, frame construction and the damage limit remain inputs.
+The caller permits prior-image reuse only within the same unit strategy.
