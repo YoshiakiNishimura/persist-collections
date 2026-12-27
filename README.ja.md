@@ -2737,3 +2737,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [統合復旧証明](verification/lean/ReplicaUnifiedTrace.lean)では、通常更新・修復・破損を任意の順序で繰り返した場合の読み取り内容と、成功応答を返した版の下限を検証します。
 
 [混合操作後の再オープン](verification/lean/ReplicaUnifiedOpen.lean)では、成功応答に基づく下限を使って最新の内容を読み取り、下限未満の世代を読み取り前に拒否できることを証明しました。
+
+[観測済みの版を下限とする再起動](verification/lean/ReplicaUnifiedPrefix.lean)では、成功応答の記録より新しい版を途中で観測した場合にも、その後に同じ版番号で異なる内容が返らないことを証明しました。

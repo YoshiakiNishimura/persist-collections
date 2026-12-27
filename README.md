@@ -2964,3 +2964,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Unified recovery traces](verification/lean/ReplicaUnifiedTrace.lean) combine ordinary updates, fresh repairs and bounded damage on carried storage.
 
 [Reopen after mixed traces](verification/lean/ReplicaUnifiedOpen.lean) connects the last acknowledged generation to the checked directory scan and payload read.
+
+[Observed version floors](verification/lean/ReplicaUnifiedPrefix.lean) protect a generation witnessed at any completed command boundary, even when the client acknowledgement lags.
