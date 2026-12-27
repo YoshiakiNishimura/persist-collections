@@ -2591,3 +2591,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保護解除の条件](verification/lean/ReplicaRelease.lean)では、実際に削除されたディレクトリの識別子と復旧後の世代一覧を確認します。
 
 [旧版の削除と再利用](verification/lean/ReplicaPinCut.lean)では、保護解除後も他の版が共有する保存先を再利用せず、変更途中の復旧条件を保ちます。
+
+[保持中の版の管理](verification/lean/ReplicaInventory.lean)では、公開や再利用のたびに各版の保存内容との一致を引き継ぎます。
