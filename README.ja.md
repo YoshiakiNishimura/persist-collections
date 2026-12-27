@@ -2759,3 +2759,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧と古い世代の拒否](verification/lean/ReplicaRawSafety.lean)では、列挙や名前検証、必要なメタデータ取得に失敗した場合、一覧の完全性を仮定せずデータの読み取りを防げることを証明しています。
 
 [復旧時の失敗条件](verification/lean/ReplicaRawSafety.lean)を名前のバイト列と列挙・メタデータ取得の結果から導出しました。
+
+[列挙途中の無通知終了](verification/lean/ReplicaStrictPrefix.lean)でも、完全な列挙で選ばれる世代以上の下限があれば、それより古い世代を読みません。

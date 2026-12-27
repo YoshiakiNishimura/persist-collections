@@ -2986,3 +2986,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Recovery and stale generation rejection](verification/lean/ReplicaRawSafety.lean) requires complete enumeration only for scans without reported probe errors.
 
 [Raw recovery conditions](verification/lean/ReplicaRawSafety.lean) distinguish iterator, encoding and required metadata errors.
+
+[Silent directory truncation](verification/lean/ReplicaStrictPrefix.lean) covers raw prefixes with a trusted minimum at or above the full winner.
