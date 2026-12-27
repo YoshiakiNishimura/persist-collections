@@ -2315,3 +2315,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [最後のディレクトリ削除](verification/lean/ReplicaFinalDetach.lean)では、照合後に空ディレクトリへ差し替わると、その名前やメタデータが失われ得ることも示します。
 
 [Linux の旧世代回収](verification/lean/ReplicaRetirement.lean)では公開前に旧ディレクトリを固定し、新世代と同じ場合は削除しません。回収に失敗すると旧データが残る場合があります。
+
+[回収後の再起動](verification/lean/ReplicaRetireScan.lean)では旧世代の削除が途中でも公開済みの新世代を選択し、分類不能な項目があればエラーになることを示します。

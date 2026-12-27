@@ -2823,3 +2823,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Pinned retirement
 
 [retireWinner](lean/ReplicaRetirement.lean) combines extracted publication with a model of partial descriptor-relative retirement. Claude highlighted identity aliasing, so Linux checks both device and inode against the published handle and verifies the old name. Skipped or incomplete removal preserves active children, shared bytes and newest selection. Both new tests also passed on WSL ext4. The model permits name rebinding during child deletion but assumes stable handles, an exclusively managed namespace for publication, and standard unlink semantics. The old handle may follow a moved directory. Non-Linux retirement remains path based.
+
+### Retirement and restart selection
+
+[retirementScan](lean/ReplicaRetireScan.lean) connects a published callback result and partial sweep to try_newest on rendered names in any order. The old directory can be absent or still listed with any subset of children. Claude raised fallback behavior. invalidStopsScan verifies that an unclassifiable entry fails the scan in every order. This requires faithful enumeration and consistent policy on the success path. Selection alone does not establish that a selected payload passes validation.
