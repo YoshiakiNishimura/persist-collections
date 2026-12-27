@@ -2291,3 +2291,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [桁の書き込み](verification/lean/ReplicaDigitCursor.lean)では任意の u64 を20桁で書き切り、元の世代名と一致することを証明しています。
 
 [復旧時の列挙](verification/lean/ReplicaRenderedScan.lean)では生成済みのディレクトリ名、ロック名、UTF-8 の作業名を任意の順で分類できることを示しています。
+
+[公開時の列挙モデル](verification/lean/ReplicaListingCut.lean)では旧版の一覧に新版が現れる場合と現れない場合を扱い、列挙順に依存せず復旧できる条件を示します。

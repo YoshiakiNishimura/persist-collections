@@ -2775,3 +2775,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Generated directory scans
 
 [renderedCTL](lean/ReplicaRenderedScan.lean) specializes decimalCTL to listings produced by the formatter model plus lock and staging entries. Successful classification follows from this shape. Following Claude review, renderedPerm handles reordered entries and renderedClassify separates reserved names. The namespace shape is a condition, not a guarantee about arbitrary foreign files. OS uniqueness, completeness, atomicity and evidence bounds remain explicit.
+
+### Listing at uncertain publication
+
+[listingCTL](lean/ReplicaListingCut.lean) derives classification, uniqueness and completeness after a cut from a distinct rendered baseline covering the live list, plus an OS permutation of that baseline with the fresh name iff present. The baseline may include surviving private entries. Claude highlighted freshness and disjointness, proved here from the live bound and reserved names. Atomic namespace visibility, stable enumeration and durable content evidence remain explicit. This specializes the earlier theorem and does not prove filesystem behavior.

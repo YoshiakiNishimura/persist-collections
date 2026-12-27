@@ -2518,3 +2518,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Digit cursor](verification/lean/ReplicaDigitCursor.lean) proves twenty writes exhaust any u64 and preserve the generated name.
 
 [Rendered restart scans](verification/lean/ReplicaRenderedScan.lean) derive classification for any listing order of generated directories, locks and UTF-8 staging names.
+
+[Atomic listing cut](verification/lean/ReplicaListingCut.lean) links old entries and an optional published name to restart selection under arbitrary enumeration order.
