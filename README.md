@@ -2652,3 +2652,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Whole traces](verification/lean/ReplicaWholeTrace.lean) count exactly the surviving publications across any finite series of updates and recoveries. At the u64 limit only a blocked step is possible.
 
 [Checked traces](verification/lean/ReplicaCheckedTrace.lean) construct actual read inputs after any finite capacity-checked trace, including one faulty slot of three or two of five.
+
+[Repeated CTL recovery](verification/lean/ReplicaWholeTraceCTL.lean) checks each round's concrete read and proves the final recovered revision is at least the initial revision.

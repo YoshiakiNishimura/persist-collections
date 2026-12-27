@@ -2425,3 +2425,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [全体複製の反復証明](verification/lean/ReplicaWholeTrace.lean)では、任意回数の更新と復旧後の世代番号が、開始番号に復旧時に残った公開の回数を足した値になることを示しました。上限では新たに採番できません。
 
 [容量検査付きの反復証明](verification/lean/ReplicaCheckedTrace.lean)では、更新後に読み取り可能な入力を実際に構成し、3コピー中1個または5コピー中2個の故障があっても本文を復元します。
+
+[反復時のCTL復旧](verification/lean/ReplicaWholeTraceCTL.lean)では、各回の読み取りと安全条件を確認し、最終的な復旧版が開始版より前に戻らないことを示しました。
