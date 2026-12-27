@@ -2804,3 +2804,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Finite request sequences](verification/lean/ReplicaProgram.lean) yield a matching recovery log with CTL guarantees at every prefix.
 
 [Physical backing](verification/lean/ReplicaBootstrap.lean) preserves old inode bytes below the allocation floor and includes the new manifest.
+
+[Disk handoff](verification/lean/ReplicaCarry.lean) preserves the prior image on the successor disk before retirement.

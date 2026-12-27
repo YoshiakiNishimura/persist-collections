@@ -2577,3 +2577,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [有限の更新要求列](verification/lean/ReplicaProgram.lean)から復旧履歴を構成し、途中の各復旧時点から後続の全時点までの安全性を示します。
 
 [保存後のディスク像](verification/lean/ReplicaBootstrap.lean)には新しいマニフェストを含め、割り当て開始位置より前の内容が変わらないことを証明します。
+
+[更新間のディスク引き継ぎ](verification/lean/ReplicaCarry.lean)では、旧版の削除前に同じ保存領域上で旧版と新版の両方が成立することを示します。

@@ -1,0 +1,141 @@
+import ReplicaProgram
+namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
+open Aeneas Aeneas.Std Result ReplicaVote ReplicaStorage
+open Adaptive.TypedGraph
+open ReplicationUnits (Edit Data literal header)
+open Planner.Folding (source)
+open scoped Classical
+noncomputable section
+open Adaptive.TypedGraph.AdaptiveReplication
+open PersistCollections RepeatedRecoveryCTL RecoveryCTL.Mode
+open MigrationCTL (Side engine)
+open Replication (chosen bundle)
+open ReplicaName ReplicaNamespace ReplicaAdapter ReplicaPipeline
+
+open ReplicaDecimal
+namespace HeldRoot
+
+variable {diff : Bool} {r : NamedRound}
+
+def Preserves (img : DiskImage diff r) (disk : Nat → Item) :=
+  ∀ k, k < img.ceiling → disk k = img.base.bytes k
+
+theorem observePreserved (img : DiskImage diff r) {disk}
+    (stable : Preserves img disk) (bad : List Nat) (damage : PartKey → ReplicaSize.Row) :
+    observeRound (replaceDisk img.base disk) r bad damage = observeRound img.base r bad damage := by
+  have files : folderFiles img.base.folder img.base.path (snapshotOf (replaceDisk img.base disk) bad)
+      r.store.five r.plan.parts.length damage =
+      folderFiles img.base.folder img.base.path (snapshotOf img.base bad) r.store.five r.plan.parts.length damage := by
+    unfold folderFiles partFiles
+    congr 2
+    apply List.map_congr_left
+    intro k hk
+    obtain ⟨i,hi,mem⟩ := List.mem_flatMap.mp hk
+    obtain ⟨j,hj,rfl⟩ := List.mem_map.mp mem
+    cases hit : img.base.folder.parts (img.base.path i j) with
+    | none => simp [folderResponse,hit]
+    | some file =>
+      have unchanged := stable file.id (lt_of_lt_of_le (img.below i (List.mem_range.mp hi) j
+        (List.mem_range.mp hj) file hit) (Nat.le_add_right _ _))
+      simp [folderResponse,hit,observedRows,snapshotOf,replaceDisk,unchanged]; split <;> simp_all
+  unfold observeRound
+  simp only [replaceDisk] at files ⊢
+  rw [files]
+
+def carry (img : DiskImage diff r) {disk} (stable : Preserves img disk) : DiskImage diff r where
+  base := replaceDisk img.base disk
+  src := { img.src with
+    writes := by
+      intro a enc
+      obtain ⟨run,stored⟩ := img.src.writes a enc
+      refine ⟨run,?_⟩
+      intro j hj
+      simp only [replaceDisk,stable _ (Nat.add_lt_add_left hj img.src.first)]
+      exact stored j hj }
+  backed := by
+    obtain ⟨bad,damage,budget,eq⟩ := img.backed
+    exact ⟨bad,damage,budget,(observePreserved img stable bad damage).trans eq⟩
+  below := img.below
+
+theorem carryRows (img : DiskImage diff r) {disk} (stable : Preserves img disk)
+    (bad : List Nat) (fault : Nat → ReplicaSize.Row) (j : Nat)
+    (hj : j < (width r.store.five).val) :
+    manifestResponse (carry img stable).base img.src.first bad fault j =
+      manifestResponse img.base img.src.first bad fault j := by
+  have eq := stable (img.src.first+j) (Nat.add_lt_add_left hj _)
+  simp [carry,replaceDisk,manifestResponse,observedRows,snapshotOf,eq]; split <;> simp_all
+
+theorem preservesStaging (img : DiskImage diff r) {live d} {b : Blocks live (Storage.five d)}
+    {head p os xs final} (floor : img.ceiling ≤ b.floor)
+    (steps : PartSteps b.toPartPaths d head p os 0 xs (beginStage img.base.bytes) final)
+    {disk} (writes : ManifestWrites (manifestIds (b.floor + 5*xs.length) (width d.five).val)
+      final.bytes disk) : Preserves img disk := by
+  intro k hk
+  have out : k ∉ manifestIds (b.floor + 5*xs.length) (width d.five).val := by
+    intro hit
+    obtain ⟨j,_,eq⟩ := List.mem_map.mp hit
+    omega
+  exact (outsideManifest writes out).trans ((blockFrame steps).1 k (by omega))
+
+theorem handoff {diff history r last}
+    (past : CrashRounds diff history r last)
+    (old : DiskImage diff r)
+    (head : Word) (bytes : Buffer) (store : Storage)
+    (alloc : cachedNext (roundGen diff r) false = some head)
+    (same : store.five = r.store.five)
+    (ghost : Nat → ReplicaVote.Slots)
+    (limit : bytes.val.length ≤ vecLimit)
+    {live : Nat → Prop} {b : Blocks live store.five} {final} (floor : old.ceiling ≤ b.floor)
+    (steps : PartSteps b.toPartPaths store head (recoveredPrior past ghost)
+      (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes) (beginStage old.base.bytes) final)
+    (reads : InitialReads (d := store) b old.base.bytes head (recoveredPrior past ghost)
+      (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes))
+    (bad : List Nat) (damage : PartKey → ReplicaSize.Row) (fault : Nat → ReplicaSize.Row)
+    (budget : ∀ i, i < (stagedEdits past ghost bytes).length →
+      2 * ((blockRow store.five final.names b.name i).map
+        (fun j => bad.contains j)).count true < (width store.five).val)
+    (mb : 2 * ((List.range (width store.five).val).map
+      (fun j => bad.contains (b.floor + 5*(stagedEdits past ghost bytes).length+j))).count true < (width store.five).val)
+    (f : PairDigest) (body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
+    (device : replica.Barrier → Bool) (result : replica.Outcome)
+    (inner : Payload → Option Manifest)
+    (checked : inner (raw body.val) = some (writtenPlan store bytes
+      (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes)) (stagedEdits past ghost bytes)))
+    : let pre := generationHeader (head,store.five,if diff then .diff else .log)
+    let other := checkedStage pre.len body.len (UScalar.ofNatCore vecLimit (by unfold vecLimit; scalar_tac)) device
+    ∀ (_run : replica.publish (barriers other (fun i => completed (attempt i) pre body
+      (Array.to_slice (sealBytes f pre body)))) () store.five = ok (result,()))
+    (kept removed : Bool) (_visible : firstVisible kept result = true),
+    let x : Gen := (head,store.five,if diff then .diff else .log)
+    let cut := cacheCut history r.head.val x kept removed result
+    let first := b.floor + 5*(stagedEdits past ghost bytes).length
+    let out := fun i => output (attempt i) pre body (Array.to_slice (sealBytes f pre body))
+    let disk : PartBacking := ⟨⟨final.names,fault⟩,b.name,
+      putSlots final.bytes first out (width store.five).val⟩
+    ∃ next : NamedRound, next.bytes = bytes ∧ roundGen diff next = x ∧
+      next.group.envelope = wire f (raw pre.val) (raw body.val) ∧
+      next.group.envelope.length ≤ vecLimit ∧
+      ReplicaVote.read next.vote = ok (some next.plan) ∧
+      CompletedRound diff r next ∧ CrashRounds diff cut.2 next (acknowledged last x result) ∧
+      acknowledged last x result ≤ next.head.val ∧
+      (∀ slots, readNamedFull next.files slots next.vote next.head diff next.store =
+        ok (some (raw bytes.val))) ∧
+      ∃ (img : DiskImage diff next) (prior : DiskImage diff r),
+        img.base.bytes = disk.bytes ∧ prior.base.bytes = img.base.bytes ∧
+        prior.base.folder = old.base.folder ∧ Preserves old img.base.bytes ∧
+        old.ceiling ≤ img.src.first := by
+  intro pre other run kept removed visible x cut first out disk
+  obtain ⟨next,be,ge,env,fit,voted,done,reboot,bound,full,⟨img,eq,atFirst,stable⟩,_⟩ :=
+    bootstrap past head bytes store alloc same ghost limit (b := b)
+      (start := beginStage old.base.bytes) steps reads bad damage fault budget mb
+      f body attempt device result inner checked run kept removed visible
+  have preserved : Preserves old img.base.bytes := fun k hk =>
+    stable k (lt_of_lt_of_le hk floor)
+  refine ⟨next,be,ge,env,fit,voted,done,reboot,bound,full,img,carry old preserved,eq,
+    rfl,rfl,preserved,?_⟩
+  rw [atFirst]
+  exact le_trans floor (Nat.le_add_right _ _)
+
+end HeldRoot
+end
+end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
