@@ -2000,3 +2000,13 @@ and proves both votes and opening for the live generation under 2k < width.
 Publication, persistence of intact observations and the fault bound per read
 remain environmental conditions. No private write implies publication. The
 result covers the envelope body, with any inner decoding still separate.
+
+[ReplicaCommit.lean](lean/ReplicaCommit.lean) derives Published from the
+extracted publish control flow. completedSpec projects actual stage_slot
+results for independent create, write and sync traces. Following Claude's
+review, faults counts mismatches by position, including wrong metadata.
+allSlots checks both widths. Even Uncertain follows all slot writes because
+only SyncParent can produce it. commitVote requires live membership separately.
+The adapter supplies each barrier's response once, with arbitrary non-slot
+flags. Rust path-to-index correspondence, OS durability, a common trailer
+and payload, and a strict minority of observed faults remain boundaries.

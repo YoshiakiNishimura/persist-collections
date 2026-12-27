@@ -2394,3 +2394,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Private slot recovery](verification/lean/ReplicaSealWrite.lean) distinguishes a readable staged copy from a published generation after sync failure.
 [Shared checksum inputs](verification/lean/ReplicaDigest.lean) remove the streaming-equivalence premise by verifying the writer and reader use the same two byte slices.
 [Published copies](verification/lean/ReplicaPublished.lean) recover the original payload with up to one faulty slot out of three or two out of five per read. Count missing files, failed reads and corruption together.
+[Publication and voting](verification/lean/ReplicaCommit.lean) count faults by comparing each observed slot with its staged output. An uncertain generation is eligible only if recovery finds it live.
