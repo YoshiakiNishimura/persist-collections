@@ -71,7 +71,7 @@ theorem projectedRead {k start first xs s w c q last m n}
     let keep := decide (parent = some newId)
     let side := chosen (bootPhase r) keep
     ∃ a : WholeRound s, a.disk = disk ∧ a.body = body ∧ a.advanced = keep ∧
-      a.outcome = r ∧ a.Checked ∧ a.parent = parent ∧
+      a.outcome = r ∧ a.Checked ∧ a.parent = parent ∧ a.removed = removed ∧
       a.finish.number = start.number + (keep::xs).count true ∧ a.finish.Fits ∧
       Above (MigrationCTL.version w side) (MigrationCTL.version first .source) ∧
       SafeOpen a.finish.entries a.finish.disk a.finish.base a.finish.current.2.1 a.finish.digest
@@ -86,7 +86,7 @@ theorem projectedRead {k start first xs s w c q last m n}
     refine ⟨limit,renameAdapter other (replyModel reply),?_⟩
     funext op
     cases op <;> rfl
-  refine ⟨a,rfl,rfl,rfl,rfl,check,rfl,?_⟩
+  refine ⟨a,rfl,rfl,rfl,rfl,check,rfl,rfl,?_⟩
   exact h.read valid fits a check (n := n) (fun yes => encoded (of_decide_eq_true yes))
 
 end

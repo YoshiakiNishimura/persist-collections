@@ -2449,3 +2449,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開エラーの状態遷移](verification/lean/ReplicaLatchedDisk.lean)をRustから抽出し、名前変更の結果が不明なときに追加の機器操作を止め、新旧両方の復旧候補をCTLで検証しました。
 
 [全公開結果の検証](verification/lean/ReplicaReplyProjection.lean)では、拒否・結果不明・成功の各経路で、抽出したエラー処理をCTLの復旧証明に接続しました。
+
+[公開処理の全域性](verification/lean/ReplicaTotalPublish.lean)では、計画ができれば、書き込み失敗を含む全てのモデル入力でトレーラーと公開結果が得られることを証明しました。

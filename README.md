@@ -2676,3 +2676,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Extracted publication latch](verification/lean/ReplicaLatchedDisk.lean) connects the Rust error state to both CTL recovery images. A lost rename reply blocks further device calls.
 
 [All publication outcomes](verification/lean/ReplicaReplyProjection.lean) connects the extracted latch to CTL reads for rejection, uncertainty and success.
+
+[Publication totality](verification/lean/ReplicaTotalPublish.lean) derives a seal and a publication result for every modeled slot attempt after successful planning, including failed writes.
