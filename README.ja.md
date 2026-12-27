@@ -2599,3 +2599,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [保護解除の再判定](verification/lean/ReplicaLedger.lean)では、削除待ちの版と外部の読み手を区別し、条件を満たした削除待ちの項目だけを解除します。
 
 [保護解除の反復](verification/lean/ReplicaLedgerRun.lean)では、更新・削除の再判定・再利用を繰り返しても、登録済みの読み手が参照する内容を保ちます。
+
+[公開結果の管理](verification/lean/ReplicaCacheLatch.lean)では、結果不明の場合に既存ハンドルで次の世代割り当てが禁止されることを示します。

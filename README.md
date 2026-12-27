@@ -2826,3 +2826,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Delayed release](verification/lean/ReplicaLedger.lean) distinguishes pending retirement from external readers and protects shared inode IDs.
 
 [Ledger cycles](verification/lean/ReplicaLedgerRun.lean) preserve reader bytes during repeated publication, delayed release and guarded reuse.
+
+[Publication latch](verification/lean/ReplicaCacheLatch.lean) links lost rename replies to the failed handle state.
