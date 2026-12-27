@@ -2565,3 +2565,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [全体の故障数による判定](verification/lean/ReplicaGlobalCuts.lean)では、各部品内の複製先の重複がないことを証明し、共通の故障数上限から各部品の条件を導きます。
 
 [マニフェストの組み立て](verification/lean/ReplicaEmittedPlan.lean)では、各項目の全5フィールドと、途中失敗時に記録される範囲を検証します。
+
+[変換と復旧](verification/lean/ReplicaCodecCuts.lean)では、部品出力またはマニフェストの変換に失敗した場合に公開が拒否されることを示します。JSON変換自体の正しさは前提です。

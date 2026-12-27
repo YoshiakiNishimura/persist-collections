@@ -2792,3 +2792,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Global fault bound](verification/lean/ReplicaGlobalCuts.lean) derives each local minority check from a single sufficient bound.
 
 [Manifest assembly](verification/lean/ReplicaEmittedPlan.lean) checks every descriptor field and the successful prefix on failure.
+
+[Codec and recovery](verification/lean/ReplicaCodecCuts.lean) connect the emitted plan to publication and reject failed emission or encoding.
