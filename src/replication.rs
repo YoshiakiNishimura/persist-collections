@@ -495,6 +495,23 @@ impl replica::Publication for PublicationFiles<'_> {
         }
     }
 }
+#[cfg(test)]
+thread_local! {
+    static FAIL_PARENT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    #[cfg(test)]
+    let run = || {
+        if FAIL_PARENT.get() == Some(_point) {
+            FAIL_PARENT.set(None);
+            return Err(io::Error::other("injected parent failure"));
+        }
+        run()
+    };
+    run().map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))
+}
+
 impl PublicationFiles<'_> {
     fn perform(&mut self, op: Barrier) -> io::Result<()> {
         match op {
@@ -559,12 +576,10 @@ impl PublicationFiles<'_> {
             }
             Barrier::SyncParent => {
                 #[cfg(target_os = "linux")]
-                self.pinned
-                    .verify_at(&self.parent, self.name.as_ref())
-                    .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
-                self.parent
-                    .sync_all()
-                    .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
+                parent_barrier("verify", || {
+                    self.pinned.verify_at(&self.parent, self.name.as_ref())
+                })?;
+                parent_barrier("sync", || self.parent.sync_all())?;
                 #[cfg(test)]
                 cut("synced");
             }
@@ -902,6 +917,31 @@ mod tests {
             db.write(b"new").unwrap();
             panic!("missed crash");
         }
+    }
+    #[test]
+    fn parent_error_requires_reopen() -> io::Result<()> {
+        for point in [
+            "sync",
+            #[cfg(target_os = "linux")]
+            "verify",
+        ] {
+            for policy in [Replication::Majority3, Replication::Majority5] {
+                let tmp = tempfile::tempdir()?;
+                let mut db = ReplicatedBytes::create(tmp.path(), policy, b"old")?;
+                FAIL_PARENT.set(Some(point));
+                let err = db.write(b"new").unwrap_err();
+                assert!(err.get_ref().unwrap().is::<crate::SaveOutcomeUnknown>());
+                assert!(db.failed);
+                assert_eq!(db.generation(), 1);
+                assert!(db.read().is_err());
+                assert!(db.write(b"retry").is_err());
+                drop(db);
+                let fresh = ReplicatedBytes::open(tmp.path())?;
+                assert_eq!(fresh.generation(), 2);
+                assert_eq!(fresh.read()?, b"new");
+            }
+        }
+        Ok(())
     }
     #[test]
     fn both_parent_images_after_rename() -> io::Result<()> {

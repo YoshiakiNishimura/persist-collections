@@ -2441,3 +2441,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [符号化した更新履歴](verification/lean/ReplicaEncodedTrace.lean)では、アプリ側の符号化と復号が往復できるという共通契約の下で、書き込みから復旧結果を導きます。
 
 [親ディレクトリの復旧候補](verification/lean/ReplicaParentImages.lean)では、同一の書き込みから旧版と新版の両方に復旧する場合を検証します。
+
+[親ディレクトリの同期処理](verification/lean/ReplicaParentBarrier.lean)では、新旧両方が復旧候補になる必要十分条件を証明し、Rust側で確認・同期エラーを注入します。
