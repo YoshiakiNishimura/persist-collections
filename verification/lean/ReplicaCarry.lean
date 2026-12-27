@@ -20,8 +20,38 @@ variable {diff : Bool} {r : NamedRound}
 def Preserves (img : DiskImage diff r) (disk : Nat → Item) :=
   ∀ k, k < img.ceiling → disk k = img.base.bytes k
 
-theorem observePreserved (img : DiskImage diff r) {disk}
-    (stable : Preserves img disk) (bad : List Nat) (damage : PartKey → ReplicaSize.Row) :
+def footprint (img : DiskImage diff r) : List Nat :=
+  ((List.range r.plan.parts.length).flatMap fun i =>
+    (List.range (width r.store.five).val).filterMap fun j =>
+      (img.base.folder.parts (img.base.path i j)).map Target.id) ++
+    manifestIds img.src.first (width r.store.five).val
+
+theorem footprintSpec (img : DiskImage diff r) (k : Nat) :
+    k ∈ footprint img ↔
+      (∃ i, i < r.plan.parts.length ∧ ∃ j, j < (width r.store.five).val ∧
+        ∃ file, img.base.folder.parts (img.base.path i j) = some file ∧ file.id = k) ∨
+      ∃ j, j < (width r.store.five).val ∧ img.src.first + j = k := by
+  simp only [footprint,manifestIds,List.mem_append,List.mem_flatMap,List.mem_range,
+    List.mem_filterMap,Option.map_eq_some_iff,List.mem_map]
+
+theorem manifestMember (img : DiskImage diff r) (j : Nat) (hj : j < (width r.store.five).val) :
+    img.src.first + j ∈ footprint img :=
+  (footprintSpec img _).mpr (.inr ⟨j,hj,rfl⟩)
+
+def Agrees (img : DiskImage diff r) (disk : Nat → Item) :=
+  ∀ k, k ∈ footprint img → disk k = img.base.bytes k
+
+theorem Preserves.agrees {img : DiskImage diff r} {disk} (h : Preserves img disk) :
+    Agrees img disk := by
+  intro k hk
+  apply h
+  unfold DiskImage.ceiling
+  rcases (footprintSpec img k).mp hk with ⟨i,hi,j,hj,file,hit,rfl⟩|⟨j,hj,rfl⟩
+  · exact lt_of_lt_of_le (img.below i hi j hj file hit) (Nat.le_add_right _ _)
+  · omega
+
+theorem observeLive (img : DiskImage diff r) {disk}
+    (stable : Agrees img disk) (bad : List Nat) (damage : PartKey → ReplicaSize.Row) :
     observeRound (replaceDisk img.base disk) r bad damage = observeRound img.base r bad damage := by
   have files : folderFiles img.base.folder img.base.path (snapshotOf (replaceDisk img.base disk) bad)
       r.store.five r.plan.parts.length damage =
@@ -35,14 +65,14 @@ theorem observePreserved (img : DiskImage diff r) {disk}
     cases hit : img.base.folder.parts (img.base.path i j) with
     | none => simp [folderResponse,hit]
     | some file =>
-      have unchanged := stable file.id (lt_of_lt_of_le (img.below i (List.mem_range.mp hi) j
-        (List.mem_range.mp hj) file hit) (Nat.le_add_right _ _))
+      have unchanged := stable file.id ((footprintSpec img file.id).mpr
+        (.inl ⟨i,List.mem_range.mp hi,j,List.mem_range.mp hj,file,hit,rfl⟩))
       simp [folderResponse,hit,observedRows,snapshotOf,replaceDisk,unchanged]; split <;> simp_all
   unfold observeRound
   simp only [replaceDisk] at files ⊢
   rw [files]
 
-def carry (img : DiskImage diff r) {disk} (stable : Preserves img disk) : DiskImage diff r where
+def carryLive (img : DiskImage diff r) {disk} (stable : Agrees img disk) : DiskImage diff r where
   base := replaceDisk img.base disk
   src := { img.src with
     writes := by
@@ -50,20 +80,35 @@ def carry (img : DiskImage diff r) {disk} (stable : Preserves img disk) : DiskIm
       obtain ⟨run,stored⟩ := img.src.writes a enc
       refine ⟨run,?_⟩
       intro j hj
-      simp only [replaceDisk,stable _ (Nat.add_lt_add_left hj img.src.first)]
+      simp only [replaceDisk,stable _ (manifestMember img j hj)]
       exact stored j hj }
   backed := by
     obtain ⟨bad,damage,budget,eq⟩ := img.backed
-    exact ⟨bad,damage,budget,(observePreserved img stable bad damage).trans eq⟩
+    exact ⟨bad,damage,budget,(observeLive img stable bad damage).trans eq⟩
   below := img.below
+
+theorem liveRows (img : DiskImage diff r) {disk} (stable : Agrees img disk)
+    (bad : List Nat) (fault : Nat → ReplicaSize.Row) (j : Nat)
+    (hj : j < (width r.store.five).val) :
+    manifestResponse (carryLive img stable).base img.src.first bad fault j =
+      manifestResponse img.base img.src.first bad fault j := by
+  have eq := stable (img.src.first+j) (manifestMember img j hj)
+  simp [carryLive,replaceDisk,manifestResponse,observedRows,snapshotOf,eq]; split <;> simp_all
+
+def carry (img : DiskImage diff r) {disk} (stable : Preserves img disk) :=
+  carryLive img stable.agrees
+
+theorem observePreserved (img : DiskImage diff r) {disk} (stable : Preserves img disk)
+    (bad : List Nat) (damage : PartKey → ReplicaSize.Row) :
+    observeRound (replaceDisk img.base disk) r bad damage = observeRound img.base r bad damage :=
+  observeLive img stable.agrees bad damage
 
 theorem carryRows (img : DiskImage diff r) {disk} (stable : Preserves img disk)
     (bad : List Nat) (fault : Nat → ReplicaSize.Row) (j : Nat)
     (hj : j < (width r.store.five).val) :
     manifestResponse (carry img stable).base img.src.first bad fault j =
-      manifestResponse img.base img.src.first bad fault j := by
-  have eq := stable (img.src.first+j) (Nat.add_lt_add_left hj _)
-  simp [carry,replaceDisk,manifestResponse,observedRows,snapshotOf,eq]; split <;> simp_all
+      manifestResponse img.base img.src.first bad fault j :=
+  liveRows img stable.agrees bad fault j hj
 
 theorem preservesStaging (img : DiskImage diff r) {live d} {b : Blocks live (Storage.five d)}
     {head p os xs final} (floor : img.ceiling ≤ b.floor)

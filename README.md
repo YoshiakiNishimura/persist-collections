@@ -2810,3 +2810,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Backed publication](verification/lean/ReplicaPhysicalStep.lean) connects the callback outcome and protected disk image to the same CTL step.
 
 [Repeated disk handoffs](verification/lean/ReplicaDiskProgram.lean) compose protected byte ranges and CTL safety across finite state-dependent requests.
+
+[Inode footprint](verification/lean/ReplicaCarry.lean) protects referenced part and manifest IDs while permitting unrelated changes.
