@@ -2592,3 +2592,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Retry traces](verification/lean/ReplicaRetryTrace.lean) allow delayed writes from any occupied object seen between failed attempts and unlinks.
 
 [Interleaved completions](verification/lean/ReplicaRetryTrace.lean) preserve occupied names and the next slot's success flag for a fixed I/O script.
+
+[Publication replay](verification/lean/ReplicaRetryOutcome.lean) proves that changing occupied bytes alone preserves the publication outcome under the same I/O script.
