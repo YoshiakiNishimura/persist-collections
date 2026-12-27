@@ -2960,3 +2960,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Recovery at intermediate cuts](verification/lean/ReplicaRepairResolved.lean) checks the outstanding footprint damage at each selected cut, including partial fault batches.
 
 [Update and repair receipts](verification/lean/ReplicaUpdateReceipt.lean) separate the visible payload from successful client acknowledgements.
+
+[Unified recovery traces](verification/lean/ReplicaUnifiedTrace.lean) combine ordinary updates, fresh repairs and bounded damage on carried storage.

@@ -1122,3 +1122,39 @@ fn repair_discards_prior_history_and_rebuilds_all_copies() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn uncertain_update_then_damage_and_repair() -> io::Result<()> {
+    use super::{FAIL_PARENT, ReplicatedBytes, Replication};
+    for unit in [ReplicationUnit::Log, ReplicationUnit::Differential] {
+        for policy in [Replication::Majority3, Replication::Majority5] {
+            let tmp = tempfile::tempdir()?;
+            let mut db = ReplicatedBytes::create_with_unit(tmp.path(), policy, unit, b"old")?;
+            FAIL_PARENT.set(Some("sync"));
+            let err = db.write(b"new").unwrap_err();
+            assert!(err.get_ref().unwrap().is::<crate::SaveOutcomeUnknown>());
+            assert!(db.repair().is_err());
+            drop(db);
+            let mut db = ReplicatedBytes::open(tmp.path())?;
+            assert_eq!(db.generation(), 2);
+            let dir = tmp.path().join(db.current.name());
+            for i in 0..policy.width() / 2 {
+                fs::remove_file(path(&dir, 1, i))?;
+            }
+            assert_eq!(db.read()?, b"new");
+            db.repair()?;
+            assert_eq!(db.generation(), 3);
+            let fresh = tmp.path().join(db.current.name());
+            drop(db);
+            for i in 0..policy.width() / 2 {
+                fs::remove_file(path(&fresh, 0, policy.width() - 1 - i))?;
+            }
+            let mut db = ReplicatedBytes::open_at_least(tmp.path(), 3)?;
+            assert_eq!(db.read()?, b"new");
+            db.write(b"")?;
+            drop(db);
+            assert_eq!(ReplicatedBytes::open_at_least(tmp.path(), 4)?.read()?, b"");
+        }
+    }
+    Ok(())
+}
