@@ -3004,3 +3004,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Stale selection](verification/lean/ReplicaWalkGap.lean) gives necessary and sufficient conditions for accepting an older generation on an interrupted walk.
 
 [Generation uncertainty](verification/lean/ReplicaFloorSlack.lean) bounds the difference between the saved floor and recovered generation from ordered model events.
+
+[Boolean acknowledgement history](verification/lean/ReplicaFloorSlack.lean) bounds rollback distance without needing internal failure tags.

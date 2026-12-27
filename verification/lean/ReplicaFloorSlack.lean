@@ -71,6 +71,65 @@ theorem slackCTL {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log b
   obtain ⟨_,lo,_,ctl⟩ := unifiedCTL run start.val prior
   exact ⟨lo,headBound run start initial bound,ctl⟩
 
+def flagStep (n : Nat) (accepted : Bool) := if accepted then 0 else n + 1
+
+def flags (log : List PublicStep) := log.map (fun x => replied x.event)
+
+theorem flagBound (log : List PublicStep) (initial upper : Nat) (le : initial ≤ upper) :
+    remainingSlack log initial ≤ (flags log).foldl flagStep upper := by
+  induction log generalizing initial upper with
+  | nil => exact le
+  | cons x xs ih =>
+    apply ih (slackStep initial x.event) (flagStep upper (replied x.event))
+    cases ack : replied x.event with
+    | true => simp [flagStep,slackStep,ack]
+    | false =>
+      simp [flagStep,slackStep,ack]
+      split <;> omega
+
+theorem flagWindow {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (initial : Nat) (bound : s.recovered.round.head.val ≤ start.val + initial) :
+    t.recovered.round.head.val ≤ savedFloor start log + (flags log).foldl flagStep initial :=
+  le_trans (headBound run start initial bound) (Nat.add_le_add_left (flagBound log _ _ le_rfl) _)
+
+theorem rollbackDistance {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (m : Word) (initial : Nat) (bound : s.recovered.round.head.val ≤ m.val + initial)
+    (floor : Word) (eq : floor.val = savedFloor m log) (front : List RawPull) (a : Gen)
+    (accepted : (do let scan ← strictScan front; afterAcquire floor scan) =
+      ok (.Ok (.Accepted a.1 a.2))) :
+    t.recovered.round.head.val - a.1.val ≤ (flags log).foldl flagStep initial := by
+  have upper := flagWindow run m initial bound
+  rw [strictCut front []] at accepted
+  have eligible := ((checkedIff _ _ _ a).mp ((acceptedIff floor _ _ a).mp accepted)).2.2
+  omega
+
+theorem flagRecovery {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start : Word) (pos : 0 < start.val) (prior : start.val ≤ s.recovered.round.head.val)
+    (initial : Nat) (bound : s.recovered.round.head.val ≤ start.val + initial)
+    (zero : (flags log).foldl flagStep initial = 0) :
+    ∃ m : Word, m.val = savedFloor start log ∧ ∀ front,
+      ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
+      ∀ slots other, let answer := readSelected m (strictScan front) (atHead t.recovered slots other)
+      answer = ok ([],none) ∨
+      answer = ok ([roundGen diff t.recovered.round],some (raw (log.foldl advanceRead (readState s)).2.val)) := by
+  obtain ⟨m,eq,safe⟩ := gapSafe run start pos prior
+  refine ⟨m,eq,?_⟩
+  intro front listing
+  apply safe front listing
+  right
+  rintro ⟨g,_,ge,lt⟩
+  have upper := flagWindow run start initial bound
+  omega
+
+theorem zeroExcludesStale {s t : Damaged diff} {ops log bs} (run : UnifiedRun s ops log bs t)
+    (start floor : Word) (eq : floor.val = savedFloor start log)
+    (initial : Nat) (bound : s.recovered.round.head.val ≤ start.val + initial)
+    (zero : (flags log).foldl flagStep initial = 0) (front : List RawPull) :
+    ¬ StalePick t.recovered front floor := by
+  rintro ⟨a,_,ge,lt⟩
+  have upper := flagWindow run start initial bound
+  omega
+
 end Reopened
 end HeldRoot
 end
