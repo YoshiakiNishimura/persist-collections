@@ -2395,3 +2395,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [空きスロットへの再試行](verification/lean/ReplicaFreshStageRun.lean)では、書き込み先だけが空いていれば、ほかのデータを変更せずに公開と復旧ができることを示しました。
 
 [残存データがある場合の再試行](verification/lean/ReplicaRetainedRetry.lean)では、コピー数が変わっても古い領域を変更せず新しい内容を復旧できることを示しました。
+
+[公開拒否後の再走査](verification/lean/ReplicaRejectedRescan.lean)では親の参照だけで再試行を判定します。Unixテストでは各スロットの同期失敗を模擬し、後片付け前の終了後に再試行します。

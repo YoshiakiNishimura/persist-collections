@@ -2622,3 +2622,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Fresh slot ranges](verification/lean/ReplicaFreshStageRun.lean) allow publication on a nonempty disk. Only the destination slots must be free.
 
 [Retry with leftover bytes](verification/lean/ReplicaRetainedRetry.lean) allows a different replica width on retry and protects old private slots.
+
+[Rejected rescan](verification/lean/ReplicaRejectedRescan.lean) uses only the parent binding. Unix tests inject failure at every slot sync and retry after process exit before cleanup.

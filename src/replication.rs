@@ -355,6 +355,10 @@ impl ReplicatedBytes {
         };
         let outcome = replica::publish(&mut files, five);
         let PublicationFiles { error, parent, .. } = files;
+        #[cfg(test)]
+        if matches!(outcome, Outcome::Rejected) {
+            cut("rejected");
+        }
         staging.finish(&outcome, &parent);
         match outcome {
             Outcome::Published => Ok(()),
@@ -409,6 +413,15 @@ impl persist_collections_proof_kernel::writing::Sink for Slot<'_> {
 }
 impl replica::SlotFile for Slot<'_> {
     fn sync(&mut self) -> bool {
+        #[cfg(test)]
+        if std::env::var("PC_FAIL_SLOT_SYNC")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            == Some(self.index)
+        {
+            self.error = Some(io::Error::other("injected slot sync failure"));
+            return false;
+        }
         match self
             .file
             .as_ref()
@@ -718,9 +731,87 @@ mod tests {
         } else {
             Replication::Majority5
         };
-        ReplicatedBytes::create_with_unit(root, policy, FIRST_LAYOUTS[index % 4], b"first")
-            .unwrap();
+        let result =
+            ReplicatedBytes::create_with_unit(root, policy, FIRST_LAYOUTS[index % 4], b"first");
+        if std::env::var_os("PC_EXPECT_SYNC_ERROR").is_some() {
+            assert_eq!(
+                result.err().unwrap().to_string(),
+                "injected slot sync failure"
+            );
+            std::process::exit(83);
+        }
+        result.unwrap();
         panic!("missed first-create cut");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_failure_before_cleanup_allows_fresh_retry() -> io::Result<()> {
+        for (layout, unit) in FIRST_LAYOUTS.into_iter().cycle().take(8).enumerate() {
+            let policy = if layout < 4 {
+                Replication::Majority3
+            } else {
+                Replication::Majority5
+            };
+            for j in 0..policy.width() {
+                let tmp = tempfile::tempdir()?;
+                let root = tmp.path();
+                let child = Command::new(std::env::current_exe()?)
+                    .args(["--exact", "replication::tests::first_create_child"])
+                    .env("PC_FIRST_CREATE_PATH", root)
+                    .env("PC_FIRST_LAYOUT", layout.to_string())
+                    .env("PC_REPLICA_CUT", "rejected")
+                    .env("PC_FAIL_SLOT_SYNC", j.to_string())
+                    .output()?;
+                assert_eq!(
+                    child.status.code(),
+                    Some(82),
+                    "layout {layout} slot {j}: {}",
+                    String::from_utf8_lossy(&child.stderr)
+                );
+                let stage = fs::read_dir(root)?
+                    .collect::<io::Result<Vec<_>>>()?
+                    .into_iter()
+                    .find(|e| {
+                        e.file_name()
+                            .to_string_lossy()
+                            .starts_with(".replica-stage-")
+                    })
+                    .unwrap()
+                    .path();
+                let generation = Generation {
+                    number: 1,
+                    policy,
+                    unit,
+                };
+                assert!(!root.join(generation.name()).exists());
+                for i in 0..=j {
+                    let bytes = fs::read(stage.join(i.to_string()))?;
+                    assert!(open_envelope(&bytes, &generation).is_ok());
+                }
+                for i in j + 1..policy.width() {
+                    assert!(!stage.join(i.to_string()).exists());
+                }
+                let clean = tempfile::tempdir()?;
+                let returned = Command::new(std::env::current_exe()?)
+                    .args(["--exact", "replication::tests::first_create_child"])
+                    .env("PC_FIRST_CREATE_PATH", clean.path())
+                    .env("PC_FIRST_LAYOUT", layout.to_string())
+                    .env_remove("PC_REPLICA_CUT")
+                    .env("PC_FAIL_SLOT_SYNC", j.to_string())
+                    .env("PC_EXPECT_SYNC_ERROR", "1")
+                    .output()?;
+                assert_eq!(returned.status.code(), Some(83));
+                assert!(!clean.path().join(generation.name()).exists());
+                let previous = fs::read(stage.join(j.to_string()))?;
+                drop(ReplicatedBytes::create_with_unit(
+                    root, policy, unit, b"retry",
+                )?);
+                assert_eq!(fs::read(stage.join(j.to_string()))?, previous);
+                assert_eq!(ReplicatedBytes::open(root)?.read()?, b"retry");
+            }
+        }
+        Ok(())
     }
 
     #[cfg(unix)]
