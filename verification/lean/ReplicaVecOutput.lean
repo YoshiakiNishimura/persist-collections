@@ -23,11 +23,7 @@ open Planner (limit bound)
 
 abbrev Output := alloc.vec.Vec (Option Word)
 
-def appendSlot (v : Output) (slot : Option Word) (reserved : Bool) :=
-  if reserved then do
-    let out ← v.push slot
-    ok (true,out)
-  else ok (false,v)
+abbrev appendSlot := replica.receipt_append
 
 theorem reserveFailure (v : Output) (slot : Option Word) :
     appendSlot v slot false = ok (false,v) := rfl
@@ -39,7 +35,7 @@ theorem appendSuccess (v : Output) (slot : Option Word) (room : v.val.length < U
   have push : ∃ out, v.push slot = ok out ∧ out.val = v.val ++ [slot] := by
     cases eq : v.push slot <;> simp_all
   obtain ⟨out,eq,bytes⟩ := push
-  exact ⟨out,by simp [appendSlot,eq],by simp [bytes],by simp [bytes]⟩
+  exact ⟨out,by simp [appendSlot,replica.receipt_append,eq],by simp [bytes],by simp [bytes]⟩
 
 def boundedPush (allow : CanPush) : CanPush :=
   fun acc slot => decide (acc.length < Usize.max) && allow acc slot

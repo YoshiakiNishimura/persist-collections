@@ -5155,4 +5155,28 @@ def replica.receipt_word
   then ok none
   else replica.receipt_word_loop input 8#usize 0#u64
 
+/-- [persist_collections_proof_kernel::replica::receipt_append]:
+    Source: 'src/replica.rs', lines 1213:0-1218:1
+    Visibility: public -/
+def replica.receipt_append
+  (out : alloc.vec.Vec (Option Std.U64)) (slot : Option Std.U64)
+  (reserved : Bool) :
+  Result (Bool × (alloc.vec.Vec (Option Std.U64)))
+  := do
+  if reserved
+  then let out1 ← alloc.vec.Vec.push out slot
+       ok (reserved, out1)
+  else ok (reserved, out)
+
+/-- [persist_collections_proof_kernel::replica::receipt_output]:
+    Source: 'src/replica.rs', lines 1221:0-1223:1
+    Visibility: public -/
+def replica.receipt_output
+  (accepted : Bool) (out : alloc.vec.Vec (Option Std.U64)) :
+  Result (Option (alloc.vec.Vec (Option Std.U64)))
+  := do
+  if accepted
+  then ok (some out)
+  else ok none
+
 end PersistCollectionsProofKernel

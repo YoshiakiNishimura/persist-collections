@@ -3050,3 +3050,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Receipt output verification](verification/lean/ReplicaVecOutput.lean) relates vector append order and slot limits to the extracted decoder.
 
 [Vector decoding and recovery](verification/lean/ReplicaVecRecovery.lean) proves exact head reads for valid runs whose last decoded slot is acknowledged, given successful allocation, sufficient budget and a clean listing containing the head.
+
+The receipt decoder uses extracted Rust helpers for appending slots and releasing completed output. Rejection never exposes a partial vector.

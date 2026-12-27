@@ -20,6 +20,56 @@ variable {diff : Bool}
 
 namespace ReceiptWire
 open Planner (limit bound)
+
+theorem outputBound (allow : CanPush) (fuel : Nat) (bs : Bytes) (acc : SlotsOut) :
+    (outcome allow fuel bs acc).2.rev.length ≤ acc.length + fuel := by
+  induction fuel generalizing bs acc with
+  | zero =>
+    cases bs with
+    | nil => simp [outcome]
+    | cons b bs => simp only [outcome]; split <;> simp
+  | succ k ih =>
+    cases bs with
+    | nil => simp [outcome]
+    | cons b bs =>
+      have next (tail : Bytes) (slot : Option Word) :
+          (outcome allow k tail (slot::acc)).2.rev.length ≤ acc.length + (k+1) := by
+        have h := ih tail (slot::acc)
+        simp only [List.length_cons] at h
+        omega
+      simp only [outcome]
+      repeat' first | apply next | split | simp
+
+def deliver (r : Bool × State) : Result (Bool × Option SlotsOut) := do
+  if fit : r.2.rev.length ≤ Usize.max then
+    let v : Output := alloc.vec.Vec.from r.2.rev.reverse (by simpa using fit)
+    let delivered ← replica.receipt_output r.1 v
+    ok (r.2.failed, delivered.map (fun out => out.val))
+  else ok (true,none)
+
+theorem deliverEq (r : Bool × State) (fit : r.2.rev.length ≤ Usize.max) :
+    deliver r = ok (r.2.failed,visible r) := by
+  cases h : r.1 <;> simp [deliver,fit,replica.receipt_output,h,visible]
+
+theorem bodyDelivery (allow : CanPush) (fuel : Std.Usize) (input : Input) :
+    (do
+      let r ← replica.receipt_body (vectorCursor allow) ⟨input.val,[],false⟩ fuel
+      deliver r) =
+    (do
+      let r ← replica.receipt_body (sliceCursor allow) ⟨input.val,[],false⟩ fuel
+      ok (r.2.failed,visible r)) := by
+  rw [vectorLoop]
+  have eq : replica.receipt_body (sliceCursor allow) ⟨input.val,[],false⟩ fuel =
+      ok (outcome allow fuel.val input.val []) := by
+    simp only [replica.receipt_body,sliceLoopEq _ _ _ _ input.property]
+    exact executeEq _ fuel.val _ rfl _ input.property _
+  rw [eq]
+  simp
+  refine deliverEq (outcome allow fuel.val input.val []) ?_
+  have h := outputBound allow fuel.val input.val []
+  simp at h
+  exact h.trans (by scalar_tac)
+
 def vectorDecode (allow : CanPush) (fuel : Std.Usize) (input : Input) :
     Result (Bool × Option SlotsOut) := do
   let checked ← replica.receipt_header input
@@ -27,13 +77,16 @@ def vectorDecode (allow : CanPush) (fuel : Std.Usize) (input : Input) :
   | none => ok (false,none)
   | some tail =>
     let r ← replica.receipt_body (vectorCursor allow) ⟨tail.val,[],false⟩ fuel
-    ok (r.2.failed,visible r)
+    deliver r
 
 theorem vectorDecodeEq (allow : CanPush) (fuel : Std.Usize) (input : Input) :
     vectorDecode allow fuel input = decodeCursor allow fuel input.val := by
   rw [← sliceDecodeEq,vectorDecode,sliceDecode]
-  simp only [vectorLoop]
-  rfl
+  congr 1
+  funext tail
+  cases tail with
+  | none => rfl
+  | some t => exact bodyDelivery allow fuel t
 
 inductive OpenTrace where
   | allocation

@@ -989,3 +989,16 @@ fn receipt_slices_consume_exact_prefixes() {
         );
     }
 }
+
+#[test]
+fn receipt_output_is_atomic_on_reservation_failure() {
+    let mut out = vec![Some(2), None];
+    assert!(!receipt_append(&mut out, Some(3), false));
+    assert_eq!(out, [Some(2), None]);
+    assert_eq!(receipt_output(false, out.clone()), None);
+    assert!(receipt_append(&mut out, Some(3), true));
+    assert_eq!(
+        receipt_output(true, out),
+        Some(vec![Some(2), None, Some(3)])
+    );
+}

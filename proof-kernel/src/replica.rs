@@ -1208,3 +1208,16 @@ pub fn receipt_word(input: &[u8]) -> Option<(u64, &[u8])> {
     }
     Some((value, &input[8..]))
 }
+
+/// A failed reservation leaves the decoded prefix intact.
+pub fn receipt_append(out: &mut Vec<Option<u64>>, slot: Option<u64>, reserved: bool) -> bool {
+    if reserved {
+        out.push(slot);
+    }
+    reserved
+}
+
+/// Never deliver a partial prefix on rejection.
+pub fn receipt_output(accepted: bool, out: Vec<Option<u64>>) -> Option<Vec<Option<u64>>> {
+    if accepted { Some(out) } else { None }
+}

@@ -2,7 +2,8 @@
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
 use persist_collections_proof_kernel::replica::{
-    ReceiptCursor, receipt_body, receipt_header, receipt_next, receipt_split, receipt_word,
+    ReceiptCursor, receipt_append, receipt_body, receipt_header, receipt_next, receipt_output,
+    receipt_split, receipt_word,
 };
 use std::io;
 
@@ -43,11 +44,8 @@ pub fn decode(bytes: &[u8], max_slots: usize) -> io::Result<Vec<Option<u64>>> {
         out: Vec::new(),
         error: None,
     };
-    if receipt_body(&mut cursor, max_slots) {
-        Ok(cursor.out)
-    } else {
-        Err(cursor.error.unwrap_or_else(invalid))
-    }
+    let accepted = receipt_body(&mut cursor, max_slots);
+    receipt_output(accepted, cursor.out).ok_or_else(|| cursor.error.unwrap_or_else(invalid))
 }
 
 struct Decoder<'a> {
@@ -70,12 +68,12 @@ impl ReceiptCursor for Decoder<'_> {
     }
 
     fn push_slot(&mut self, slot: Option<u64>) -> bool {
-        if let Err(error) = self.out.try_reserve(1) {
+        let reservation = self.out.try_reserve(1);
+        let reserved = reservation.is_ok();
+        if let Err(error) = reservation {
             self.error = Some(io::Error::other(error));
-            return false;
         }
-        self.out.push(slot);
-        true
+        receipt_append(&mut self.out, slot, reserved)
     }
 }
 
