@@ -131,6 +131,26 @@ fn open_envelope<'a>(envelope: &'a [u8], generation: &Generation) -> io::Result<
     replica::open_sealed(Crc32, envelope, name.as_bytes()).ok_or_else(invalid)
 }
 
+/// A scan selected a generation older than the trusted minimum.
+/// Downcast the inner error of an InvalidData result from [ReplicatedBytes::open_at_least].
+#[derive(Debug)]
+pub struct StaleGeneration {
+    pub minimum: u64,
+    pub found: u64,
+}
+
+impl std::fmt::Display for StaleGeneration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "replica generation {} is below minimum {}",
+            self.found, self.minimum
+        )
+    }
+}
+
+impl std::error::Error for StaleGeneration {}
+
 /// Exclusive, generation-based replication of an opaque byte string (e.g. metadata).
 /// Use a dedicated existing directory. One write publishes one complete generation.
 pub struct ReplicatedBytes {
@@ -302,14 +322,39 @@ impl ReplicatedBytes {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         Self::open_with_bytes(path.as_ref()).map(|(store, _)| store)
     }
+    /// Refuse generations below a positive minimum saved independently for this store.
+    /// A stale minimum cannot detect rollback to a generation at or above it.
+    /// Zero is invalid. See [StaleGeneration] for a selected but outdated generation.
+    pub fn open_at_least(path: impl AsRef<Path>, minimum: u64) -> io::Result<Self> {
+        Self::open_checked(path.as_ref(), minimum).map(|(store, _)| store)
+    }
     pub(crate) fn open_with_bytes(path: &Path) -> io::Result<(Self, Vec<u8>)> {
+        Self::open_checked(path, 1)
+    }
+    fn open_checked(path: &Path, minimum: u64) -> io::Result<(Self, Vec<u8>)> {
+        if minimum == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "generation starts at one",
+            ));
+        }
         let (guard, root, _directory, current) = Self::acquire(path)?;
+        let current = current.ok_or_else(invalid)?;
+        if !replica::valid_origin(minimum, current.number) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                StaleGeneration {
+                    minimum,
+                    found: current.number,
+                },
+            ));
+        }
         let store = Self {
             _lock: guard,
             #[cfg(target_os = "linux")]
             directory: _directory,
             root,
-            current: current.ok_or_else(invalid)?,
+            current,
             failed: false,
             optimizer: None,
         };
@@ -1738,4 +1783,30 @@ fn silent_eof_can_hide_the_latest_generation() {
             assert_eq!(winner == Some(8), order[..k].contains(&8));
         }
     }
+}
+
+#[test]
+fn checked_reopen_rejects_stale_generation_and_releases_lock() -> io::Result<()> {
+    for policy in [Replication::Majority3, Replication::Majority5] {
+        let tmp = tempfile::tempdir()?;
+        let mut db = ReplicatedBytes::create(tmp.path(), policy, b"same")?;
+        db.write(b"same")?;
+        let floor = db.generation();
+        drop(db);
+        let open = |n| ReplicatedBytes::open_at_least(tmp.path(), n);
+        assert_eq!(open(0).err().unwrap().kind(), io::ErrorKind::InvalidInput);
+        for minimum in [floor + 1, u64::MAX] {
+            let e = open(minimum).err().unwrap();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+            let stale = e
+                .get_ref()
+                .unwrap()
+                .downcast_ref::<StaleGeneration>()
+                .unwrap();
+            assert_eq!((stale.minimum, stale.found), (minimum, floor));
+        }
+        assert_eq!(open(floor)?.read()?, b"same");
+        assert_eq!(open(1)?.generation(), floor);
+    }
+    Ok(())
 }

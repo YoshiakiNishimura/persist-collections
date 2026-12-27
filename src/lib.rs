@@ -39,7 +39,7 @@ pub use record_store::ReplicatedStore;
 #[cfg(all(unix, feature = "json", feature = "checksum"))]
 pub use replication::{
     ReplicatedBytes, Replication, ReplicationCost, ReplicationPlan, ReplicationTuning,
-    ReplicationUnit,
+    ReplicationUnit, StaleGeneration,
 };
 mod cost;
 mod database;

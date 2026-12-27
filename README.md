@@ -2868,3 +2868,7 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Interrupted listings](verification/lean/ReplicaListingError.lean) show that a reported enumeration error discards the partial winner. A fresh complete scan selects its own latest generation.
 
 [Silent early EOF](verification/lean/ReplicaSilentEOF.lean) can hide the latest generation. A successful but truncated scan cannot distinguish a missing newer entry from its absence on disk.
+
+### Rejecting stale generations
+
+Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation previously saved independently for this same store. A selected older generation yields `InvalidData` with a `StaleGeneration` cause before reading payloads. An empty scan fails too. Ordinary `open` uses generation one. A stale minimum cannot detect rollback to or above it. [Proof and limits](verification/lean/ReplicaGenerationFloor.lean)
