@@ -2369,3 +2369,15 @@ Following Claude's review, assume separate private names, exclusive
 creation with fresh identities, byte-preserving links and unlinks, and
 no competing mutation. The manifest vote remains separate. PrivateRun
 is an abstract trace. Next connect individual FileAttempt outcomes.
+
+### Single-slot effects
+
+[ReplicaAttempt](lean/ReplicaAttempt.lean) derives a private execution
+for each extracted emit_unit result. Following Claude's review, failed
+unlink retains the link and prevents creation even if unused attempt
+fields say otherwise. Failure after creation can leave a prefix or the
+entire frame. The byte sequence comes from complete_loop via exactWrite,
+which establishes modeled termination even for error events. A matching
+link uses the supplied bounded read. Exclusive creation, initial path
+absence and the adapter's observed effects remain assumptions. Next
+compose attempts in actual slot order, stopping at the first error.

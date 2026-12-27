@@ -2430,3 +2430,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Edit prefix invariant](verification/lean/ReplicaPrefix.lean) relates each guarded write to its input position and excludes a failing part from the accumulated records.
 [Guarded failure recovery](verification/lean/ReplicaStopCTL.lean) identifies a failed slot at the first unrecorded edit and connects rejection to source recovery under CTL.
 [Private staging](verification/lean/ReplicaPrivate.lean) preserves live source bytes across arbitrary prefixes of modeled links, removals, exclusive creates and partial writes.
+[Single-slot effects](verification/lean/ReplicaAttempt.lean) connect extracted emit_unit status to private file changes, including partial writes and failed synchronization.
