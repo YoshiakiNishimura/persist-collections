@@ -1883,3 +1883,15 @@ The checksum comparison is modeled. Neither CRC uniqueness nor safety
 against arbitrary changes to a majority is claimed. The replay sum must
 succeed, and platform conversion, filesystem reads, parsing and allocation
 are still separate from this composition.
+
+### Platform history bounds
+
+[ReplicaHistory.lean](lean/ReplicaHistory.lean) characterizes both success
+and failure of the extracted u64 fold followed by the modeled fallible
+usize conversion. `historyExact` returns the mathematical byte sum exactly
+when it fits the platform. `boundedReplay` uses this bound to derive the
+successful fold previously required by `replayFinal`. For pages the
+manifest length supplies the bound. `baseAvailable` rules out an empty
+block list after successful replay count and load checks. `wholePlan`
+uses the supplied whole envelope and zero history and depth with the same
+conditional CTL conclusion. It assumes the envelope has already been read.

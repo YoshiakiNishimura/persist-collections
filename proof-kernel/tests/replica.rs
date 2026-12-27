@@ -375,3 +375,21 @@ fn page_layout_extremes() {
         }
     }
 }
+
+#[test]
+fn history_sum_fits_platform_exactly() {
+    use persist_collections_proof_kernel::folding;
+    let max = usize::MAX as u64;
+    for lengths in [
+        vec![],
+        vec![max],
+        vec![max - 1, 1],
+        vec![max, 1],
+        vec![max; 33],
+    ] {
+        let exact: u128 = lengths.iter().copied().map(u128::from).sum();
+        let measured =
+            folding::sum(Input(lengths.into_iter())).and_then(|n| usize::try_from(n).ok());
+        assert_eq!(measured, usize::try_from(exact).ok());
+    }
+}
