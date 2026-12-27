@@ -2710,3 +2710,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Stage allocation](verification/lean/ReplicaStageRetry.lean) selects the first free name in up to 32 attempts. A private directory left by failed validation does not change recovery selection.
 
 [Stage identity and CTL](verification/lean/ReplicaBoundPin.lean) connects successful acquisition to the extracted validation checks and proves the write target differs from the current generation.
+
+[Manifest slot lookup](verification/lean/ReplicaManifestNames.lean) recovers ordered voting rows from shuffled numbered files with missing slots and unrelated longer names.

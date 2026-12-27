@@ -2483,3 +2483,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業ディレクトリの確保](verification/lean/ReplicaStageRetry.lean)では最大32回の試行で最初の空き名を選びます。検証失敗で残った非公開ディレクトリは復旧版の選択に影響しません。
 
 [作業先の識別とCTL](verification/lean/ReplicaBoundPin.lean)では、確保成功から抽出済みの検証処理を経て、書き込み先が現行世代とは異なることを導き、復旧保証につなげています。
+
+[マニフェストの検索](verification/lean/ReplicaManifestNames.lean)では、欠損や長い別名のファイルがあっても、番号付きファイルから投票用の行を順番どおりに取得できることを証明しました。
