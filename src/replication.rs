@@ -101,6 +101,18 @@ impl Generation {
     }
 }
 
+// A whole generation's name may prefix a different layout at the same
+// number. The namespace admits only one layout per generation number.
+fn open_envelope<'a>(envelope: &'a [u8], generation: &Generation) -> io::Result<&'a [u8]> {
+    let (content, crc) = envelope.split_last_chunk::<4>().ok_or_else(invalid)?;
+    if crc32fast::hash(content) != u32::from_le_bytes(*crc) {
+        return Err(invalid());
+    }
+    let name = generation.name();
+    let length = content.len().checked_sub(name.len()).ok_or_else(invalid)?;
+    replica::strip_frame(content, name.as_bytes(), length).ok_or_else(invalid)
+}
+
 /// Exclusive, generation-based replication of an opaque byte string (e.g. metadata).
 /// Use a dedicated existing directory. One write publishes one complete generation.
 pub struct ReplicatedBytes {
@@ -251,14 +263,7 @@ impl ReplicatedBytes {
             })
             .collect();
         let envelope = self.policy().select(&slots)?;
-        let (content, crc) = envelope.split_last_chunk::<4>().ok_or_else(invalid)?;
-        if crc32fast::hash(content) != u32::from_le_bytes(*crc) {
-            return Err(invalid());
-        }
-        Ok(content
-            .strip_prefix(self.current.name().as_bytes())
-            .ok_or_else(invalid)?
-            .to_vec())
+        Ok(open_envelope(envelope, &self.current)?.to_vec())
     }
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         let Some(mut optimizer) = self.optimizer.take() else {
@@ -647,4 +652,48 @@ fn exact_slot_reads_exclude_short_and_failed_votes() {
             .is_err()
     );
     assert_eq!(policy.select(&[short, good.clone(), good]).unwrap(), b"abc");
+}
+
+#[cfg(test)]
+#[test]
+fn envelope_generation_boundaries() {
+    use ReplicationUnit::{Differential, Log, Page, Whole};
+    for number in [1, 9, 10, 999, 1000, u64::MAX] {
+        for policy in [Replication::Majority3, Replication::Majority5] {
+            for unit in [Whole, Page, Log, Differential] {
+                let g = Generation {
+                    number,
+                    policy,
+                    unit,
+                };
+                let other = Generation {
+                    number: number.saturating_sub(1),
+                    ..g
+                };
+                let width = Generation {
+                    policy: if policy.width() == 3 {
+                        Replication::Majority5
+                    } else {
+                        Replication::Majority3
+                    },
+                    ..g
+                };
+                for body in [&b""[..], b"-p", b"-l{}", b"-d\x00\xff"] {
+                    let mut bytes = g.name().into_bytes();
+                    bytes.extend_from_slice(body);
+                    bytes.extend(crc32fast::hash(&bytes).to_le_bytes());
+                    assert_eq!(open_envelope(&bytes, &g).unwrap(), body);
+                    assert!(open_envelope(&bytes, &other).is_err());
+                    assert!(open_envelope(&bytes, &width).is_err());
+                    let whole = Generation { unit: Whole, ..g };
+                    assert_eq!(
+                        open_envelope(&bytes, &whole).unwrap(),
+                        [unit.suffix().as_bytes(), body].concat()
+                    );
+                    bytes.pop();
+                    assert!(open_envelope(&bytes, &g).is_err());
+                }
+            }
+        }
+    }
 }

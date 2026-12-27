@@ -1924,3 +1924,21 @@ slot order. It does not guarantee successful file opens, allocation,
 stability of paths or authenticity of the selected envelope. The Rust
 test compares the extracted selector with the previous counting rule
 for all lists of up to six entries from four representative values.
+
+### Generation names and layout separation
+
+[ReplicaName.lean](lean/ReplicaName.lean) models the canonical 20-digit
+number and replica width. `layoutOverlap` and `wholeOverlap` characterize
+the legacy ambiguity. A whole name prefixes the three suffixed names
+at the same number and width. A whole body may legitimately start with
+any of those suffixes. Rejecting such bodies would break compatibility.
+
+`openLive` connects extracted prefix stripping to uniqueness of generation
+numbers in the live namespace. `separationAtCut` retains separation at
+every modeled publication cut. These results require both entries to
+belong to the same live namespace. The CRC covers the concatenated name
+and payload and cannot distinguish two interpretations of identical bytes.
+Out-of-band directory renaming or transplanting slots can invalidate the
+premise. Formatting, parsing, trailer splitting and CRC remain modeled
+or external operations. Rust regression tests cover both interpretations
+and rejection of duplicate generation numbers.
