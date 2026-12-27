@@ -2499,3 +2499,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [書き込みと部品の対応](verification/lean/ReplicaNamedWriter.lean)では、書き込み履歴とスロット処理の成功から復元対象の履歴と部品列を導出します。
 
 [マニフェストからの復元](verification/lean/ReplicaNamedFull.lean)では、多数決で得た記述子から部品を名前で読み、記述子の仮スロット値に復元結果が依存しないことを示しました。
+
+[inodeからの部品復元](verification/lean/ReplicaNamedInode.lean)では、書き込み成功と正常なinodeへの配置、部品ごとの障害上限から保持条件を導出しました。
