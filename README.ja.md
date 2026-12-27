@@ -2475,3 +2475,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [同一性の検査](verification/lean/ReplicaIdentityChecks.lean)では、ルートとロックの照合をCTL復旧に接続し、許可された旧版の回収が現行ディレクトリを保つことを証明しました。
 
 [旧版の部分回収](verification/lean/ReplicaSweepLoop.lean)では、列挙失敗、削除の反映有無、最後の名前照合をモデル化し、現行版の復旧証明に接続しました。
+
+[作業領域の後始末](verification/lean/ReplicaFinishLoop.lean)では、公開結果から削除の可否を導出し、結果不明のときに復旧候補を維持することを証明しました。

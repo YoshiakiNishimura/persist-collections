@@ -2702,3 +2702,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Identity checks](verification/lean/ReplicaIdentityChecks.lean) connect root and lock checks to CTL recovery and show that a permitted retirement preserves the active directory.
 
 [Partial retirement](verification/lean/ReplicaSweepLoop.lean) covers scan errors, failed unlinks with either effect and a final name recheck before directory removal.
+
+[Stage cleanup](verification/lean/ReplicaFinishLoop.lean) derives the cleanup frame from publication outcomes and preserves both recovery options after an uncertain result.
