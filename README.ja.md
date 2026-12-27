@@ -2451,3 +2451,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [全公開結果の検証](verification/lean/ReplicaReplyProjection.lean)では、拒否・結果不明・成功の各経路で、抽出したエラー処理をCTLの復旧証明に接続しました。
 
 [公開処理の全域性](verification/lean/ReplicaTotalPublish.lean)では、計画ができれば、書き込み失敗を含む全てのモデル入力でトレーラーと公開結果が得られることを証明しました。
+
+[計画から復旧まで](verification/lean/ReplicaPlannedRead.lean)では、全体複製の次の計画を読み取りから導き、世代番号が上限に達した場合も旧版を読み出せることを証明しました。
