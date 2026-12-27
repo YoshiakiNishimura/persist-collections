@@ -2244,3 +2244,16 @@ those slots. The decoded output is linked to the version in restartSafety.
 The inner manifest and bundle codec laws, writer history, restart damage,
 successful reserve and filesystem assumptions remain explicit. This
 theorem covers a selected generation, not repeated creation of new votes.
+
+### Repeated manifest formation
+
+[ReplicaRenew](lean/ReplicaRenew.lean) derives each vote from trailer, publish
+and observed manifest rows. Starting from one writer and its records,
+`repeatRead` aligns the previous decoded inputs with the extracted positional
+emitter by determinism. Each successful step derives the next writer and
+record sequence, so any finite prefix reads back its current bytes.
+This concerns readable staged generations. An uncertain publish alone
+does not imply namespace visibility. The codec law, successful operations
+and fresh damage bounds for manifest and parts remain external. Claude
+prioritized deriving part survival. Publication alone cannot imply it,
+so the next target is to derive it from observed slot faults.
