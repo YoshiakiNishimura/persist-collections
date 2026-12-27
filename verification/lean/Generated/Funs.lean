@@ -5281,4 +5281,58 @@ def replica.encode_receipts
   let out2 ← replica.encode_receipts_loop slots out1
   alloc.vec.Vec.push out2 255#u8
 
+/-- [persist_collections_proof_kernel::replica::receipt_fits]: loop body 0:
+    Source: 'src/replica.rs', lines 1268:4-1282:1 -/
+@[rust_loop_body]
+def replica.receipt_fits_loop.body
+  (slots : Slice (Option Std.U64)) (budget : Std.Usize) :
+  Result (ControlFlow ((Slice (Option Std.U64)) × Std.Usize) Bool)
+  := do
+  let b ← core.slice.Slice.is_empty slots
+  if b
+  then ok (done (budget >= 3#usize))
+  else
+    let slot ← Slice.index_usize slots 0#usize
+    let width ← match slot with
+                  | none => ok 1#usize
+                  | some _ => ok 9#usize
+    if budget < width
+    then ok (done false)
+    else
+      let budget1 ← budget - width
+      let slots1 ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeFromUsizeSlice (Option Std.U64))
+          slots { start := 1#usize }
+      ok (cont (slots1, budget1))
+
+/-- [persist_collections_proof_kernel::replica::receipt_fits]: loop 0:
+    Source: 'src/replica.rs', lines 1268:4-1282:1 -/
+@[rust_loop]
+def replica.receipt_fits_loop
+  (slots : Slice (Option Std.U64)) (budget : Std.Usize) : Result Bool := do
+  loop
+    (fun (slots1, budget1) => replica.receipt_fits_loop.body slots1 budget1)
+    (slots, budget)
+
+/-- [persist_collections_proof_kernel::replica::receipt_fits]:
+    Source: 'src/replica.rs', lines 1267:0-1282:1 -/
+@[reducible]
+def replica.receipt_fits
+  (slots : Slice (Option Std.U64)) (budget : Std.Usize) : Result Bool := do
+  replica.receipt_fits_loop slots budget
+
+/-- [persist_collections_proof_kernel::replica::encode_receipts_bounded]:
+    Source: 'src/replica.rs', lines 1285:0-1291:1
+    Visibility: public -/
+def replica.encode_receipts_bounded
+  (slots : Slice (Option Std.U64)) (budget : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U8))
+  := do
+  let b ← replica.receipt_fits slots budget
+  if b
+  then let v ← replica.encode_receipts slots
+       ok (some v)
+  else ok none
+
 end PersistCollectionsProofKernel

@@ -3074,3 +3074,5 @@ The receipt cycle derives both acknowledgements from write events and crash cuts
 [Receipt commands](verification/lean/ReplicaReceiptCommand.lean) derive write and repair steps after reservation and preserve the receipt history across modeled faults.
 
 Starting with the empty receipt stream, every finite command sequence admits a modeled execution. The reopen guarantee holds at every command boundary of each such execution.
+
+Use `receipt_codec::encode_bounded(&slots, max_bytes)` to reject oversized receipts before output allocation. The effective limit is the smaller of your budget and `isize::MAX`. The three framing bytes count toward the limit. An unconfirmed slot costs one byte and a confirmed slot costs nine. The function returns `None` on size rejection. It does not handle allocator exhaustion.

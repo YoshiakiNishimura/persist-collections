@@ -2,14 +2,20 @@
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
 use persist_collections_proof_kernel::replica::{
-    ReceiptCursor, encode_receipts, receipt_body, receipt_header, receipt_next, receipt_output,
-    receipt_reserved, receipt_word,
+    ReceiptCursor, encode_receipts, encode_receipts_bounded, receipt_body, receipt_header,
+    receipt_next, receipt_output, receipt_reserved, receipt_word,
 };
 use std::io;
 
 /// Encode ordered reservations and confirmations, ending with a mandatory terminator.
 pub fn encode(slots: &[Option<u64>]) -> Vec<u8> {
     encode_receipts(slots)
+}
+
+/// Return None before encoding if the wire length exceeds the supplied byte
+/// limit or Vec's byte limit. This does not handle allocator exhaustion.
+pub fn encode_bounded(slots: &[Option<u64>], max_bytes: usize) -> Option<Vec<u8>> {
+    encode_receipts_bounded(slots, max_bytes.min(isize::MAX as usize))
 }
 
 /// Decode exactly one file. Limit expansion of runs of unconfirmed slots.
@@ -137,4 +143,18 @@ fn output_order_and_failure_after_growth() {
         decode(&bytes, slots.len() + 1).unwrap_err().kind(),
         io::ErrorKind::InvalidData
     );
+}
+
+#[test]
+fn byte_budget_includes_framing_and_all_slot_widths() {
+    let slots = [None, Some(u64::MAX), Some(0), None];
+    for end in 0..=slots.len() {
+        let input = &slots[..end];
+        let bytes = encode(input);
+        for limit in 0..=bytes.len() + 1 {
+            let got = encode_bounded(input, limit);
+            assert_eq!(got.as_ref(), (limit >= bytes.len()).then_some(&bytes));
+        }
+        assert_eq!(encode_bounded(input, usize::MAX), Some(bytes));
+    }
 }

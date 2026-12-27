@@ -1263,3 +1263,29 @@ pub fn encode_receipts(mut slots: &[Option<u64>]) -> Vec<u8> {
     out.push(255);
     out
 }
+
+fn receipt_fits(mut slots: &[Option<u64>], mut budget: usize) -> bool {
+    while !slots.is_empty() {
+        let slot = slots[0];
+        let width = match slot {
+            None => 1,
+            Some(_) => 9,
+        };
+        if budget < width {
+            return false;
+        }
+        budget -= width;
+        slots = &slots[1..];
+    }
+    // Two header bytes and the terminator.
+    budget >= 3
+}
+
+/// Reject oversized receipts before allocating the output.
+pub fn encode_receipts_bounded(slots: &[Option<u64>], budget: usize) -> Option<Vec<u8>> {
+    if receipt_fits(slots, budget) {
+        Some(encode_receipts(slots))
+    } else {
+        None
+    }
+}
