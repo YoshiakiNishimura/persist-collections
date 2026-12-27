@@ -2466,3 +2466,5 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Replica part handles](verification/lean/ReplicaHandle.lean) keep metadata and reads on the same file across later pathname changes.
 
 [Unix part directory pinning](verification/lean/ReplicaPinnedDir.lean) keeps all part opens relative to one directory during decode.
+
+[Frame sizes at restart](verification/lean/ReplicaFrameIO.lean) follow from the staged writes and manifest descriptors.

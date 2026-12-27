@@ -2667,3 +2667,7 @@ Rust now obtains authoritative type and length from the same handle used by read
 ### Pinning the part directory during decode
 
 Following Claude's recommendation to stabilize path resolution before deriving frame sizes, Unix decode now opens the generation directory once and uses statat/openat relative to it for every part. A regression test replaces the directory with another containing different same-size bytes and checks symlink rejection. [pinnedSlots](lean/ReplicaPinnedDir.lean) derives the public SlotIO row used by slotIOCTL from relative HandleIO rows even when parent names change between slots. The pinned directory contents and opened file bytes must remain immutable. This manual adapter model depends on descriptor semantics. It does not cover replacement between manifest selection and pinning, or non-Unix path-based reads. Unix requires read access to the directory.
+
+### Deriving per-part frame lengths
+
+[stagedSizes and frameIOCTL](lean/ReplicaFrameIO.lean) use PartSteps induction to prove descriptor zip length and produce a successful extracted frame_len for each index. The witness is the actual staged frame length, payload plus 16. The CTL theorem now requests I/O only at lengths justified by the corresponding manifest descriptor. Claude flagged the distinction between usize and Vec capacity. This establishes usize representability only. Present SlotIO reads still require the stricter vecLimit and successful I/O. Codec agreement and frame contents remain separate obligations.

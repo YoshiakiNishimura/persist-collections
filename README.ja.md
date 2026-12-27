@@ -2239,3 +2239,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [複製部品のファイルハンドル](verification/lean/ReplicaHandle.lean)からサイズと内容を取得し、開いた後の名前変更や削除をモデル化しました。同じファイルへの上書きや、開く前の親ディレクトリの差し替えは対象外です。
 
 [Unixの部品ディレクトリ固定](verification/lean/ReplicaPinnedDir.lean)により、復号中に親の名前が変更されても同じディレクトリから部品を開きます。固定前の差し替えと非Unix環境は対象外です。
+
+[復旧時のフレーム長](verification/lean/ReplicaFrameIO.lean)を部品の書き込み履歴と目録から導出しました。usizeで表現できることとVecで確保できることは区別しています。
