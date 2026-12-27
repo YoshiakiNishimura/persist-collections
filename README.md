@@ -2808,3 +2808,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Disk handoff](verification/lean/ReplicaCarry.lean) preserves the prior image on the successor disk before retirement.
 
 [Backed publication](verification/lean/ReplicaPhysicalStep.lean) connects the callback outcome and protected disk image to the same CTL step.
+
+[Repeated disk handoffs](verification/lean/ReplicaDiskProgram.lean) compose protected byte ranges and CTL safety across finite state-dependent requests.

@@ -2581,3 +2581,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [更新間のディスク引き継ぎ](verification/lean/ReplicaCarry.lean)では、旧版の削除前に同じ保存領域上で旧版と新版の両方が成立することを示します。
 
 [公開処理と保存領域](verification/lean/ReplicaPhysicalStep.lean)では、同じ更新から復旧先のディスク像とCTL経路を導きます。
+
+[ディスク引き継ぎの反復](verification/lean/ReplicaDiskProgram.lean)では、直前のディスク像から各要求を構成し、保護範囲の内容とCTL安全性を引き継ぎます。
