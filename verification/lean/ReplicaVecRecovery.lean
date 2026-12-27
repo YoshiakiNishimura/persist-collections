@@ -230,6 +230,36 @@ def reservedOpen {E : Type} (reserve : Reservations E) (fuel : Std.Usize) (input
         let trace ← exactRead w.2 front reader
         ok (.scanned trace)
 
+theorem deniedPrefix (allow : CanPush) (xs : SlotsOut) (fuel : Nat) (acc : SlotsOut)
+    (bad : (outcome allow fuel (body xs) acc).2.failed = true) :
+    ∃ pre x rest, xs = pre ++ x :: rest ∧ pre.length < fuel ∧
+      allow (pre.reverse ++ acc) x = false := by
+  induction xs generalizing fuel acc with
+  | nil => cases fuel <;> simp [body,outcome] at bad
+  | cons x xs ih =>
+    cases fuel with
+    | zero => cases x <;> simp [body,outcome] at bad
+    | succ k =>
+      have step : (outcome allow (k+1) (body (x::xs)) acc).2.failed =
+          if allow acc x then (outcome allow k (body xs) (x::acc)).2.failed else true := by
+        cases x with
+        | none => cases h : allow acc none <;> simp [body,outcome,h]
+        | some n =>
+          have h := digitLength 8 n.val
+          have dec : ReplicaCost.cap (number (digitsLE 8 n.val)) = n := by
+            apply UScalar.eq_of_val_eq
+            rw [numberDigits _ _ (Nat.lt_succ_of_le (bound n))]
+            simp [ReplicaCost.cap,min_eq_right (bound n)]
+          have take : ∀ ys, (digitsLE 8 n.val ++ ys).take 8 = digitsLE 8 n.val := by intro ys; simpa only [h] using @List.take_left _ (digitsLE 8 n.val) ys
+          have drop : ∀ ys, (digitsLE 8 n.val ++ ys).drop 8 = ys := by intro ys; simpa only [h] using @List.drop_left _ (digitsLE 8 n.val) ys
+          cases a : allow acc (some n) <;> simp [body,outcome,h,take,drop,dec,a]
+      cases a : allow acc x with
+      | false => exact ⟨[],x,xs,rfl,by simp,by simpa using a⟩
+      | true =>
+        rw [step,ite_eq_left a] at bad
+        obtain ⟨pre,y,rest,eq,small,denied⟩ := ih k (x::acc) bad
+        exact ⟨x::pre,y,rest,by simp [eq],by simpa using small,by simpa using denied⟩
+
 theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun s t log disk.val)
     (start : Word) (exactStart : start.val = s.recovered.round.head.val)
     (fuel : Std.Usize) {E : Type} (reserve : Reservations E) :
@@ -239,7 +269,9 @@ theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun
       ∀ front, ((¬ ∃ x ∈ front, pullFault x) → ∃ rest, PartialListing t.recovered front rest) →
       ∀ images other,
       let result := reservedOpen reserve fuel disk start front (atHead t.recovered images other)
-      (result = ok .allocation ∧ ∃ acc x e, reserve acc x = .Err e) ∨
+      (result = ok .allocation ∧ ∃ pre x rest e, slots = pre ++ x :: rest ∧
+        encode (pre ++ x :: rest) = disk.val ∧
+        pre.length < fuel.val ∧ reserve pre.reverse x = .Err e) ∨
       result = ok (if slots.length > fuel.val then .invalidReceipt else
         .scanned (if (¬ ∃ x ∈ front, pullFault x) ∧ observedDir front (roundGen diff t.recovered.round) ∧
           final.2.val = t.recovered.round.head.val then
@@ -249,18 +281,44 @@ theorem reservedOpenCTL {s t : Damaged diff} {log} {disk : Input} (run : FileRun
     unfold reservedOpen reservedDecode vectorOpen vectorDecode
     rw [reservedCursorEq]
   rw [eq]
-  obtain ⟨slots,final,bytes,replay,ctl,all⟩ :=
-    vectorOpenCTL run start exactStart fuel (permissions reserve)
-  refine ⟨slots,final,bytes,replay,ctl,?_⟩
+  obtain ⟨slots,read,_,final,replay,_,_,ctl,opened⟩ := fileCTL run start exactStart
+  refine ⟨slots,final,((canonical _ _ _).mp read).1,replay,ctl,?_⟩
   intro front listing images other
-  rcases all front listing images other with ⟨fail,acc,x,bad⟩|answer
+  dsimp only
+  rw [vectorOpen,vectorDecodeEq]
+  rcases cursorLaw (permissions reserve) fuel disk.val disk.property with normal|⟨fail,_⟩
+  · right
+    have parsed := boundedRead fuel.val _ _ read id
+    simp only [withDecoded,Option.map_id,id_eq] at parsed
+    by_cases fits : slots.length ≤ fuel.val
+    · rw [ite_eq_left fits] at parsed
+      rw [normal,parsed]
+      simp [replay,opened front listing images other,Nat.not_lt.mpr fits]
+      split <;> simp
+    · rw [ite_eq_right fits] at parsed
+      simp [normal,parsed,Nat.lt_of_not_ge fits]
   · left
-    refine ⟨fail,acc,x,?_⟩
-    unfold permissions at bad
-    cases h : reserve acc x with
-    | Ok _ => simp [h,granted] at bad
-    | Err e => exact ⟨e,rfl⟩
-  · exact .inr answer
+    have bytes := ((canonical _ _ _).mp read).1
+    have fit : (body slots).length ≤ Usize.max := by
+      have size := disk.property
+      rw [← bytes] at size
+      simp [encode] at size
+      omega
+    have bodyEq : replica.receipt_body (cursor (permissions reserve))
+        ⟨body slots,[],false⟩ fuel =
+        ok (outcome (permissions reserve) fuel.val (body slots) []) :=
+      executeEq _ _ _ rfl _ fit _
+    have denied : (outcome (permissions reserve) fuel.val (body slots) []).2.failed = true := by
+      rw [← bytes] at fail
+      simp [decodeCursor,encode,bodyEq] at fail
+      exact fail.1
+    obtain ⟨pre,y,rest,splitAt,small,err⟩ :=
+      deniedPrefix (permissions reserve) slots fuel.val [] denied
+    refine ⟨by simp [fail],pre,y,rest,?_⟩
+    simp only [List.append_nil,permissions] at err
+    cases h : reserve pre.reverse y with
+    | Ok _ => simp [h,granted] at err
+    | Err e => exact ⟨e,splitAt,by rw [← splitAt,bytes],small,rfl⟩
 
 end ReceiptWire
 end Reopened

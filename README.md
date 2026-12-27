@@ -3054,3 +3054,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 The receipt decoder uses extracted Rust helpers for appending slots and releasing completed output. Rejection never exposes a partial vector.
 
 The extracted decoder helper consumes the actual `try_reserve` result. It forwards the original error without adding a slot on failure. Allocator internals remain outside the proof.
+
+For valid file histories, the allocation failure proof now locates a rejected slot in the encoded input strictly within the slot budget.
