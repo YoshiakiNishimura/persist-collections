@@ -1970,3 +1970,22 @@ envelope after a sync failure. In that branch `sealedCut` uses the
 existing private publication and CTL proof to keep the source. Decoding
 alone does not establish publication. Surviving published copies are still
 required by the two-stage voting theorem.
+
+### Shared checksum inputs
+
+[ReplicaDigest.lean](lean/ReplicaDigest.lean) supersedes the one-shot
+reader for outer envelopes. Both Rust paths now call one two-input
+checksum implementation. The extracted reader splits content at the
+expected generation name length, clamped to the available bytes.
+`partsSpec` proves the exact split, and `pairOpenIff` characterizes
+acceptance even for checksums sensitive to the split position.
+`pairCut` uses the extracted writer's trailer and eliminates the separate
+streaming-equality premise of `sealedCut`. `pairVote` covers two-stage
+voting and distinct live generations, even with different name lengths.
+
+The shared checksum remains a pure total function in Lean. The proof
+does not establish crc32fast's CRC polynomial, compatibility with other
+implementations, or protection against collisions. Tests compare the old
+and new wire formats across lengths and check a fixed independently
+calculated zlib fixture. The external slot survival and namespace
+conditions remain necessary.

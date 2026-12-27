@@ -607,4 +607,16 @@ structure replica.ReplayBuffer (Self : Type _) (B : Type _) where
 structure replica.Checksum (Self : Type _) where
   digest : Self → Slice Std.U8 → Result Std.U32
 
+/-- Trait declaration: [persist_collections_proof_kernel::replica::PairChecksum]
+    Source: 'src/replica.rs', lines 747:0-749:1
+    Visibility: public -/
+structure replica.PairChecksum (Self : Type _) where
+  pair : Self → Slice Std.U8 → Slice Std.U8 → Result Std.U32
+
+/-- [persist_collections_proof_kernel::replica::SplitDigest]
+    Source: 'src/replica.rs', lines 755:0-758:1 -/
+structure replica.SplitDigest (C : Type _) where
+  checksum : C
+  header : Std.Usize
+
 end PersistCollectionsProofKernel

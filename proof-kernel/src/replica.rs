@@ -733,3 +733,45 @@ pub fn open_envelope<'a, C: Checksum>(
     }
     strip_frame(content, name, end - name.len())
 }
+
+/// Reproduce the writer's two checksum inputs, even on short content.
+pub fn checksum_parts(content: &[u8], header: usize) -> (&[u8], &[u8]) {
+    let at = if header > content.len() {
+        content.len()
+    } else {
+        header
+    };
+    content.split_at(at)
+}
+
+pub trait PairChecksum {
+    fn pair(&self, header: &[u8], body: &[u8]) -> u32;
+}
+
+pub fn seal_trailer<C: PairChecksum>(checksum: &C, header: &[u8], body: &[u8]) -> [u8; 4] {
+    trailer(checksum.pair(header, body))
+}
+
+struct SplitDigest<C> {
+    checksum: C,
+    header: usize,
+}
+
+impl<C: PairChecksum> Checksum for SplitDigest<C> {
+    fn digest(&self, content: &[u8]) -> u32 {
+        let (header, body) = checksum_parts(content, self.header);
+        self.checksum.pair(header, body)
+    }
+}
+
+pub fn open_sealed<'a, C: PairChecksum>(
+    checksum: C,
+    bytes: &'a [u8],
+    header: &[u8],
+) -> Option<&'a [u8]> {
+    let split = SplitDigest {
+        checksum,
+        header: header.len(),
+    };
+    open_envelope(bytes, header, &split)
+}

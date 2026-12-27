@@ -471,3 +471,32 @@ fn envelope_matches_native_trailer_and_prefix() {
         }
     }
 }
+
+#[test]
+fn checksum_split_preserves_both_inputs() {
+    let bytes: Vec<u8> = (0..=255).collect();
+    for len in 0..=bytes.len() {
+        let content = &bytes[..len];
+        for header in (0..=bytes.len()).chain([usize::MAX]) {
+            assert_eq!(
+                checksum_parts(content, header),
+                content.split_at(len.min(header))
+            );
+        }
+    }
+}
+
+#[test]
+fn pair_checksum_observes_identical_boundaries() {
+    struct Boundary;
+    impl PairChecksum for Boundary {
+        fn pair(&self, header: &[u8], body: &[u8]) -> u32 {
+            assert_eq!(header, b"head");
+            assert_eq!(body, b"data");
+            0xfedcba98
+        }
+    }
+    let sum = seal_trailer(&Boundary, b"head", b"data");
+    let wire = [&b"headdata"[..], &sum].concat();
+    assert_eq!(open_sealed(Boundary, &wire, b"head"), Some(&b"data"[..]));
+}

@@ -4291,4 +4291,64 @@ def replica.open_envelope
         let i5 ← «end» - i4
         replica.strip_frame content «name» i5
 
+/-- [persist_collections_proof_kernel::replica::checksum_parts]:
+    Source: 'src/replica.rs', lines 738:0-745:1
+    Visibility: public -/
+def replica.checksum_parts
+  (content : Slice Std.U8) (header : Std.Usize) :
+  Result ((Slice Std.U8) × (Slice Std.U8))
+  := do
+  let i := Slice.len content
+  let «at» ← if header > i
+                 then ok (Slice.len content)
+                 else ok header
+  core.slice.Slice.split_at content «at»
+
+/-- [persist_collections_proof_kernel::replica::seal_trailer]:
+    Source: 'src/replica.rs', lines 751:0-753:1
+    Visibility: public -/
+def replica.seal_trailer
+  {C : Type _} (PairChecksumInst : replica.PairChecksum C) (checksum : C)
+  (header : Slice Std.U8) (body : Slice Std.U8) :
+  Result (Array Std.U8 4#usize)
+  := do
+  let i ← PairChecksumInst.pair checksum header body
+  replica.trailer i
+
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::replica::Checksum for persist_collections_proof_kernel::replica::SplitDigest<C>}::digest]:
+    Source: 'src/replica.rs', lines 761:4-764:5
+    Visibility: public -/
+def
+  replica.SplitDigest.Insts.Persist_collections_proof_kernelReplicaChecksum.digest
+  {C : Type _} (PairChecksumInst : replica.PairChecksum C)
+  (self : replica.SplitDigest C) (content : Slice Std.U8) :
+  Result Std.U32
+  := do
+  let (header, body) ← replica.checksum_parts content self.header
+  PairChecksumInst.pair self.checksum header body
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::replica::Checksum for persist_collections_proof_kernel::replica::SplitDigest<C>}]
+    Source: 'src/replica.rs', lines 760:0-765:1 -/
+@[reducible]
+def replica.SplitDigest.Insts.Persist_collections_proof_kernelReplicaChecksum
+  {C : Type _} (PairChecksumInst : replica.PairChecksum C) : replica.Checksum
+  (replica.SplitDigest C) := {
+  digest :=
+    replica.SplitDigest.Insts.Persist_collections_proof_kernelReplicaChecksum.digest
+    PairChecksumInst
+}
+
+/-- [persist_collections_proof_kernel::replica::open_sealed]:
+    Source: 'src/replica.rs', lines 767:0-777:1
+    Visibility: public -/
+def replica.open_sealed
+  {C : Type _} (PairChecksumInst : replica.PairChecksum C) (checksum : C)
+  (bytes : Slice Std.U8) (header : Slice Std.U8) :
+  Result (Option (Slice Std.U8))
+  := do
+  let i := Slice.len header
+  replica.open_envelope
+    (replica.SplitDigest.Insts.Persist_collections_proof_kernelReplicaChecksum
+    PairChecksumInst) bytes header { checksum, header := i }
+
 end PersistCollectionsProofKernel

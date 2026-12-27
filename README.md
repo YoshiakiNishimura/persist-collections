@@ -2392,3 +2392,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Generation names](verification/lean/ReplicaName.lean) rely on unique generation numbers. Do not rename replica directories or move slots between layouts.
 [Envelope decoding](verification/lean/ReplicaSeal.lean) verifies the extracted reader against the four-byte checksum trailer and generation prefix.
 [Private slot recovery](verification/lean/ReplicaSealWrite.lean) distinguishes a readable staged copy from a published generation after sync failure.
+[Shared checksum inputs](verification/lean/ReplicaDigest.lean) remove the streaming-equivalence premise by verifying the writer and reader use the same two byte slices.

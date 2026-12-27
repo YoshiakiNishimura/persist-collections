@@ -2165,3 +2165,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代名の検証](verification/lean/ReplicaName.lean)は世代番号の一意性を前提とします。複製ディレクトリの手動改名や方式間でのファイル移動は避けてください。
 [外側のエンベロープ検証](verification/lean/ReplicaSeal.lean)では、抽出した読み取り処理が世代名と末尾4バイトのチェックサムを検査することを証明しました。
 [非公開スロットの復旧証明](verification/lean/ReplicaSealWrite.lean)では、同期に失敗したコピーが読み取れても公開されず、元の版が復旧対象となることを示しました。
+[チェックサム入力の検証](verification/lean/ReplicaDigest.lean)では、書き込みと読み取りで同じ2つのバイト列を使うことを証明し、逐次計算と一括計算の一致という前提を取り除きました。

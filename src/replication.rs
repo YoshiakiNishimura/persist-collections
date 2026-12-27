@@ -102,16 +102,20 @@ impl Generation {
 }
 
 struct Crc32;
-impl replica::Checksum for Crc32 {
-    fn digest(&self, content: &[u8]) -> u32 {
-        crc32fast::hash(content)
+impl replica::PairChecksum for Crc32 {
+    fn pair(&self, header: &[u8], body: &[u8]) -> u32 {
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(header);
+        crc.update(body);
+        crc.finalize()
     }
 }
 
 // A whole generation's name may prefix a different layout at the same
 // number. The namespace admits only one layout per generation number.
 fn open_envelope<'a>(envelope: &'a [u8], generation: &Generation) -> io::Result<&'a [u8]> {
-    replica::open_envelope(envelope, generation.name().as_bytes(), &Crc32).ok_or_else(invalid)
+    let name = generation.name();
+    replica::open_sealed(Crc32, envelope, name.as_bytes()).ok_or_else(invalid)
 }
 
 /// Exclusive, generation-based replication of an opaque byte string (e.g. metadata).
@@ -433,10 +437,11 @@ impl PublicationFiles<'_> {
                     };
                     self.manifest = Some(units::stage(self.staging, self.next, prior, self.bytes)?);
                 }
-                let mut crc = crc32fast::Hasher::new();
-                crc.update(self.name.as_bytes());
-                crc.update(self.manifest.as_deref().unwrap_or(self.bytes));
-                self.trailer = replica::trailer(crc.finalize());
+                self.trailer = replica::seal_trailer(
+                    &Crc32,
+                    self.name.as_bytes(),
+                    self.manifest.as_deref().unwrap_or(self.bytes),
+                );
             }
             Barrier::Slot(i) => {
                 let mut slot = Slot {
@@ -721,4 +726,22 @@ fn streamed_envelope_matches_one_shot_checksum() {
             assert_eq!(open_envelope(&bytes, &g).unwrap(), body);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_whole_envelope_fixture() {
+    // Fixed bytes for the original generation-one Majority3 wire format.
+    // The four trailer bytes were calculated independently with zlib.
+    let wire = b"gen-00000000000000000001-3legacy\x00\xff\x45\x07\x5c\xdf";
+    let g = Generation {
+        number: 1,
+        policy: Replication::Majority3,
+        unit: ReplicationUnit::Whole,
+    };
+    let body = b"legacy\x00\xff";
+    assert_eq!(open_envelope(wire, &g).unwrap(), body);
+    let header = g.name();
+    let trailer = replica::seal_trailer(&Crc32, header.as_bytes(), body);
+    assert_eq!(wire, &[header.as_bytes(), &body[..], &trailer].concat()[..]);
 }
