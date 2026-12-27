@@ -2940,3 +2940,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Physical repair recovery](verification/lean/ReplicaFreshRecovery.lean) derives the CTL floor from publication outcomes, staging and bounded damage.
 
 [Repair from damaged storage](verification/lean/ReplicaDamagedRepair.lean) binds the recovered payload to fresh staging and handles exhausted generation numbers.
+
+[Repair buffer bounds](verification/lean/ReplicaDamagedRepair.lean) follow from writer history for every recovered read.

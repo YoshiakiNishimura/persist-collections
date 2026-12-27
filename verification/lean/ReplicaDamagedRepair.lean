@@ -65,11 +65,32 @@ def RepairObservation (s : Damaged diff) (a : UpdateAfter s) (fits :
     acknowledged s.recovered.last q.gen result ≤ u.last
   | _, _ => False
 
+theorem writerBufferBound {head s os} (writer : Writer diff head s os) :
+    s.current.val.length ≤ vecLimit := by
+  cases writer with
+  | start _ _ _ limit => exact limit
+  | @step old prev origins next prior _ _ b limit run =>
+    have legal := timelineOk (writerInvariant prior).1
+    obtain ⟨t,eq,current,_⟩ := advanceOk diff prev b legal.1 legal.2
+    rw [run,Result.ok.injEq,Option.some.injEq] at eq
+    rw [eq,current]
+    exact limit
+
+theorem worldBufferBound (w : World diff) : w.round.bytes.val.length ≤ vecLimit := by
+  obtain ⟨s,os,_,_,_,writer,current,_⟩ := historyReady (crashInvariant w.history).1
+  rw [← current]
+  exact writerBufferBound writer
+
+theorem readBufferBound {w : World diff} {b : Buffer} (reading : readsImage w b) :
+    b.val.length ≤ vecLimit := by
+  rw [readUnique reading]
+  exact worldBufferBound w
+
 theorem damagedRepair (s : Damaged diff) (a : UpdateAfter s)
-    (fits : s.recovered.round.bytes.val.length ≤ vecLimit) :
-    ∃ e u, RepairObservation s a fits e u ∧ readsImage u s.origin.world.round.bytes ∧
+    : ∃ e u, RepairObservation s a (worldBufferBound s.recovered) e u ∧ readsImage u s.origin.world.round.bytes ∧
       MonotoneRead s.recovered u ∧
       AG (machine diff) (point u) (guarantee (machine diff) (version s.recovered)) := by
+  have fits := worldBufferBound s.recovered
   rw [← (recoverySpec s).2.2.2.2.2.2.1]
   cases alloc : cachedNext (roundGen diff s.recovered.round) false with
   | none =>

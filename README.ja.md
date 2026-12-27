@@ -2713,3 +2713,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [物理配置からの復旧](verification/lean/ReplicaFreshRecovery.lean)では、公開された版の読み取り可能性を前提から外し、部品の配置・多数決・再起動をCTL条件に接続しました。
 
 [破損状態からの修復](verification/lean/ReplicaDamagedRepair.lean)では、読み取った内容を新世代の入力として使い、世代番号の上限に達した場合も旧版の読み取りとCTL保証を維持します。
+
+[修復バッファの長さ](verification/lean/ReplicaDamagedRepair.lean)は書き込み履歴から導出できるため、修復時に別途仮定する必要がなくなりました。
