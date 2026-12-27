@@ -2487,3 +2487,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェストの検索](verification/lean/ReplicaManifestNames.lean)では、欠損や長い別名のファイルがあっても、番号付きファイルから投票用の行を順番どおりに取得できることを証明しました。
 
 [スロット名の十進表記](verification/lean/ReplicaDecimalSlots.lean)から直接検索と復旧を接続し、3重・5重複製のどちらでも部品ファイルとの名前の衝突がないことを示しました。
+
+[部品ファイルの名前](verification/lean/ReplicaPartKeys.lean)から任意の部品番号と0〜4のスロットを一意に識別し、順序に依存せず欠損を判別できることを証明しました。

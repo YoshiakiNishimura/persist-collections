@@ -2714,3 +2714,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Manifest slot lookup](verification/lean/ReplicaManifestNames.lean) recovers ordered voting rows from shuffled numbered files with missing slots and unrelated longer names.
 
 [Decimal slot names](verification/lean/ReplicaDecimalSlots.lean) connects direct decimal lookup to recovery for both replica widths and proves part files cannot shadow manifest names.
+
+[Part keys](verification/lean/ReplicaPartKeys.lean) uniquely identify arbitrary part numbers and slots 0–4. Lookup is independent of file order and detects absent keys.
