@@ -2357,3 +2357,15 @@ later barriers. Source read-back and the CTL guarantee use pinned
 history, codec correctness and surviving source copies. We still need
 to connect that survival premise to shared inode faults during failed
 staging. No physical rollback of private writes is assumed.
+
+### Private writes and source CTL
+
+[ReplicaPrivate](lean/ReplicaPrivate.lean) distinguishes linked names
+from newly created writable objects. Even arbitrary partial bytes at
+a created target preserve every live source part. privateFailureCTL
+transports pre-staging placement to restart observations under the shared
+inode fault bound, deriving source survival for guardedFailureCTL.
+Following Claude's review, assume separate private names, exclusive
+creation with fresh identities, byte-preserving links and unlinks, and
+no competing mutation. The manifest vote remains separate. PrivateRun
+is an abstract trace. Next connect individual FileAttempt outcomes.

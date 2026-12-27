@@ -2429,3 +2429,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Extracted reuse guard](verification/lean/ReplicaReuseGuard.lean) checks both splice bounds and every body byte before retaining a prior origin or permitting a hard link.
 [Edit prefix invariant](verification/lean/ReplicaPrefix.lean) relates each guarded write to its input position and excludes a failing part from the accumulated records.
 [Guarded failure recovery](verification/lean/ReplicaStopCTL.lean) identifies a failed slot at the first unrecorded edit and connects rejection to source recovery under CTL.
+[Private staging](verification/lean/ReplicaPrivate.lean) preserves live source bytes across arbitrary prefixes of modeled links, removals, exclusive creates and partial writes.
