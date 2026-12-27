@@ -2819,3 +2819,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [確認履歴の入力処理](verification/lean/ReplicaWireInput.lean)では、ヘッダー・タグ・8バイト整数の読み取りを抽出し、読み取った値と残りのバイト列が正しいことを証明しました。
 
 [入力スライスから復旧までの証明](verification/lean/ReplicaSliceRecovery.lean)では、ループ継続時に残りバイト数と件数上限がともに減ること、失敗時の途中結果も含めてモデルと一致することを確認しました。
+
+[確認履歴の出力検証](verification/lean/ReplicaVecOutput.lean)では、Aeneas の Vec.push モデルを使い、追加順序と件数上限がデコーダーの仕様に一致することを確認しました。メモリ確保の成否は外部入力です。

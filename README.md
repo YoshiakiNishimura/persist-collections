@@ -3046,3 +3046,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Receipt input verification](verification/lean/ReplicaWireInput.lean) covers header rejection, tag consumption and little-endian word reads.
 
 [Slice-based receipt recovery](verification/lean/ReplicaSliceRecovery.lean) verifies that every continuing decoder step consumes bytes and reduces the slot budget.
+
+[Receipt output verification](verification/lean/ReplicaVecOutput.lean) relates vector append order and slot limits to the extracted decoder.
