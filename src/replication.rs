@@ -1357,6 +1357,27 @@ fn generation_name_boundaries() {
 }
 
 #[test]
+fn metadata_error_after_candidate_aborts_scan() {
+    let mut classifier = DirectoryPolicy::default();
+    let entries = ["gen-00000000000000000001-3", "gen-00000000000000000002-3"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| {
+            classifier.classify(name.as_ref(), || {
+                if i == 0 {
+                    Ok(true)
+                } else {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+            })
+        })
+        .chain(std::iter::once_with(|| panic!("read past metadata error")));
+    assert!(
+        matches!(scan_generations(entries), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
+    );
+}
+
+#[test]
 fn scan_discards_winner_and_stops_at_first_error() {
     let admit = |number| Ok(Some((number, (false, ReplicationUnit::Page))));
     let entries = [
