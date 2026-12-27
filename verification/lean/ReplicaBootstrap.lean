@@ -1,3 +1,4 @@
+import ReplicaCapacity
 import ReplicaFormat
 import ReplicaPutSource
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.ReplicaSeal
@@ -95,13 +96,13 @@ theorem bootstrap {diff history r last}
     (mb : 2 * ((List.range (width store.five).val).map
       (fun j => bad.contains (b.floor + 5*(stagedEdits past ghost bytes).length+j))).count true < (width store.five).val)
     (f : PairDigest) (body : Buffer) (attempt : Nat → ReplicaSeal.Attempt)
-    (other : replica.Barrier → Bool) (result : replica.Outcome)
+    (device : replica.Barrier → Bool) (result : replica.Outcome)
     (inner : Payload → Option Manifest)
     (checked : inner (raw body.val) = some (writtenPlan store bytes
       (originsAt head (recoveredPrior past ghost) (r.plan.parts.map Descriptor.origin) 0 (stagedEdits past ghost bytes)) (stagedEdits past ghost bytes)))
     : let pre := generationHeader (head,store.five,if diff then .diff else .log)
-      ∀ (_fits : (wire f (raw pre.val) (raw body.val)).length ≤ Usize.max)
-    (_run : replica.publish (barriers other (fun i => completed (attempt i) pre body
+    let other := checkedStage pre.len body.len (UScalar.ofNatCore vecLimit (by unfold vecLimit; scalar_tac)) device
+    ∀ (_run : replica.publish (barriers other (fun i => completed (attempt i) pre body
       (Array.to_slice (sealBytes f pre body)))) () store.five = ok (result,()))
     (kept removed : Bool) (_visible : firstVisible kept result = true),
     let x : Gen := (head,store.five,if diff then .diff else .log)
@@ -113,6 +114,7 @@ theorem bootstrap {diff history r last}
     let rows := manifestResponse disk first bad fault
     ∃ next : NamedRound, next.bytes = bytes ∧ roundGen diff next = x ∧
       next.group.envelope = wire f (raw pre.val) (raw body.val) ∧
+      next.group.envelope.length ≤ vecLimit ∧
       ReplicaVote.read next.vote = ok (some next.plan) ∧
       CompletedRound diff r next ∧ CrashRounds diff cut.2 next (acknowledged last x result) ∧
       acknowledged last x result ≤ next.head.val ∧
@@ -122,7 +124,7 @@ theorem bootstrap {diff history r last}
         len.val = size.val ∧
         slots.val = ((List.range (width store.five).val).map rows).map (ReplicaSize.gated len) ∧
         next.vote.slots = exactSlots size slots := by
-  intro pre fits run kept removed visible x cut first out disk rows
+  intro pre other run kept removed visible x cut first out disk rows
   have named : raw pre.val = ReplicaName.name x := (headerSpec x).2
   let p := recoveredPrior past ghost
   let xs := stagedEdits past ghost bytes
@@ -134,6 +136,9 @@ theorem bootstrap {diff history r last}
     (by rw [cachedEq ((cacheInvariant cache).2 rfl),alloc])
   have inc : r.head.val < head.val := by omega
   have accepted : result ≠ .Rejected := by intro eq; simp [eq,firstVisible] at visible
+  have capacity : (wire f (raw pre.val) (raw body.val)).length ≤ vecLimit :=
+    acceptedCapacity f pre body (UScalar.ofNatCore vecLimit (by unfold vecLimit; scalar_tac)) device _ run accepted
+  have fits := capacity.trans (Nat.div_le_self Usize.max 2)
   have enc := (sealBytesSpec f pre body).1
   obtain ⟨_,stored⟩ := acceptedStore enc run accepted fits final.bytes first
   let plan := writtenPlan store bytes (originsAt head p (r.plan.parts.map Descriptor.origin) 0 xs) xs
@@ -167,9 +172,13 @@ theorem bootstrap {diff history r last}
     rw [visible]
     exact .shown rfl done
   have inv := crashInvariant reboot
-  refine ⟨next,rfl,rfl,?_,voted,done,reboot,inv.2.2.2,
+  refine ⟨next,rfl,rfl,?_,?_,voted,done,reboot,inv.2.2.2,
     fun slots => (historyRead inv.1 slots).1,len,size,slots,sz,io,actual⟩
-  rw [named]; exact env
+  · rw [named]; exact env
+  · change g.envelope.length ≤ vecLimit
+    rw [env]
+    rw [named] at capacity
+    exact capacity
 
 end HeldRoot
 end

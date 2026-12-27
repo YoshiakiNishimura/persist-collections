@@ -2776,3 +2776,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Trailer generation](verification/lean/ReplicaBootstrap.lean) binds publication and disk output to the same four checksum bytes.
 
 [Header generation](verification/lean/ReplicaBootstrap.lean) derives the exact publication prefix from the generation.
+
+[Publication capacity](verification/lean/ReplicaBootstrap.lean) follows from the extracted envelope check on the visible path.
