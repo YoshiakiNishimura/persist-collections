@@ -2860,3 +2860,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Crash path reads](verification/lean/ReplicaPathImage.lean) distinguish a rename that never took effect from a lost reply after rename and check the recovered bytes after reuse.
 
 [Paired recovery images](verification/lean/ReplicaPairedImages.lean) establish why the same uncertain response requires reopening even when the old and new versions differ.
+
+[Generation selection](verification/lean/ReplicaImageGeneration.lean) distinguishes old and new generations even when they store identical bytes.

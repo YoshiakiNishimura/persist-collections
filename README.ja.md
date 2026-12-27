@@ -2633,3 +2633,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [障害経路と復旧内容](verification/lean/ReplicaPathImage.lean)では、名前変更が成立しなかった場合と成立後の応答喪失を区別し、領域再利用後の復旧先から読み出せる内容を証明しました。
 
 [二つの復旧結果の検証](verification/lean/ReplicaPairedImages.lean)では、同じ更新要求に同じ結果不明の応答が返った場合でも、名前変更の永続化状況に応じて旧版と新版の両方が復旧候補になることを示しました。
+
+[復旧時の世代選択](verification/lean/ReplicaImageGeneration.lean)では、更新前後の内容が同一でも、完全なディレクトリ列挙から旧世代と次世代を区別できることを証明しました。
