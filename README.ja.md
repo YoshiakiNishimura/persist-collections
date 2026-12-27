@@ -2265,3 +2265,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [抽出した世代選択ループ](verification/lean/ReplicaTryNewest.lean)をCTL復旧証明に接続しました。[入力取得回数の証明](verification/lean/ReplicaPulls.lean)では、正常なk件の直後にエラーが発生すると、ちょうどk+1回の取得で終了します。OSからの入力と分類結果の対応は前提です。
 
 [列挙入力の生成](verification/lean/ReplicaProducer.lean)では、生の項目と確認済み世代番号の集合から、抽出した復旧ループへの入力を導きます。
+
+[列挙順の独立性](verification/lean/ReplicaPermutation.lean)では、順序を変えても選択世代と不正な入力の拒否が変わらないことを証明しました。最初に遭遇するOSエラーや取得回数は対象外です。

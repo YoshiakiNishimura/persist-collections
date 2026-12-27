@@ -2721,3 +2721,7 @@ Claude pointed out that output equality alone cannot establish the absence of ex
 ### Producing classified directory events
 
 [producerTrace](lean/ReplicaProducer.lean) derives the Pulls trace for every finite raw list by modeling the reader's policy and finite set of seen numbers. It calls extracted classify, covering lock and private names, invalid names, width changes and duplicates. Following Claude's review, insertion precedes the policy check even on rejection. producerCTL now instantiates the extracted try_newest loop without assuming a classified-event trace. This is a hand-modeled adapter. Finset represents BTreeSet membership. The bytes, UTF-8 status, directory flags and successful enumeration still come from outside the proof.
+
+### Directory order independence
+
+[directoryPerm](lean/ReplicaPermutation.lean) proves identical results for any permutation of a finite raw listing, including malformed entries, mixed policies and duplicate numbers. Following Claude's review we transport successful parses as permutations and use unique generation numbers only after validation. The maximal entry then has a unique key and payload. The theorem concerns the modeled result, with invalid listings represented by one rejection tag. It does not assert identical pull counts or the same first OS error for different orders.
