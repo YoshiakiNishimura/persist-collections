@@ -2621,3 +2621,14 @@ manifest table unchanged. Later failures can leave partial bytes in
 previously free positions. No durability of those bytes is assumed.
 This is about object contents, not public directory visibility. Next
 derive occupancy for source parts and transport it into pinned CTL.
+
+### Transporting source files through rejection
+
+[ReplicaSourceFiles](lean/ReplicaSourceFiles.lean) derives occupancy
+from successful source writes and initial placement. As Claude noted,
+retention must cover exactly the live part range. retainedInstall
+composes staging and publication through their shared file table.
+rejectedRestartCTL decodes the actual source read-back to the version
+in the pinned CTL history. The history and source manifest evidence
+are still supplied separately. Next extend retention to the source
+manifest and its shared fault set.

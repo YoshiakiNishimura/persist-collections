@@ -2225,3 +2225,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ファイル表への書き込み](verification/lean/ReplicaDiskSink.lean)では、抽出したバイト書き込みループが対象外のファイルを変更せず、既存ファイルへの新規作成が失敗することを証明します。
 [公開処理の状態遷移](verification/lean/ReplicaDiskSequence.lean)では、3または5コピーの公開処理から保存結果を導出し、ディレクトリの復旧証明に接続します。
 [既存ファイルの保護](verification/lean/ReplicaOccupied.lean)では、公開拒否・結果不明・成功のすべてで、開始時点に存在したファイルの内容が保持されることを示します。
+[公開拒否後の復旧](verification/lean/ReplicaSourceFiles.lean)では、元世代のパーツが存在することを書き込み履歴から導き、公開失敗後の読み戻しとCTL条件を証明します。
