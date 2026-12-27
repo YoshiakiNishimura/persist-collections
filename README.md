@@ -3034,3 +3034,5 @@ Use `receipt_codec::encode(&slots)` and `receipt_codec::decode(&bytes, max_slots
 [Receipt file recovery](verification/lean/ReplicaWireRun.lean) connects binary encoding and repeated interrupted writes to the recovery theorem.
 
 `ReplicatedBytes::open_with_receipt_bytes(path, initial, &bytes, max_slots)` [validates framing and the slot budget](verification/lean/ReplicaWireRun.lean) before accessing the store. The same trusted-history requirements apply.
+
+[Verified receipt primitives](verification/lean/ReplicaWireScalar.lean) check tags, remaining bytes, capacity and little-endian arithmetic.

@@ -1113,3 +1113,32 @@ pub fn receipt_window(window: (u64, u64), acknowledged: Option<u64>) -> (u64, u6
         None => (window.0, window.1.saturating_add(1)),
     }
 }
+
+/// Validate a receipt tag before consuming its payload or allocating a slot.
+pub fn receipt_tag(tag: u8, tail: usize, full: bool) -> Option<u8> {
+    if tag == 255 && tail == 0 {
+        return Some(tag);
+    }
+    if full {
+        return None;
+    }
+    if tag == 0 || (tag == 1 && tail >= 8) {
+        Some(tag)
+    } else {
+        None
+    }
+}
+
+/// Split a generation into its low byte and remaining higher bytes.
+pub fn receipt_split(n: u64) -> (u8, u64) {
+    ((n % 256) as u8, n / 256)
+}
+
+/// Prepend a low byte to at most seven decoded higher bytes.
+pub fn receipt_prepend(byte: u8, higher: u64) -> Option<u64> {
+    if higher > u64::MAX / 256 {
+        None
+    } else {
+        Some(higher * 256 + byte as u64)
+    }
+}

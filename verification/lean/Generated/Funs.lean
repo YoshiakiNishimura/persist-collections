@@ -4945,4 +4945,63 @@ def replica.receipt_window
     ok (i, i2)
   | some head => ok (head, head)
 
+/-- [persist_collections_proof_kernel::replica::receipt_tag]:
+    Source: 'src/replica.rs', lines 1118:0-1130:1
+    Visibility: public -/
+def replica.receipt_tag
+  (tag : Std.U8) (tail : Std.Usize) (full : Bool) :
+  Result (Option Std.U8)
+  := do
+  if tag = 255#u8
+  then
+    if tail = 0#usize
+    then ok (some tag)
+    else
+      if full
+      then ok none
+      else
+        if tag = 0#u8
+        then ok (some tag)
+        else
+          if tag = 1#u8
+          then if tail >= 8#usize
+               then ok (some tag)
+               else ok none
+          else ok none
+  else
+    if full
+    then ok none
+    else
+      if tag = 0#u8
+      then ok (some tag)
+      else
+        if tag = 1#u8
+        then if tail >= 8#usize
+             then ok (some tag)
+             else ok none
+        else ok none
+
+/-- [persist_collections_proof_kernel::replica::receipt_split]:
+    Source: 'src/replica.rs', lines 1133:0-1135:1
+    Visibility: public -/
+def replica.receipt_split (n : Std.U64) : Result (Std.U8 × Std.U64) := do
+  let i ← n % 256#u64
+  let i1 ← lift (UScalar.cast .U8 i)
+  let i2 ← n / 256#u64
+  ok (i1, i2)
+
+/-- [persist_collections_proof_kernel::replica::receipt_prepend]:
+    Source: 'src/replica.rs', lines 1138:0-1144:1
+    Visibility: public -/
+def replica.receipt_prepend
+  (byte : Std.U8) (higher : Std.U64) : Result (Option Std.U64) := do
+  let i ← core.num.U64.MAX / 256#u64
+  if higher > i
+  then ok none
+  else
+    let i1 ← higher * 256#u64
+    let i2 ← lift (UScalar.cast .U64 byte)
+    let i3 ← i1 + i2
+    ok (some i3)
+
 end PersistCollectionsProofKernel

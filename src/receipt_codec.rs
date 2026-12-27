@@ -1,6 +1,7 @@
 //! Versioned binary receipts for [crate::ReplicatedBytes::open_with_receipts].
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
+use persist_collections_proof_kernel::replica::{receipt_prepend, receipt_split, receipt_tag};
 use std::io;
 
 const HEADER: &[u8] = &[b'R', 1];
@@ -13,7 +14,12 @@ pub fn encode(slots: &[Option<u64>]) -> Vec<u8> {
             None => out.push(0),
             Some(n) => {
                 out.push(1);
-                out.extend_from_slice(&n.to_le_bytes());
+                let mut value = *n;
+                for _ in 0..8 {
+                    let (byte, higher) = receipt_split(value);
+                    out.push(byte);
+                    value = higher;
+                }
             }
         }
     }
@@ -34,19 +40,19 @@ pub fn decode(bytes: &[u8], max_slots: usize) -> io::Result<Vec<Option<u64>>> {
     let mut out = Vec::new();
     loop {
         let (&tag, tail) = remaining.split_first().ok_or_else(invalid)?;
-        if tag == 255 && tail.is_empty() {
-            return Ok(out);
-        }
-        if out.len() == max_slots {
-            return Err(invalid());
-        }
         remaining = tail;
-        let slot = match tag {
-            0 => None,
-            1 => {
+        let slot = match receipt_tag(tag, tail.len(), out.len() == max_slots) {
+            Some(255) => return Ok(out),
+            Some(0) => None,
+            Some(1) => {
                 let (word, rest) = tail.split_first_chunk::<8>().ok_or_else(invalid)?;
                 remaining = rest;
-                Some(u64::from_le_bytes(*word))
+                Some(
+                    word.iter()
+                        .rev()
+                        .try_fold(0, |n, &byte| receipt_prepend(byte, n))
+                        .ok_or_else(invalid)?,
+                )
             }
             _ => return Err(invalid()),
         };

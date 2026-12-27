@@ -898,3 +898,22 @@ fn receipt_window_tracks_possible_heads_without_wraparound() {
         }
     }
 }
+
+#[test]
+fn receipt_scalars_match_little_endian_and_tag_limits() {
+    for n in [0, 1, 255, 256, u64::MAX / 256, u64::MAX] {
+        let (byte, higher) = receipt_split(n);
+        assert_eq!(byte, n.to_le_bytes()[0]);
+        assert_eq!(receipt_prepend(byte, higher), Some(n));
+    }
+    assert_eq!(receipt_prepend(0, u64::MAX / 256 + 1), None);
+    for tag in u8::MIN..=u8::MAX {
+        for tail in [0, 1, 7, 8, 9, usize::MAX] {
+            for full in [false, true] {
+                let valid =
+                    (tag == 255 && tail == 0) || (!full && (tag == 0 || (tag == 1 && tail >= 8)));
+                assert_eq!(receipt_tag(tag, tail, full), valid.then_some(tag));
+            }
+        }
+    }
+}
