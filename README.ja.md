@@ -2485,3 +2485,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業先の識別とCTL](verification/lean/ReplicaBoundPin.lean)では、確保成功から抽出済みの検証処理を経て、書き込み先が現行世代とは異なることを導き、復旧保証につなげています。
 
 [マニフェストの検索](verification/lean/ReplicaManifestNames.lean)では、欠損や長い別名のファイルがあっても、番号付きファイルから投票用の行を順番どおりに取得できることを証明しました。
+
+[スロット名の十進表記](verification/lean/ReplicaDecimalSlots.lean)から直接検索と復旧を接続し、3重・5重複製のどちらでも部品ファイルとの名前の衝突がないことを示しました。

@@ -2712,3 +2712,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Stage identity and CTL](verification/lean/ReplicaBoundPin.lean) connects successful acquisition to the extracted validation checks and proves the write target differs from the current generation.
 
 [Manifest slot lookup](verification/lean/ReplicaManifestNames.lean) recovers ordered voting rows from shuffled numbered files with missing slots and unrelated longer names.
+
+[Decimal slot names](verification/lean/ReplicaDecimalSlots.lean) connects direct decimal lookup to recovery for both replica widths and proves part files cannot shadow manifest names.
