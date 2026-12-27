@@ -2914,3 +2914,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Manifest loss threshold](verification/lean/ReplicaPinThreshold.lean) gives explicit erasures defeating a held read at two of three or three of five copies.
 
 [Exact tolerance](verification/lean/ReplicaPinMinimum.lean) proves a held read survives all changes to one distinct slot for three replicas or two for five on robust backing.
+
+[Held intermediate generations](verification/lean/ReplicaHeldSuffix.lean) connect each logged generation to later reads and the final CTL guarantee.

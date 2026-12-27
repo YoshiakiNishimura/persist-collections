@@ -2687,3 +2687,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [マニフェスト消失の限界](verification/lean/ReplicaPinThreshold.lean)では、3個中先頭2個、または5個中先頭3個を消失させると、保持した版の多数決読み取りが成立しないことを示します。
 
 [保証できる破損数の厳密な上限](verification/lean/ReplicaPinMinimum.lean)は、独立スロットを持つ正常な保護領域で3複製なら1か所、5複製なら2か所です。同じ場所への繰り返し変更は1か所と数えます。
+
+[途中で保持した版](verification/lean/ReplicaHeldSuffix.lean)についても、保持時点までの破損を含む累積上限から、その後の読み取りと最終状態のCTL保証を導出しました。
