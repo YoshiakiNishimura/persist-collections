@@ -4139,4 +4139,106 @@ def replica.final_len
   (actual : Std.Usize) (expected : Std.Usize) : Result Bool := do
   ok (actual = expected)
 
+/-- [persist_collections_proof_kernel::replica::size_agrees]:
+    Source: 'src/replica.rs', lines 669:0-671:1 -/
+def replica.size_agrees
+  (slot : Option Std.U64) (candidate : Std.U64) : Result Bool := do
+  match slot with
+  | none => ok false
+  | some n => if n = candidate
+              then ok true
+              else ok false
+
+/-- [persist_collections_proof_kernel::replica::size_votes]: loop body 0:
+    Source: 'src/replica.rs', lines 676:4-681:5 -/
+@[rust_loop_body]
+def replica.size_votes_loop.body
+  (slots : Slice (Option Std.U64)) (candidate : Std.U64) (count : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i1 := Slice.len slots
+  if i < i1
+  then
+    let o ← Slice.index_usize slots i
+    let b ← replica.size_agrees o candidate
+    let count1 ← if b
+                   then count + 1#usize
+                   else ok count
+    let i2 ← i + 1#usize
+    ok (cont (count1, i2))
+  else ok (done count)
+
+/-- [persist_collections_proof_kernel::replica::size_votes]: loop 0:
+    Source: 'src/replica.rs', lines 676:4-681:5 -/
+@[rust_loop]
+def replica.size_votes_loop
+  (slots : Slice (Option Std.U64)) (candidate : Std.U64) (count : Std.Usize)
+  (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (count1, i1) => replica.size_votes_loop.body slots candidate count1
+      i1)
+    (count, i)
+
+/-- [persist_collections_proof_kernel::replica::size_votes]:
+    Source: 'src/replica.rs', lines 673:0-683:1 -/
+@[reducible]
+def replica.size_votes
+  (slots : Slice (Option Std.U64)) (candidate : Std.U64) :
+  Result Std.Usize
+  := do
+  replica.size_votes_loop slots candidate 0#usize 0#usize
+
+/-- [persist_collections_proof_kernel::replica::majority_size]: loop body 0:
+    Source: 'src/replica.rs', lines 692:4-701:1
+    Visibility: public -/
+@[rust_loop_body]
+def replica.majority_size_loop.body
+  (slots : Slice (Option Std.U64)) (width : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.U64))
+  := do
+  if i < width
+  then
+    let o ← Slice.index_usize slots i
+    match o with
+    | none => let i1 ← i + 1#usize
+              ok (cont i1)
+    | some candidate =>
+      let i1 ← replica.size_votes slots candidate
+      let i2 ← width / 2#usize
+      if i1 > i2
+      then ok (done o)
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+  else ok (done none)
+
+/-- [persist_collections_proof_kernel::replica::majority_size]: loop 0:
+    Source: 'src/replica.rs', lines 692:4-701:1
+    Visibility: public -/
+@[rust_loop]
+def replica.majority_size_loop
+  (slots : Slice (Option Std.U64)) (width : Std.Usize) (i : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  loop
+    (fun i1 => replica.majority_size_loop.body slots width i1)
+    i
+
+/-- [persist_collections_proof_kernel::replica::majority_size]:
+    Source: 'src/replica.rs', lines 686:0-701:1
+    Visibility: public -/
+def replica.majority_size
+  (slots : Slice (Option Std.U64)) (five : Bool) :
+  Result (Option Std.U64)
+  := do
+  let width ← if five
+                then ok 5#usize
+                else ok 3#usize
+  let i := Slice.len slots
+  if i != width
+  then ok none
+  else replica.majority_size_loop slots width 0#usize
+
 end PersistCollectionsProofKernel

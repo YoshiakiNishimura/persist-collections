@@ -665,3 +665,37 @@ pub fn valid_page_len(total: usize, index: usize, length: usize) -> bool {
 pub fn final_len(actual: usize, expected: usize) -> bool {
     actual == expected
 }
+
+fn size_agrees(slot: &Option<u64>, candidate: u64) -> bool {
+    matches!(slot, Some(n) if *n == candidate)
+}
+
+fn size_votes(slots: &[Option<u64>], candidate: u64) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < slots.len() {
+        if size_agrees(&slots[i], candidate) {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Missing metadata retains its place in the configured quorum.
+pub fn majority_size(slots: &[Option<u64>], five: bool) -> Option<u64> {
+    let width = if five { 5 } else { 3 };
+    if slots.len() != width {
+        return None;
+    }
+    let mut i = 0;
+    while i < width {
+        if let Some(candidate) = &slots[i] {
+            if size_votes(slots, *candidate) > width / 2 {
+                return Some(*candidate);
+            }
+        }
+        i += 1;
+    }
+    None
+}

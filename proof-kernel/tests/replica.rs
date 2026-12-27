@@ -393,3 +393,26 @@ fn history_sum_fits_platform_exactly() {
         assert_eq!(measured, usize::try_from(exact).ok());
     }
 }
+
+#[test]
+fn size_quorum_matches_reference() {
+    let choices = [None, Some(0), Some(17), Some(u64::MAX)];
+    for width in 0..=6 {
+        for mut code in 0..4usize.pow(width) {
+            let sizes: Vec<_> = (0..width)
+                .map(|_| {
+                    let item = choices[code % 4];
+                    code /= 4;
+                    item
+                })
+                .collect();
+            for five in [false, true] {
+                let expected = sizes.iter().flatten().copied().find(|n| {
+                    sizes.len() == if five { 5 } else { 3 }
+                        && sizes.iter().filter(|s| **s == Some(*n)).count() > sizes.len() / 2
+                });
+                assert_eq!(majority_size(&sizes, five), expected);
+            }
+        }
+    }
+}

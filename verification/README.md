@@ -1907,3 +1907,20 @@ checks representability before reading and probes one extra byte so that
 both short EOF and observed growth exclude a vote. The proof starts at
 returned buffers. It does not verify OS reads, metadata stability, the
 choice of envelope size or concurrent path replacement.
+
+### Metadata and payload quorums
+
+[ReplicaSize.lean](lean/ReplicaSize.lean) characterizes the extracted
+metadata length vote, including rejection of a wrong slot count or lack
+of a strict majority. Missing entries still count toward the configured
+width. `twoStage` starts with potential read results paired with metadata
+by slot. A strict majority of identical, correctly sized envelopes at
+positions reporting that size forces both votes to succeed. Conversely,
+`payloadRequired` proves that the byte vote cannot succeed with just a
+size majority. The whole byte sequence must have a strict majority.
+
+The proof assumes the modeled metadata and read results are supplied in
+slot order. It does not guarantee successful file opens, allocation,
+stability of paths or authenticity of the selected envelope. The Rust
+test compares the extracted selector with the previous counting rule
+for all lists of up to six entries from four representative values.

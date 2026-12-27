@@ -238,10 +238,7 @@ impl ReplicatedBytes {
                 meta.is_file().then_some(meta.len())
             })
             .collect();
-        let size = *sizes
-            .iter()
-            .flatten()
-            .find(|n| sizes.iter().flatten().filter(|m| m == n).count() > sizes.len() / 2)
+        let size = replica::majority_size(&sizes, matches!(self.policy(), Replication::Majority5))
             .ok_or_else(invalid)?;
         let slots: Vec<_> = sizes
             .into_iter()

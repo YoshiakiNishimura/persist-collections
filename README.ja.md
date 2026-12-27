@@ -2161,3 +2161,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [最終検査と復旧](verification/lean/ReplicaFinal.lean)では、ページ・ログ・差分の再構成結果を適応的な戦略選択と条件付きのCTL復旧保証につなげました。
 [履歴サイズの証明](verification/lean/ReplicaHistory.lean)では、合計がプラットフォームの上限に収まる条件を示し、全体複製の観測も共通の復旧条件に接続しました。
 [複製の読み取り検査](verification/lean/ReplicaRead.lean)では、想定より短い・長い読み取りを除外しても、正しい長さの過半数が維持されることを証明しました。
+[二段階の多数決](verification/lean/ReplicaSize.lean)では、ファイルサイズが過半数で一致しても、内容そのものが過半数で一致しなければ採用されないことを証明しました。
