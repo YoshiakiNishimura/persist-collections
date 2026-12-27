@@ -2725,3 +2725,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復後のディスクイメージ](verification/lean/ReplicaFreshVote.lean)は部品とマニフェストの書き込み結果に一致し、新規割り当て開始位置より前のバイト列を保持します。
 
 [公開後の修復イメージ](verification/lean/ReplicaFreshRecovery.lean)から、後続の破損や再起動を検証できる状態を再構成しました。
+
+[ディスク状態を引き継ぐ反復修復](verification/lean/ReplicaRepairCarry.lean)では、修復を任意回繰り返しても旧版の保護領域と読み取り、確定記録の上限、CTL保証が維持されます。

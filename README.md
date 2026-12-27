@@ -2952,3 +2952,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Repair disk image](verification/lean/ReplicaFreshVote.lean) ties a readable fresh generation to the resulting part and manifest bytes.
 
 [Visible repair backing](verification/lean/ReplicaFreshRecovery.lean) reconstructs a reusable recovery state on the stored image after visible publication.
+
+[Repeated repairs on carried storage](verification/lean/ReplicaRepairCarry.lean) preserve earlier protected bytes, held reads and client acknowledgement bounds.
