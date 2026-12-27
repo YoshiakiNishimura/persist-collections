@@ -2469,3 +2469,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [作業領域の検査](verification/lean/ReplicaStageGate.lean)では、Linuxで同じデバイス上にある空のディレクトリを使い、実効ユーザーの所有と権限ビット0700を確認します。これらを表現できないファイルシステムでは公開が拒否される場合があります。
 
 [作業領域の検査の抽出](verification/lean/ReplicaStatBridge.lean)では、Linuxで使うデバイス・inode・権限・ドット項目の判定をRustから抽出し、復旧証明に接続しました。
+
+[作業領域の検索](verification/lean/ReplicaStageLookup.lean)では、列挙結果からマニフェストが存在しないことを導き、列挙エラー時に処理を中止することを示しました。

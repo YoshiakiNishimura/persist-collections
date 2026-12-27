@@ -2696,3 +2696,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Stage validation](verification/lean/ReplicaStageGate.lean) requires an empty Linux staging directory on the same device, owned by the effective user with 0700 permission bits. Filesystems that cannot represent these permissions may reject publication.
 
 [Extracted stage checks](verification/lean/ReplicaStatBridge.lean) connect the Linux device, inode, permission and navigation-entry predicates to the recovery proof.
+
+[Stage lookup](verification/lean/ReplicaStageLookup.lean) derives missing manifest slots from complete stage enumeration and rejects iterator errors.
