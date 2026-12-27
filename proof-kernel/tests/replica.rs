@@ -276,3 +276,26 @@ fn strict_majority_exhaustive_missing_and_torn() {
         }
     }
 }
+
+#[test]
+fn replay_lengths_match_actual_splices() {
+    for size in 0usize..=8 {
+        for left in 0..=10 {
+            for right in 0..=10 {
+                for added in 0..=8 {
+                    let window = replay_window(size, left, right, 2, 3, 4);
+                    assert_eq!(window.is_some(), left + right <= size);
+                    if let Some(end) = window {
+                        let mut bytes = vec![1u8; size];
+                        bytes.splice(left..end, vec![2; added]);
+                        assert_eq!(bytes.len(), left + added + right);
+                        assert_eq!(
+                            bytes,
+                            [vec![1; left], vec![2; added], vec![1; right]].concat()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

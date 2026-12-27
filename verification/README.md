@@ -1743,3 +1743,14 @@ It still assumes complete enumeration of canonical names in arbitrary
 order, a uniform configured width, successful OS metadata reads, a
 representable successor and the existing per-object survival and decode
 contracts. This does not extract the OS iterator or BTreeSet implementation.
+
+### Replay from length checks
+
+[ReplicaReplay.lean](lean/ReplicaReplay.lean) derives the intermediate
+chain instead of taking it as a witness. `exactCriteria` proves both
+directions between the modeled chain and arithmetic checks on increasing
+origins, retained ends and representable intermediate lengths.
+`validatedPlan` supplies the resulting chain to the optimizer and recovery
+proof. Allocation success, the standard library's Vec splice behavior
+and the Rust loop feeding verified windows are still outside extraction.
+The test suite compares the lengths and bytes against actual Rust splices.

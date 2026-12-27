@@ -2147,3 +2147,5 @@ CLIは1ストアに1コレクションを保存します。複数操作をまと
 ## ライセンス
 
 [MIT](LICENSE)
+
+[ログ再生の検証](verification/lean/ReplicaReplay.lean)では、基準版、順序付きの変更、長さの検査から復元結果を導いています。
