@@ -228,6 +228,26 @@ impl PartDirectory {
         File::open(&self.0)?.sync_all()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn verify_at(&self, parent: &File, name: &std::ffi::OsStr) -> io::Result<()> {
+        use rustix::fs::{AtFlags, fstat, statat};
+        let held = fstat(&self.0)?;
+        let entry = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        if (held.st_dev, held.st_ino) != (entry.st_dev, entry.st_ino) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn publish_new(&self, parent: &File, staging: &Path, name: &str) -> io::Result<()> {
+        use rustix::fs::{RenameFlags, renameat_with};
+        let source = staging.file_name().ok_or_else(invalid)?;
+        self.verify_at(parent, source)?;
+        renameat_with(parent, source, parent, name, RenameFlags::NOREPLACE)?;
+        Ok(())
+    }
+
     pub(super) fn matches_path(&self, path: &Path) -> io::Result<bool> {
         #[cfg(unix)]
         {
@@ -725,5 +745,28 @@ fn staging_writes_stay_with_open_directory() -> io::Result<()> {
     assert!(!name.join("0").exists());
     assert!(!path(&moved, 0, 0).exists());
     assert_eq!(fs::read(path(&name, 0, 0))?, b"y");
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn publish_never_replaces_an_existing_directory() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let parent = File::open(tmp.path())?;
+    let stage = tmp.path().join("stage");
+    let target = tmp.path().join("published");
+    fs::create_dir(&stage)?;
+    fs::create_dir(&target)?;
+    let held = PartDirectory::pin(&stage)?;
+    let err = held.publish_new(&parent, &stage, "published").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert!(held.matches_path(&stage)?);
+    fs::remove_dir(&target)?;
+    held.publish_new(&parent, &stage, "published")?;
+    held.verify_at(&parent, "published".as_ref())?;
+    fs::rename(&target, &stage)?;
+    fs::create_dir(&target)?;
+    assert!(held.verify_at(&parent, "published".as_ref()).is_err());
+    assert!(held.publish_new(&parent, &target, "new").is_err());
     Ok(())
 }

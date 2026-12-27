@@ -308,6 +308,7 @@ impl ReplicatedBytes {
             policy: self.policy(),
             unit,
         };
+        let parent = File::open(&self.root)?;
         let staging = tempfile::Builder::new()
             .prefix(".replica-stage-")
             .tempdir_in(&self.root)?;
@@ -323,7 +324,7 @@ impl ReplicatedBytes {
             name: next.name(),
             manifest: None,
             trailer: [0; 4],
-            parent: None,
+            parent,
             error: None,
         };
         let outcome = replica::publish(&mut files, five);
@@ -411,7 +412,7 @@ struct PublicationFiles<'a> {
     name: String,
     manifest: Option<Vec<u8>>,
     trailer: [u8; 4],
-    parent: Option<File>,
+    parent: File,
     error: Option<io::Error>,
 }
 impl replica::Publication for PublicationFiles<'_> {
@@ -472,20 +473,27 @@ impl PublicationFiles<'_> {
                 cut("staged");
             }
             Barrier::Rename => {
-                self.parent = Some(File::open(&self.db.root)?);
-                let target = self.db.root.join(&self.name);
-                if target.try_exists()? || !self.pinned.matches_path(self.staging)? {
-                    return Err(invalid());
+                #[cfg(target_os = "linux")]
+                self.pinned
+                    .publish_new(&self.parent, self.staging, &self.name)?;
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let target = self.db.root.join(&self.name);
+                    if target.try_exists()? || !self.pinned.matches_path(self.staging)? {
+                        return Err(invalid());
+                    }
+                    fs::rename(self.staging, target)?;
                 }
-                fs::rename(self.staging, target)?;
                 self.db.failed = true;
                 #[cfg(test)]
                 cut("renamed");
             }
             Barrier::SyncParent => {
+                #[cfg(target_os = "linux")]
+                self.pinned
+                    .verify_at(&self.parent, self.name.as_ref())
+                    .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
                 self.parent
-                    .as_ref()
-                    .ok_or_else(invalid)?
                     .sync_all()
                     .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
                 #[cfg(test)]

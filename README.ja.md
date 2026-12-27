@@ -2247,3 +2247,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [ハードリンクの再利用元](verification/lean/ReplicaRelativeLink.lean)をUnixでは復号時と同じディレクトリに固定しました。共有ファイルの不変性と作業先パスの安定性は引き続き前提です。
 
 [作業ディレクトリの固定](verification/lean/ReplicaStageHandle.lean)により、Unixの部品作成・リンク先・削除・同期を同じディレクトリで実行します。識別子の照合から名前変更までの同時差し替えは対象外です。
+
+[Linuxの公開処理](verification/lean/ReplicaNoReplace.lean)にはrenameat2のRENAME_NOREPLACEに対応したファイルシステムが必要です。名前変更後の識別子照合に失敗すると結果不明となり、再オープンが必要です。
