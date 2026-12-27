@@ -2227,3 +2227,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [既存ファイルの保護](verification/lean/ReplicaOccupied.lean)では、公開拒否・結果不明・成功のすべてで、開始時点に存在したファイルの内容が保持されることを示します。
 [公開拒否後の復旧](verification/lean/ReplicaSourceFiles.lean)では、元世代のパーツが存在することを書き込み履歴から導き、公開失敗後の読み戻しとCTL条件を証明します。
 [元世代の一体保護](verification/lean/ReplicaSourceUnion.lean)では、次の公開が拒否された場合に、マニフェストとパーツを同じ復旧時の破損上限で検証します。
+
+[旧世代の読み取り](verification/lean/ReplicaPrevious.lean)では、使用中の旧領域を後続の書き込みから保護すれば、同じ障害集合で各部品の観測を再現できることを証明しています。

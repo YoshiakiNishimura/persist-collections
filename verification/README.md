@@ -2643,3 +2643,7 @@ staging and a later rejected publication. Both read paths use the
 same post-attempt fault set and budget. No separate StagedPlan premise
 is needed. Pinned history, source part placement, stable healthy reads
 and codec laws remain. Next derive placement from prior part execution.
+
+### Reading a prior generation after later writes
+
+[ReplicaPrevious](lean/ReplicaPrevious.lean) proves that every named part slot of a successful stage points to occupied storage, including slots linked to older data. Thus preservation of occupied IDs below the manifest boundary suffices to reconstruct WrittenTrace from later observations. No equality of the two complete stores is required. Following Claude's aliasing and fault-budget review, priorTrace uses the original paths and originsAt and retains the final bad list verbatim. It still requires observed directory resolution, preservation below the boundary, initial reads and a minority fault bound. It does not establish which generation restart selects.
