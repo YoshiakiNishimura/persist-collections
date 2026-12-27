@@ -3070,3 +3070,5 @@ A truncated receipt file yields no slots. Reopening stops before payload lookup,
 Single-buffer publication preserves the receipt model’s acknowledgement and recovered bytes, including an unacknowledged rename that survives a crash.
 
 The receipt cycle derives both acknowledgements from write events and crash cuts. Without a reservation acknowledgement the data state and update log stay unchanged.
+
+[Receipt commands](verification/lean/ReplicaReceiptCommand.lean) derive write and repair steps after reservation and preserve the receipt history across modeled faults.
