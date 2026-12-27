@@ -1724,3 +1724,18 @@ fn seen_numbers_match_first_occurrence_across_tree_splits() {
     reference.sort_unstable();
     assert_eq!(table.seen.into_iter().collect::<Vec<_>>(), reference);
 }
+
+#[test]
+fn silent_eof_can_hide_the_latest_generation() {
+    for order in [[7, 8], [8, 7]] {
+        for k in 0..=order.len() {
+            let entries = order
+                .into_iter()
+                .take(k)
+                .map(|n| Ok(Some((n, (false, ReplicationUnit::Page)))));
+            let winner = scan_generations(entries).unwrap().map(|g| g.number);
+            assert_eq!(winner, order[..k].iter().copied().max());
+            assert_eq!(winner == Some(8), order[..k].contains(&8));
+        }
+    }
+}

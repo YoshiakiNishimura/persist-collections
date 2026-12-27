@@ -2866,3 +2866,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Successor listings](verification/lean/ReplicaImageListing.lean) show that every permutation of the modeled complete directory selects the same generation.
 
 [Interrupted listings](verification/lean/ReplicaListingError.lean) show that a reported enumeration error discards the partial winner. A fresh complete scan selects its own latest generation.
+
+[Silent early EOF](verification/lean/ReplicaSilentEOF.lean) can hide the latest generation. A successful but truncated scan cannot distinguish a missing newer entry from its absence on disk.

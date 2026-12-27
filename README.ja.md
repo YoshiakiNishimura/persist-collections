@@ -2639,3 +2639,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [復旧先の列挙](verification/lean/ReplicaImageListing.lean)では、モデルの復旧先からメタデータを構成し、すべての列挙順で同じ世代が選ばれることを証明しました。
 
 [列挙エラーの検証](verification/lean/ReplicaListingError.lean)では、走査中にエラーが報告された場合に途中の候補を採用せず、再試行時には最後の完全な列挙から世代を選ぶことを示しました。
+
+[エラーのない列挙中断](verification/lean/ReplicaSilentEOF.lean)では、最新世代を見落として旧版を選ぶ場合があります。報告されたエラーとは違い、列挙結果だけでは欠落を検知できません。
