@@ -3020,3 +3020,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Unused reservations](verification/lean/ReplicaReservations.lean) can survive crashes before publication. Keep them as None even when this prevents reopening.
 
 [Reservation protocol](verification/lean/ReplicaReservations.lean) proves the recovery invariant through reserve, publish, finish and repeated crashes.
+
+[Joint runs](verification/lean/ReplicaJointRun.lean) derive receipt alignment from publication, reservation and crash transitions.

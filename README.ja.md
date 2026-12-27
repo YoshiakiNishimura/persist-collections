@@ -2793,3 +2793,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [未使用の予約](verification/lean/ReplicaReservations.lean)は公開開始前のクラッシュでも None のまま残してください。末尾の未使用予約によって再オープンを拒否する場合があります。
 
 [予約手順](verification/lean/ReplicaReservations.lean)では予約・公開・確認・クラッシュを繰り返しても、各時点で復旧に必要な予約関係を保てることを示しました。
+
+[公開処理と予約履歴の統合モデル](verification/lean/ReplicaJointRun.lean)では、両履歴の対応を状態遷移から導出し、既存のすべてのディスク実行に対応する予約手順が存在することも証明しました。
