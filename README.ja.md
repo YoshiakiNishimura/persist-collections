@@ -2331,3 +2331,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開済みディスクの復旧](verification/lean/ReplicaPublishedDiskCTL.lean)ではログ・差分複製の同一の公開成功から、キャッシュ更新・多数決の入力・回収後のCTL復旧を導きます。
 
 [公開結果不明の判定](verification/lean/ReplicaUncertainCallbacks.lean)では、名前変更後の親ディレクトリ検証または同期失敗と、再利用を禁止する状態を導きます。
+
+[結果不明時のディスク復旧](verification/lean/ReplicaUncertainDiskCTL.lean)ではログ・差分複製について、同一の公開処理から再起動時に新世代が残る場合と残らない場合を検証します。

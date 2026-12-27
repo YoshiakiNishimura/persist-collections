@@ -2558,3 +2558,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Published disk recovery](verification/lean/ReplicaPublishedDiskCTL.lean) derives callback state, manifest observations and CTL recovery from one successful disk publication for log and differential layouts.
 
 [Uncertain disk callbacks](verification/lean/ReplicaUncertainCallbacks.lean) derive a blocked handle and identify the failed parent barrier after successful rename.
+
+[Uncertain disk recovery](verification/lean/ReplicaUncertainDiskCTL.lean) follows one uncertain publication through both post-crash outcomes for log and differential replication.
