@@ -2806,3 +2806,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Physical backing](verification/lean/ReplicaBootstrap.lean) preserves old inode bytes below the allocation floor and includes the new manifest.
 
 [Disk handoff](verification/lean/ReplicaCarry.lean) preserves the prior image on the successor disk before retirement.
+
+[Backed publication](verification/lean/ReplicaPhysicalStep.lean) connects the callback outcome and protected disk image to the same CTL step.
