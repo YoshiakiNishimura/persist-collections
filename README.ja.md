@@ -2211,3 +2211,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [新規スロットの書き込み](verification/lean/ReplicaFreshIO.lean)では、後続の書き込みが先行スロットを変更せず、最終的な内容が書き込んだバイト列と一致することを示します。
 [パーツ間の配置](verification/lean/ReplicaBlocks.lean)では、論理識別子を重複なく割り当てたとき、後続パーツの書き込みが先行パーツのデータと名前を保持することを示します。
 [一時ファイル名の解決](verification/lean/ReplicaTargets.lean)では、リンクと新規作成の両方について、成功後のファイル名から各コピーの識別子と観測内容を導きます。
+[全パーツの配置と読み戻し](verification/lean/ReplicaAssembly.lean)では、各パーツの実行履歴から全体の配置を導き、ログ・差分更新後の読み戻しが元のデータと一致することを示します。

@@ -2459,3 +2459,16 @@ success. blockTarget and resolveBlock then derive every position from
 the actual modeled names after later writes. Missing paths remain
 explicit options. Publication must preserve this namespace mapping.
 Next assemble these row observations into a whole installed layout.
+
+### Complete edit layout
+
+[ReplicaAssembly](lean/ReplicaAssembly.lean) constructs Installed from
+successful PartSteps, initial bounded reads and final namespace observations.
+Following Claude's review, identities come from the allocation plan.
+resolveBlock independently establishes the observed names. Earlier
+writes preserve the initial old bytes used by each later part.
+assembledRestart connects the positional origins to the writer and
+full manifest read-back. It assumes successful emission and its modeled
+trace, the shared fault budget and the storage and observation laws.
+Readability does not imply publication. Next derive successful emission
+from the trace itself and connect decoded prior inputs.

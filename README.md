@@ -2438,3 +2438,4 @@ A strict majority of intact frames feeds the replay model. Without a majority th
 [Fresh slot writes](verification/lean/ReplicaFreshIO.lean) derive final stored bytes from successful ordered slot effects and preserve earlier slots across later writes.
 [Cross-part placement](verification/lean/ReplicaBlocks.lean) preserves earlier bytes and paths through later part writes in a disjoint logical allocation model.
 [Resolving staged names](verification/lean/ReplicaTargets.lean) derives each successful replica identity and observation from the final private namespace.
+[Whole edit layout](verification/lean/ReplicaAssembly.lean) assembles successful part traces into an installed layout and proves exact read-back after log or differential staging.
