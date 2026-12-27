@@ -2814,3 +2814,5 @@ The [visible restart proof](verification/lean/ReplicaBootstrap.lean) derives the
 [Inode footprint](verification/lean/ReplicaCarry.lean) protects referenced part and manifest IDs while permitting unrelated changes.
 
 [Guarded reuse](verification/lean/ReplicaRecycle.lean) preserves retained images after any prefix of modeled inode changes.
+
+[Retirement eligibility](verification/lean/ReplicaRelease.lean) checks the detached identity and the recovered generation list.
