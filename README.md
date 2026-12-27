@@ -2626,3 +2626,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Rejected rescan](verification/lean/ReplicaRejectedRescan.lean) uses only the parent binding. Unix tests inject failure at every slot sync and retry after process exit before cleanup.
 
 [Whole boot reader](verification/lean/ReplicaWholeBoot.lean) composes generation selection, size voting, exact reads, majority selection and envelope opening into one result.
+
+[First-generation CTL](verification/lean/ReplicaWholeBootCTL.lean) connects visible whole-replica bytes to the recovered version and generation-one cache.

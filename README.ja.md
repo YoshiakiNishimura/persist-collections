@@ -2399,3 +2399,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [公開拒否後の再走査](verification/lean/ReplicaRejectedRescan.lean)では親の参照だけで再試行を判定します。Unixテストでは各スロットの同期失敗を模擬し、後片付け前の終了後に再試行します。
 
 [全体複製の起動時読み取り](verification/lean/ReplicaWholeBoot.lean)では、世代選択からサイズ投票、読み取り長の検査、多数決、封筒の検証までを合成し、元の本文と一致することを示しました。
+
+[初回世代のCTL証明](verification/lean/ReplicaWholeBootCTL.lean)では、公開された全体複製から読み出した本文を復旧版と世代1のキャッシュに結び付けます。
