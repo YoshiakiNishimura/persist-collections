@@ -151,6 +151,78 @@ theorem singleAttempt {s t u : Damaged diff} {log disk old p x} (run : FileRun s
   rw [eq',last] at finish
   exact .attempt run read saved step finish
 
+
+theorem singleTotal (old : SlotsOut) (slots : SlotSlice)
+    (fit : (encode slots.val).length ≤ Usize.max)
+    (events : ByteWrite.Events) (c : SaveCut) :
+    ∃ ack after, singleSave old slots events c = ok (ack,some after) ∧
+      (after = encode old ∨ after = encode slots.val) ∧
+      (ack = true → after = encode slots.val) := by
+  obtain ⟨out,h,bytes⟩ := encodeExact slots fit
+  obtain ⟨ack,after,save,choice,yes⟩ := saveReceiptSpec (encode old) [out.slice] events c
+  have eq : ByteWrite.payload [out.slice] = encode slots.val := by
+    simp [ByteWrite.payload]
+    exact bytes
+  rw [eq] at choice yes
+  exact ⟨ack,after,by simp [singleSave,h,save],choice,yes⟩
+
+def cycleSave (old : SlotsOut) (pending final : SlotSlice)
+    (es fs : ByteWrite.Events) (c d : SaveCut) := do
+  let (held,disk) ← singleSave old pending es c
+  if held then do
+    let (ack,after) ← singleSave (old ++ [none]) final fs d
+    ok (true,ack,after)
+  else ok (false,false,disk)
+
+theorem cycleTotal {s t u : Damaged diff} {log disk old p x} (run : FileRun s t log disk)
+    (read : codec.decode disk = some old)
+    (pending final : SlotSlice) (first : pending.val = old ++ [none])
+    (last : final.val = old ++ [receiptInput x.reply])
+    (fit : (encode pending.val).length ≤ Usize.max)
+    (room : (encode final.val).length ≤ Usize.max)
+    (es fs : ByteWrite.Events) (c d : SaveCut)
+    (step : ∀ reserved, singleSave old pending es c = ok (true,some reserved) →
+      UnifiedRun t [p] [x] [] u) :
+    ∃ held ack after, cycleSave old pending final es fs c d = ok (held,ack,some after) ∧
+      (ack = true → held = true ∧ after = encode final.val) ∧
+      (if held then FileRun s u (log ++ [x]) after ∧
+        (after = encode pending.val ∨ after = encode final.val)
+       else FileRun s t log after ∧ (after = disk ∨ after = encode pending.val)) := by
+  obtain ⟨held,reserved,save,choice,_⟩ := singleTotal old pending fit es c
+  cases held with
+  | false =>
+    have prior := ((canonical _ _ _).mp read).1
+    rw [prior] at choice
+    exact ⟨false,false,reserved,by simp [cycleSave,save],by simp,
+      singleReserve run read pending first fit es c save,choice⟩
+  | true =>
+    obtain ⟨ack,after,finish,either,yes⟩ := singleTotal (old ++ [none]) final room fs d
+    rw [← first] at either
+    exact ⟨true,ack,after,by simp [cycleSave,save,finish],fun h => ⟨rfl,yes h⟩,
+      singleAttempt run read pending final first last fit room save (step reserved save) finish,either⟩
+
+theorem cycleCTL {s t u : Damaged diff} {log disk old p x} (run : FileRun s t log disk)
+    (read : codec.decode disk = some old)
+    (pending final : SlotSlice) (first : pending.val = old ++ [none])
+    (last : final.val = old ++ [receiptInput x.reply])
+    (fit : (encode pending.val).length ≤ Usize.max)
+    (room : (encode final.val).length ≤ Usize.max)
+    (es fs : ByteWrite.Events) (c d : SaveCut)
+    (step : ∀ reserved, singleSave old pending es c = ok (true,some reserved) →
+      UnifiedRun t [p] [x] [] u)
+    (start : Word) (exactStart : start.val = s.recovered.round.head.val) :
+    ∃ held ack after, cycleSave old pending final es fs c d = ok (held,ack,some after) ∧
+      (ack = true → held = true ∧ after = encode final.val) ∧
+      FileRun s (if held then u else t) (if held then log ++ [x] else log) after ∧
+      AG (machine diff) (point (if held then u else t).recovered)
+        (guarantee (machine diff) (version s.recovered)) := by
+  obtain ⟨held,ack,after,result,yes,h⟩ :=
+    cycleTotal run read pending final first last fit room es fs c d step
+  have next : FileRun s (if held then u else t) (if held then log ++ [x] else log) after := by
+    cases held <;> simp at h ⊢ <;> exact h.1
+  obtain ⟨_,_,_,_,_,_,_,ctl,_⟩ := fileCTL next start exactStart
+  exact ⟨held,ack,after,result,yes,next,ctl⟩
+
 end ReceiptWire
 end Reopened
 end HeldRoot

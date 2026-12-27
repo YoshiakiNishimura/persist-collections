@@ -3068,3 +3068,5 @@ A truncated receipt file yields no slots. Reopening stops before payload lookup,
 [Receipt transfers](verification/lean/ReplicaWireTransfer.lean) connect short writes to decoder rejection. A failed flush retains the previous file even if all bytes were transferred.
 
 Single-buffer publication preserves the receipt model’s acknowledgement and recovered bytes, including an unacknowledged rename that survives a crash.
+
+The receipt cycle derives both acknowledgements from write events and crash cuts. Without a reservation acknowledgement the data state and update log stay unchanged.
