@@ -338,7 +338,7 @@ impl ReplicatedBytes {
         #[cfg(target_os = "linux")]
         let retiring = (self.generation() != 0)
             .then(|| units::PartDirectory::pin_at(&parent, self.current.name().as_ref()));
-        let mut files = PublicationFiles {
+        let files = PublicationFiles {
             #[cfg(target_os = "linux")]
             retiring,
             pinned: &staging.pinned,
@@ -353,8 +353,15 @@ impl ReplicatedBytes {
             parent,
             error: None,
         };
-        let outcome = replica::publish(&mut files, five);
-        let PublicationFiles { error, parent, .. } = files;
+        let mut guarded = replica::Latched {
+            inner: files,
+            state: replica::Latch::Clear,
+        };
+        let outcome = replica::publish(&mut guarded, five);
+        if matches!(guarded.state, replica::Latch::Uncertain) {
+            guarded.inner.db.failed = true;
+        }
+        let PublicationFiles { error, parent, .. } = guarded.inner;
         #[cfg(test)]
         if matches!(outcome, Outcome::Rejected) {
             cut("rejected");
@@ -484,27 +491,20 @@ struct PublicationFiles<'a> {
     parent: File,
     error: Option<io::Error>,
 }
-impl replica::Publication for PublicationFiles<'_> {
-    fn run(&mut self, op: Barrier) -> bool {
-        // A lost rename acknowledgement permits either parent image. Signal
-        // the uncertainty at SyncParent without issuing another syscall.
-        if self.error.is_some() {
-            return false;
-        }
-        let rename = matches!(op, Barrier::Rename);
-        match self.perform(op) {
-            Ok(()) => true,
+impl replica::Perform for PublicationFiles<'_> {
+    fn perform(&mut self, op: Barrier) -> replica::Reply {
+        match self.perform_io(op) {
+            Ok(()) => replica::Reply::Acknowledged,
             Err(e) => {
-                if rename
-                    && e.get_ref()
-                        .is_some_and(|cause| cause.is::<crate::SaveOutcomeUnknown>())
-                {
-                    self.db.failed = true;
-                    self.error = Some(e);
-                    return true;
-                }
+                let lost = e
+                    .get_ref()
+                    .is_some_and(|cause| cause.is::<crate::SaveOutcomeUnknown>());
                 self.error = Some(e);
-                false
+                if lost {
+                    replica::Reply::Lost
+                } else {
+                    replica::Reply::Rejected
+                }
             }
         }
     }
@@ -544,7 +544,7 @@ fn parent_barrier<T>(_point: &str, run: impl FnOnce() -> io::Result<T>) -> io::R
 }
 
 impl PublicationFiles<'_> {
-    fn perform(&mut self, op: Barrier) -> io::Result<()> {
+    fn perform_io(&mut self, op: Barrier) -> io::Result<()> {
         match op {
             Barrier::Stage => {
                 if self.next.unit != ReplicationUnit::Whole {

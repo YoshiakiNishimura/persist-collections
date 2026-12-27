@@ -960,3 +960,45 @@ pub fn generation_number<S: Source<Item = u8>>(digits: S, length: usize) -> Opti
 pub fn generation_digit(number: u64) -> (u64, u8) {
     (number / 10, b'0' + (number % 10) as u8)
 }
+
+pub enum Reply {
+    Acknowledged,
+    Rejected,
+    Lost,
+}
+
+pub trait Perform {
+    fn perform(&mut self, op: Barrier) -> Reply;
+}
+
+pub enum Latch {
+    Clear,
+    Uncertain,
+    Failed,
+}
+
+pub struct Latched<P> {
+    pub inner: P,
+    pub state: Latch,
+}
+
+impl<P: Perform> Publication for Latched<P> {
+    fn run(&mut self, op: Barrier) -> bool {
+        if !matches!(self.state, Latch::Clear) {
+            return false;
+        }
+        let rename = matches!(op, Barrier::Rename);
+        match self.inner.perform(op) {
+            Reply::Acknowledged => true,
+            Reply::Lost if rename => {
+                // The next barrier fails without issuing a parent sync.
+                self.state = Latch::Uncertain;
+                true
+            }
+            _ => {
+                self.state = Latch::Failed;
+                false
+            }
+        }
+    }
+}

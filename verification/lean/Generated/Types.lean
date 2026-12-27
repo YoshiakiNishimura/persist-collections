@@ -654,4 +654,35 @@ structure replica.SeenNumbers (Self : Type _) where
 @[reducible]
 def replica.DecimalDigit := Unit
 
+/-- [persist_collections_proof_kernel::replica::Reply]
+    Source: 'src/replica.rs', lines 964:0-968:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.Reply where
+| Acknowledged : replica.Reply
+| Rejected : replica.Reply
+| Lost : replica.Reply
+
+/-- Trait declaration: [persist_collections_proof_kernel::replica::Perform]
+    Source: 'src/replica.rs', lines 970:0-972:1
+    Visibility: public -/
+structure replica.Perform (Self : Type _) where
+  perform : Self → replica.Barrier → Result (replica.Reply × Self)
+
+/-- [persist_collections_proof_kernel::replica::Latch]
+    Source: 'src/replica.rs', lines 974:0-978:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replica.Latch where
+| Clear : replica.Latch
+| Uncertain : replica.Latch
+| Failed : replica.Latch
+
+/-- [persist_collections_proof_kernel::replica::Latched]
+    Source: 'src/replica.rs', lines 980:0-983:1
+    Visibility: public -/
+structure replica.Latched (P : Type _) where
+  inner : P
+  state : replica.Latch
+
 end PersistCollectionsProofKernel

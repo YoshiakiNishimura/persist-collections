@@ -4711,4 +4711,50 @@ def replica.generation_digit
   let i3 ← 48#u8 + i2
   ok (i, i3)
 
+/-- [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::replica::Publication for persist_collections_proof_kernel::replica::Latched<P>}::run]:
+    Source: 'src/replica.rs', lines 986:4-1003:5
+    Visibility: public -/
+def
+  replica.Latched.Insts.Persist_collections_proof_kernelReplicaPublication.run
+  {P : Type _} (PerformInst : replica.Perform P) (self : replica.Latched P)
+  (op : replica.Barrier) :
+  Result (Bool × (replica.Latched P))
+  := do
+  let (l, b) ←
+    match self.state with
+    | replica.Latch.Clear => ok (replica.Latch.Clear, true)
+    | replica.Latch.Uncertain => ok (replica.Latch.Uncertain, false)
+    | replica.Latch.Failed => ok (replica.Latch.Failed, false)
+  if b
+  then
+    let rename ←
+      match op with
+      | replica.Barrier.Stage => ok false
+      | replica.Barrier.Slot _ => ok false
+      | replica.Barrier.SyncStage => ok false
+      | replica.Barrier.Rename => ok true
+      | replica.Barrier.SyncParent => ok false
+      | replica.Barrier.Retire => ok false
+    let (r, t) ← PerformInst.perform self.inner op
+    match r with
+    | replica.Reply.Acknowledged => ok (true, { inner := t, state := l })
+    | replica.Reply.Rejected =>
+      ok (false, { inner := t, state := replica.Latch.Failed })
+    | replica.Reply.Lost =>
+      if rename
+      then ok (true, { inner := t, state := replica.Latch.Uncertain })
+      else ok (false, { inner := t, state := replica.Latch.Failed })
+  else ok (false, { self with state := l })
+
+/-- Trait implementation: [persist_collections_proof_kernel::replica::{impl persist_collections_proof_kernel::replica::Publication for persist_collections_proof_kernel::replica::Latched<P>}]
+    Source: 'src/replica.rs', lines 985:0-1004:1 -/
+@[reducible]
+def replica.Latched.Insts.Persist_collections_proof_kernelReplicaPublication {P
+  : Type _} (PerformInst : replica.Perform P) : replica.Publication
+  (replica.Latched P) := {
+  run :=
+    replica.Latched.Insts.Persist_collections_proof_kernelReplicaPublication.run
+    PerformInst
+}
+
 end PersistCollectionsProofKernel

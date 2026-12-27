@@ -749,3 +749,30 @@ fn generation_number_requires_twenty_ascii_digits_and_nonzero_u64() {
         }
     }
 }
+
+#[test]
+fn lost_rename_stops_before_parent_io() {
+    struct Device(Vec<Barrier>);
+    impl Perform for Device {
+        fn perform(&mut self, op: Barrier) -> Reply {
+            let rename = matches!(op, Barrier::Rename);
+            self.0.push(op);
+            if rename {
+                Reply::Lost
+            } else {
+                Reply::Acknowledged
+            }
+        }
+    }
+    for five in [false, true] {
+        let mut p = Latched {
+            inner: Device(vec![]),
+            state: Latch::Clear,
+        };
+        assert!(matches!(publish(&mut p, five), Outcome::Uncertain));
+        assert!(matches!(p.state, Latch::Uncertain));
+        assert!(!p.run(Barrier::Retire));
+        assert!(matches!(p.inner.0.last(), Some(Barrier::Rename)));
+        assert_eq!(p.inner.0.len(), if five { 8 } else { 6 });
+    }
+}
