@@ -2934,3 +2934,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Fresh generation reads](verification/lean/ReplicaFreshReady.lean) derive a readable initial Log or Differential image from literal staging and physical part placement.
 
 [Fresh restart safety](verification/lean/ReplicaFreshCTL.lean) links visible fresh repair and hidden reboot outcomes to the prior CTL version floor.
+
+[Fresh manifest vote](verification/lean/ReplicaFreshVote.lean) derives the repair vote and readable round from modeled slot writes and part placement.
