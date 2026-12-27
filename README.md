@@ -2544,3 +2544,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Linux generation retirement](verification/lean/ReplicaRetirement.lean) pins the old directory before publication and refuses to sweep the new generation. Cleanup may leave stale data.
 
 [Retirement and restart](verification/lean/ReplicaRetireScan.lean) connects the published cache to the extracted directory scan even with incomplete cleanup.
+
+[Local recovery evidence](verification/lean/ReplicaLocalEvidence.lean) survives changes to other generation directories during retirement.

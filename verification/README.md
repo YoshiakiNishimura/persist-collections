@@ -2827,3 +2827,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Retirement and restart selection
 
 [retirementScan](lean/ReplicaRetireScan.lean) connects a published callback result and partial sweep to try_newest on rendered names in any order. The old directory can be absent or still listed with any subset of children. Claude raised fallback behavior. invalidStopsScan verifies that an unclassifiable entry fails the scan in every order. This requires faithful enumeration and consistent policy on the success path. Selection alone does not establish that a selected payload passes validation.
+
+### Local recovery evidence
+
+[retireEvidence](lean/ReplicaLocalEvidence.lean) transports FolderEvidence across a pinned sweep without requiring the old directory to survive intact. Claude recommended a separate transport lemma. traceLocal shows that publicSlots uses only the selected directory. The same manifest observations, decoder and media fault budget are retained. This does not cover additional corruption during retirement.

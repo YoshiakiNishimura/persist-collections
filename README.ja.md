@@ -2317,3 +2317,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [Linux の旧世代回収](verification/lean/ReplicaRetirement.lean)では公開前に旧ディレクトリを固定し、新世代と同じ場合は削除しません。回収に失敗すると旧データが残る場合があります。
 
 [回収後の再起動](verification/lean/ReplicaRetireScan.lean)では旧世代の削除が途中でも公開済みの新世代を選択し、分類不能な項目があればエラーになることを示します。
+
+[復旧根拠の保存](verification/lean/ReplicaLocalEvidence.lean)では旧世代の回収で他のディレクトリが変化しても新世代の読み取り根拠が維持されることを示します。
