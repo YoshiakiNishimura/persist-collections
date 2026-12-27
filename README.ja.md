@@ -2723,3 +2723,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復の反復](verification/lean/ReplicaRepairSchedule.lean)では、復旧状態と応答履歴を参照する任意の有限な方針列に対し、各回で元の内容を読めてCTL保証を保つ実行が存在することを証明しました。
 
 [修復後のディスクイメージ](verification/lean/ReplicaFreshVote.lean)は部品とマニフェストの書き込み結果に一致し、新規割り当て開始位置より前のバイト列を保持します。
+
+[公開後の修復イメージ](verification/lean/ReplicaFreshRecovery.lean)から、後続の破損や再起動を検証できる状態を再構成しました。
