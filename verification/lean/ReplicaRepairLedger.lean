@@ -31,16 +31,16 @@ def receipt (old : Nat) (row : Event × Nat) : Prop :=
   (replied row.1 = true → row.2 = old + 1) ∧
   (row.2 = old + 1 → replied row.1 = false → row.1 = some (.Uncertain,some .SyncParent))
 
-theorem replySpec {s : Damaged diff} {a fits e u}
-    (obs : RepairObservation s a fits e u) :
-    receipt s.recovered.round.head.val (e,u.round.head.val) := by
-  unfold RepairObservation at obs
-  cases alloc : cachedNext (roundGen diff s.recovered.round) false <;> rw [alloc] at obs
+theorem worldReplySpec {w : World diff} {a fits e u}
+    (obs : WorldObservation w a fits e u) :
+    receipt w.round.head.val (e,u.round.head.val) := by
+  unfold WorldObservation at obs
+  cases alloc : cachedNext (roundGen diff w.round) false <;> rw [alloc] at obs
   · cases e with
     | none => rw [obs.2]; simp [receipt,replied]
     | some _ => contradiction
   · rename_i head
-    have cache := (crashInvariant s.recovered.history).2.1
+    have cache := (crashInvariant w.history).2.1
     have inc := (nextSpec (cacheInvariant cache).1).2 head
       (by rw [cachedEq ((cacheInvariant cache).2 rfl),alloc])
     cases e with
@@ -53,8 +53,12 @@ theorem replySpec {s : Damaged diff} {a fits e u}
       cases tag with
       | none => simp [receipt,replied,returnsError,tagOutcome,firstVisible]
       | some op =>
-        cases op <;> cases a.request.kept <;>
+        cases op <;> cases a.kept <;>
           simp [receipt,replied,returnsError,tagOutcome,firstVisible]
+
+theorem replySpec {s : Damaged diff} {a fits e u}
+    (obs : RepairObservation s a fits e u) :
+    receipt s.recovered.round.head.val (e,u.round.head.val) := worldReplySpec obs
 
 inductive Receipts : Nat → List (Event × Nat) → Nat → Prop where
   | nil {n} : Receipts n [] n

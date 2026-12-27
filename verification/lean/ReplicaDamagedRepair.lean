@@ -23,19 +23,23 @@ def stagingStore (d : Storage) (base : Option Unit) : Storage :=
   { d with attempts := fun i j =>
     { d.attempts i j with linked := base.isSome && (d.attempts i j).linked } }
 
-def repairJob {s : Damaged diff} (a : UpdateAfter s) (head : Word)
-    (fits : s.recovered.round.bytes.val.length ≤ vecLimit) : FreshJob diff where
+def worldJob {w : World diff} (a : Request w) (head : Word)
+    (fits : w.round.bytes.val.length ≤ vecLimit) : FreshJob diff where
   head := head
-  bytes := s.recovered.round.bytes
-  store := stagingStore a.request.d none
-  p := ⟨[],[],s.recovered.round.bytes⟩
-  encode := a.request.encode
-  inner := a.request.inner
-  codec := a.request.codec
-  f := a.request.digest
-  attempt := a.request.attempt
-  device := a.request.device
+  bytes := w.round.bytes
+  store := stagingStore a.d none
+  p := ⟨[],[],w.round.bytes⟩
+  encode := a.encode
+  inner := a.inner
+  codec := a.codec
+  f := a.digest
+  attempt := a.attempt
+  device := a.device
   limit := fits
+
+abbrev repairJob {s : Damaged diff} (a : UpdateAfter s) (head : Word)
+    (fits : s.recovered.round.bytes.val.length ≤ vecLimit) :=
+  worldJob (issued a) head fits
 
 theorem repairBinding {s : Damaged diff} (a : UpdateAfter s) (head : Word) (fits)
     (load : Unit → Result Unit) :
@@ -47,23 +51,27 @@ theorem repairBinding {s : Damaged diff} (a : UpdateAfter s) (head : Word) (fits
     ∀ i j, (q.store.attempts i j).linked = false := by
   intro q
   refine ⟨imageOf _,?_,fun _ _ => rfl⟩
-  simp [skipRepairHistory,q,repairJob]
+  simp [skipRepairHistory,q,worldJob,issued,damagedRequest]
 
-def RepairObservation (s : Damaged diff) (a : UpdateAfter s) (fits :
-    s.recovered.round.bytes.val.length ≤ vecLimit) (e : Event) (u : World diff) : Prop :=
-  match cachedNext (roundGen diff s.recovered.round) false, e with
-  | none, none => s.recovered.round.head.val = U64.max ∧ u = s.recovered
+def WorldObservation (w : World diff) (a : Request w) (fits :
+    w.round.bytes.val.length ≤ vecLimit) (e : Event) (u : World diff) : Prop :=
+  match cachedNext (roundGen diff w.round) false, e with
+  | none, none => w.round.head.val = U64.max ∧ u = w
   | some head, some (result,tag) =>
-    let q := repairJob a head fits
-    q.publish s.recovered = ok (result,cacheAfter (roundGen diff s.recovered.round) q.gen result,tag) ∧
+    let q := worldJob a head fits
+    q.publish w = ok (result,cacheAfter (roundGen diff w.round) q.gen result,tag) ∧
     tagOutcome tag = result ∧
-    u.generations = (cacheCut s.recovered.generations s.recovered.round.head.val q.gen
-      a.request.kept a.request.removed result).2 ∧
-    u.round.head.val = (if firstVisible a.request.kept result then head.val
-      else s.recovered.round.head.val) ∧
-    s.recovered.last ≤ acknowledged s.recovered.last q.gen result ∧
-    acknowledged s.recovered.last q.gen result ≤ u.last
+    u.generations = (cacheCut w.generations w.round.head.val q.gen
+      a.kept a.removed result).2 ∧
+    u.round.head.val = (if firstVisible a.kept result then head.val
+      else w.round.head.val) ∧
+    w.last ≤ acknowledged w.last q.gen result ∧
+    acknowledged w.last q.gen result ≤ u.last
   | _, _ => False
+
+abbrev RepairObservation (s : Damaged diff) (a : UpdateAfter s) (fits :
+    s.recovered.round.bytes.val.length ≤ vecLimit) :=
+  WorldObservation s.recovered (issued a) fits
 
 theorem writerBufferBound {head s os} (writer : Writer diff head s os) :
     s.current.val.length ≤ vecLimit := by
@@ -86,32 +94,37 @@ theorem readBufferBound {w : World diff} {b : Buffer} (reading : readsImage w b)
   rw [readUnique reading]
   exact worldBufferBound w
 
-theorem damagedRepair (s : Damaged diff) (a : UpdateAfter s)
-    : ∃ e u, RepairObservation s a (worldBufferBound s.recovered) e u ∧ readsImage u s.origin.world.round.bytes ∧
-      MonotoneRead s.recovered u ∧
-      AG (machine diff) (point u) (guarantee (machine diff) (version s.recovered)) := by
-  have fits := worldBufferBound s.recovered
-  rw [← (recoverySpec s).2.2.2.2.2.2.1]
-  cases alloc : cachedNext (roundGen diff s.recovered.round) false with
+theorem worldRepair (w : World diff) (a : Request w)
+    : ∃ e u, WorldObservation w a (worldBufferBound w) e u ∧ readsImage u w.round.bytes ∧
+      MonotoneRead w u ∧
+      AG (machine diff) (point u) (guarantee (machine diff) (version w)) := by
+  have fits := worldBufferBound w
+  cases alloc : cachedNext (roundGen diff w.round) false with
   | none =>
-    have blocked := (cacheBlocked (crashInvariant s.recovered.history).2.1).mp alloc
-    have mon : MonotoneRead s.recovered s.recovered :=
+    have blocked := (cacheBlocked (crashInvariant w.history).2.1).mp alloc
+    have mon : MonotoneRead w w :=
       ⟨le_rfl,RepeatedRecoveryCTL.same _⟩
-    refine ⟨none,s.recovered,?_,imageOf _,mon,mon.ctl⟩
-    simp [RepairObservation,alloc,show s.recovered.round.head.val = U64.max by simpa using blocked]
+    refine ⟨none,w,?_,imageOf _,mon,mon.ctl⟩
+    simp [WorldObservation,alloc,show w.round.head.val = U64.max by simpa using blocked]
   | some head =>
-    let q := repairJob a head fits
-    obtain ⟨input,_,unlinked⟩ := repairBinding a head fits (fun _ => ok ())
-    obtain ⟨result,state,tag,cb⟩ := q.publishTotal s.recovered
-    obtain ⟨u,gens,num,lo,hi,reading,mon,ctl⟩ := q.physicalRestart s.recovered alloc
-      a.request.policy input a.request.blocks s.disk (fun j _ => unlinked 0 j)
-      a.request.bad a.request.minority a.request.damage a.request.fault a.request.kept a.request.removed cb
+    let q := worldJob a head fits
+    obtain ⟨result,state,tag,cb⟩ := q.publishTotal w
+    obtain ⟨u,gens,num,lo,hi,reading,mon,ctl⟩ := q.physicalRestart w alloc
+      a.policy (imageOf w) a.blocks a.initial (fun _ _ => rfl)
+      a.bad a.minority a.damage a.fault a.kept a.removed cb
     refine ⟨some (result,tag),u,?_,reading,mon,ctl⟩
-    unfold RepairObservation
+    unfold WorldObservation
     rw [alloc]
     have st := (callbackReturn cb).2.2.2
     rw [st] at cb
     exact ⟨cb,(callbackSpec cb).2,gens,num,lo,hi⟩
+
+theorem damagedRepair (s : Damaged diff) (a : UpdateAfter s)
+    : ∃ e u, RepairObservation s a (worldBufferBound s.recovered) e u ∧ readsImage u s.origin.world.round.bytes ∧
+      MonotoneRead s.recovered u ∧
+      AG (machine diff) (point u) (guarantee (machine diff) (version s.recovered)) := by
+  rw [← (recoverySpec s).2.2.2.2.2.2.1]
+  exact worldRepair s.recovered (issued a)
 
 end Reopened
 end HeldRoot

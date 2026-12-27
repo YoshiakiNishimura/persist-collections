@@ -22,7 +22,7 @@ theorem repairUnique {s : Damaged diff} {a fits e f u v}
     (left : RepairObservation s a fits e u) (right : RepairObservation s a fits f v) :
     e = f ∧ u.generations = v.generations ∧ roundGen diff u.round = roundGen diff v.round := by
   suffices h : e = f ∧ u.generations = v.generations from ⟨h.1,h.2,sameHead h.2⟩
-  unfold RepairObservation at left right
+  unfold RepairObservation WorldObservation at left right
   cases alloc : cachedNext (roundGen diff s.recovered.round) false <;>
     rw [alloc] at left right
   · cases e <;> cases f <;> try contradiction

@@ -2719,3 +2719,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [修復の確定記録](verification/lean/ReplicaRepairLedger.lean)では、結果不明の公開後に新しい版が見えても、利用者に成功を返した最後の版だけを確定記録に残すことを証明しました。
 
 [修復結果の一意性](verification/lean/ReplicaRepairUnique.lean)では、同じ障害条件での応答・世代一覧・選択世代の一致と、成功応答の履歴だけで確定記録が決まることを証明しました。
+
+[修復の反復](verification/lean/ReplicaRepairSchedule.lean)では、復旧状態と応答履歴を参照する任意の有限な方針列に対し、各回で元の内容を読めてCTL保証を保つ実行が存在することを証明しました。
