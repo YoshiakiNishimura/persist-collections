@@ -2200,3 +2200,4 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [書き込みと配置の接続](verification/lean/ReplicaPlacement.lean)では、ファイル操作の前提を明示し、ログ・差分の同じ書き込み履歴から各スロットの識別子と保存内容を導出しました。
 [世代履歴の帰納証明](verification/lean/ReplicaPlacement.lean)では、同じ複製数で空の状態から更新した場合に、前世代のスロットの識別子が重複しないことを過去の書き込みから導きます。
 [再利用判定の抽出](verification/lean/ReplicaReuseGuard.lean)では、前世代の生成元を引き継ぎハードリンクを許可する条件として、両端の長さと本体全バイトの一致を確認します。
+[書き込み位置の不変条件](verification/lean/ReplicaPrefix.lean)では、再利用判定と書き込みの位置が一致し、失敗したパーツが記録に追加されないことを示します。

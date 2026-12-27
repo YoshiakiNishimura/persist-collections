@@ -2334,3 +2334,14 @@ decoding, the extracted edit loop, permitted links and inode recovery.
 The adapter must still pass the current count and corresponding decoded
 fields, and cannot link without an enabled base. Filesystem effects,
 successful publication evidence, fixed width and damage limits remain.
+
+### Edit prefix invariant
+
+[ReplicaPrefix](lean/ReplicaPrefix.lean) specializes the extracted loop
+to guardedStep. Following Claude's review the proof starts with any
+existing record list. Every completed input has a corresponding record
+at its offset. On error, stoppedAt identifies the first unrecorded input
+and the unchanged count used by probe and emit_slots. The slot error
+conclusion requires representable index and body size. The Rust closure
+is modeled, not extracted. Partial files may remain in staging. Next
+connect this failure to restart from the source generation.
