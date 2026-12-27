@@ -44,8 +44,8 @@ def epochRead (s : Backed diff) (e : FaultEpoch) (t : Backed diff) : Prop :=
   roundGen diff t.world.round = roundGen diff r ∧ t.world.round.bytes = r.bytes ∧
   (∀ next, admissible t next ↔ admissible s next)
 
-theorem reobserveImage {s : Backed diff} (ready : Renewable s) (e : FaultEpoch)
-    (small : admissible s e) : ∃ t, epochRead s e t := by
+theorem reobserveRows {s : Backed diff} (ready : Renewable s) (e : FaultEpoch)
+    (small : admissible s e) : ∃ t, epochRead s e t ∧ (independentSlots s → independentSlots t) := by
   let img := s.image
   let r := s.world.round
   let rows := manifestResponse img.base img.src.first e.mask e.fault
@@ -58,8 +58,13 @@ theorem reobserveImage {s : Backed diff} (ready : Renewable s) (e : FaultEpoch)
   let disk : DiskImage diff next := ⟨base,src,renew.1,img.below⟩
   let w : World diff := ⟨_,next,_,refreshCurrent renew⟩
   let t : Backed diff := ⟨w,disk⟩
-  exact ⟨t,files,⟨len,size,slots,sz,io,actual⟩,imageOf w,renew,rfl,rfl,rfl,rfl,rfl,rfl,
-    fun _ => Iff.rfl⟩
+  exact ⟨t,⟨files,⟨len,size,slots,sz,io,actual⟩,imageOf w,renew,rfl,rfl,rfl,rfl,rfl,rfl,
+    fun _ => Iff.rfl⟩,fun h => h⟩
+
+theorem reobserveImage {s : Backed diff} (ready : Renewable s) (e : FaultEpoch)
+    (small : admissible s e) : ∃ t, epochRead s e t := by
+  obtain ⟨t,one,_⟩ := reobserveRows ready e small
+  exact ⟨t,one⟩
 
 inductive Epochs : Backed diff → List FaultEpoch → Backed diff → Prop where
   | nil (s) : Epochs s [] s

@@ -2896,3 +2896,5 @@ Use `ReplicatedBytes::open_at_least(path, minimum)?` with a positive generation 
 [Shared disk damage](verification/lean/ReplicaPinnedDamage.lean) checks pinned reads and current-generation recovery against the same changed bytes, with separate fault bounds for each image.
 
 [Distinct inode bounds](verification/lean/ReplicaDistinctBudget.lean) count repeated edits to one inode once and cover that inode being shared by multiple protected generations.
+
+[Mixed schedule damage](verification/lean/ReplicaMixedDamage.lean) checks the original pinned version and current generation at each state of a constructed update and observation schedule.
