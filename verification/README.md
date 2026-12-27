@@ -2795,3 +2795,7 @@ Following Claude review, renderedBuffer derives the 28-byte bound before constru
 ### Stateful publication adapter
 
 [barrierHistory and barrierCacheCTL](lean/ReplicaCacheBarrier.lean) derive the cache transitions from extracted publish with a hand-modelled callback on an active handle. Claude questioned retirement errors. The Rust caller ignores the cleanup result after parent sync. retirementFailure proves that a false Retire callback still leaves Published and the new cache. Rename failures assume no publication. Crash visibility and physical removal remain environmental inputs. The proof covers callback returns, not arbitrary interruption inside a syscall.
+
+### Callback errors
+
+[callbackSpec](lean/ReplicaBarrierError.lean) projects the error-recording callback to cacheBarriers for the extracted publish function. Following Claude review, onlyFailure proves that collecting all failures yields exactly the optional recorded barrier. callbackReturn proves the fallback error is unnecessary and that SyncParent alone corresponds to uncertainty. Tags model provenance, not concrete io::Error values or effects within a syscall.

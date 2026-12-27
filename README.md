@@ -2528,3 +2528,5 @@ The rendered name fits in 28 bytes. The checked slice parser recovers every nonz
 [Generation cache](verification/lean/ReplicaCache.lean) tracks publication, failed retirement, uncertain outcomes and reopen across repeated operations.
 
 [Publication barriers](verification/lean/ReplicaCacheBarrier.lean) connect cache changes to the extracted publication protocol, including failed cleanup.
+
+[Publication error tracking](verification/lean/ReplicaBarrierError.lean) identifies the failing operation and distinguishes cleanup failure from uncertain publication.

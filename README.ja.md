@@ -2301,3 +2301,5 @@ Rust から抽出したマニフェスト検査で、基準版の存在、変更
 [世代キャッシュ](verification/lean/ReplicaCache.lean)では公開・旧版削除の失敗・結果不明・再オープンを繰り返したときの採番条件を示します。
 
 [公開処理の検証](verification/lean/ReplicaCacheBarrier.lean)では抽出した公開手順とキャッシュ更新を接続し、旧版の削除失敗も扱います。
+
+[公開処理のエラー追跡](verification/lean/ReplicaBarrierError.lean)では失敗した操作を特定し、後処理失敗と公開結果不明を区別します。
