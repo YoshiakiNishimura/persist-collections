@@ -3898,3 +3898,13 @@ have their previous values reconstructed from the filtered history.
 The serializer implementations and physical block placement remain
 assumptions. A Rust integration test exercises JSON, MessagePack and
 Postcard with Unicode, embedded NUL, absence, empty strings and ABA.
+
+`HistorySidecar` lays out consecutive encoded blocks followed by an
+encoded directory. It verifies cumulative offsets, index suffix recovery,
+bounds and checksum comparisons on intact files. Filtering directory
+entries returns the same subsequence of payloads in order. Reading all
+blocks composes with HistoryRows to restore the concatenated records.
+This model uses natural offsets and assumes representable file sizes,
+a directory codec law, trusted index length and checksum, and a separate
+selection predicate. Generation IDs and key fences are not serialized
+by this offset model.
