@@ -3876,3 +3876,11 @@ in HistoryFooter. `walk` uses those checks to reach the pinned node.
 The Rust fixture uses independently packed fields and a zlib checksum.
 The model assumes a common checksum function, intact placement and the
 standard Rust integer conversion semantics. It does not extract std::io.
+
+`HistoryFrames` models the length-prefixed record loop and Rust
+split_record. Parsing terminates even for zero-length payloads. Every
+sequence of representable payloads round-trips. Conversely every accepted
+input is exactly the concatenation of its decoded frames with no leftover
+bytes. This covers framing, not interpretation of the record payloads.
+Rust tests include short headers, short bodies, zero-length records,
+multi-byte lengths and a maximum-u64 length with no body.

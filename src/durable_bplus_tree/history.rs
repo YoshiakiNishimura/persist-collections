@@ -267,6 +267,37 @@ fn walk<K>(
     Ok((arena, end))
 }
 
+fn split_record(data: &[u8]) -> io::Result<(&[u8], &[u8])> {
+    let bad = || invalid("invalid delta length");
+    let (header, body) = data.split_at_checked(8).ok_or_else(bad)?;
+    let n = usize::try_from(read_u64(header)).map_err(|_| bad())?;
+    body.split_at_checked(n).ok_or_else(bad)
+}
+
+#[test]
+fn history_record_framing_rejects_short_lengths_and_makes_progress() -> io::Result<()> {
+    for len in [0usize, 1, 7, 8, 255, 256, 65536] {
+        let mut bytes = (len as u64).to_le_bytes().to_vec();
+        bytes.resize(8 + len, 42);
+        for cut in [0, 1, 7, bytes.len() - 1] {
+            assert_eq!(
+                split_record(&bytes[..cut]).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        bytes.extend(0u64.to_le_bytes());
+        let (payload, rest) = split_record(&bytes)?;
+        assert_eq!(payload, &bytes[8..8 + len]);
+        assert_eq!(rest.len(), 8);
+        assert_eq!(split_record(rest)?, (&[][..], &[][..]));
+    }
+    assert_eq!(
+        split_record(&u64::MAX.to_le_bytes()).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    Ok(())
+}
+
 pub(super) fn validate<K, V, F>(
     tree: &DurableBPlusTree<K, V, F>,
     base: &State<K>,
@@ -343,10 +374,7 @@ where
                 }
                 let mut data = buf.as_slice();
                 while !data.is_empty() {
-                    let bad = || invalid("invalid delta length");
-                    let n = usize::try_from(read_u64(data.get(..8).ok_or_else(bad)?))
-                        .map_err(|_| bad())?;
-                    let (record, rest) = data[8..].split_at_checked(n).ok_or_else(bad)?;
+                    let (record, rest) = split_record(data)?;
                     data = rest;
                     let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
