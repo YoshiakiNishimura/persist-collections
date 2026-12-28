@@ -4004,3 +4004,15 @@ the combined flag and map agrees with checking every key independently.
 `projected` preserves record order under the query filter. The resulting
 `conflict` theorem uses the same storage and successful walk assumptions
 as HistoryDirect.
+
+### History visitor and final-generation dispatch
+
+`HistoryVisit.terminal` proves that a successful nonempty predecessor
+walk reaches the pinned base exactly once at the end. A zero-step walk
+starts there. `prior` derives the newer-key map by folding selected rows
+in reverse generation order. `count` proves decoding and streaming retain
+the number of groups, including empty bridges. `conflict` combines those
+facts with the shared flag proof. Inputs still pair one selected file
+group with each visited generation and assume successful decoding.
+The Rust test mixes ABA across compaction with a separate oldest-only
+key, exercising both outcomes of the direct check.

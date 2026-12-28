@@ -1196,3 +1196,43 @@ fn early_history_conflict_does_not_hide_later_corruption() -> io::Result<()> {
     assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
     Ok(())
 }
+
+#[test]
+fn oldest_generation_combines_direct_checks_and_newer_net_entries() -> io::Result<()> {
+    use persist_collections::MapChange::{Associate, Remove};
+    for independent_change in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut writer = open()?;
+        writer.load_sorted(0, [(1, 10), (2, 20)])?;
+        let mut reader = open()?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.range(&1, &3)?;
+        writer.publish(
+            writer.generation(),
+            [
+                Remove { key: 1 },
+                Remove { key: 2 },
+                Associate {
+                    key: 2,
+                    value: if independent_change { 21 } else { 20 },
+                },
+            ],
+        )?;
+        writer.compact(writer.generation())?;
+        writer.publish(
+            writer.generation(),
+            [
+                Associate { key: 1, value: 10 },
+                Associate { key: 3, value: 30 },
+                Remove { key: 3 },
+            ],
+        )?;
+        let result = tx.commit().err().map(|e| e.kind());
+        assert_eq!(
+            result,
+            independent_change.then_some(io::ErrorKind::WouldBlock)
+        );
+    }
+    Ok(())
+}
