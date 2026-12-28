@@ -952,3 +952,45 @@ fn stale_transaction_does_not_register_an_obsolete_pin() -> io::Result<()> {
     tx.rollback();
     Ok(())
 }
+
+#[test]
+fn releasing_shared_generation_during_gc_keeps_last_reader_protected() -> io::Result<()> {
+    use std::sync::Barrier;
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let mut writer = open()?;
+    let mut reader = open()?;
+    let mut survivor = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    survivor.range(&10, &20)?;
+    let mut handles = (0..16).map(|_| open()).collect::<io::Result<Vec<_>>>()?;
+    let others = handles
+        .iter_mut()
+        .map(|db| db.begin_transaction(VersionHistory, CachePolicy::Disabled))
+        .collect::<io::Result<Vec<_>>>()?;
+    writer.load_sorted(0, [(15, 1)])?;
+    let start = Barrier::new(2);
+    std::thread::scope(|scope| -> io::Result<()> {
+        scope.spawn(|| {
+            start.wait();
+            for tx in others {
+                tx.rollback();
+                std::thread::yield_now();
+            }
+        });
+        start.wait();
+        for mode in [ReferenceCounting, MarkAndSweep, Watermark] {
+            let gc = writer.collect_history_with(mode, Eager)?;
+            assert_eq!((gc.oldest_active, gc.files_removed), (Some(0), 0));
+        }
+        Ok(())
+    })?;
+    let gc = writer.collect_history_with(ReferenceCounting, Eager)?;
+    assert_eq!((gc.oldest_active, gc.files_removed), (Some(0), 0));
+    assert_eq!(
+        survivor.commit().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    let gc = writer.collect_history_with(MarkAndSweep, Eager)?;
+    assert_eq!((gc.oldest_active, gc.files_removed), (None, 1));
+    Ok(())
+}

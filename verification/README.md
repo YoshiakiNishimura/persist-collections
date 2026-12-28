@@ -3744,3 +3744,18 @@ checks rejection without creating that file, followed by a successful
 refresh and registration. The proof assumes coherent lock observations,
 monotone publication and last-holder release. OS lock behavior and the
 session adapter are outside the extracted kernel.
+
+### Shared readers and releases during pin enumeration
+
+`HistoryHolders` counts live subscriptions per generation. A release
+removes a generation from the live set only on the last close. During an
+exclusive-anchor scan the model permits releases between probes. An
+observed busy generation was live at scan entry, and every reader still
+present at exit was observed busy if enumeration covered the initial
+live files. Stale pin cleanup therefore preserves all surviving holders.
+`transition` uses these inclusions across two scans without assuming
+simultaneous observations. `conflict` transfers the timeline result to a
+surviving reader. Assumptions include one registration per holder, complete
+enumeration, accurate lock probes and no new registration under the
+exclusive anchor. Rust tests race 16 rollbacks against three GC strategies
+while one reader checks for a phantom. Thread scheduling is uncontrolled.
