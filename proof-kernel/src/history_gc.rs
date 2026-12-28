@@ -497,3 +497,17 @@ pub fn push_if_ready<T>(out: &mut Vec<T>, entry: T, ready: bool) -> bool {
     out.push(entry);
     true
 }
+
+/// An already eligible entry, observed again immediately before removal.
+pub trait Candidate {
+    type Error;
+    fn size(&self) -> Result<u64, Self::Error>;
+    fn remove(self) -> Result<(), Self::Error>;
+}
+
+/// A failed observation cannot reach remove. Only a successful unlink counts.
+pub fn unlink<C: Candidate>(entry: C, removed: u64, bytes: u64) -> Result<(u64, u64), C::Error> {
+    let size = entry.size()?;
+    entry.remove()?;
+    Ok(account(removed, bytes, size, true))
+}

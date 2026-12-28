@@ -4456,3 +4456,12 @@ capacity or calls try_reserve before pushing and propagates failure before
 unlinking stale pins. This assumes correct event classification and successful
 reservations providing room. Filesystem calls, path construction and other
 allocations remain outside the model.
+
+HistoryUnlink extracts the eligible candidate's size, unlink and accounting
+sequence. A failed metadata call propagates without a remove premise.
+Removal failure also returns the original error. refinePrefix and accounted
+connect the successful prefix to protection, deletion limits and saturated
+byte totals using deletion-time observations rather than planner samples.
+The trace assumes the surrounding loop stops on error. The adapter models
+returned OS results, not atomicity between metadata and unlink, actual
+physical space freed, or uncoordinated external changes to the directory.

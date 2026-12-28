@@ -136,6 +136,13 @@ inductive history_gc.Retention where
 | KeepRecent : Std.U64 → history_gc.Retention
 | Incremental : Std.U64 → history_gc.Retention
 
+/-- Trait declaration: [persist_collections_proof_kernel::history_gc::Candidate]
+    Source: 'src/history_gc.rs', lines 502:0-506:1
+    Visibility: public -/
+structure history_gc.Candidate (Self : Type _) (Self_Error : Type _) where
+  size : Self → Result (core.result.Result Std.U64 Self_Error)
+  remove : Self → Result (core.result.Result Unit Self_Error)
+
 /-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
     Source: 'src/joining.rs', lines 5:0-10:1
     Visibility: public -/

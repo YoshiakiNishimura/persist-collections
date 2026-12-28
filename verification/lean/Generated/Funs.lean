@@ -1108,6 +1108,31 @@ def history_gc.push_if_ready
        ok (true, out1)
   else ok (false, out)
 
+/-- [persist_collections_proof_kernel::history_gc::unlink]:
+    Source: 'src/history_gc.rs', lines 509:0-513:1
+    Visibility: public -/
+def history_gc.unlink
+  {C : Type _} {Clause0_Error : Type _} (CandidateInst : history_gc.Candidate C
+  Clause0_Error) (entry : C) (removed : Std.U64) (bytes : Std.U64) :
+  Result (core.result.Result (Std.U64 × Std.U64) Clause0_Error)
+  := do
+  let r ← CandidateInst.size entry
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let r1 ← CandidateInst.remove entry
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let p ← history_gc.account removed bytes val true
+      ok (core.result.Result.Ok p)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Std.U64 × Std.U64) (core.convert.FromSame Clause0_Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (Std.U64 × Std.U64) (core.convert.FromSame Clause0_Error) residual
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

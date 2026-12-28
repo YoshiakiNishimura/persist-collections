@@ -756,6 +756,22 @@ impl HistoryGcStrategy {
     }
 }
 
+// Keep planning samples separate from deletion accounting. The anchor
+// serializes cooperating writers until both operations have finished.
+struct UnlinkCandidate(fs::DirEntry);
+
+impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate {
+    type Error = io::Error;
+
+    fn size(&self) -> io::Result<u64> {
+        Ok(self.0.metadata()?.len())
+    }
+
+    fn remove(self) -> io::Result<()> {
+        fs::remove_file(self.0.path())
+    }
+}
+
 /// Result of one manual collection.
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -927,15 +943,11 @@ where
             if !protected.removable(generation, cutoff, current, no_pins) {
                 continue;
             }
-            let size = entry.metadata()?.len();
-            let outcome = fs::remove_file(entry.path());
-            (stats.files_removed, stats.bytes_reclaimed) = kernel::account(
+            (stats.files_removed, stats.bytes_reclaimed) = kernel::unlink(
+                UnlinkCandidate(entry),
                 stats.files_removed,
                 stats.bytes_reclaimed,
-                size,
-                outcome.is_ok(),
-            );
-            outcome?;
+            )?;
         }
         sync_directory(&path)?;
         Ok(stats)
@@ -1421,5 +1433,47 @@ fn in_place_pin_order_matches_stable_reference_counts() {
         for g in (0..40).chain([u64::MAX - 1, u64::MAX]) {
             assert_eq!(pin_count(&pins, g), reference.partition_point(|x| *x <= g));
         }
+    }
+}
+
+#[test]
+fn checked_unlink_stops_at_the_first_error_and_only_counts_success() {
+    use persist_collections_proof_kernel::history_gc::{Candidate, unlink};
+    struct Fake<'a> {
+        calls: &'a std::cell::Cell<u8>,
+        size: Result<u64, u8>,
+        result: Result<(), u8>,
+    }
+    impl Candidate for Fake<'_> {
+        type Error = u8;
+        fn size(&self) -> Result<u64, u8> {
+            assert_eq!(self.calls.replace(1), 0);
+            self.size
+        }
+        fn remove(self) -> Result<(), u8> {
+            assert_eq!(self.calls.replace(2), 1);
+            self.result
+        }
+    }
+    for (size, result, expected, count) in [
+        (Err(1), Err(2), Err(1), 1),
+        (Ok(5), Err(2), Err(2), 2),
+        (Ok(5), Ok(()), Ok((4, 12)), 2),
+        (Ok(u64::MAX), Ok(()), Ok((4, u64::MAX)), 2),
+    ] {
+        let calls = std::cell::Cell::new(0);
+        assert_eq!(
+            unlink(
+                Fake {
+                    calls: &calls,
+                    size,
+                    result
+                },
+                3,
+                7
+            ),
+            expected
+        );
+        assert_eq!(calls.get(), count);
     }
 }
