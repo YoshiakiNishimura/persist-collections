@@ -15,6 +15,43 @@ def consistent (t : Trace) (s : Values) : List Row → Prop
   | [] => True
   | r::rs => (touches t r.key → r.old = s r.key) ∧ consistent t (put s (edit r)) rs
 
+-- Selection may depend on block position, even for equal rows.
+inductive Selection (t : Trace) : List Row → List Row → Prop where
+  | nil : Selection t [] []
+  | keep {xs ys} (r : Row) (tail : Selection t xs ys) :
+      Selection t (r::xs) (r::ys)
+  | skip {xs ys} (r : Row) (miss : ¬ touches t r.key) (tail : Selection t xs ys) :
+      Selection t (r::xs) ys
+
+theorem selectedReplay {t xs ys} (sel : Selection t xs ys)
+    (a b : Values) (same : ∀ k, touches t k → a k = b k)
+    (full : consistent t a xs) :
+    consistent t b ys ∧
+    ∀ k, touches t k → run a (xs.map edit) k = run b (ys.map edit) k := by
+  induction sel generalizing a b with
+  | nil => exact ⟨trivial,same⟩
+  | keep r tail ih =>
+    obtain ⟨old,rest⟩ := full
+    have agree : ∀ k, touches t k → put a (edit r) k = put b (edit r) k := by
+      intro k hk
+      simp [put,same k hk]
+    obtain ⟨ok,last⟩ := ih _ _ agree rest
+    exact ⟨⟨fun hk => (old hk).trans (same _ hk),ok⟩,last⟩
+  | skip r miss tail ih =>
+    have agree : ∀ k, touches t k → put a (edit r) k = b k := by
+      intro k hk
+      have ne : k ≠ r.key := fun eq => miss (eq ▸ hk)
+      simp [put,edit,ne,same k hk]
+    exact ih _ _ agree full.2
+
+theorem fromEdits {t s es ys} (sel : Selection t (capture s es) ys) :
+    consistent t s ys := by
+  apply (selectedReplay sel s s (fun _ _ => rfl) ?_).1
+  clear sel
+  induction es generalizing s with
+  | nil => trivial
+  | cons e es ih => exact ⟨fun _ => rfl,ih⟩
+
 theorem reconstruct {t s rs} (ok : consistent t s rs) {k} (hk : touches t k) :
     HistoryRows.project k rs = HistoryRows.project k (capture s (rs.map edit)) := by
   induction rs generalizing s with
@@ -83,7 +120,8 @@ theorem conflict {floor retained} (bs : List Batch)
     (selected : entries gs = (needed g.val retained).filter (fun z =>
       search (plan tr) (extend points t.edits) z.lo z.hi))
     (aligned : ∀ gen ∈ gs, ∀ b ∈ gen.selected, matchesEntry b)
-    (ok : consistent t s (gs.flatMap decoded))
+    (sel : Selection t (capture s ((needed g.val retained).flatMap Segment.rows))
+      (gs.flatMap decoded))
     (fit : ∀ gen ∈ gs, ∀ rs ∈ gen.selected.map rows, Fits c limit rs)
     {disk x last ns} (v : Visit disk (fun z =>
       search (plan tr) (extend points t.edits) z.lo z.hi) g x last ns (gs.reverse.map (encoded c))) :
@@ -91,7 +129,7 @@ theorem conflict {floor retained} (bs : List Batch)
     (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
       g.val ns outputs ↔
       Valid s (run s ((bs.filter (fun b => decide (g.val ≤ b.base))).flatMap Batch.edits)) t) := by
-  have h := stored t c limit gs s fit ok
+  have h := stored t c limit gs s fit (fromEdits sel)
   rw [changes gs aligned,selected] at h
   simpa only [List.reverse_reverse] using
     HistoryPhysical.checkedConflict bs path scan ps covered eq held s t tr h gs.reverse rfl

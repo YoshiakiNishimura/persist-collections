@@ -4049,3 +4049,10 @@ A neighboring key can have a skipped earlier change and still appear in
 a selected block. The Rust regression covers both ABA and an actual
 conflict in this case. The theorem takes selection, frame size bounds
 and physical visit success as inputs.
+
+`selectedReplay` proves that dropping any occurrences of untouched keys
+preserves both before images and final values on touched keys.
+`fromEdits` starts from capture of the full retained journal in block
+order. The conflict theorem uses this selection witness in place of
+assuming old-value consistency. Deriving the witness from the physical
+writer and block filter remains separate.
