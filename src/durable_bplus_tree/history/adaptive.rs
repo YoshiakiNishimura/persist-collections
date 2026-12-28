@@ -176,10 +176,8 @@ impl AdaptiveHistoryGc {
         let elapsed = start.elapsed();
         let (ns, micros) = kernel::elapsed(elapsed.as_nanos());
         let s = next.last.sample;
-        let measured = next.last.plan.map(|(strategy, _)| slot(strategy));
-        for (i, cell) in next.costs.iter_mut().enumerate() {
-            *cell = kernel::observe(*cell, measured == Some(i), micros, s.files);
-        }
+        let measured = next.last.plan.map(|(strategy, _)| slot(strategy) as u64);
+        next.costs = kernel::observe_all(self.costs, measured, micros, s.files);
         let (remaining, wait, budget) = kernel::feedback(
             (self.previous, self.delay.as_millis() as u64, self.budget),
             (s.files, s.eligible, s.bytes),
@@ -413,4 +411,25 @@ fn feedback_uses_old_baseline_and_only_resizes_measured_batches() {
         kernel::feedback((0, 30000, 128), (0, 0, 0), 0, u64::MAX, false),
         (0, 30000, 128)
     );
+}
+
+#[test]
+fn extracted_cost_array_matches_per_slot_observations() {
+    let modes = [Watermark, ReferenceCounting, MarkAndSweep];
+    assert_eq!(modes.map(slot), [0, 1, 2]);
+    for costs in [[None; 3], [Some(0), Some(25), Some(u64::MAX)]] {
+        for measured in [None, Some(0), Some(1), Some(2), Some(3), Some(u64::MAX)] {
+            for micros in [0, 1, 999, u64::MAX] {
+                for files in [0, 1, 16, u64::MAX] {
+                    let expected = std::array::from_fn(|i| {
+                        kernel::observe(costs[i], measured == Some(i as u64), micros, files)
+                    });
+                    assert_eq!(
+                        kernel::observe_all(costs, measured, micros, files),
+                        expected
+                    );
+                }
+            }
+        }
+    }
 }

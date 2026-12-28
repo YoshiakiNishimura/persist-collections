@@ -896,6 +896,25 @@ def history_gc.feedback
     ok (remaining, wait, next)
   else ok (remaining, wait, allowance)
 
+/-- [persist_collections_proof_kernel::history_gc::observe_all]:
+    Source: 'src/history_gc.rs', lines 354:0-367:1
+    Visibility: public -/
+def history_gc.observe_all
+  (costs : Array (Option Std.U64) 3#usize) (measured : Option Std.U64)
+  (micros : Std.U64) (files : Std.U64) :
+  Result (Array (Option Std.U64) 3#usize)
+  := do
+  match measured with
+  | none => ok costs
+  | some i =>
+    if i < 3#u64
+    then
+      let index ← lift (UScalar.cast .Usize i)
+      let o ← Array.index_usize costs index
+      let o1 ← history_gc.observe o true micros files
+      Array.update costs index o1
+    else ok costs
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

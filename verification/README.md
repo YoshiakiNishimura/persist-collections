@@ -3574,3 +3574,16 @@ observations, elapsed times and removal outcomes are external inputs and
 can change under different schedules. The model uses the per-slot EWMA
 specification and proves pointwise agreement with Rust's extracted
 `observe`. The array traversal and enum-to-slot mapping remain adapters.
+
+### Concrete adaptive cost array
+
+`HistoryArray.lean` relates the extracted three-element array to the
+function-valued estimates in `HistoryFeedback`. The Rust helper tests the
+u64 slot before conversion to usize and touches just the selected element.
+A missing or out-of-range slot leaves the array unchanged. The proof covers
+bounds, conversion, indexing, update and all unaffected cells. `simulate`
+and `repeated` show correspondence for one or arbitrarily many successful
+observations. `mixed` compares this execution with abstract replay including
+busy and failed attempts, given the same successful observations. Delays
+can differ. The mode-to-slot bijection is proved for the Lean mapping and
+tested against the Rust adapter, whose enum match is not yet extracted.

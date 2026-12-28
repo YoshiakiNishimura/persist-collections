@@ -349,3 +349,19 @@ pub fn feedback(
     };
     (remaining, wait, next)
 }
+
+/// Refresh only the sampled mode. No plan leaves the whole array unchanged.
+pub fn observe_all(
+    mut costs: [Option<u64>; 3],
+    measured: Option<u64>,
+    micros: u64,
+    files: u64,
+) -> [Option<u64>; 3] {
+    if let Some(i) = measured {
+        if i < 3 {
+            let index = i as usize;
+            costs[index] = observe(costs[index], true, micros, files);
+        }
+    }
+    costs
+}
