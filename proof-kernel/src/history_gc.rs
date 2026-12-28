@@ -200,3 +200,23 @@ pub fn link_valid(
         distance <= 2
     }
 }
+
+/// Fold one lock observation. Only an exclusive acquisition proves a pin
+/// stale. A failed probe must abort discovery rather than report no readers.
+pub fn pin_probe<E>(
+    previous: Option<u64>,
+    generation: u64,
+    exclusive: Result<bool, E>,
+) -> Result<(bool, Option<u64>), E> {
+    match exclusive {
+        Err(e) => Err(e),
+        Ok(true) => Ok((false, previous)),
+        Ok(false) => {
+            let oldest = match previous {
+                Some(x) if x < generation => x,
+                _ => generation,
+            };
+            Ok((true, Some(oldest)))
+        }
+    }
+}

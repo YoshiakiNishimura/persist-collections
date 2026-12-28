@@ -467,6 +467,7 @@ where
         }
         let mut deltas = Vec::new();
         let mut stages = Vec::new();
+        let mut stale_pins = Vec::new();
         for entry in fs::read_dir(&path)? {
             let entry = entry?;
             if !entry.file_type()?.is_file() {
@@ -492,13 +493,21 @@ where
                         .read(true)
                         .write(true)
                         .open(entry.path())?;
-                    match f.try_lock() {
-                        Ok(()) => {
-                            drop(f);
-                            fs::remove_file(entry.path())?;
-                        }
-                        Err(fs::TryLockError::WouldBlock) => pins.push(g),
-                        Err(fs::TryLockError::Error(e)) => return Err(e),
+                    let exclusive = match f.try_lock() {
+                        Ok(()) => Ok(true),
+                        Err(fs::TryLockError::WouldBlock) => Ok(false),
+                        Err(fs::TryLockError::Error(e)) => Err(e),
+                    };
+                    let (live, oldest) = persist_collections_proof_kernel::history_gc::pin_probe(
+                        stats.oldest_active,
+                        g,
+                        exclusive,
+                    )?;
+                    stats.oldest_active = oldest;
+                    if live {
+                        pins.push(g)
+                    } else {
+                        stale_pins.push(entry.path())
                     }
                 }
                 "delta" => deltas.push((g, entry)),
@@ -506,7 +515,12 @@ where
             }
         }
         pins.sort_unstable();
-        stats.oldest_active = pins.first().copied();
+        debug_assert_eq!(stats.oldest_active, pins.first().copied());
+        // Keep the directory stable during enumeration. The exclusive anchor
+        // still prevents any new subscription while stale files are unlinked.
+        for stale in stale_pins {
+            fs::remove_file(stale)?;
+        }
         let (strategy, policy) = if let Some(pair) = manual {
             pair
         } else {

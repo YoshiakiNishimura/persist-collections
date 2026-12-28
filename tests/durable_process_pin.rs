@@ -47,3 +47,58 @@ fn process_pin() -> io::Result<()> {
     assert_eq!(snapshot.get(&1)?, Some(9));
     Ok(())
 }
+
+#[test]
+fn crashed_reader_releases_pin() -> io::Result<()> {
+    use persist_collections::{ConcurrencyControl::VersionHistory, HistoryGcPolicy::Eager};
+    use std::io::{BufRead, Write};
+    use std::process::Stdio;
+    const VAR: &str = "PC_CRASHED_PIN_DIR";
+    if let Some(path) = std::env::var_os(VAR) {
+        let mut db = Tree::open(path, 1)?;
+        let _live = db.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        println!("PIN_READY");
+        io::stdout().flush()?;
+        io::stdin().read_line(&mut String::new())?;
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let mut reader = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "crashed_reader_releases_pin", "--nocapture"])
+        .env(VAR, dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let output = io::BufReader::new(reader.stdout.take().unwrap());
+    assert!(
+        output
+            .lines()
+            .map_while(Result::ok)
+            .any(|s| s.contains("PIN_READY"))
+    );
+    db.load_sorted(0, [(1, 9)])?;
+    assert_eq!(db.collect_history(Eager)?.oldest_active, Some(0));
+    reader.kill()?;
+    reader.wait()?;
+    let gc = db.collect_history(Eager)?;
+    assert_eq!((gc.oldest_active, gc.files_removed), (None, 1));
+    assert!(!dir.path().join("history/0.pin").exists());
+    assert_eq!(db.get(&1)?, Some(9));
+    Ok(())
+}
+
+#[test]
+fn lock_probe_never_treats_an_error_as_a_free_pin() {
+    use persist_collections_proof_kernel::history_gc::pin_probe;
+    for old in [None, Some(0), Some(7), Some(u64::MAX)] {
+        for g in [0, 4, 7, u64::MAX] {
+            assert_eq!(pin_probe(old, g, Err("failure")), Err("failure"));
+            assert_eq!(pin_probe::<()>(old, g, Ok(true)), Ok((false, old)));
+            assert_eq!(
+                pin_probe::<()>(old, g, Ok(false)),
+                Ok((true, Some(old.map_or(g, |n| n.min(g)))))
+            );
+        }
+    }
+}

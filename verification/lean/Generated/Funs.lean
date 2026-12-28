@@ -613,6 +613,27 @@ def history_gc.link_valid
              else ok false
         else ok (distance <= 2#u64)
 
+/-- [persist_collections_proof_kernel::history_gc::pin_probe]:
+    Source: 'src/history_gc.rs', lines 206:0-222:1
+    Visibility: public -/
+def history_gc.pin_probe
+  {E : Type _} (previous : Option Std.U64) (generation : Std.U64)
+  (exclusive : core.result.Result Bool E) :
+  Result (core.result.Result (Bool × (Option Std.U64)) E)
+  := do
+  match exclusive with
+  | core.result.Result.Ok b =>
+    if b
+    then ok (core.result.Result.Ok (false, previous))
+    else
+      match previous with
+      | none => ok (core.result.Result.Ok (true, some generation))
+      | some x =>
+        if x < generation
+        then ok (core.result.Result.Ok (true, previous))
+        else ok (core.result.Result.Ok (true, some generation))
+  | core.result.Result.Err e => ok (core.result.Result.Err e)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
