@@ -77,4 +77,64 @@ theorem read (c : Codec) (g : Nat) (ps : List (Entry × Segment)) (data : Bytes)
   simp [HistoryFiles.blocks,source,back,first,ordered,chosen,pos,ord,skip]
   rw [HistoryCursor.equivalent _ _ _ _ (by simp [HistoryCursor.Valid]),List.mapM_map]
 
+theorem paired (es : List Entry) (zs : List Segment) (len : es.length = zs.length) :
+    (es.zip zs).map Prod.fst = es ∧ (es.zip zs).map Prod.snd = zs := by
+  induction es generalizing zs with
+  | nil => cases zs <;> simp_all
+  | cons e es ih =>
+    cases zs with
+    | nil => simp at len
+    | cons z zs =>
+      obtain ⟨fst,snd⟩ := ih zs (by simpa using len)
+      simp [fst,snd]
+
+theorem selected (fetch : Entry → Option Bytes) (test : Segment → Bool)
+    (es : List Entry) (zs : List Segment) (bs : List Bytes)
+    (len : es.length = zs.length) (ok : es.mapM fetch = some bs) :
+    (((es.zip zs).filter (fun p => test p.2)).map Prod.fst).mapM fetch =
+      some (((bs.zip zs).filter (fun p => test p.2)).map Prod.fst) := by
+  induction es generalizing zs bs with
+  | nil => simp at ok; subst bs; simp
+  | cons e es ih =>
+    cases zs with
+    | nil => simp at len
+    | cons z zs =>
+      cases h : fetch e with
+      | none => simp [List.mapM_cons,h] at ok
+      | some b =>
+        cases t : es.mapM fetch with
+        | none => simp [List.mapM_cons,h,t] at ok
+        | some rest =>
+          simp [List.mapM_cons,h,t] at ok
+          subst bs
+          have tail := ih zs rest (by simpa using len) t
+          cases k : test z <;> simp [k,List.mapM_cons,h] at tail ⊢ <;> simp [tail]
+
+open HistoryBuffers (emit pending)
+open HistoryBuckets (Batch build)
+open PersistCollections.BPlusTree.Cow.Sessions (Values)
+
+theorem generated (codec : Codec) (c : HistoryRows.Codec) (s : Values) (b : Batch)
+    (origin : ∀ k ∈ b.keys, ∃ e ∈ b.edits, e.1 = k)
+    (fit : (emit (pending c s b) (build b).keys).flatten.length < 2^64)
+    (test : Nat → Nat → Bool) (bridge : Bool) (empty : bridge = true → b.keys = []) :
+    let bs := emit (pending c s b) (build b).keys
+    let zs := HistoryBlocks.blocks (build b)
+    let ps := (directory crc 0 bs).zip zs
+    HistoryFiles.blocks (source codec b.base ps bs.flatten bridge) (fun z => test z.lo z.hi) b.base =
+      some (((bs.zip zs).filter (fun p => test p.2.lo p.2.hi)).map Prod.fst) := by
+  intro bs zs ps
+  obtain ⟨count,pos,ord⟩ := HistoryBuffers.validated c s b origin fit
+  have size (xs : List Bytes) (n : Nat) : (directory crc n xs).length = xs.length := by
+    induction xs generalizing n <;> simp_all only [directory,List.length_cons,List.length_nil]
+  have len : (directory crc 0 bs).length = zs.length := (size bs 0).trans count
+  obtain ⟨fst,snd⟩ := paired _ _ len
+  have skip : bridge = true → ps = [] := by
+    intro yes
+    have nil : bs = [] := by simp [bs,build,empty yes,emit]
+    simp [ps,nil,directory]
+  rw [read _ _ _ _ _ _ skip (by rw [fst]; exact pos) (by rw [snd]; exact ord)]
+  apply selected _ (fun z => test z.lo z.hi) _ _ _ len
+  simpa using HistorySidecar.layout crc [] bs (trailer codec b.base ps)
+
 end PersistCollectionsProofKernel.HistoryWire

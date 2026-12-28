@@ -4113,3 +4113,10 @@ codec law is assumed, as are representable fields. With checksum enabled,
 a Rust regression checks a 33-key generation and an empty compaction
 against independently parsed frame lengths and CRCs. It decodes and
 re-encodes the trailer byte for byte for each enabled format.
+
+`HistoryWire.generated` pairs emitted offsets and logical bounds with
+equal lengths, validates the full directory and reads filtered entries
+at their original offsets. For any bounds predicate the recovered
+payloads equal the selected emitted buffers in order, even across gaps.
+The inputs require populated keys, a representable payload length and
+empty keys for cross-arena compaction.
