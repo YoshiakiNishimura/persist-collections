@@ -3698,3 +3698,20 @@ broader Walk relation, retaining earlier successful unlinks on failure.
 It combines canonical prefix order, count and saturating byte accounting
 with MVCC conflict equivalence under the existing reference-count pin
 scan and history assumptions. Neither theorem models directory durability.
+
+### Repeated incremental sweeps
+
+`HistoryRounds.invariant` composes arbitrary finite sequences of successful
+candidate selections and possibly interrupted deletion walks. Each sweep
+may change the strategy, budget and other pins. For a generation observed
+busy throughout, the needed segment list is unchanged and each report is
+a prefix of its own canonical budgeted order. `HistoryRounds.conflict`
+transfers this equality to indexed validation against the original log.
+
+Boundary protection uses the observed minimum, including the maximum u64
+generation. Reference protection uses the mathematical count predicate
+(see HistoryDecision for the sorted-slice implementation). Only marking
+requires a successful predecessor walk and coverage of published segments
+from its stop generation. The model assumes stable pin observations,
+faithful set membership and unlink reports. These rounds contain no
+interleaved commits, pin release by the protected reader or crash replay.
