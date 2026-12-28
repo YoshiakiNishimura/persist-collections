@@ -1281,3 +1281,31 @@ fn skipped_old_values_of_unobserved_neighbors_do_not_conflict() -> io::Result<()
     }
     Ok(())
 }
+
+#[test]
+fn blocked_second_compaction_preserves_history_boundaries() -> io::Result<()> {
+    use persist_collections::MapChange::Associate;
+    for end in [10, 11] {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        writer.load_sorted(0, [(1, 10), (2, 20)])?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.range(&1, &1)?;
+        writer.publish(writer.generation(), [Associate { key: 1, value: 12 }])?;
+        writer.compact(writer.generation())?;
+        let generation = writer.generation();
+        assert_eq!(
+            writer.compact(generation).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(writer.generation(), generation);
+        writer.publish(writer.generation(), [Associate { key: 2, value: 23 }])?;
+        writer.publish(writer.generation(), [Associate { key: 1, value: end }])?;
+        assert_eq!(
+            tx.commit().err().map(|e| e.kind()),
+            (end != 10).then_some(io::ErrorKind::WouldBlock)
+        );
+    }
+    Ok(())
+}

@@ -4072,3 +4072,14 @@ selection with flattening, and `indexed` preserves generation positions
 including directories with no hits. Bounds for selected frames follow
 from the writer's record limits. The flattened writer equation alone
 does not certify generation boundaries or the Rust serializer.
+
+`HistoryGenerations` matches one checked directory to each published
+batch since the pin. Empty batches still consume a directory. Induction
+composes single-batch writes using replay equivalence of key grouping,
+and GC preservation supplies the retained window. With placed footers,
+the visit ends at the pin, visits the same bases newest first and has
+the same number of groups. The writer premise is now per batch.
+This does not establish that arbitrary batch sequences are executable.
+In Rust a reader pin can block a second compaction. A regression checks
+that rejection leaves the generation unchanged and subsequent ABA and
+conflict checks still work.
