@@ -4556,3 +4556,13 @@ yields each predecessor via the physical header parser. This removes
 the separate footer placement premise for these runs. The logical
 timeline must describe the same batches. This theorem concerns indexed
 validation, not physical sidecar decoding after the final sweep.
+
+`HistorySidecarSweep.physical` applies the successful deletion prefix
+to the modeled delta files, including on sweep or directory sync failure.
+Every recent batch base, even one without indexed blocks, belongs to the
+walk from the final retry disk to the held watermark. This preserves the
+delivery chain. For that pin the post-sweep physical visit and decoded
+validation agree with replay of the original batch edits. Assumptions
+include covered probes, a held watermark, consistent history and retry
+inputs, codec and block bounds, and exact mapping of deleted generation
+IDs to sidecars. This does not model OS directory aliasing or power loss.
