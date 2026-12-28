@@ -4538,3 +4538,11 @@ without assuming decoded predecessor values or a successful read.
 This is a model of intact bytes in the final arenas. It still assumes
 valid link metadata, correct placement and a consistent batch timeline.
 It does not establish OS durability or detection of arbitrary corruption.
+
+`HistoryArenaAppend.afterWrites` derives intact footer placement by
+induction over committed appends and abandoned suffixes. Any prefix of
+a speculative append preserves the previous root's complete walk.
+A commit uses the end of the encoded footer (proved 52 bytes) and the
+existing valid-link guard. The model uses logical arena tails and only
+extends them. It does not cover overwrites, recycling, filesystem
+durability, or validation of the separate index payload.
