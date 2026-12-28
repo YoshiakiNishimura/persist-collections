@@ -557,6 +557,12 @@ suite checks that both physical strategies produce the same logical ROOT. The
 schema identifier is part of the application's on-disk format and must change
 when its strategy or encoded key/value contract changes.
 
+Whole-value handles keep the cached database and physical generation
+together. A failed update, compaction or refresh preserves both. On
+`WouldBlock`, call `refresh()` and reconsider the operation against
+the refreshed state. After uncertain I/O, check durable state before
+retrying. A preserved cache says nothing about publication on disk.
+
 `compact(expected_generation)` traverses only pages reachable from the current
 root, bulk-builds densely packed leaves and branches in the inactive arena, and
 syncs that arena. It then publishes the compacted root to both anchor slots in

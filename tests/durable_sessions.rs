@@ -1575,3 +1575,75 @@ fn transient_newest_decode_failure_is_propagated_without_retrying_older_root() -
     assert_eq!(open()?.generation(), 2);
     Ok(())
 }
+
+#[test]
+fn whole_value_conflicts_never_advance_only_the_physical_cache() -> io::Result<()> {
+    use persist_collections::{Database, WholeValueDurableDatabaseSystem};
+    type Db = Database<String, Database<String, i32>>;
+    type Store = WholeValueDurableDatabaseSystem<u64, Db, Postcard>;
+    for compact_first in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut winner = Store::create(dir.path(), 1, Db::new())?;
+        let mut stale = Store::open(dir.path(), 1)?;
+        let observed = stale.physical_generation();
+        winner.begin(7)?;
+        let err = if compact_first {
+            stale.compact().unwrap_err()
+        } else {
+            stale.begin(7).unwrap_err()
+        };
+        assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(stale.physical_generation(), observed);
+        assert_eq!(
+            stale.begin(7).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        winner.rollback(7)?;
+        stale.refresh()?;
+        assert_eq!(stale.physical_generation(), winner.physical_generation());
+        stale.begin(7)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn failed_whole_value_refresh_does_not_adopt_a_partial_snapshot() -> io::Result<()> {
+    use persist_collections::{Database, SnapshotFormat, WholeValueDurableDatabaseSystem};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    struct Interrupted;
+    impl SnapshotFormat for Interrupted {
+        fn decode<T: serde::de::DeserializeOwned>(r: impl io::Read) -> io::Result<T> {
+            // Allow the manifest and root check, then fail while materializing the system.
+            if CALLS.fetch_add(1, Relaxed) == 2 {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            Postcard::decode(r)
+        }
+        fn encode<T: serde::Serialize + ?Sized>(w: impl io::Write, v: &T) -> io::Result<()> {
+            Postcard::encode(w, v)
+        }
+    }
+    type Db = Database<String, Database<String, i32>>;
+    let dir = tempfile::tempdir()?;
+    let mut writer =
+        WholeValueDurableDatabaseSystem::<u64, Db, Postcard>::create(dir.path(), 1, Db::new())?;
+    CALLS.store(3, Relaxed);
+    let mut observer =
+        WholeValueDurableDatabaseSystem::<u64, Db, Interrupted>::open(dir.path(), 1)?;
+    let before = observer.physical_generation();
+    writer.begin(9)?;
+    CALLS.store(0, Relaxed);
+    assert_eq!(
+        observer.refresh().unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert_eq!(observer.physical_generation(), before);
+    assert_eq!(
+        observer.begin(9).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    observer.refresh()?;
+    observer.rollback(9)?;
+    Ok(())
+}

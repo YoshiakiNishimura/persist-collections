@@ -52,6 +52,7 @@ struct Anchor {
     manifest_len: u32,
 }
 
+#[derive(Clone)]
 struct State<K> {
     manifest: u64,
     arena: u32,
@@ -497,8 +498,14 @@ where
 
     /// Open a durable database system. Use [`Self::create`] for a new store.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
+        let directory = directory.as_ref();
+        fs::create_dir_all(directory)?;
+        let lock = open_lock(directory)?;
+        lock.lock_shared()?;
         let tree = DurableBPlusTree::open(directory, schema)?;
-        let system = ConstrainedDatabaseSystem::try_from_raw(load_database_system(&tree)?)?;
+        let raw = load_database_system(&tree)?;
+        drop(lock);
+        let system = ConstrainedDatabaseSystem::try_from_raw(raw)?;
         Ok(Self { tree, system })
     }
 
@@ -507,14 +514,27 @@ where
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
-        self.tree.refresh()?;
-        self.system = ConstrainedDatabaseSystem::try_from_raw(load_database_system(&self.tree)?)?;
+        *self = Self::open(&self.tree.directory, self.tree.schema)?;
         Ok(())
     }
 
     /// Rebuild the durable database set into dense pages.
     pub fn compact(&mut self) -> io::Result<CompactionStats> {
-        self.tree.compact(self.tree.generation())
+        let mut tree = self.staged_tree();
+        let stats = tree.compact(tree.generation())?;
+        self.tree = tree;
+        Ok(stats)
+    }
+
+    // Raw tree operations may refresh their state on a conflict. Never pair
+    // that newer generation with the previous in-memory database system.
+    fn staged_tree(&self) -> DurableBPlusTree<DatabaseAddress<T>, DatabaseVersion<C>, F> {
+        DurableBPlusTree {
+            directory: self.tree.directory.clone(),
+            schema: self.tree.schema,
+            state: self.tree.state.clone(),
+            format: PhantomData,
+        }
     }
 
     pub fn root(&self) -> io::Result<C> {
@@ -573,8 +593,12 @@ where
                 },
             )
             .collect::<Vec<_>>();
-        self.tree.publish(self.tree.generation(), changes)?;
-        self.system = candidate;
+        let mut tree = self.staged_tree();
+        tree.publish(tree.generation(), changes)?;
+        *self = Self {
+            tree,
+            system: candidate,
+        };
         Ok(())
     }
 }

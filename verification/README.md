@@ -4210,3 +4210,12 @@ Rust shares the selection routine across the tree and both referenced
 database variants. Tests truncate the newest manifest and inject a
 one-shot decode timeout. This model assumes the existing decoded-slot
 transition contract and does not prove the filesystem read itself.
+
+`HistoryCache` models the whole-value wrapper's staged updates. A ghost
+stamp tracks the generation associated with the logical cache. Induction
+shows failed attempts leave both components unchanged. The extracted
+`committed_generation` guard therefore cannot accept stale logical state
+after repeated conflicts. The wrapper transitions are modeled, not
+extracted. The proof concerns local cache coherence, not disk rollback.
+Rust regressions exercise publication and compaction conflicts and a
+decode failure during refresh after the manifest has been read.
