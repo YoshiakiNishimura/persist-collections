@@ -3844,3 +3844,21 @@ link in the final view. The walk then reaches the exact pinned node,
 including arena and manifest address, in strictly decreasing order.
 Older links may be unreadable. Preservation of the modeled links by
 physical writes and crash recovery remains a separate obligation.
+
+### Fixed history footer reads
+
+Rust reads the 52-byte PCDELTA1 footer with one seek and one read_exact
+into a stack array. This replaces two seeks and overlapping reads of 20
+and 40 bytes. The file format is unchanged. A regression test checks
+nonzero offsets, trailing bytes, every truncation and all 416 single-bit
+mutations of a sample footer.
+
+`HistoryFooter.same` proves identical acceptance and header results on
+stable byte lists, including malformed or short inputs. Errors collapse
+to None, so OS error precedence and syscall counts are outside the claim.
+`roundtrip` recovers the 32-byte header between arbitrary prefixes and
+suffixes. `published` and `exact_walk` connect placement in each arena
+to HistoryChain. Assumptions include intact placement, correct field
+decoding and a deterministic four-byte checksum. No collision resistance
+or arbitrary corruption detection is assumed. The parser models Rust
+operations directly in Lean and is not extracted from std::io.

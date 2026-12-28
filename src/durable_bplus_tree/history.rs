@@ -170,23 +170,61 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
     }
 }
 
-fn read_delta(file: &mut File, end: u64) -> io::Result<Vec<u8>> {
+// Size is fixed by PCDELTA1. Fetch the contiguous footer in one pass
+// instead of seeking back after reading the overlapping trailer.
+fn read_delta(file: &mut (impl Read + Seek), end: u64) -> io::Result<[u8; 32]> {
     let err = || invalid("missing or corrupt change history");
-    file.seek(SeekFrom::Start(end.checked_sub(20).ok_or_else(err)?))?;
-    let mut trailer = [0; 20];
-    file.read_exact(&mut trailer)?;
-    let size = read_u64(&trailer[..8]);
-    if &trailer[12..] != MAGIC || size != FOOTER as u64 || size > end {
+    let start = end.checked_sub(FOOTER as u64).ok_or_else(err)?;
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = [0; FOOTER];
+    file.read_exact(&mut bytes)?;
+    if &bytes[44..] != MAGIC
+        || read_u64(&bytes[32..40]) != FOOTER as u64
+        || crc32(&bytes[..40]) != read_u32(&bytes[40..44])
+    {
         return Err(err());
     }
-    file.seek(SeekFrom::Start(end - size))?;
-    let mut bytes = Vec::new();
-    file.take(size - 12).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != size - 12 || crc32(&bytes) != read_u32(&trailer[8..12]) {
-        return Err(err());
+    Ok(bytes[..32].try_into().expect("fixed-size history header"))
+}
+
+#[test]
+fn history_footer_checks_boundaries_and_each_bit() -> io::Result<()> {
+    use std::io::Cursor;
+    let header = std::array::from_fn::<_, 32, _>(|i| i as u8);
+    let mut footer = header.to_vec();
+    footer.extend((FOOTER as u64).to_le_bytes());
+    footer.extend(crc32(&footer).to_le_bytes());
+    footer.extend(MAGIC);
+    let mut arena = vec![7; 13];
+    arena.extend_from_slice(&footer);
+    let end = arena.len() as u64;
+    arena.extend([8; 17]);
+    assert_eq!(read_delta(&mut Cursor::new(arena), end)?, header);
+    for n in 0..FOOTER {
+        assert_eq!(
+            read_delta(&mut Cursor::new(&footer), n as u64)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            read_delta(&mut Cursor::new(&footer[..n]), FOOTER as u64)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
-    bytes.truncate(bytes.len() - 8);
-    Ok(bytes)
+    for bit in 0..FOOTER * 8 {
+        let mut damaged = footer.clone();
+        damaged[bit / 8] ^= 1 << (bit % 8);
+        assert_eq!(
+            read_delta(&mut Cursor::new(damaged), FOOTER as u64)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    Ok(())
 }
 
 // The validator and tracer follow exactly the same checksummed chain.
