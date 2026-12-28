@@ -3820,3 +3820,19 @@ inclusive singleton ranges count, and blind writes enter the point set.
 `conflict` builds a sorted plan and applies the reverse history proof.
 This models membership in Rust sets by deduplication and uses a logical
 sort by lower endpoint. Disk record fidelity remains an assumption.
+
+### Per-key history fidelity
+
+`HistoryFidelity.walked_conflict` derives the record-stream condition
+from per-generation storage and the link walk. Projection onto one key
+commutes with capturing its old value, grouping, GC and block selection.
+Strictly decreasing links and strictly increasing publication bases turn
+equal generation membership into exact newest-first order without repeats.
+This includes empty batches and does not require contiguous generations.
+
+The file model projects each generation onto a selected key. It assumes
+that the published chain contains the expected bases, each projected
+payload at its base encodes the original before/after records, and the
+generation codec round-trips. It does not verify actual sidecar framing,
+storage integrity or the serializer. The logical disk model supplies
+these contracts explicitly.
