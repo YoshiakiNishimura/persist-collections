@@ -3862,3 +3862,9 @@ to HistoryChain. Assumptions include intact placement, correct field
 decoding and a deterministic four-byte checksum. No collision resistance
 or arbitrary corruption detection is assumed. The parser models Rust
 operations directly in Lean and is not extracted from std::io.
+
+`HistoryHeader` composes the five fixed-width fields at offsets 0, 8,
+12, 20 and 28. Its round trip includes the index length and index CRC.
+`publish` discharges the header-width and predecessor-decoding conditions
+of Placed for an encoded header. Primitive 32-bit and 64-bit word codecs
+are assumed to have the declared widths and round-trip laws.
