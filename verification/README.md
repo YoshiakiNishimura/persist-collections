@@ -4403,14 +4403,17 @@ exactly [stop,current) minus those holes. compressed verifies the extracted
 trace_contains against that walk using HistoryMarked.exactMembership.
 The Rust visitor still checks each visited segment before publishing marks.
 Contiguous traces allocate no gap storage. The availability index remains
-separate. The proof assumes faithful gap append/reversal, sufficient slice
+separate. The membership proof assumes encoded gap keys, sufficient slice
 index space and a completed validated walk. Regression tests cover all 256
 eight-link patterns at two endpoints including u64::MAX.
 
 HistoryGapBuffer.complete discharges the gap append assumption with
 Aeneas record_gap and Vec.push_spec. For the predecessor sequence of a
-successful walk, the extracted updates from an empty vector followed by
-modeled reversal give exact extracted membership for every generation.
+successful walk, the extracted updates from an empty vector give exact
+membership for every generation. HistoryGaps.keySpec and involution cover
+the in-memory u64::MAX minus generation encoding. It makes descending
+gaps searchable in ascending key order as written, eliminating reversal.
+No persistent format changes.
 Space is required only for actual gaps and a virtual search slot. The
-callback order, successful allocation and slice reversal semantics remain
+callback order and successful allocation remain
 assumptions; this is not an allocator failure model.

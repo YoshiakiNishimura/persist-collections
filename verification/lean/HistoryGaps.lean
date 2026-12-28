@@ -94,19 +94,50 @@ termination_by x.generation.val - stop.val
 decreasing_by
   simp_all [ValidLink]; omega
 
+def encode (n : Nat) := 18446744073709551615 - n
+
+theorem keySpec (g : K) :
+    ∃ k, history_gc.gap_key g = ok k ∧ k.val = encode g.val := by
+  have bound : g.val ≤ 18446744073709551615 := by scalar_tac
+  have sub := UScalar.sub_spec (x := core.num.U64.MAX) (y := g) bound
+  unfold history_gc.gap_key
+  cases e : core.num.U64.MAX - g with
+  | ret k =>
+    rw [e] at sub
+    simp at sub
+    exact ⟨k,rfl,sub.1⟩
+  | _ => rw [e] at sub; simp at sub
+
+theorem involution (g : K) : encode (encode g.val) = g.val := by
+  have bound : g.val ≤ 18446744073709551615 := by scalar_tac
+  unfold encode
+  omega
+
 theorem compressed {read : Node → Option Node} {stop : K} {x last : Node} {gs : List Nat}
     (done : walk read stop x = some (last,gs)) (p : Slice K) (g : K)
-    (packed : roots p = (gaps x.generation.val gs).reverse)
+    (packed : roots p = (gaps x.generation.val gs).map encode)
     (room : p.val.length + 1 < 2 ^ UScalarTy.Usize.numBits) :
     history_gc.trace_contains stop x.generation p g = ok (decide (g.val ∈ gs)) := by
-  obtain ⟨desc,_,mem⟩ := coverage read stop x last gs done
+  obtain ⟨desc,below,mem⟩ := coverage read stop x last gs done
   have sorted : (roots p).Pairwise (· ≤ ·) := by
-    rw [packed,List.pairwise_reverse]
-    exact desc.imp (fun h => Nat.le_of_lt h)
-  have search := HistoryMarked.exactMembership p g sorted room
+    rw [packed,List.pairwise_map]
+    exact desc.imp (fun h => Nat.sub_le_sub_left (Nat.le_of_lt h) _)
+  obtain ⟨k,key,val⟩ := keySpec g
+  have search := HistoryMarked.exactMembership p k sorted room
+  have contains : k.val ∈ roots p ↔ g.val ∈ gaps x.generation.val gs := by
+    rw [packed,val,List.mem_map]
+    constructor
+    · rintro ⟨n,inside,eq⟩
+      have lt := below n inside
+      have cap : x.generation.val ≤ 18446744073709551615 := by scalar_tac
+      have bound : g.val ≤ 18446744073709551615 := by scalar_tac
+      unfold encode at eq
+      have same : n = g.val := by omega
+      exact same ▸ inside
+    · exact fun h => ⟨_,h,rfl⟩
   have low : stop ≤ g ↔ stop.val ≤ g.val := Iff.rfl
   have high : g < x.generation ↔ g.val < x.generation.val := Iff.rfl
   by_cases a : stop.val ≤ g.val <;> by_cases b : g.val < x.generation.val <;>
-    simp [history_gc.trace_contains,low,high,a,b,search,packed,mem g]
+    simp [history_gc.trace_contains,low,high,a,b,key,search,contains,mem g]
 
 end PersistCollectionsProofKernel.HistoryGaps

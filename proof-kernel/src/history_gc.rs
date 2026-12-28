@@ -458,15 +458,21 @@ pub fn mark_gap(upper: u64, lower: u64) -> Option<u64> {
     }
 }
 
+/// Encode descending generation IDs as ascending in-memory search keys.
+#[inline]
+pub fn gap_key(generation: u64) -> u64 {
+    u64::MAX - generation
+}
+
 /// A completed trace covers the half-open interval except for bridge gaps.
 pub fn trace_contains(stop: u64, current: u64, gaps: &[u64], generation: u64) -> bool {
-    stop <= generation && generation < current && !marked(gaps, generation)
+    stop <= generation && generation < current && !marked(gaps, gap_key(generation))
 }
 
 /// Record the skipped generation, if any, after validating the visited link.
 #[inline]
 pub fn record_gap(gaps: &mut Vec<u64>, upper: u64, lower: u64) {
     if let Some(gap) = mark_gap(upper, lower) {
-        gaps.push(gap);
+        gaps.push(gap_key(gap));
     }
 }

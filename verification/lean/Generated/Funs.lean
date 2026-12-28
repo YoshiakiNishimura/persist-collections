@@ -1046,8 +1046,14 @@ def history_gc.mark_gap
     else ok none
   else ok none
 
+/-- [persist_collections_proof_kernel::history_gc::gap_key]:
+    Source: 'src/history_gc.rs', lines 463:0-465:1
+    Visibility: public -/
+def history_gc.gap_key (generation : Std.U64) : Result Std.U64 := do
+  core.num.U64.MAX - generation
+
 /-- [persist_collections_proof_kernel::history_gc::trace_contains]:
-    Source: 'src/history_gc.rs', lines 462:0-464:1
+    Source: 'src/history_gc.rs', lines 468:0-470:1
     Visibility: public -/
 def history_gc.trace_contains
   (stop : Std.U64) (current : Std.U64) (gaps : Slice Std.U64)
@@ -1057,13 +1063,15 @@ def history_gc.trace_contains
   if stop <= generation
   then
     if generation < current
-    then let b ← history_gc.marked gaps generation
-         ok (¬ b)
+    then
+      let i ← history_gc.gap_key generation
+      let b ← history_gc.marked gaps i
+      ok (¬ b)
     else ok false
   else ok false
 
 /-- [persist_collections_proof_kernel::history_gc::record_gap]:
-    Source: 'src/history_gc.rs', lines 468:0-472:1
+    Source: 'src/history_gc.rs', lines 474:0-478:1
     Visibility: public -/
 def history_gc.record_gap
   (gaps : alloc.vec.Vec Std.U64) (upper : Std.U64) (lower : Std.U64) :
@@ -1072,7 +1080,8 @@ def history_gc.record_gap
   let o ← history_gc.mark_gap upper lower
   match o with
   | none => ok gaps
-  | some gap => alloc.vec.Vec.push gaps gap
+  | some gap => let i ← history_gc.gap_key gap
+                alloc.vec.Vec.push gaps i
 
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5

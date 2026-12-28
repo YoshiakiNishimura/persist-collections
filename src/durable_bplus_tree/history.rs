@@ -610,6 +610,7 @@ pub enum HistoryGcStrategy {
 struct TraceMarks {
     stop: u64,
     current: u64,
+    // Ascending gap_key values, never raw generation IDs.
     gaps: Vec<u64>,
 }
 
@@ -686,7 +687,6 @@ impl HistoryGcStrategy {
                         Ok(())
                     })?;
                     debug_assert_eq!(upper, stop);
-                    gaps.reverse();
                     debug_assert!(gaps.windows(2).all(|w| w[0] < w[1]));
                 }
                 let marks = TraceMarks {
@@ -1251,7 +1251,6 @@ fn compressed_trace_matches_all_short_bridge_patterns() {
                 record_gap(&mut gaps, upper, lower);
                 upper = lower;
             }
-            gaps.reverse();
             let marks = TraceMarks {
                 stop: upper,
                 current,
@@ -1262,5 +1261,26 @@ fn compressed_trace_matches_all_short_bridge_patterns() {
                 assert_eq!(marks.contains(g), visited.contains(&g));
             }
         }
+    }
+}
+
+#[test]
+fn gap_search_keys_reverse_order_without_reordering_the_buffer() {
+    use persist_collections_proof_kernel::history_gc::{gap_key, record_gap};
+    for generation in [0, 1, u64::MAX / 2, u64::MAX - 1, u64::MAX] {
+        assert_eq!(gap_key(gap_key(generation)), generation);
+    }
+    let mut keys = Vec::new();
+    for upper in (2..=2048).rev().step_by(2) {
+        record_gap(&mut keys, upper, upper - 2);
+    }
+    assert!(keys.windows(2).all(|w| w[0] < w[1]));
+    let marks = TraceMarks {
+        stop: 0,
+        current: 2048,
+        gaps: keys,
+    };
+    for g in 0..2048 {
+        assert_eq!(marks.contains(g), g % 2 == 0);
     }
 }
