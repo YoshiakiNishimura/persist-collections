@@ -4565,7 +4565,11 @@ delivery chain. For every held generation at a batch boundary or the
 current root, the post-sweep physical visit and decoded validation agree
 with replay of the remaining edits. The suffix proof derives the snapshot
 state by applying earlier edits to the watermark state and inherits
-directory bounds. A skipped generation is not a snapshot boundary. Assumptions
-include covered probes, a held watermark, consistent history and retry
-inputs, codec and block bounds, and exact mapping of deleted generation
-IDs to sidecars. This does not model OS directory aliasing or power loss.
+directory bounds. A skipped generation is not a snapshot boundary. The
+registration trace starts with no holders and records the previous
+generation as each published batch base. Captures, shared releases and
+publication imply that surviving holders reference real boundaries and
+never future generations. The scanned minimum need not still be held
+when the sweep starts. Assumptions include covered probes, a registration
+trace aligned with the batch history, consistent retry inputs, codec and
+block bounds, and exact mapping of deleted generation IDs to sidecars. This does not model OS directory aliasing or power loss.
