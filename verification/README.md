@@ -4306,3 +4306,14 @@ FIFO order. Errors here are returned Rust Err values, not Aeneas panics.
 The wrapper delegates logical page contents to the underlying reader even
 on hits. It does not prove that actual cached values match disk contents,
 or that an address uniquely identifies a page across generations.
+
+SessionPayload adds decoded values to the FIFO model. From emptySound or
+any sound initial cache, replaySpec proves equality to uncached reads for
+arbitrary request streams, including encoded charges, short first reads,
+decode failures, policy bypass and eviction. rejected proves that a zero
+page budget or oversized miss leaves the entire cache unchanged. This is
+a fixed-snapshot model with immutable bytes per address and a deterministic
+decoder. Link fence validation, transient I/O errors and the operating
+system's retention of the pinned file are outside this theorem. The Rust
+test compares pinned cached and uncached readers across publication,
+compaction and repeated eviction while the live tree has different rows.

@@ -1892,3 +1892,33 @@ fn warm_lookup_replays_the_same_path_entirely_from_cache() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn pinned_cache_matches_uncached_after_eviction_and_arena_switch() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    db.load_sorted(0, (1..4100).map(|i| (i, i)))?;
+    let mut cold = db.read_session(CachePolicy::Disabled)?;
+    let mut warm = db.read_session(CachePolicy::All {
+        pages: 4,
+        bytes: 65536,
+    })?;
+    assert_eq!(warm.get(&1)?, Some(1));
+    let mut batch = db.begin_write();
+    batch.put(1, 9001);
+    batch.remove(4099);
+    batch.commit()?;
+    db.compact(db.generation())?;
+    assert_eq!(db.get(&1)?, Some(9001));
+    assert_eq!(db.get(&4099)?, None);
+    for key in [1, 4099, 2010, 500, 3050, 800, 1, 4099, 4100] {
+        let expected = cold.get(&key)?;
+        assert_eq!(warm.get(&key)?, expected);
+        assert_eq!(warm.get(&key)?, expected);
+    }
+    assert!(warm.stats().hits > 0);
+    assert!(warm.stats().evictions > 0);
+    assert_eq!(cold.get(&1)?, Some(1));
+    assert_eq!(cold.get(&4099)?, Some(4099));
+    Ok(())
+}
