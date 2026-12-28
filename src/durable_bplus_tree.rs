@@ -5,6 +5,7 @@ use crate::{
     ApplyBatch, Associate, Collection, DatabaseChange, DatabaseOperation, MapChange, One,
     PersistentBPlusTree, SnapshotFormat, apply, restrict,
 };
+use persist_collections_proof_kernel::publish_staged;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs::{self, File, OpenOptions},
@@ -514,16 +515,15 @@ where
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
-        *self = Self::open(&self.tree.directory, self.tree.schema)?;
-        Ok(())
+        let result = Self::open(&self.tree.directory, self.tree.schema).map(|next| (next, ()));
+        publish_staged(self, result)
     }
 
     /// Rebuild the durable database set into dense pages.
     pub fn compact(&mut self) -> io::Result<CompactionStats> {
         let mut tree = self.staged_tree();
-        let stats = tree.compact(tree.generation())?;
-        self.tree = tree;
-        Ok(stats)
+        let result = tree.compact(tree.generation()).map(|stats| (tree, stats));
+        publish_staged(&mut self.tree, result)
     }
 
     // Raw tree operations may refresh their state on a conflict. Never pair
@@ -594,12 +594,16 @@ where
             )
             .collect::<Vec<_>>();
         let mut tree = self.staged_tree();
-        tree.publish(tree.generation(), changes)?;
-        *self = Self {
-            tree,
-            system: candidate,
-        };
-        Ok(())
+        let result = tree.publish(tree.generation(), changes).map(|_| {
+            (
+                Self {
+                    tree,
+                    system: candidate,
+                },
+                (),
+            )
+        });
+        publish_staged(self, result)
     }
 }
 

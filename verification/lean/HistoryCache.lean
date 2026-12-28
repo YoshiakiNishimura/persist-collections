@@ -54,4 +54,59 @@ theorem stale {s : Cache α} (same : Aligned s) (observed : List Std.U64)
   rw [failures,ne_eq,durable_success]
   exact fun h => (Nat.ne_of_lt lt) (same ▸ h.1)
 
+-- Both paths use the same extracted Rust primitive. The subfield path
+-- retains the logical value and returns the actual compaction statistics.
+theorem failedInstall {T R E : Type} (s : T) (err : E) :
+    publish_staged (R := R) s (.Err err) = ok (.Err err,s) := by rfl
+
+theorem installed {T R E : Type} (s next : T) (output : R) :
+    publish_staged (E := E) s (.Ok (next,output)) = ok (.Ok output,next) := by rfl
+
+def compactField {R E : Type} (s : Cache α)
+    (result : core.result.Result (Std.U64 × R) E) :
+    Result (core.result.Result R E × Cache α) := do
+  let (out,g) ← publish_staged s.physical result
+  match out with
+  | .Ok stats => ok (.Ok stats,⟨g,g,s.value⟩)
+  | .Err err => ok (.Err err,{s with physical := g})
+
+theorem compactError {R E : Type} (s : Cache α) (err : E) :
+    compactField (R := R) s (.Err err) = ok (.Err err,s) := by
+  simp only [compactField,failedInstall,bind_ok,uncurry]
+
+theorem compactSuccess {R E : Type} (s : Cache α) (next : Std.U64) (stats : R) :
+    compactField (E := E) s (.Ok (next,stats)) =
+      ok (.Ok stats,step s (.compact next)) := by
+  simp only [compactField,installed,bind_ok,uncurry,step]
+
+def actual (s : Cache α) (e : Event α) :
+    Result (core.result.Result Unit Std.U64 × Cache α) :=
+  match e with
+  | .failed observed => publish_staged s (.Err observed)
+  | .refresh g v | .publish g v => publish_staged s (.Ok (⟨g,g,v⟩,()))
+  | .compact g => compactField s (.Ok (g,()))
+
+def replay (s : Cache α) : List (Event α) → Result (Cache α)
+  | [] => ok s
+  | e::es => do
+    let (_,next) ← actual s e
+    replay next es
+
+theorem replay_eq (s : Cache α) (es : List (Event α)) :
+    replay s es = ok (es.foldl step s) := by
+  induction es generalizing s with
+  | nil => rfl
+  | cons e es ih =>
+    rw [replay,List.foldl_cons]
+    cases e <;> simp only [actual,failedInstall,installed,compactSuccess,bind_ok,uncurry,step,ih]
+
+theorem replay_guard {s : Cache α} (same : Aligned s) (es : List (Event α))
+    (root next : Std.U64) :
+    (do
+      let cache ← replay s es
+      committed_generation root cache.physical) = ok (.Ok next) ↔
+      (es.foldl step s).logical.val = root.val ∧ next.val = root.val + 1 := by
+  rw [replay_eq,bind_ok]
+  exact authorized same es root next
+
 end PersistCollectionsProofKernel.HistoryCache

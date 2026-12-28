@@ -831,3 +831,15 @@ pub mod ranking;
 pub mod replica;
 pub mod sorting;
 pub mod writing;
+
+/// Install staged state and return its output together. On failure the caller
+/// keeps the current state and receives the original error.
+pub fn publish_staged<T, R, E>(current: &mut T, result: Result<(T, R), E>) -> Result<R, E> {
+    match result {
+        Ok((next, output)) => {
+            *current = next;
+            Ok(output)
+        }
+        Err(error) => Err(error),
+    }
+}

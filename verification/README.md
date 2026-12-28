@@ -4215,7 +4215,13 @@ transition contract and does not prove the filesystem read itself.
 stamp tracks the generation associated with the logical cache. Induction
 shows failed attempts leave both components unchanged. The extracted
 `committed_generation` guard therefore cannot accept stale logical state
-after repeated conflicts. The wrapper transitions are modeled, not
-extracted. The proof concerns local cache coherence, not disk rollback.
+after repeated conflicts. The extracted Rust helper `publish_staged`
+installs the whole handle on refresh or publication and only the
+physical tree on compaction. It propagates the original error or
+returns the successful output, including compaction statistics.
+`replay_eq` and `replay_guard` connect arbitrary sequences of these
+installs to the guard. Candidate construction, the subfield projection
+and I/O outcomes remain modeled. A failed install leaves the local
+cache unchanged even if the disk outcome is unknown.
 Rust regressions exercise publication and compaction conflicts and a
 decode failure during refresh after the manifest has been read.

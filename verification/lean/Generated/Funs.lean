@@ -2051,6 +2051,20 @@ def range_visit
     | some link => visit_page RangeReadInst pages link
   else ok (core.result.Result.Ok (), pages)
 
+/-- [persist_collections_proof_kernel::publish_staged]:
+    Source: 'src/lib.rs', lines 837:0-845:1
+    Visibility: public -/
+def publish_staged
+  {T : Type _} {R : Type _} {E : Type _} (current : T)
+  (result : core.result.Result (T × R) E) :
+  Result ((core.result.Result R E) × T)
+  := do
+  match result with
+  | core.result.Result.Ok p =>
+    let (next, output) := p
+    ok (core.result.Result.Ok output, next)
+  | core.result.Result.Err error => ok (core.result.Result.Err error, current)
+
 /-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
     Source: 'src/mapping.rs', lines 17:4-22:5
     Visibility: public -/
