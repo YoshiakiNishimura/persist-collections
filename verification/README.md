@@ -3945,3 +3945,15 @@ successful nonempty full payload scan of a validated directory needs
 exactly one explicit seek, excluding index loading. This models stable
 file bytes and standard cursor advancement, not operating system syscall
 counts, timing or injected seek failures.
+
+### CRC32 table compatibility
+
+The durable B+ tree uses a compile-time table of 256 u32 entries (1 KiB).
+`HistoryChecksum` proves the lookup step equals eight bitwise rounds
+for arbitrary accumulators and input bytes. The fold yields identical
+checksums with the original initialization and final complement. This
+is a BitVec model of the two algorithms, assuming the Rust table is
+initialized as specified. Rust tests compare prefixes and a known vector.
+A local optimized microbenchmark (five-run medians, about 4 MiB per run)
+measured 16.8 to 4.3 ms for 40-byte chunks and 17.5 to 7.9 ms for 4 KiB
+chunks. These timings isolate checksum work and do not measure DB latency.

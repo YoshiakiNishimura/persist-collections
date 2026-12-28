@@ -1261,15 +1261,44 @@ fn read_u64(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("fixed-size field"))
 }
 
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < table.len() {
+        let mut x = i as u32;
+        let mut rounds = 0;
+        while rounds < 8 {
+            x = (x >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(x & 1));
+            rounds += 1;
+        }
+        table[i] = x;
+        i += 1;
+    }
+    table
+};
+
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(crc & 1));
-        }
+    for &byte in bytes {
+        crc = (crc >> 8) ^ CRC32_TABLE[usize::from(crc as u8 ^ byte)];
     }
     !crc
+}
+
+#[test]
+fn crc32_table_matches_bitwise_format() {
+    assert_eq!(crc32(b""), 0);
+    assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+    let mut bytes = Vec::new();
+    let mut expected = u32::MAX;
+    for byte in (0..=255u8).chain((0..=255u8).rev()) {
+        bytes.push(byte);
+        expected ^= u32::from(byte);
+        for _ in 0..8 {
+            expected = (expected >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(expected & 1));
+        }
+        assert_eq!(crc32(&bytes), !expected);
+    }
 }
 
 // Never unlink the lock files. Readers pin an arena under the anchor lock.
