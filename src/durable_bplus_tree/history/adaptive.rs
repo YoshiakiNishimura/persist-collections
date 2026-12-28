@@ -13,7 +13,7 @@ use std::{
 
 const FAST: Duration = Duration::from_millis(250);
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HistorySample {
     pub files: u64,
     /// Logical lengths, not allocated disk space.
@@ -23,7 +23,7 @@ pub struct HistorySample {
     pub gaps: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HistoryDecision {
     pub sample: HistorySample,
     pub plan: Option<(HistoryGcStrategy, HistoryGcPolicy)>,
@@ -138,21 +138,35 @@ impl AdaptiveHistoryGc {
         V: Serialize + DeserializeOwned,
         F: SnapshotFormat,
     {
+        let candidate = self.tick_candidate(tree);
+        kernel::publish(self, candidate)?;
+        Ok(self.last)
+    }
+
+    // Errors preserve all controller feedback. Completed unlinks are separate
+    // filesystem effects and are observed afresh on the next pass.
+    fn tick_candidate<K, V, F>(&self, tree: &DurableBPlusTree<K, V, F>) -> io::Result<Self>
+    where
+        K: Clone + Ord + Serialize + DeserializeOwned,
+        V: Serialize + DeserializeOwned,
+        F: SnapshotFormat,
+    {
         let start = Instant::now();
         let anchor = open_lock(&tree.directory)?;
         match anchor.try_lock() {
             Err(fs::TryLockError::WouldBlock) => {
-                self.delay =
+                let mut next = self.clone();
+                next.delay =
                     Duration::from_millis(kernel::backoff(self.delay.as_millis() as u64, 2000));
-                self.last = HistoryDecision {
+                next.last = HistoryDecision {
                     sample: Default::default(),
                     plan: None,
                     result: Default::default(),
                     elapsed: start.elapsed(),
-                    next_check: self.delay,
+                    next_check: next.delay,
                     busy: true,
                 };
-                return Ok(self.last);
+                return Ok(next);
             }
             Err(fs::TryLockError::Error(e)) => return Err(e),
             Ok(()) => {}
@@ -182,8 +196,7 @@ impl AdaptiveHistoryGc {
         next.last.result = result;
         next.last.next_check = next.delay;
         next.last.busy = false;
-        *self = next;
-        Ok(self.last)
+        Ok(next)
     }
 
     /// Blocking maintenance loop for a dedicated thread. Sending a stop

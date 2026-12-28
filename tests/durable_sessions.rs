@@ -817,3 +817,30 @@ fn live_future_pin_blocks_even_idle_gc_before_cleanup() -> io::Result<()> {
     assert!(!future.exists() && !stale.exists());
     Ok(())
 }
+
+#[test]
+fn repeated_trace_errors_do_not_publish_a_switch() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut gc = persist_collections::Auto.adaptive_history_gc();
+    let _live = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    writer.load_sorted(0, [(1, 1)])?;
+    let before = gc.tick(&writer)?;
+    writer.compact(writer.generation())?;
+    let path = dir.path().join("history/0.delta");
+    let saved = std::fs::read(&path)?;
+    std::fs::remove_file(&path)?;
+    for _ in 0..3 {
+        assert_eq!(
+            gc.tick(&writer).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(gc.last(), before);
+        assert_eq!(gc.switches(), 0);
+    }
+    std::fs::write(path, saved)?;
+    assert_eq!(gc.tick(&writer)?.plan, Some((MarkAndSweep, Eager)));
+    assert_eq!(gc.switches(), 1);
+    Ok(())
+}

@@ -303,3 +303,15 @@ pub fn sample_gaps(current: u64, oldest: u64, covered: u64) -> u64 {
 pub fn valid_pin(live: bool, generation: u64, current: u64) -> bool {
     !live || generation <= current
 }
+
+/// Publish a complete maintenance tick only after all fallible work succeeds.
+/// A failed sweep may have unlinked files, but it cannot publish partial feedback.
+pub fn publish<T, E>(current: &mut T, candidate: Result<T, E>) -> Result<(), E> {
+    match candidate {
+        Ok(next) => {
+            *current = next;
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}

@@ -3521,3 +3521,22 @@ For the separate pin namespace, `distinct_count` proves that the runtime
 count represents distinct live generations, including when multiple
 transactions share one lock file. `distinct_choice` carries that cardinality
 into the controller model. The proof counts generations, not lock holders.
+
+### Publishing adaptive history ticks
+
+`AdaptiveHistoryGc::tick_candidate` computes a replacement from an immutable
+receiver. The extracted `history_gc::publish` commits a complete candidate
+or returns the original error with the old state. A busy observation is
+successful and publishes scheduling feedback. The blocking loop propagates
+errors. The retry theorems apply when a caller invokes tick again.
+
+`HistoryPublish.lean` proves error erasure for arbitrary retry sequences
+with fixed successful inputs, preservation of pending choices, a saturating
+switch-count bound, and agreement with the measured controller model. The
+reference-counting partial-failure theorem separately preserves the conflict
+check after a prefix of successful unlinks. Errors do not undo file removals.
+Future measurements can therefore differ. The generic publication proof
+assumes the candidate is supplied by the adapter. It does not verify Rust
+cloning, OS calls, or timekeeping. A regression removes a reachable segment
+after compaction, forces three failed trace attempts, then restores it and
+checks that exactly one switch is published.

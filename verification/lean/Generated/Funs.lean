@@ -849,6 +849,18 @@ def history_gc.valid_pin
   then ok (generation <= current)
   else ok true
 
+/-- [persist_collections_proof_kernel::history_gc::publish]:
+    Source: 'src/history_gc.rs', lines 309:0-317:1
+    Visibility: public -/
+def history_gc.publish
+  {T : Type _} {E : Type _} (current : T) (candidate : core.result.Result T E)
+  :
+  Result ((core.result.Result Unit E) × T)
+  := do
+  match candidate with
+  | core.result.Result.Ok next => ok (core.result.Result.Ok (), next)
+  | core.result.Result.Err error => ok (core.result.Result.Err error, current)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
