@@ -515,26 +515,31 @@ where
         let (strategy, policy) = if let Some(pair) = manual {
             pair
         } else {
-            let mut sample = HistorySample {
-                files: (deltas.len() + stages.len()) as u64,
-                pins: pins.len() as u64,
-                ..Default::default()
-            };
+            use persist_collections_proof_kernel::history_gc as kernel;
             let oldest = stats.oldest_active.unwrap_or(current);
-            let mut covered = 0;
-            for (g, entry) in &deltas {
-                sample.bytes = sample.bytes.saturating_add(entry.metadata()?.len());
-                if *g < oldest || pins.is_empty() {
-                    sample.eligible += 1;
-                } else if *g < current {
-                    covered += 1;
-                }
+            let mut totals = (0, 0, 0, 0);
+            for (generation, entry) in deltas
+                .iter()
+                .map(|(g, e)| (Some(*g), e))
+                .chain(stages.iter().map(|e| (None, e)))
+            {
+                totals = kernel::sample_file(
+                    totals,
+                    generation,
+                    entry.metadata()?.len(),
+                    oldest,
+                    current,
+                    pins.is_empty(),
+                );
             }
-            for entry in &stages {
-                sample.bytes = sample.bytes.saturating_add(entry.metadata()?.len());
-                sample.eligible += 1;
-            }
-            sample.gaps = current.saturating_sub(oldest).saturating_sub(covered);
+            let (files, bytes, eligible, covered) = totals;
+            let sample = HistorySample {
+                files,
+                bytes,
+                eligible,
+                pins: pins.len() as u64,
+                gaps: kernel::sample_gaps(current, oldest, covered),
+            };
             let Some(pair) = auto.as_mut().expect("automatic sweep").plan(sample)? else {
                 return Ok(stats);
             };
@@ -647,6 +652,36 @@ fn lazy_protection_matches_eager_counts() {
                     !roots.iter().any(|b| *b <= g) && (g < cut || (roots.is_empty() && g >= 8));
                 assert_eq!(live.removable(Some(g), cut, 8, roots.is_empty()), expected);
                 assert!(live.removable(None, cut, 8, roots.is_empty()));
+            }
+        }
+    }
+}
+
+#[test]
+fn streamed_sample_matches_directory_counts() {
+    use persist_collections_proof_kernel::history_gc::{sample_file, sample_gaps};
+    let entries = [None, Some(0), Some(1), Some(3), Some(4), Some(u64::MAX)];
+    for current in [0, 2, 4, u64::MAX] {
+        for oldest in [0, 1, 4, current] {
+            for empty in [true, false] {
+                let mut totals = (0, 0, 0, 0);
+                let mut expected = (0, 0u64, 0, 0);
+                for (i, generation) in entries.into_iter().enumerate() {
+                    let size = if i == 3 { u64::MAX } else { 17 };
+                    totals = sample_file(totals, generation, size, oldest, current, empty);
+                    expected.0 += 1;
+                    expected.1 = expected.1.saturating_add(size);
+                    if empty || generation.is_none_or(|g| g < oldest) {
+                        expected.2 += 1;
+                    } else if generation.is_some_and(|g| g < current) {
+                        expected.3 += 1;
+                    }
+                    assert_eq!(totals, expected);
+                    assert_eq!(
+                        sample_gaps(current, oldest, totals.3),
+                        current.saturating_sub(oldest).saturating_sub(expected.3)
+                    );
+                }
             }
         }
     }

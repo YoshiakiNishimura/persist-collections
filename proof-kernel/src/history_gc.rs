@@ -264,3 +264,36 @@ pub fn pin_removable(generation: Option<u64>, pins: &[u64], cutoff: u64, current
     };
     removable(generation, live, cutoff, current, pins.is_empty())
 }
+
+/// Streaming totals (files, logical bytes, eligible files, covered generations).
+/// A missing generation denotes staging. The caller reads each length once.
+pub fn sample_file(
+    totals: (u64, u64, u64, u64),
+    generation: Option<u64>,
+    size: u64,
+    oldest: u64,
+    current: u64,
+    empty: bool,
+) -> (u64, u64, u64, u64) {
+    let (files, bytes, eligible, covered) = totals;
+    let (eligible, covered) = match generation {
+        Some(g) if !empty && g >= oldest => {
+            if g < current {
+                (eligible, covered.saturating_add(1))
+            } else {
+                (eligible, covered)
+            }
+        }
+        _ => (eligible.saturating_add(1), covered),
+    };
+    (
+        files.saturating_add(1),
+        bytes.saturating_add(size),
+        eligible,
+        covered,
+    )
+}
+
+pub fn sample_gaps(current: u64, oldest: u64, covered: u64) -> u64 {
+    difference(difference(current, oldest), covered)
+}

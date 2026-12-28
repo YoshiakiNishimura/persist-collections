@@ -791,6 +791,55 @@ def history_gc.pin_removable
   let b ← core.slice.Slice.is_empty pins
   history_gc.removable generation live cutoff current b
 
+/-- [persist_collections_proof_kernel::history_gc::sample_file]:
+    Source: 'src/history_gc.rs', lines 270:0-295:1
+    Visibility: public -/
+def history_gc.sample_file
+  (totals : (Std.U64 × Std.U64 × Std.U64 × Std.U64))
+  (generation : Option Std.U64) (size : Std.U64) (oldest : Std.U64)
+  (current : Std.U64) (empty : Bool) :
+  Result (Std.U64 × Std.U64 × Std.U64 × Std.U64)
+  := do
+  let (files, bytes, eligible, covered) := totals
+  let (eligible1, covered1) ←
+    match generation with
+    | none =>
+      do
+      let i ← lift (core.num.U64.saturating_add eligible 1#u64)
+      ok (i, covered)
+    | some g =>
+      if empty
+      then
+        do
+        let i ← lift (core.num.U64.saturating_add eligible 1#u64)
+        ok (i, covered)
+      else
+        if g >= oldest
+        then
+          do
+          let i ←
+            if g < current
+            then ok (core.num.U64.saturating_add covered 1#u64)
+            else ok covered
+          ok (eligible, i)
+        else
+          do
+          let i ← lift (core.num.U64.saturating_add eligible 1#u64)
+          ok (i, covered)
+  let i ← lift (core.num.U64.saturating_add files 1#u64)
+  let i1 ← lift (core.num.U64.saturating_add bytes size)
+  ok (i, i1, eligible1, covered1)
+
+/-- [persist_collections_proof_kernel::history_gc::sample_gaps]:
+    Source: 'src/history_gc.rs', lines 297:0-299:1
+    Visibility: public -/
+def history_gc.sample_gaps
+  (current : Std.U64) (oldest : Std.U64) (covered : Std.U64) :
+  Result Std.U64
+  := do
+  let i ← history_gc.difference current oldest
+  history_gc.difference i covered
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

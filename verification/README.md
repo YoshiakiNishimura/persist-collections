@@ -3479,3 +3479,16 @@ same conflict result as a full scan. The trace models observed OS outcomes,
 not the Rust filesystem loop or durability of directory changes. Directory
 identity, lock coverage, input order adapters and faithful OS results remain
 assumptions. This theorem is specific to reference counting.
+
+### Adaptive history directory samples
+
+`HistorySample.lean` verifies the extracted streaming step and gap calculation.
+For any finite sequence of successful observations, the counters equal the
+clipped file count, sum of logical lengths and counts of eligible and covered
+entries. The two classes are disjoint. Stage files are always eligible.
+The gap estimate subtracts covered entries from the generation span with
+a floor of zero. Interpreting this as missing generations requires distinct
+delta IDs. `directory_choice` and `directory_failure` connect the resulting
+sample to the forecast, budget and controller model. Directory enumeration,
+metadata reads, pin count and oldest generation are inputs. A metadata error
+returns before planning. Logical lengths need not equal allocated space.
