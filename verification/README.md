@@ -4056,3 +4056,12 @@ preserves both before images and final values on touched keys.
 order. The conflict theorem uses this selection witness in place of
 assuming old-value consistency. Deriving the witness from the physical
 writer and block filter remains separate.
+
+`HistoryPublication.selection` now derives that witness. Segment
+bounds and the actual point/range plan imply that skipped blocks
+contain no touched keys. Publication advances the full state even
+when the reader skips a block. The conflict theorem derives entry
+order, edit alignment and selection from one layout equation between
+checked blocks and filtered publications. That equation still links
+the physical writer to the model. Empty generations are covered by
+the separate physical visit and frame grouping assumptions.

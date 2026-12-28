@@ -110,6 +110,75 @@ open HistoryBlocks (journal)
 open HistoryRequests (Track plan extend)
 open HistoryIntervals (search)
 
+def pick {t : Trace} {ranges points} (tr : Track t.reads ranges points) (z : Segment) :=
+  search (plan tr) (extend points t.edits) z.lo z.hi
+
+theorem coveredKey {t : Trace} {ranges points} (tr : Track t.reads ranges points)
+    (z : Segment) (e : Change) (mem : e ∈ z.rows) (touch : touches t e.1) :
+    pick (t := t) tr z = true := by
+  obtain ⟨lo,hi⟩ := z.covers e mem
+  obtain ⟨r,hr,left,right⟩ := (HistoryRequests.exact_keys tr e.1).mpr touch
+  exact (HistoryIntervals.search_spec _ _ (lo.trans hi)).mpr
+    ⟨r,hr,left.trans hi,lo.trans right⟩
+
+-- Advance through every block, including blocks a reader will skip.
+def published (s : Values) : List Segment → List (Segment × List Row)
+  | [] => []
+  | z::zs => (z,capture s z.rows) :: published (run s z.rows) zs
+
+theorem keepOrSkip {t : Trace} {xs ys} (tail : Selection t xs ys)
+    (s : Values) (es : List Change) (keep : Bool)
+    (safe : ∀ e ∈ es, touches t e.1 → keep = true) :
+    Selection t (capture s es ++ xs) ((if keep then capture s es else []) ++ ys) := by
+  induction es generalizing s with
+  | nil => cases keep <;> simpa [capture] using tail
+  | cons e es ih =>
+    have rest := ih (put s e) (fun x hx => safe x (by simp [hx]))
+    cases keep with
+    | true => exact .keep _ rest
+    | false => exact .skip _ (fun h => Bool.false_ne_true (safe e (by simp) h)) rest
+
+theorem selection {t : Trace} {ranges points} (tr : Track t.reads ranges points)
+    (s : Values) (zs : List Segment) :
+    Selection t (capture s (zs.flatMap Segment.rows))
+      (((published s zs).filter (fun b => pick (t := t) tr b.1)).flatMap Prod.snd) := by
+  have split (a : Values) (es rest : List Change) :
+      capture a (es ++ rest) = capture a es ++ capture (run a es) rest := by
+    induction es generalizing a with
+    | nil => rfl
+    | cons e es ih => simp [capture,ih,run]
+  induction zs generalizing s with
+  | nil => exact .nil
+  | cons z zs ih =>
+    have h := keepOrSkip (ih (run s z.rows)) s z.rows _ (coveredKey (t := t) tr z)
+    rw [List.flatMap_cons,split,published,List.filter_cons]
+    cases eq : pick (t := t) tr z <;> simp [eq] at h ⊢ <;> exact h
+
+def layout (gs : List Generation) :=
+  (gs.flatMap Generation.selected).map (fun b => (b.entry,rows b))
+
+theorem projections (gs : List Generation) :
+    (layout gs).map Prod.fst = entries gs ∧
+    (layout gs).flatMap Prod.snd = gs.flatMap decoded := by
+  simp [layout,entries,List.map_map,List.map_flatMap,List.flatMap_map,List.flatMap_assoc,
+    Function.comp_def]
+  rfl
+
+theorem publication (s : Values) (zs : List Segment) (keep : Segment → Bool) :
+    let picked := (published s zs).filter (fun b => keep b.1)
+    picked.map Prod.fst = zs.filter keep ∧
+    ∀ p ∈ picked, p.2.map edit = p.1.rows := by
+  have round (a : Values) (es : List Change) : (capture a es).map edit = es := by
+    induction es generalizing a with
+    | nil => rfl
+    | cons e es ih => simp [capture,edit,ih]
+  induction zs generalizing s with
+  | nil => simp [published]
+  | cons z zs ih =>
+    obtain ⟨order,aligned⟩ := ih (run s z.rows)
+    simp at aligned
+    cases eq : keep z <;> simp [published,eq,round,order] <;> exact aligned
+
 theorem conflict {floor retained} (bs : List Batch)
     (path : HistoryRounds.Timeline floor retained (journal (bs.map build)))
     {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
@@ -117,11 +186,8 @@ theorem conflict {floor retained} (bs : List Batch)
     {g : K} (held : live d g) (s : Values) (t : Trace)
     {ranges points} (tr : Track t.reads ranges points)
     {c limit} (gs : List Generation)
-    (selected : entries gs = (needed g.val retained).filter (fun z =>
-      search (plan tr) (extend points t.edits) z.lo z.hi))
-    (aligned : ∀ gen ∈ gs, ∀ b ∈ gen.selected, matchesEntry b)
-    (sel : Selection t (capture s ((needed g.val retained).flatMap Segment.rows))
-      (gs.flatMap decoded))
+    (written : layout gs = (published s (needed g.val retained)).filter
+      (fun b => pick (t := t) tr b.1))
     (fit : ∀ gen ∈ gs, ∀ rs ∈ gen.selected.map rows, Fits c limit rs)
     {disk x last ns} (v : Visit disk (fun z =>
       search (plan tr) (extend points t.edits) z.lo z.hi) g x last ns (gs.reverse.map (encoded c))) :
@@ -129,6 +195,16 @@ theorem conflict {floor retained} (bs : List Batch)
     (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
       g.val ns outputs ↔
       Valid s (run s ((bs.filter (fun b => decide (g.val ≤ b.base))).flatMap Batch.edits)) t) := by
+  obtain ⟨fst,snd⟩ := projections gs
+  obtain ⟨selected,matched⟩ := publication s (needed g.val retained) (pick (t := t) tr)
+  rw [← written,fst] at selected
+  rw [← written] at matched
+  have aligned : ∀ gen ∈ gs, ∀ b ∈ gen.selected, matchesEntry b := by
+    intro gen hg b hb
+    exact matched (b.entry,rows b) (List.mem_map.mpr
+      ⟨b,List.mem_flatMap.mpr ⟨gen,hg,hb⟩,rfl⟩)
+  have sel := selection (t := t) tr s (needed g.val retained)
+  rw [← written,snd] at sel
   have h := stored t c limit gs s fit (fromEdits sel)
   rw [changes gs aligned,selected] at h
   simpa only [List.reverse_reverse] using
