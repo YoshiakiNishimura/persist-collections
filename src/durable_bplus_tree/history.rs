@@ -658,11 +658,33 @@ impl Protection<'_> {
 }
 // link_valid permits only predecessors in [stop, current). Do not
 // index old garbage or speculative files, or scan at all for an empty span.
-fn mark_candidates(stop: u64, current: u64, ids: impl Iterator<Item = u64>) -> BTreeSet<u64> {
+fn mark_candidates(
+    stop: u64,
+    current: u64,
+    ids: impl Iterator<Item = u64>,
+) -> io::Result<Vec<u64>> {
+    pack_candidates(stop, current, ids, |v| v.try_reserve(1))
+}
+
+fn pack_candidates(
+    stop: u64,
+    current: u64,
+    ids: impl Iterator<Item = u64>,
+    mut reserve: impl FnMut(&mut Vec<u64>) -> Result<(), std::collections::TryReserveError>,
+) -> io::Result<Vec<u64>> {
+    let mut index = Vec::new();
     if stop >= current {
-        return BTreeSet::new();
+        return Ok(index);
     }
-    ids.filter(|g| (stop..current).contains(g)).collect()
+    for g in ids.filter(|g| (stop..current).contains(g)) {
+        if index.len() == index.capacity() {
+            reserve(&mut index).map_err(|_| io::ErrorKind::OutOfMemory)?;
+        }
+        index.push(g);
+    }
+    index.sort_unstable();
+    index.dedup();
+    Ok(index)
 }
 
 impl HistoryGcStrategy {
@@ -689,10 +711,10 @@ impl HistoryGcStrategy {
                 let mut gaps = Vec::new();
                 if oldest.is_some() {
                     let available =
-                        mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g));
+                        mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g))?;
                     let mut upper = state.generation;
                     walk(dir, state, stop, |g, _, _| {
-                        if !available.contains(&g) {
+                        if !persist_collections_proof_kernel::history_gc::marked(&available, g) {
                             return Err(invalid("missing reachable history segment"));
                         }
                         record_link(&mut gaps, upper, g, |v| v.try_reserve(1).is_ok())?;
@@ -1219,19 +1241,17 @@ fn watermark_uses_scan_minimum_instead_of_directory_order() {
 }
 
 #[test]
-fn mark_index_only_visits_the_pinned_window() {
+fn mark_index_only_visits_the_pinned_window() -> io::Result<()> {
     let never = || std::iter::from_fn(|| panic!("empty span must not scan delta IDs"));
-    assert!(mark_candidates(7, 7, never()).is_empty());
-    assert!(mark_candidates(8, 7, never()).is_empty());
+    assert!(mark_candidates(7, 7, never())?.is_empty());
+    assert!(mark_candidates(8, 7, never())?.is_empty());
     let ids = [u64::MAX, 1, 0, 7, 5, 6, 8, 3, 6];
+    assert_eq!(mark_candidates(5, 8, ids.into_iter())?, [5, 6, 7]);
     assert_eq!(
-        mark_candidates(5, 8, ids.into_iter()),
-        BTreeSet::from([5, 6, 7])
+        mark_candidates(u64::MAX - 1, u64::MAX, [u64::MAX, u64::MAX - 1].into_iter())?,
+        [u64::MAX - 1]
     );
-    assert_eq!(
-        mark_candidates(u64::MAX - 1, u64::MAX, [u64::MAX, u64::MAX - 1].into_iter()),
-        BTreeSet::from([u64::MAX - 1])
-    );
+    Ok(())
 }
 
 #[test]
@@ -1319,4 +1339,27 @@ fn failed_gap_reservation_aborts_without_recording_a_partial_link() {
     assert_eq!(gaps, before);
     record_link(&mut gaps, 6, 4, |v| v.try_reserve(1).is_ok()).unwrap();
     assert_eq!(gaps.len(), 2);
+}
+
+#[test]
+fn failed_availability_growth_does_not_return_a_partial_index() {
+    let mut calls = 0;
+    let error = pack_candidates(5, 500, 0..500, |v| {
+        calls += 1;
+        if calls == 1 {
+            assert!(v.is_empty());
+            v.try_reserve_exact(2)
+        } else {
+            assert_eq!(v[0], 5);
+            v.try_reserve(usize::MAX)
+        }
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::OutOfMemory);
+    assert_eq!(calls, 2);
+    assert!(
+        pack_candidates(1, 4, [0, 4, 5].into_iter(), |_| panic!("outside window"))
+            .unwrap()
+            .is_empty()
+    );
 }

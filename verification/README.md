@@ -4428,3 +4428,12 @@ The model assumes a successful reservation provides space and the usual
 slice bound for binary search. It does not cover other allocations or OS
 process termination. A Rust test injects a capacity error after a valid
 prefix and checks that the prefix survives and retry succeeds.
+
+HistoryAvailability.packedWalk connects the fallible availability index
+to the original full-directory walk, including rejection on missing files.
+The index stores raw IDs, unlike the encoded bridge gaps. It grows via
+try_reserve, sorts in place and deduplicates before binary search.
+The model treats sort_unstable as producing an ordered permutation,
+dedup as retaining one copy per ID, and allocation refusal as returning
+no index. It uses the extracted marked search. A Rust test forces failure
+after a nonempty prefix. Other GC allocations can still fail independently.
