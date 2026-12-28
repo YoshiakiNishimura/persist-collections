@@ -420,6 +420,48 @@ fn history_record_framing_rejects_short_lengths_and_makes_progress() -> io::Resu
     Ok(())
 }
 
+// Directory validation guarantees strictly disjoint blocks. Within a
+// selected block the writer emits all changes for one key together.
+fn fold_block<K, V, F>(
+    block: &Block<K>,
+    mut data: &[u8],
+    mut emit: impl FnMut(K, Option<V>, Option<V>),
+) -> io::Result<()>
+where
+    K: Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
+    let mut pending: Option<(K, Option<V>, Option<V>)> = None;
+    while !data.is_empty() {
+        let (record, rest) = split_record(data)?;
+        data = rest;
+        let (key, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
+        if let Some((prior, first, last)) = pending.take() {
+            match key.cmp(&prior) {
+                std::cmp::Ordering::Less => return Err(invalid("unordered history records")),
+                std::cmp::Ordering::Equal => {
+                    pending = Some((prior, first, new));
+                    continue;
+                }
+                std::cmp::Ordering::Greater => emit(prior, first, last),
+            }
+        } else if key != block.lo {
+            return Err(invalid("history lower fence mismatch"));
+        }
+        if key > block.hi {
+            return Err(invalid("history record above upper fence"));
+        }
+        pending = Some((key, old, new));
+    }
+    let (key, first, last) = pending.ok_or_else(|| invalid("empty history block"))?;
+    if key != block.hi {
+        return Err(invalid("history upper fence mismatch"));
+    }
+    emit(key, first, last);
+    Ok(())
+}
+
 pub(super) fn validate<K, V, F>(
     tree: &DurableBPlusTree<K, V, F>,
     base: &State<K>,
@@ -479,7 +521,6 @@ where
 
             // Traverse generations backwards but replay repeated writes within
             // each generation forwards to retain the first before and last after.
-            let mut batch = BTreeMap::<K, (Option<V>, Option<V>)>::new();
             for block in blocks {
                 let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
                 if !(n > 0 && *intervals[n - 1].1 >= block.lo)
@@ -487,22 +528,12 @@ where
                 {
                     continue;
                 }
-                let mut data = reader.payload(&block)?;
-                while !data.is_empty() {
-                    let (record, rest) = split_record(data)?;
-                    data = rest;
-                    let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
-                    if k < block.lo || k > block.hi {
-                        return Err(invalid("history record outside block bounds"));
-                    }
+                fold_block::<K, V, F>(&block, reader.payload(&block)?, |k, old, new| {
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
                     if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
-                        batch.entry(k).or_insert((old, None)).1 = new;
+                        net.entry(k).or_insert((None, new)).0 = old;
                     }
-                }
-            }
-            for (key, (old, new)) in batch {
-                net.entry(key).or_insert((None, new)).0 = old;
+                })?;
             }
             Ok(())
         },
@@ -1047,5 +1078,38 @@ fn history_footer_little_endian_fixture() -> io::Result<()> {
     assert_eq!(read_u64(&header[12..20]), 0x8899_aabb_ccdd_eeff);
     assert_eq!(read_u64(&header[20..28]), 0x1234_5678_9abc_deff);
     assert_eq!(read_u32(&header[28..]), 0xfedc_ba98);
+    Ok(())
+}
+
+#[cfg(feature = "postcard")]
+#[test]
+fn streamed_blocks_check_order_fences_and_repeated_keys() -> io::Result<()> {
+    type Edits = Vec<(u64, Option<u64>, Option<u64>)>;
+    fn check(keys: &[u64]) -> io::Result<Edits> {
+        let mut bytes = Vec::new();
+        for (i, key) in keys.iter().enumerate() {
+            let mut record = Vec::new();
+            crate::Postcard::encode(&mut record, &(key, Some(i as u64), Some(i as u64 + 1)))?;
+            bytes.extend((record.len() as u64).to_le_bytes());
+            bytes.extend(record);
+        }
+        let block = Block {
+            lo: 1,
+            hi: 3,
+            offset: 0,
+            len: bytes.len() as u64,
+            crc: crc32(&bytes),
+        };
+        let mut out = Vec::new();
+        fold_block::<u64, u64, crate::Postcard>(&block, &bytes, |k, a, b| out.push((k, a, b)))?;
+        Ok(out)
+    }
+    assert_eq!(
+        check(&[1, 1, 1, 3, 3])?,
+        vec![(1, Some(0), Some(3)), (3, Some(3), Some(5))]
+    );
+    for keys in [&[][..], &[2, 3], &[1, 2], &[1, 3, 2, 3], &[1, 4]] {
+        assert_eq!(check(keys).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
     Ok(())
 }

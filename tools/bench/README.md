@@ -80,3 +80,13 @@ of process medians, with their minimum and maximum in parentheses.
 The combined buffer, seek and CRC changes reduced median conflict latency
 by 26% and 36% in these two cases. This comparison does not isolate the
 changes or measure successful commits, durability barriers or cold caches.
+
+A second comparison used the same protocol for streaming repeated writes
+instead of building a per-generation map. The baseline was remeasured.
+
+| Version | Point (µs) | Range (ms) |
+|---|---:|---:|
+| 9f27169 | 36.116 (33.868–36.359) | 1.313 (1.307–1.405) |
+| Streaming fold | 34.349 (31.786–37.770) | 0.935 (0.930–1.009) |
+
+Median range conflict latency fell 29%. The point samples overlap.

@@ -3963,3 +3963,17 @@ used for indexing. It proves every accessed slot contains the eight-round
 value and connects the resulting checksum to HistoryWords. `read_old`
 shows the new lookup reads an intact chain written by the earlier bitwise
 algorithm. The model treats array writes as functional updates.
+
+### Streaming repeated history writes
+
+The Rust validator keeps one pending key per selected block, retains the
+first old value and last new value, and updates the global map directly.
+It rejects decreasing keys and mismatched first/last fences. An error
+discards the validation attempt, including partial in-memory results.
+
+`HistoryStream.total` gives a successful fold for ordered rows.
+`joined` proves equality to the per-generation map for disjoint blocks.
+`generations` lifts this to the reverse walk and `conflict` connects it
+to full chronological replay. The model assumes successful decoding and
+ordered block separation. It models map operations by their effect at
+each key and does not verify the standard library implementation.
