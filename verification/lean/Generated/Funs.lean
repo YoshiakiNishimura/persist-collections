@@ -537,6 +537,57 @@ def history_gc.difference
   then now - previous
   else ok 0#u64
 
+/-- [persist_collections_proof_kernel::history_gc::stop]:
+    Source: 'src/history_gc.rs', lines 152:0-154:1
+    Visibility: public -/
+def history_gc.stop
+  (removed : Std.U64) (budget : Std.U64) (adaptive : Bool)
+  (elapsed_ns : Std.U128) :
+  Result Bool
+  := do
+  if removed >= budget
+  then ok true
+  else
+    if adaptive
+    then if removed > 0#u64
+         then ok (elapsed_ns >= 10000000#u128)
+         else ok false
+    else ok false
+
+/-- [persist_collections_proof_kernel::history_gc::removable]:
+    Source: 'src/history_gc.rs', lines 158:0-172:1
+    Visibility: public -/
+def history_gc.removable
+  (generation : Option Std.U64) («protected» : Bool) (cutoff : Std.U64)
+  (current : Std.U64) (no_pins : Bool) :
+  Result Bool
+  := do
+  if «protected»
+  then ok false
+  else
+    match generation with
+    | none => ok true
+    | some g =>
+      if g < cutoff
+      then ok true
+      else if no_pins
+           then ok (g >= current)
+           else ok false
+
+/-- [persist_collections_proof_kernel::history_gc::account]:
+    Source: 'src/history_gc.rs', lines 174:0-180:1
+    Visibility: public -/
+def history_gc.account
+  (removed : Std.U64) (bytes : Std.U64) (size : Std.U64) (success : Bool) :
+  Result (Std.U64 × Std.U64)
+  := do
+  if success
+  then
+    let i ← lift (core.num.U64.saturating_add removed 1#u64)
+    let i1 ← lift (core.num.U64.saturating_add bytes size)
+    ok (i, i1)
+  else ok (removed, bytes)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

@@ -547,35 +547,39 @@ where
                 (0, max_files)
             }
         };
-        let cutoff = current.saturating_sub(keep);
-        for (g, entry) in deltas {
-            if stats.files_removed >= budget
-                || (auto.is_some()
-                    && stats.files_removed > 0
-                    && start.elapsed() >= adaptive::TARGET)
-            {
+        use persist_collections_proof_kernel::history_gc as kernel;
+        let cutoff = kernel::difference(current, keep);
+        let candidates = deltas
+            .into_iter()
+            .map(|(g, entry)| (Some(g), entry))
+            .chain(stages.into_iter().map(|entry| (None, entry)));
+        for (generation, entry) in candidates {
+            let elapsed = if auto.is_some() && stats.files_removed > 0 {
+                start.elapsed().as_nanos()
+            } else {
+                0
+            };
+            if kernel::stop(stats.files_removed, budget, auto.is_some(), elapsed) {
                 break;
             }
-            // An unpublished sidecar can remain after a failed publication.
-            if !protected.contains(g) && (g < cutoff || (pins.is_empty() && g >= current)) {
-                let size = entry.metadata()?.len();
-                fs::remove_file(entry.path())?;
-                stats.files_removed += 1;
-                stats.bytes_reclaimed += size;
-            }
-        }
-        for entry in stages {
-            if stats.files_removed >= budget
-                || (auto.is_some()
-                    && stats.files_removed > 0
-                    && start.elapsed() >= adaptive::TARGET)
-            {
-                break;
+            if !kernel::removable(
+                generation,
+                generation.is_some_and(|g| protected.contains(g)),
+                cutoff,
+                current,
+                pins.is_empty(),
+            ) {
+                continue;
             }
             let size = entry.metadata()?.len();
-            fs::remove_file(entry.path())?;
-            stats.files_removed += 1;
-            stats.bytes_reclaimed += size;
+            let outcome = fs::remove_file(entry.path());
+            (stats.files_removed, stats.bytes_reclaimed) = kernel::account(
+                stats.files_removed,
+                stats.bytes_reclaimed,
+                size,
+                outcome.is_ok(),
+            );
+            outcome?;
         }
         sync_directory(&path)?;
         Ok(stats)

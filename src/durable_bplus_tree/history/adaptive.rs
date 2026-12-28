@@ -11,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) const TARGET: Duration = Duration::from_millis(10);
 const FAST: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug, Default)]

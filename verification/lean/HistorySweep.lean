@@ -1,0 +1,157 @@
+import Generated.Funs
+import DurableSessions
+
+namespace PersistCollectionsProofKernel.HistorySweep
+open Aeneas Aeneas.Std Result
+open PersistCollections.BPlusTree.Cow.Sessions (Values)
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+abbrev K := Std.U64
+abbrev Counts := K × K
+abbrev limit := 18446744073709551615
+
+theorem stop_spec (n budget : K) (auto : Bool) (ns : Std.U128) :
+    history_gc.stop n budget auto ns = ok
+      (decide (n.val ≥ budget.val ∨ (auto ∧ n.val > 0 ∧ ns.val ≥ 10000000))) := by
+  have h : n ≥ budget ↔ n.val ≥ budget.val := Iff.rfl
+  have p : n > 0#u64 ↔ n.val > 0 := Iff.rfl
+  have t : ns ≥ 10000000#u128 ↔ ns.val ≥ 10000000 := Iff.rfl
+  cases auto <;> by_cases b : n.val ≥ budget.val <;> by_cases pos : n.val > 0 <;>
+    simp [history_gc.stop,h,p,t,b,pos]
+
+theorem removable_spec (g : Option K) (live : Bool) (cut now : K) (empty : Bool) :
+    history_gc.removable g live cut now empty = ok
+      (decide (live = false ∧ ∀ k, g = some k → k < cut ∨ (empty ∧ k ≥ now))) := by
+  cases g with
+  | none => cases live <;> simp [history_gc.removable]
+  | some k =>
+    cases live <;> cases empty <;> by_cases lt : k < cut <;>
+      simp only [history_gc.removable,lt] <;> simp_all
+
+theorem failed (c : Counts) (size : K) :
+    history_gc.account c.1 c.2 size false = ok c := by cases c; rfl
+
+def plus (a b : K) := core.num.U64.saturating_add a b
+theorem plus_value (x y : K) : (plus x y).val = min limit (x.val + y.val) := by
+  simp only [plus,core.num.U64.saturating_add,UScalar.saturating_add,UScalar.val,BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by scalar_tac)]
+  rw [UScalar.max_UScalarTy_U64_eq,U64.max_eq]
+
+def add (c : Counts) (size : K) : Counts := (plus c.1 1#u64,plus c.2 size)
+
+theorem account_spec (c : Counts) (size : K) :
+    history_gc.account c.1 c.2 size true = ok (add c size) := by
+  simp [history_gc.account,add,plus,lift]
+
+theorem advance (c : Counts) (budget size : K) (auto : Bool) (ns : Std.U128)
+    (go : history_gc.stop c.1 budget auto ns = ok false) :
+    (add c size).1.val = c.1.val + 1 ∧ (add c size).1.val ≤ budget.val := by
+  rw [stop_spec] at go
+  simp at go
+  have bound : budget.val ≤ limit := Nat.le_of_lt_succ budget.hBounds
+  change (plus c.1 1#u64).val = _ ∧ (plus c.1 1#u64).val ≤ _
+  rw [plus_value]
+  change min limit (c.1.val+1) = _ ∧ min limit (c.1.val+1) ≤ _
+  omega
+
+structure Context where
+  budget : K
+  auto : Bool
+  cut : K
+  current : K
+  live : Nat → Bool
+  empty : Bool
+
+def allowed (ctx : Context) (g : Option K) :=
+  history_gc.removable g (g.any fun k => ctx.live k.val) ctx.cut ctx.current ctx.empty
+
+-- Trace of successful unlinks. Skips leave all counters unchanged. Any
+-- prefix may terminate (end, time limit, metadata failure, or interruption).
+-- A failed unlink is absent from the trace by account_spec and failed.
+inductive Prefix (ctx : Context) : Counts → List (Option K × K) → Counts → Prop where
+  | halt (c) : Prefix ctx c [] c
+  | unlink (c g size ns rest final)
+      (go : history_gc.stop c.1 ctx.budget ctx.auto ns = ok false)
+      (can : allowed ctx g = ok true)
+      (tail : Prefix ctx (add c size) rest final) :
+      Prefix ctx c ((g,size)::rest) final
+
+def deleted (events : List (Option K × K)) (base : Nat) :=
+  events.any fun e => e.1.any fun g => decide (base = g.val)
+
+theorem totals {ctx : Context} {c final : Counts} {events}
+    (run : Prefix ctx c events final) (initial : c.1.val ≤ ctx.budget.val) :
+    final.1.val = c.1.val + events.length ∧ final.1.val ≤ ctx.budget.val ∧
+    final.2.val = min limit (c.2.val + (events.map fun e => e.2.val).sum) := by
+  induction run with
+  | halt c =>
+    have h : c.2.val ≤ limit := Nat.le_of_lt_succ c.2.hBounds
+    simp [initial,min_eq_right h]
+  | unlink c g size ns rest final go can tail ih =>
+    obtain ⟨inc,le⟩ := advance c _ size _ _ go
+    obtain ⟨n,cap,bytes⟩ := ih le
+    have charge : (add c size).2.val = min limit (c.2.val+size.val) := plus_value _ _
+    rw [charge] at bytes
+    simp only [List.length_cons,List.map_cons,List.sum_cons]
+    omega
+
+theorem preserved {ctx : Context} {c final : Counts} {events}
+    (run : Prefix ctx c events final) (g : Nat) (live : ctx.live g = true) :
+    deleted events g = false := by
+  induction run with
+  | halt => rfl
+  | unlink c gen size ns rest final go can tail ih =>
+    unfold allowed at can
+    rw [removable_spec] at can
+    cases gen with
+    | none => simpa [deleted] using ih
+    | some k =>
+      have ne : g ≠ k.val := by
+        intro eq
+        subst g
+        simp [live] at can
+      simpa [deleted,ne] using ih
+
+def remaining (events : List (Option K × K)) (log : List Segment) :=
+  log.filter fun x => !(deleted events x.base)
+
+theorem prefix_safe {ctx : Context} {c final : Counts} {events}
+    (run : Prefix ctx c events final) (mode : Strategy) (pins chain : List Nat)
+    (bound : ctx.live = protect mode ctx.current.val pins chain)
+    (b : Nat) (live : b ∈ pins) (sorted : chain.Pairwise (· > ·))
+    (log : List Segment) (complete : ∀ z ∈ log, b ≤ z.base → z.base ∈ chain) :
+    needed b (remaining events log) = needed b log := by
+  induction log with
+  | nil => rfl
+  | cons x xs ih =>
+    have tail := ih (fun z hz => complete z (by simp [hz]))
+    unfold remaining needed at *
+    by_cases h : b ≤ x.base
+    · have keep := protected_live mode ctx.current.val b x.base pins chain sorted
+        (complete x (by simp) h) live h
+      rw [← bound] at keep
+      simp [preserved run _ keep,h,tail]
+    · cases e : deleted events x.base <;> simp [h,e,tail]
+
+theorem prefix_equivalent {ctx : Context} {c final : Counts} {events}
+    (run : Prefix ctx c events final) (mode : Strategy) (pins chain : List Nat)
+    (bound : ctx.live = protect mode ctx.current.val pins chain)
+    (b : Nat) (live : b ∈ pins) (sorted : chain.Pairwise (· > ·))
+    (log : List Segment) (complete : ∀ z ∈ log, b ≤ z.base → z.base ∈ chain)
+    (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed b (remaining events log)).filter (intersects q)).map Segment.rows) t ↔
+      Valid s (current s ((needed b log).map Segment.rows)) t := by
+  rw [prefix_safe run mode pins chain bound b live sorted log complete]
+  exact adaptive_iff_scan (.start log : Adaptive b log log) s t q
+
+theorem first_allowed (budget : K) (ns : Std.U128) (pos : 0 < budget.val) :
+    history_gc.stop 0#u64 budget true ns = ok false := by
+  rw [stop_spec]
+  simp [Nat.ne_of_gt pos]
+
+theorem deadline (n budget : K) (ns : Std.U128)
+    (started : 0 < n.val) (late : 10000000 ≤ ns.val) :
+    history_gc.stop n budget true ns = ok true := by
+  simp [stop_spec,started,late]
+
+end PersistCollectionsProofKernel.HistorySweep

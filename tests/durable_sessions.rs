@@ -735,3 +735,23 @@ fn adaptive_history_budgets_and_timer() -> io::Result<()> {
     assert_eq!(writer.get(&19)?, Some(19));
     Ok(())
 }
+
+#[test]
+fn stage_and_delta_share_one_budget() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let mut tx = db.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.put(1, 5);
+    tx.commit()?;
+    let stage = dir.path().join("history/stage-abandoned.delta.tmp");
+    std::fs::write(&stage, b"staged")?;
+    let one = Incremental { max_files: 1 };
+    assert_eq!(db.collect_history(one)?.files_removed, 1);
+    assert!(stage.exists());
+    assert!(!dir.path().join("history/0.delta").exists());
+    let second = db.collect_history(one)?;
+    assert_eq!((second.files_removed, second.bytes_reclaimed), (1, 6));
+    assert_eq!(db.collect_history(one)?.files_removed, 0);
+    assert_eq!(db.get(&1)?, Some(5));
+    Ok(())
+}

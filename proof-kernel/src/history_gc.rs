@@ -147,3 +147,34 @@ pub fn difference(now: u64, previous: u64) -> u64 {
         0
     }
 }
+
+/// Stop before the next candidate. A soft time limit allows one removal.
+pub fn stop(removed: u64, budget: u64, adaptive: bool, elapsed_ns: u128) -> bool {
+    removed >= budget || (adaptive && removed > 0 && elapsed_ns >= 10_000_000)
+}
+
+/// Staging files have no committed generation. Only unpublished future
+/// deltas with no pins may bypass the retention cutoff.
+pub fn removable(
+    generation: Option<u64>,
+    protected: bool,
+    cutoff: u64,
+    current: u64,
+    no_pins: bool,
+) -> bool {
+    if protected {
+        return false;
+    }
+    match generation {
+        None => true,
+        Some(g) => g < cutoff || (no_pins && g >= current),
+    }
+}
+
+pub fn account(removed: u64, bytes: u64, size: u64, success: bool) -> (u64, u64) {
+    if success {
+        (removed.saturating_add(1), bytes.saturating_add(size))
+    } else {
+        (removed, bytes)
+    }
+}
