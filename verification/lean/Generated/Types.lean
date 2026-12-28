@@ -323,6 +323,15 @@ structure RangeRead (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
   emit : Self → Self_Rows → Std.Usize → Result ((core.result.Result Unit
     Self_Error) × Self)
 
+/-- [persist_collections_proof_kernel::CacheAction]
+    Source: 'src/lib.rs', lines 871:0-875:1
+    Visibility: public -/
+@[discriminant isize]
+inductive CacheAction where
+| Bypass : CacheAction
+| Evict : CacheAction
+| Admit : CacheAction
+
 /-- Trait declaration: [persist_collections_proof_kernel::mapping::Project]
     Source: 'src/mapping.rs', lines 4:0-7:1
     Visibility: public -/

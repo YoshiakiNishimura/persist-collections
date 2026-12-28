@@ -44,10 +44,15 @@ impl<K, V> Pool<K, V> {
                 (pages, bytes)
             }
         };
-        if pages == 0 || charge > bytes {
-            return;
-        }
-        while self.entries.len() >= pages || self.stats.bytes > bytes - charge {
+        use persist_collections_proof_kernel::{CacheAction, cache_action};
+        // Only called for a miss or when seeding a new session.
+        debug_assert!(!self.entries.contains_key(&address));
+        loop {
+            match cache_action(pages, bytes, self.entries.len(), self.stats.bytes, charge) {
+                CacheAction::Bypass => return,
+                CacheAction::Admit => break,
+                CacheAction::Evict => {}
+            }
             let oldest = self.fifo.pop_front().expect("nonempty FIFO");
             let (_, size) = self.entries.remove(&oldest).expect("resident page");
             self.stats.bytes -= size;
@@ -635,5 +640,45 @@ where
         tree.publish_locked(lock, latest.state, generation, |pages, state, journal| {
             apply_changes(pages, state, journal, changes)
         })
+    }
+}
+
+#[test]
+fn fifo_admission_matches_shortest_eviction_prefix() {
+    for pages in [0, 1, 3, usize::MAX] {
+        for bytes in [0, 8, 16, 23, usize::MAX] {
+            let mut pool = Pool::<u64, u64> {
+                policy: CachePolicy::All { pages, bytes },
+                entries: HashMap::new(),
+                fifo: VecDeque::new(),
+                stats: CacheStats::default(),
+            };
+            let mut model: Vec<(u64, usize)> = Vec::new();
+            let mut removed = 0;
+            for (address, charge) in [8, 8, 7, 9, usize::MAX, 8, 15, 8, 8, 16, 8]
+                .into_iter()
+                .enumerate()
+            {
+                let address = address as u64;
+                if let Some(skip) = (0..=model.len()).find(|&i| {
+                    model.len() - i < pages
+                        && model[i..].iter().map(|p| p.1 as u128).sum::<u128>() + charge as u128
+                            <= bytes as u128
+                }) {
+                    model.drain(..skip);
+                    removed += skip as u64;
+                    model.push((address, charge));
+                }
+                pool.admit(address, Page::Leaf(vec![(address, address)]), charge);
+                assert_eq!(pool.stats.evictions, removed);
+                assert_eq!(pool.stats.pages, model.len());
+                assert_eq!(pool.stats.bytes, model.iter().map(|p| p.1).sum::<usize>());
+                assert_eq!(pool.entries.len(), model.len());
+                assert!(pool.fifo.iter().copied().eq(model.iter().map(|p| p.0)));
+                for (addr, size) in &model {
+                    assert_eq!(pool.entries[addr].1, *size);
+                }
+            }
+        }
     }
 }

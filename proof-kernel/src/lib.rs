@@ -866,3 +866,27 @@ pub fn observe_generation(current: u64, expected: u64) -> Option<u64> {
         None
     }
 }
+
+/// One FIFO admission decision for a page eligible under the cache policy.
+pub enum CacheAction {
+    Bypass,
+    Evict,
+    Admit,
+}
+
+#[inline]
+pub fn cache_action(
+    pages: usize,
+    bytes: usize,
+    resident: usize,
+    used: usize,
+    charge: usize,
+) -> CacheAction {
+    if pages == 0 || charge > bytes {
+        CacheAction::Bypass
+    } else if resident >= pages || used > bytes - charge {
+        CacheAction::Evict
+    } else {
+        CacheAction::Admit
+    }
+}

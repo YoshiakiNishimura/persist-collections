@@ -2089,6 +2089,28 @@ def observe_generation
   then ok (some current)
   else ok none
 
+/-- [persist_collections_proof_kernel::cache_action]:
+    Source: 'src/lib.rs', lines 878:0-892:1
+    Visibility: public -/
+def cache_action
+  (pages : Std.Usize) (bytes : Std.Usize) (resident : Std.Usize)
+  (used : Std.Usize) (charge : Std.Usize) :
+  Result CacheAction
+  := do
+  if pages = 0#usize
+  then ok CacheAction.Bypass
+  else
+    if charge > bytes
+    then ok CacheAction.Bypass
+    else
+      if resident >= pages
+      then ok CacheAction.Evict
+      else
+        let i ← bytes - charge
+        if used > i
+        then ok CacheAction.Evict
+        else ok CacheAction.Admit
+
 /-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
     Source: 'src/mapping.rs', lines 17:4-22:5
     Visibility: public -/

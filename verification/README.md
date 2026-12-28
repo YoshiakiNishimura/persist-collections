@@ -4252,3 +4252,18 @@ I/O, not extraction of the file adapter. Rust reuses the validated file
 and offers its root to the bounded pool after snapshot validation and
 pin acquisition. The one-leaf regression measures two decodes through
 the first lookup when admitted and three when bypassed.
+
+### Session cache admission
+
+SessionCache.exactAction checks the Aeneas translation of the production FIFO
+decision against unbounded arithmetic, including oversize bypass and the
+subtraction guard. For eligible misses, minimal proves termination within the
+resident count and eviction of the shortest sufficient prefix. boundedSteps
+preserves both limits over arbitrary charge streams, including bypasses.
+trimSpec, insertSpec and missBound relate this sequence to an extensional
+address-to-charge map with a duplicate-free FIFO covering exactly its domain.
+The bounds concern charged bytes, not heap overhead. The model assumes a
+miss (or empty initial pool), accurate length and byte counters and ordinary
+map/queue semantics. Disabled and excluded pages leave the pool untouched.
+The Rust loop and standard containers are tested against a suffix oracle
+across 20 budget pairs including usize::MAX, not extracted wholesale.
