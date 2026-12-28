@@ -4275,3 +4275,12 @@ charging the incoming page preserve the sum exactly without machine
 underflow or overflow, including bypass. They assume an initially accurate
 counter and charges in FIFO order. Event classification and the number of
 calls made by the Rust reader remain outside this arithmetic proof.
+
+SessionProbes.traceSpec uses the extracted cache_probe and the FIFO/map
+domain invariant to count hits and misses independently over a lookup.
+The first failing probe counts, later probes do not. exactTotal recovers
+the attempted length from both increments when neither saturates.
+Residency is sampled before the read. The trace supplies aligned maps,
+addresses and failure flags; the HashMap implementation and routing loop
+are not extracted here. A Rust fault-injection test covers a decode error,
+retry, absent key, early return and range-scan exclusion.

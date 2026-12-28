@@ -1811,3 +1811,36 @@ fn session_reuses_validated_root_only_when_admitted() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn probe_counts_include_failed_reads_and_exclude_skipped_pages() -> io::Result<()> {
+    use persist_collections::SnapshotFormat;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static FAIL: AtomicBool = AtomicBool::new(false);
+    struct Fault;
+    impl SnapshotFormat for Fault {
+        fn decode<T: serde::de::DeserializeOwned>(r: impl io::Read) -> io::Result<T> {
+            if FAIL.swap(false, Relaxed) {
+                return Err(io::Error::other("injected decode failure"));
+            }
+            Postcard::decode(r)
+        }
+        fn encode<T: serde::Serialize + ?Sized>(w: impl io::Write, v: &T) -> io::Result<()> {
+            Postcard::encode(w, v)
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Fault>::open(dir.path(), 1)?;
+    db.load_sorted(0, [(5, 10)])?;
+    let mut view = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(view.get(&4)?, None);
+    assert_eq!(view.range(&4, &6)?, [(5, 10)]);
+    assert_eq!(view.stats(), Default::default());
+    FAIL.store(true, Relaxed);
+    assert!(view.get(&5).is_err());
+    assert_eq!((view.stats().hits, view.stats().misses), (0, 1));
+    assert_eq!(view.get(&5)?, Some(10));
+    assert_eq!(view.get(&6)?, None);
+    assert_eq!((view.stats().hits, view.stats().misses), (0, 3));
+    Ok(())
+}

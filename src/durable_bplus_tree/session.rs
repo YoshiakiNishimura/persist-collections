@@ -1,6 +1,6 @@
 //! Opt-in pinned reads and generation-checked, coalesced writes.
 use super::*;
-use persist_collections_proof_kernel::{cache_event, cache_release, cache_reserve};
+use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 /// Cache admission policy. Byte limits charge the encoded page including
@@ -19,7 +19,10 @@ pub enum CachePolicy {
     },
 }
 
-/// Counters for one read session. Hits, misses and evictions saturate at
+/// Counters for one read session. Each point lookup counts each page probe
+/// before reading or routing, including failed attempts. Root seeding, range
+/// scans and early returns before probing add no hits or misses.
+/// Hits, misses and evictions saturate at
 /// `u64::MAX`. Pages and encoded bytes report current occupancy exactly.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct CacheStats {
@@ -284,11 +287,12 @@ where
         let reader = self.pages.as_mut().expect("nonempty root");
         loop {
             let address = current.address;
-            let step = if let Some((page, _)) = self.pool.entries.get(&address) {
-                self.pool.stats.hits = cache_event(self.pool.stats.hits);
+            let entry = self.pool.entries.get(&address);
+            let stats = &mut self.pool.stats;
+            (stats.hits, stats.misses) = cache_probe(stats.hits, stats.misses, entry.is_some());
+            let step = if let Some((page, _)) = entry {
                 route(page, &current, key)?
             } else {
-                self.pool.stats.misses = cache_event(self.pool.stats.misses);
                 let (page, size) = reader.read_sized(&current)?;
                 let step = route(&page, &current, key)?;
                 self.pool.admit(address, page, size);

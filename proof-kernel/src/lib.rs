@@ -906,3 +906,13 @@ pub fn cache_release(used: usize, oldest: usize) -> usize {
 pub fn cache_reserve(used: usize, incoming: usize) -> usize {
     used + incoming
 }
+
+/// Count the lookup before any fallible page read or routing.
+#[inline]
+pub fn cache_probe(hits: u64, misses: u64, resident: bool) -> (u64, u64) {
+    if resident {
+        (cache_event(hits), misses)
+    } else {
+        (hits, cache_event(misses))
+    }
+}

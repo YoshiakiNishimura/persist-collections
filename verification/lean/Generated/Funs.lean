@@ -2131,6 +2131,19 @@ def cache_reserve
   (used : Std.Usize) (incoming : Std.Usize) : Result Std.Usize := do
   used + incoming
 
+/-- [persist_collections_proof_kernel::cache_probe]:
+    Source: 'src/lib.rs', lines 912:0-918:1
+    Visibility: public -/
+def cache_probe
+  (hits : Std.U64) (misses : Std.U64) (resident : Bool) :
+  Result (Std.U64 × Std.U64)
+  := do
+  if resident
+  then let i ← cache_event hits
+       ok (i, misses)
+  else let i ← cache_event misses
+       ok (hits, i)
+
 /-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
     Source: 'src/mapping.rs', lines 17:4-22:5
     Visibility: public -/
