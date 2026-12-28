@@ -58,6 +58,30 @@ tx.commit()?;
 # }
 ```
 
+#### Versioned validation
+
+Select `ConcurrencyControl::VersionHistory` for the same value semantics as KeyRange without repeating point or range queries. While subscribed, writers append before/after images and a predecessor link before the manifest under the same publication. Bulk imports are recorded. Compaction links arenas with an empty delta. Use supporting binaries in every process and keep `history.lock` in place.
+
+Validation still checks the root. It walks changes back to the snapshot, comparing the oldest before and newest after for each dependency. Missing or corrupt history fails closed. This favors wide reads with few changes. It adds write volume, buffers each generation's changes and inspects all intervening deltas. Records remain until arena reclamation.
+
+#### Dependencies and concurrency anomalies
+
+RAW, WAR and WAW describe order, not necessarily anomalies. Both value strategies assume one tree, with all decision inputs read inside the transaction.
+
+| Name | Example and behavior |
+|---|---|
+| Read After Write (RAW) | Read a previous write. Own edits are visible, other transactions are visible through the snapshot. |
+| Write After Read (WAR) | B writes what A read. If B commits a changed value first, A fails validation. A can commit first. |
+| Write After Write (WAW) | Writers target one key. Changed baseline values reject the later writer even for blind writes. |
+| Dirty read / dirty write | Reading or overwriting another uncommitted edit. Staging is private. |
+| Lost update | Both increment the same old balance. The second writer detects the changed balance. |
+| Non-repeatable read | A concurrent edit changes a repeated lookup. The snapshot stays fixed. |
+| Phantom read | Rows appear or disappear on a repeated scan. Reads stay pinned and validation covers inclusive boundaries and gaps. |
+| Read skew | Mixing balances from before and after a transfer. One snapshot prevents this. |
+| Write skew | Two workers each read the other's availability and go off duty. Validation checks the read dependency even with disjoint writes. |
+| ABA | An intervening change is undone. Accepted by value. Choose Generation to detect every publication. |
+| Starvation | Repeated conflicts may prevent progress. Bound retries. Fairness is not guaranteed. |
+
 ## Get started
 
 Use a recent stable Rust toolchain with Cargo. The examples were verified with Rust 1.93.1. To try the CLI, clone the repository and run:

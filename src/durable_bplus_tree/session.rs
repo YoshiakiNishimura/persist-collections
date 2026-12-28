@@ -120,13 +120,18 @@ where
     /// # }
     /// ```
     pub fn read_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
-        self.capture(policy, false)
+        self.capture(policy, false, false)
     }
     /// Hold the shared anchor lock until drop. Drop before any write to this tree.
     pub fn locked_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
-        self.capture(policy, true)
+        self.capture(policy, true, false)
     }
-    fn capture(&self, policy: CachePolicy, blocking: bool) -> io::Result<ReadSession<K, V, F>> {
+    fn capture(
+        &self,
+        policy: CachePolicy,
+        blocking: bool,
+        history: bool,
+    ) -> io::Result<ReadSession<K, V, F>> {
         let lock = open_lock(&self.directory)?;
         lock.lock_shared()?;
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
@@ -143,7 +148,7 @@ where
         };
         let guard = if blocking {
             Some(lock)
-        } else if pages.is_some() {
+        } else if pages.is_some() || history {
             let pin = pin_file(&self.directory, state.arena)?;
             pin.lock_shared()?;
             drop(lock);
@@ -345,8 +350,8 @@ where
             let _guard = self.tree.read_session(CachePolicy::Disabled)?;
             return Ok(generation);
         }
-        self.tree.publish_with(generation, |pages, state| {
-            apply_changes(pages, state, self.changes)
+        self.tree.publish_with(generation, |pages, state, journal| {
+            apply_changes(pages, state, journal, self.changes)
         })
     }
 }
@@ -354,6 +359,7 @@ where
 fn apply_changes<K, V, F>(
     pages: &mut PageWriter<F>,
     state: State<K>,
+    journal: &mut history::Journal,
     changes: BTreeMap<K, Option<V>>,
 ) -> io::Result<(Option<Link<K>>, u64)>
 where
@@ -364,9 +370,9 @@ where
     let mut len = state.len;
     let mut edits = changes.into_iter().peekable();
     let mut level = if let Some(root) = state.root {
-        rewrite(pages, root, &mut edits, None, &mut len)?
+        rewrite(pages, root, &mut edits, None, &mut len, journal)?
     } else {
-        merge_leaf(pages, Vec::new(), &mut edits, None, &mut len)?
+        merge_leaf(pages, Vec::new(), &mut edits, None, &mut len, journal)?
     };
     if edits.peek().is_some() {
         return Err(invalid("unconsumed edits"));
@@ -394,6 +400,7 @@ fn rewrite<K, V, F>(
     edits: &mut Edits<K, V>,
     upper: Option<&K>,
     len: &mut u64,
+    journal: &mut history::Journal,
 ) -> io::Result<Vec<Link<K>>>
 where
     K: Clone + Ord + Serialize + DeserializeOwned,
@@ -401,14 +408,14 @@ where
     F: SnapshotFormat,
 {
     match pages.read_page(&link)? {
-        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len),
+        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len, journal),
         Page::Branch(children) => {
             let mut next = Vec::with_capacity(children.len());
             let mut children = children.into_iter().peekable();
             while let Some(child) = children.next() {
                 let end = children.peek().map(|p| &p.first).or(upper);
                 if before(edits, end) {
-                    next.extend(rewrite(pages, child, edits, end, len)?);
+                    next.extend(rewrite(pages, child, edits, end, len, journal)?);
                 } else {
                     next.push(child);
                 }
@@ -439,6 +446,7 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     edits: &mut Edits<K, V>,
     upper: Option<&K>,
     len: &mut u64,
+    journal: &mut history::Journal,
 ) -> io::Result<Vec<Link<K>>> {
     let mut rows = rows.into_iter().peekable();
     let mut links = Vec::new();
@@ -451,6 +459,7 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         {
             let (key, value) = edits.next().unwrap();
             let existing = rows.next_if(|(k, _)| k == &key);
+            journal.record::<K, V, F>(&key, existing.as_ref().map(|(_, v)| v), value.as_ref())?;
             match (existing, value) {
                 (Some((k, _)), Some(v)) => (k, v),
                 (None, Some(v)) => {
@@ -489,12 +498,15 @@ pub enum ConcurrencyControl {
     Generation,
     /// Compare point reads, inclusive intervals and all write keys by value.
     KeyRange,
+    /// Equivalent value validation via versioned change records.
+    VersionHistory,
 }
 
 #[must_use]
 pub struct Transaction<'a, K, V, F> {
     batch: WriteBatch<'a, K, V, F>,
     strategy: ConcurrencyControl,
+    _subscription: Option<File>,
     points: std::collections::BTreeSet<K>,
     ranges: Vec<(K, K)>,
 }
@@ -512,8 +524,20 @@ where
         strategy: ConcurrencyControl,
         policy: CachePolicy,
     ) -> io::Result<Transaction<'_, K, V, F>> {
+        let active = strategy == ConcurrencyControl::VersionHistory;
+        let subscription = if active {
+            Some(history::subscribe(&self.directory)?)
+        } else {
+            None
+        };
+        let snapshot = Some(self.capture(policy, false, active)?);
         Ok(Transaction {
-            batch: self.begin_snapshot_write(policy)?,
+            _subscription: subscription,
+            batch: WriteBatch {
+                tree: self,
+                snapshot,
+                changes: BTreeMap::new(),
+            },
             strategy,
             points: Default::default(),
             ranges: Vec::new(),
@@ -528,13 +552,13 @@ where
     F: SnapshotFormat,
 {
     pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
-        if self.strategy == ConcurrencyControl::KeyRange {
+        if self.strategy != ConcurrencyControl::Generation {
             self.points.insert(key.clone());
         }
         self.batch.get(key)
     }
     pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
-        if self.strategy == ConcurrencyControl::KeyRange && first <= last {
+        if self.strategy != ConcurrencyControl::Generation && first <= last {
             self.ranges.push((first.clone(), last.clone()));
         }
         self.batch.range(first, last)
@@ -570,14 +594,18 @@ where
             // and absent keys participate in validation.
             let mut points = self.points;
             points.extend(changes.keys().cloned());
-            for key in points {
-                if base.get(&key)? != latest.get(&key)? {
-                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
+            if self.strategy == ConcurrencyControl::VersionHistory {
+                history::validate(&latest, &base.state, &points, &self.ranges)?;
+            } else {
+                for key in points {
+                    if base.get(&key)? != latest.get(&key)? {
+                        return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
+                    }
                 }
-            }
-            for (lo, hi) in self.ranges {
-                if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
-                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
+                for (lo, hi) in self.ranges {
+                    if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
+                        return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
+                    }
                 }
             }
         }
@@ -586,8 +614,8 @@ where
             tree.state = latest.state;
             return Ok(generation);
         }
-        tree.publish_locked(lock, latest.state, generation, |pages, state| {
-            apply_changes(pages, state, changes)
+        tree.publish_locked(lock, latest.state, generation, |pages, state, journal| {
+            apply_changes(pages, state, journal, changes)
         })
     }
 }

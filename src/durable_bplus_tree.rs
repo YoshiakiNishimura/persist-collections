@@ -53,6 +53,7 @@ struct Anchor {
 }
 
 struct State<K> {
+    manifest: u64,
     arena: u32,
     generation: u64,
     end: u64,
@@ -173,12 +174,13 @@ where
             return Ok(self.state.generation);
         }
 
-        self.publish_with(expected_generation, |pages, durable| {
+        self.publish_with(expected_generation, |pages, durable, journal| {
             let mut root = durable.root;
             let mut len = durable.len;
             for change in changes {
                 match change {
                     MapChange::Associate { key, value } => {
+                        journal.lookup(pages, &root, &key, Some(&value))?;
                         let insertion = tree_insert(pages, root, key, value)?;
                         root = Some(insertion.root);
                         len = len
@@ -186,6 +188,7 @@ where
                             .ok_or_else(|| invalid("collection length overflow"))?;
                     }
                     MapChange::Remove { key } => {
+                        journal.lookup::<K, V, F>(pages, &root, &key, None)?;
                         let deletion = tree_delete::<K, V, F>(pages, root, &key)?;
                         root = deletion.root;
                         len = len
@@ -212,7 +215,7 @@ where
         if entries.peek().is_none() {
             return Ok(self.state.generation);
         }
-        self.publish_with(expected_generation, |pages, durable| {
+        self.publish_with(expected_generation, |pages, durable, journal| {
             if durable.len != 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
@@ -228,6 +231,7 @@ where
                         "bulk keys must strictly increase",
                     ));
                 }
+                journal.record::<K, V, F>(&key, None, Some(&value))?;
                 last = Some(key.clone());
                 len = len
                     .checked_add(1)
@@ -242,7 +246,11 @@ where
     fn publish_with(
         &mut self,
         expected_generation: u64,
-        build: impl FnOnce(&mut PageWriter<F>, State<K>) -> io::Result<(Option<Link<K>>, u64)>,
+        build: impl FnOnce(
+            &mut PageWriter<F>,
+            State<K>,
+            &mut history::Journal,
+        ) -> io::Result<(Option<Link<K>>, u64)>,
     ) -> io::Result<u64> {
         let lock = open_lock(&self.directory)?;
         lock.lock()?;
@@ -256,7 +264,11 @@ where
         _lock: File,
         durable: State<K>,
         expected_generation: u64,
-        build: impl FnOnce(&mut PageWriter<F>, State<K>) -> io::Result<(Option<Link<K>>, u64)>,
+        build: impl FnOnce(
+            &mut PageWriter<F>,
+            State<K>,
+            &mut history::Journal,
+        ) -> io::Result<(Option<Link<K>>, u64)>,
     ) -> io::Result<u64> {
         use persist_collections_proof_kernel::{GenerationError, committed_generation};
         let generation = match committed_generation(durable.generation, expected_generation) {
@@ -291,7 +303,9 @@ where
             format: PhantomData,
         };
         let arena = durable.arena;
-        let (root, len) = build(&mut pages, durable)?;
+        let mut journal = history::Journal::start(&self.directory, &durable)?;
+        let (root, len) = build(&mut pages, durable, &mut journal)?;
+        journal.finish(&mut pages)?;
         let manifest = Manifest {
             root: root.clone(),
             len,
@@ -314,6 +328,7 @@ where
         };
         publish_anchor(&self.directory, anchor)?;
         self.state = State {
+            manifest: manifest_address,
             arena,
             generation,
             end: pages.tail,
@@ -389,6 +404,7 @@ where
             format: PhantomData,
         };
         let root = build_dense_tree(&mut pages, entries)?;
+        history::Journal::start(&self.directory, &durable)?.finish(&mut pages)?;
         let (manifest, manifest_len) = pages.write_record(&Manifest {
             root: root.clone(),
             len: durable.len,
@@ -417,6 +433,7 @@ where
 
         let bytes_after = pages.tail.saturating_add(retained);
         self.state = State {
+            manifest,
             arena: target_arena,
             generation,
             end: pages.tail,
@@ -590,6 +607,7 @@ where
     }
 }
 
+mod history;
 mod session;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, ReadSession, Transaction, WriteBatch,
@@ -1120,6 +1138,7 @@ where
         return Err(invalid("empty root has a nonzero length"));
     }
     Ok(State {
+        manifest: anchor.manifest,
         arena: anchor.arena,
         generation: anchor.generation,
         end: anchor.end,
@@ -1130,6 +1149,7 @@ where
 
 fn empty_state<K>() -> State<K> {
     State {
+        manifest: 0,
         arena: 0,
         generation: 0,
         end: 0,

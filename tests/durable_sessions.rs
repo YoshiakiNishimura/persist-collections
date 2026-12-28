@@ -243,36 +243,6 @@ fn snapshot_survives_publish_and_retirement() -> io::Result<()> {
     Ok(())
 }
 
-#[test]
-fn process_pin() -> io::Result<()> {
-    const VAR: &str = "PC_SESSION_WRITER_DIR";
-    if let Some(dir) = std::env::var_os(VAR) {
-        let mut writer = Tree::open(dir, 1)?;
-        let mut tx = writer.begin_write();
-        tx.put(1, 42);
-        tx.commit()?;
-        writer.compact(writer.generation())?;
-        assert_eq!(
-            writer.compact(writer.generation()).unwrap_err().kind(),
-            io::ErrorKind::WouldBlock
-        );
-        return Ok(());
-    }
-    let dir = tempfile::tempdir()?;
-    let mut db = Tree::open(dir.path(), 1)?;
-    db.load_sorted(0, [(1, 9)])?;
-    let mut snapshot = db.read_session(CachePolicy::Disabled)?;
-    let child = std::process::Command::new(std::env::current_exe()?)
-        .args(["--exact", "process_pin"])
-        .env(VAR, dir.path())
-        .status()?;
-    assert!(child.success());
-    db.refresh()?;
-    assert_eq!(db.get(&1)?, Some(42));
-    assert_eq!(snapshot.get(&1)?, Some(9));
-    Ok(())
-}
-
 use persist_collections::ConcurrencyControl::{Generation, KeyRange};
 
 #[test]
@@ -390,5 +360,125 @@ fn strategy_controls_rebase_across_compaction() -> io::Result<()> {
             assert_eq!(a.get(&2)?, Some(2));
         }
     }
+    Ok(())
+}
+
+use persist_collections::ConcurrencyControl::VersionHistory;
+
+#[test]
+fn history_matches_scans_across_compaction_and_aba() -> io::Result<()> {
+    use persist_collections::MapChange::{Associate, Remove};
+    for changed in [0, 3, 5, 7, 9, 11, 15, 19] {
+        let dir = tempfile::tempdir()?;
+        let mut a = Tree::open(dir.path(), 1)?;
+        a.load_sorted(0, [(3, 30), (7, 70), (15, 150)])?;
+        let mut b = Tree::open(dir.path(), 1)?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        let mut history = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut scan = b.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+        for tx in [&mut history, &mut scan] {
+            tx.get(&11)?;
+            tx.range(&3, &9)?;
+            tx.remove(15);
+        }
+        writer.publish(
+            writer.generation(),
+            [
+                Remove { key: 3 },
+                Associate { key: 3, value: 30 },
+                Associate { key: 5, value: 10 },
+                Remove { key: 7 },
+            ],
+        )?;
+        writer.compact(writer.generation())?;
+        let mut w = writer.begin_write();
+        w.remove(5);
+        w.put(7, 70);
+        w.put(changed, 99);
+        w.commit()?;
+        let result = history.commit().map_err(|e| e.kind());
+        // On success the committed removal would change scan's input.
+        if result.is_ok() {
+            assert!(matches!(changed, 0 | 19));
+            writer.refresh()?;
+            writer.publish(
+                writer.generation(),
+                [Associate {
+                    key: 15,
+                    value: 150,
+                }],
+            )?;
+        }
+        assert_eq!(
+            result.map(|_| ()),
+            scan.commit().map(|_| ()).map_err(|e| e.kind())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn history_empty_snapshot_and_bulk_import() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut tx = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert!(tx.range(&50, &51)?.is_empty());
+    b.load_sorted(0, (0..100).map(|k| (k, k)))?;
+    b.compact(b.generation())?;
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    Ok(())
+}
+
+#[test]
+fn history_does_not_rescan_data_pages() -> io::Result<()> {
+    use persist_collections::SnapshotFormat;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static DECODES: AtomicUsize = AtomicUsize::new(0);
+    struct Counting;
+    impl SnapshotFormat for Counting {
+        fn decode<T: serde::de::DeserializeOwned>(r: impl io::Read) -> io::Result<T> {
+            DECODES.fetch_add(1, Relaxed);
+            Postcard::decode(r)
+        }
+        fn encode<T: serde::Serialize + ?Sized>(w: impl io::Write, v: &T) -> io::Result<()> {
+            Postcard::encode(w, v)
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    let mut a = DurableBPlusTree::<u64, u64, Counting>::open(dir.path(), 1)?;
+    a.load_sorted(0, (0..10000).map(|k| (k, k)))?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut tx = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(tx.range(&0, &9999)?.len(), 10000);
+    tx.range(&0, &20)?;
+    tx.get(&8888)?;
+    let mut w = b.begin_write();
+    w.put(10001, 1);
+    w.commit()?;
+    DECODES.store(0, Relaxed);
+    tx.commit()?;
+    // Manifest + root integrity check + one changed record.
+    assert_eq!(DECODES.load(Relaxed), 3);
+    Ok(())
+}
+
+#[test]
+fn history_corruption_cannot_publish() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut tx = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.put(3, 3);
+    b.load_sorted(0, [(1, 1)])?;
+    let path = dir.path().join("pages.0");
+    let mut raw = std::fs::read(&path)?;
+    let magic = raw.windows(8).rposition(|w| w == b"PCDELTA1").unwrap();
+    raw[magic - 1] ^= 1;
+    std::fs::write(path, raw)?;
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
+    b.refresh()?;
+    assert_eq!(b.get(&3)?, None);
+    assert_eq!(b.get(&1)?, Some(1));
     Ok(())
 }

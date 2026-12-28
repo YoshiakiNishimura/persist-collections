@@ -414,5 +414,77 @@ theorem phantom_conflict (a b : Values) (t : Trace) (l h k : Nat) (answer : Valu
     (changed : a k ≠ b k) : ¬ Valid a b t :=
   fun ok => changed ((valid_iff a b t).mp ok k (.inl ⟨_,read,inside⟩))
 
+-- One entry per touched key. Outer none means untouched, inner none
+-- means the key was absent. The left segment is older.
+abbrev Delta := Option (Option String × Option String)
+
+def combine : Delta → Delta → Delta
+  | none, y => y
+  | x, none => x
+  | some (a,_), some (_,b) => some (a,b)
+
+def Exact (s u : Values) (k : Nat) (d : Delta) : Prop :=
+  match d with
+  | none => s k = u k
+  | some (x,y) => x = s k ∧ y = u k
+
+theorem combine_exact {s t u : Values} {k : Nat} {a b : Delta}
+    (ha : Exact s t k a) (hb : Exact t u k b) : Exact s u k (combine a b) := by
+  cases a <;> cases b <;> simp [Exact,combine] at * <;> simp_all
+
+-- Capture the previous value before every write, including repeated keys.
+def record (s : Values) (k : Nat) : List Change → Delta
+  | [] => none
+  | e::xs => combine (if k = e.1 then some (s k,e.2) else none)
+      (record (put s e) k xs)
+
+theorem record_exact (s : Values) (k : Nat) (xs : List Change) :
+    Exact s (run s xs) k (record s k xs) := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons e xs ih =>
+    rw [record]
+    apply combine_exact (t := put s e)
+    · by_cases eq : k = e.1 <;> simp [Exact,eq,put]
+    · exact ih _
+
+-- A version chain runs from the pinned root through consecutive publications.
+-- Compaction is represented by empty batches.
+def current (s : Values) : List (List Change) → Values
+  | [] => s
+  | xs::rest => current (run s xs) rest
+
+def history (s : Values) (k : Nat) : List (List Change) → Delta
+  | [] => none
+  | xs::rest => combine (record s k xs) (history (run s xs) k rest)
+
+theorem history_exact (s : Values) (k : Nat) (vs : List (List Change)) :
+    Exact s (current s vs) k (history s k vs) := by
+  induction vs generalizing s with
+  | nil => rfl
+  | cons xs rest ih =>
+    exact combine_exact (record_exact s k xs) (ih _)
+
+def unchanged : Delta → Prop
+  | none => True
+  | some (a,b) => a = b
+
+def HistoryValid (s : Values) (vs : List (List Change)) (t : Trace) : Prop :=
+  ∀ k, touches t k → unchanged (history s k vs)
+
+theorem history_iff_scan (s : Values) (vs : List (List Change)) (t : Trace) :
+    HistoryValid s vs t ↔ Valid s (current s vs) t := by
+  rw [valid_iff]
+  unfold HistoryValid
+  apply forall_congr'
+  intro k
+  have h := history_exact s k vs
+  cases eq : history s k vs <;> simp [eq,Exact,unchanged] at * <;> simp_all
+
+theorem history_replay (s : Values) (vs : List (List Change)) (p : Program)
+    (ok : HistoryValid s vs (execute s p)) :
+    execute s p = execute (current s vs) p :=
+  replay _ _ _ ((history_iff_scan _ _ _).mp ok)
+
 end MVCC
 end PersistCollections.BPlusTree.Cow.Sessions
