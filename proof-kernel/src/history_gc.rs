@@ -395,3 +395,14 @@ pub fn select_mode(active: Mode, gate: u64, scores: [u64; 3]) -> (Mode, bool) {
     };
     (best, gate == 2 || incumbent == 2)
 }
+
+/// Price all modes from the same immutable observation and incumbent.
+#[inline]
+pub fn scores(costs: &[Option<u64>; 3], files: u64, active: Mode) -> [u64; 3] {
+    let incumbent = slot(active);
+    [
+        cost(estimate(costs[0], 0), files, incumbent == 0),
+        cost(estimate(costs[1], 1), files, incumbent == 1),
+        cost(estimate(costs[2], 2), files, incumbent == 2),
+    ]
+}

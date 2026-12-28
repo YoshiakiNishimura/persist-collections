@@ -81,6 +81,7 @@ fn strategy(m: kernel::Mode) -> HistoryGcStrategy {
     }
 }
 
+#[cfg(test)]
 fn slot(s: HistoryGcStrategy) -> usize {
     kernel::slot(mode(s)) as usize
 }
@@ -106,14 +107,7 @@ impl AdaptiveHistoryGc {
         if gate == 0 {
             return Ok(None);
         }
-        let active = slot(self.control.active());
-        let scores = [0usize, 1, 2].map(|i| {
-            kernel::cost(
-                kernel::estimate(self.costs[i], i as u64),
-                s.files,
-                i == active,
-            )
-        });
+        let scores = kernel::scores(&self.costs, s.files, mode(self.control.active()));
         let policy = match kernel::policy(s.files, s.bytes, self.budget, growth, s.eligible) {
             0 => HistoryGcPolicy::Eager,
             1 => HistoryGcPolicy::KeepRecent(2),
@@ -465,6 +459,27 @@ fn typed_modes_cover_gates_and_incumbent_ties() {
                     assert_eq!(strategy(best), expected);
                     assert!(valid);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn score_array_matches_saturating_prices_with_defaults() {
+    for active in [Watermark, ReferenceCounting, MarkAndSweep] {
+        for files in [0, 1, 16, u64::MAX / 10, u64::MAX] {
+            for costs in [
+                [None; 3],
+                [Some(0), None, Some(1)],
+                [Some(1), Some(u64::MAX), None],
+                [Some(u64::MAX - 1), Some(7), Some(8)],
+            ] {
+                let expected = std::array::from_fn(|i| {
+                    let unit = costs[i].unwrap_or([10u64, 15, 40][i]);
+                    unit.saturating_mul(files)
+                        .saturating_add(if i == slot(active) { 0 } else { 20 })
+                });
+                assert_eq!(kernel::scores(&costs, files, mode(active)), expected);
             }
         }
     }

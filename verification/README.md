@@ -3603,3 +3603,15 @@ The public HistoryGcStrategy enum stays in the library crate. The two
 exhaustive conversions between it and the kernel enum are tested for all
 variants, outside the extracted kernel. The Rust regression compares ties
 and extreme scores with an independent minimum-by-key selection.
+
+### Adaptive GC score construction
+
+`HistoryScores.lean` removes the score-alignment premise from the typed
+controller proof. The extracted `scores` reads all three optional estimates
+from one array, applies the default for each missing value, then uses the
+same file count and incumbent for all three saturating prices. Gate zero
+bypasses scoring. The minimum-price result concerns unrestricted selection
+before hysteresis. The repeated execution theorem carries the active mode,
+pending choice, schedule and cost array across completed observations and
+relates them to the feedback model. The public enum adapter, time and
+filesystem observations remain outside this computation.

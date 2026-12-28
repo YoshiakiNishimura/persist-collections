@@ -950,6 +950,26 @@ def history_gc.select_mode
   then ok (best, true)
   else ok (best, incumbent = 2#u64)
 
+/-- [persist_collections_proof_kernel::history_gc::scores]:
+    Source: 'src/history_gc.rs', lines 401:0-408:1
+    Visibility: public -/
+def history_gc.scores
+  (costs : Array (Option Std.U64) 3#usize) (files : Std.U64)
+  (active : history_gc.Mode) :
+  Result (Array Std.U64 3#usize)
+  := do
+  let incumbent ← history_gc.slot active
+  let o ← Array.index_usize costs 0#usize
+  let i ← history_gc.estimate o 0#u64
+  let i1 ← history_gc.cost i files (incumbent = 0#u64)
+  let o1 ← Array.index_usize costs 1#usize
+  let i2 ← history_gc.estimate o1 1#u64
+  let i3 ← history_gc.cost i2 files (incumbent = 1#u64)
+  let o2 ← Array.index_usize costs 2#usize
+  let i4 ← history_gc.estimate o2 2#u64
+  let i5 ← history_gc.cost i4 files (incumbent = 2#u64)
+  ok (Array.make 3#usize [ i1, i3, i5 ])
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
