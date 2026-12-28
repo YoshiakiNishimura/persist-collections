@@ -1309,3 +1309,32 @@ fn blocked_second_compaction_preserves_history_boundaries() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn interleaved_key_frames_match_sorted_block_bytes() -> io::Result<()> {
+    use persist_collections::{MapChange::Associate, SnapshotFormat};
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.range(&31, &32)?;
+    let first = (0..65u64).rev().map(|key| Associate { key, value: key });
+    let second = (0..65u64).map(|key| Associate {
+        key,
+        value: key + 100,
+    });
+    writer.publish(0, first.chain(second))?;
+    let mut expected = Vec::new();
+    for key in 0..65u64 {
+        for (old, new) in [(None, key), (Some(key), key + 100)] {
+            let mut frame = Vec::new();
+            Postcard::encode(&mut frame, &(key, old, Some(new)))?;
+            expected.extend((frame.len() as u64).to_le_bytes());
+            expected.extend(frame);
+        }
+    }
+    let sidecar = std::fs::read(dir.path().join("history/0.delta"))?;
+    assert!(sidecar.starts_with(&expected));
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    Ok(())
+}

@@ -4090,3 +4090,11 @@ for each key equal the frames captured after grouping into blocks,
 including every intermediate old and new value. This uses the abstract
 row codec. Combining key buffers into physical blocks and validating
 the serialized directory are separate obligations.
+
+`HistoryBuffers` models the sorted 32-key chunks in `Journal::finish`.
+Appending the per-key buffers yields exactly the encoded captured rows
+of each logical block, including the final partial chunk. The sidecar
+round trip uses the model CRC and an invertible directory codec. It
+does not verify the Rust serializer. A Rust test compares the payload
+prefix against 130 independently framed Postcard records for 65 keys
+written in reverse and then forward order.
