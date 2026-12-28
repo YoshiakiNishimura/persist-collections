@@ -4356,3 +4356,15 @@ snapshot soundness. These model equalities concern returned pages and cache
 state, assuming lawful, stable key equality. The generic Rust route is not
 extracted here. A counting key checks one equality per page probe in a
 multi-level tree with small and large payloads, cold and warm.
+
+### Avoid sorting live pins during history GC
+
+HistoryPinOrder.checkedPlan connects the extracted lock scan via
+HistoryWindow.Checked to the earlier sorted implementation. Its optional
+minimum equals the head of any sorted permutation, including empty and
+repeated roots. Mark validation is permutation invariant, so an identical
+walk at the same stop yields the same protected set or failure. Watermark
+and mark-and-sweep now reuse oldest_active. Only reference counting sorts
+for binary search. This removes a sort, not the scan or the mark traversal.
+The comparison fixes the directory observations and the walk; elapsed-time
+budgets can still change how many eligible files are removed in one run.

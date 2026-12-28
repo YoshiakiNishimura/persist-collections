@@ -627,14 +627,17 @@ impl HistoryGcStrategy {
         dir: &Path,
         state: &State<K>,
         pins: &'a [u64],
+        oldest: Option<u64>,
         deltas: &[(u64, fs::DirEntry)],
     ) -> io::Result<Protection<'a>> {
-        debug_assert!(pins.is_sorted());
-        let oldest = pins.first().copied();
+        debug_assert_eq!(oldest, pins.iter().copied().min());
         Ok(match self {
             Self::Watermark => Protection::Boundary(oldest),
             // Borrow the sorted roots. No per-delta table is needed for early stops.
-            Self::ReferenceCounting => Protection::Counts(pins),
+            Self::ReferenceCounting => {
+                debug_assert!(pins.is_sorted());
+                Protection::Counts(pins)
+            }
             Self::MarkAndSweep => {
                 let mut marks = BTreeSet::new();
                 if let Some(stop) = oldest {
@@ -796,11 +799,11 @@ where
         };
         if strategy == HistoryGcStrategy::ReferenceCounting {
             pins = crate::sort(pins);
-        } else {
-            pins.sort_unstable();
         }
-        debug_assert_eq!(stats.oldest_active, pins.first().copied());
-        let protected = strategy.protect(&self.directory, &state, &pins, &deltas)?;
+        // Only reference counting needs binary search. The lock scan already
+        // computed the minimum, and mark validation visits every live pin.
+        let protected =
+            strategy.protect(&self.directory, &state, &pins, stats.oldest_active, &deltas)?;
         use persist_collections_proof_kernel::history_gc as kernel;
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         if oldest_first {
@@ -1124,4 +1127,32 @@ fn streamed_blocks_check_order_fences_and_repeated_keys() -> io::Result<()> {
         assert_eq!(check(keys).unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
     Ok(())
+}
+
+#[test]
+fn watermark_uses_scan_minimum_instead_of_directory_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = State::<u64> {
+        manifest: 0,
+        arena: 0,
+        generation: 10,
+        end: 0,
+        root: None,
+        len: 0,
+    };
+    for pins in [vec![], vec![10], vec![9, 2, 8, 2, 10], vec![10, 3, 0]] {
+        let sorted = crate::sort(pins.clone());
+        let boundary = HistoryGcStrategy::Watermark
+            .protect(dir.path(), &state, &pins, pins.iter().copied().min(), &[])
+            .unwrap();
+        let counts = Protection::Counts(&sorted);
+        for g in (0..=11).map(Some).chain([None]) {
+            for cutoff in [0, 3, 10] {
+                assert_eq!(
+                    boundary.removable(g, cutoff, 10, pins.is_empty()),
+                    counts.removable(g, cutoff, 10, pins.is_empty())
+                );
+            }
+        }
+    }
 }
