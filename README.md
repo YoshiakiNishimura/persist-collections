@@ -494,7 +494,11 @@ active arena, committed page-file end, and root-manifest location. A publication
 Initialization and generation one use complete, synced 128-byte temporary
 images in the store directory. The first root atomically replaces the
 blank anchor. Later generations write and sync only the inactive slot.
-Opening selects the newest valid, readable root. Recovery assumes atomic
+Opening rejects a schema mismatch in either valid slot, then selects the newest checksum-valid anchor.
+A torn slot rejected by the checksum can expose the previous slot.
+If the selected manifest or root page fails to load, the operation
+returns the error. Falling back after that point could let a stale
+writer truncate committed data. Recovery assumes atomic
 replacement, durable directory entries and detection of torn slots.
 Directory sync is implemented on Unix. If both slots are invalid and
 the anchor contains nonzero data, opening fails with `InvalidData`.

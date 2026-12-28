@@ -1508,3 +1508,70 @@ fn interrupted_compaction_recovers_each_published_anchor_boundary() -> io::Resul
     }
     Ok(())
 }
+
+#[test]
+fn unreadable_newest_manifest_cannot_authorize_stale_writes() -> io::Result<()> {
+    use persist_collections::MapChange::Associate;
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let mut writer = open()?;
+    writer.load_sorted(0, [(1, 10)])?;
+    let mut stale = open()?;
+    writer.publish(1, [Associate { key: 1, value: 11 }])?;
+    let pages = dir.path().join("pages.0");
+    let anchor = dir.path().join("anchor");
+    let good = std::fs::read(&pages)?;
+    let head = std::fs::read(&anchor)?;
+    let damaged = &good[..good.len() - 1];
+    std::fs::write(&pages, damaged)?;
+    assert!(matches!(open(),Err(e) if e.kind()==io::ErrorKind::InvalidData));
+    assert_eq!(
+        stale
+            .publish(1, [Associate { key: 1, value: 99 }])
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        stale.compact(1).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(std::fs::read(&pages)?, damaged);
+    assert_eq!(std::fs::read(&anchor)?, head);
+    std::fs::write(&pages, good)?;
+    let recovered = open()?;
+    assert_eq!(recovered.generation(), 2);
+    assert_eq!(
+        recovered.read_session(CachePolicy::Disabled)?.get(&1)?,
+        Some(11)
+    );
+    Ok(())
+}
+
+#[test]
+fn transient_newest_decode_failure_is_propagated_without_retrying_older_root() -> io::Result<()> {
+    use persist_collections::{MapChange::Associate, SnapshotFormat};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    struct FailOnce;
+    impl SnapshotFormat for FailOnce {
+        fn decode<T: serde::de::DeserializeOwned>(r: impl io::Read) -> io::Result<T> {
+            if CALLS.fetch_add(1, Relaxed) == 0 {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            Postcard::decode(r)
+        }
+        fn encode<T: serde::Serialize + ?Sized>(w: impl io::Write, v: &T) -> io::Result<()> {
+            Postcard::encode(w, v)
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    tree.load_sorted(0, [(1, 10)])?;
+    tree.publish(1, [Associate { key: 1, value: 11 }])?;
+    let open = || DurableBPlusTree::<u64, u64, FailOnce>::open(dir.path(), 1);
+    assert!(matches!(open(),Err(e) if e.kind()==io::ErrorKind::TimedOut));
+    assert_eq!(CALLS.load(Relaxed), 1);
+    assert_eq!(open()?.generation(), 2);
+    Ok(())
+}

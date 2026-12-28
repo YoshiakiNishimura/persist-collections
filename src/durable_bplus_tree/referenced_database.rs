@@ -622,8 +622,7 @@ where
     N: DeserializeOwned,
     F: SnapshotFormat,
 {
-    let anchors = read_anchors(directory, schema)?;
-    if anchors.is_empty() {
+    let Some(anchor) = read_anchor(directory, schema)? else {
         return Ok(ReferencedState {
             arena: 0,
             generation: 0,
@@ -631,13 +630,8 @@ where
             system_root: None,
             system_len: 0,
         });
-    }
-    for anchor in anchors {
-        if let Ok(state) = load_referenced_anchor_state::<T, N, F>(directory, anchor) {
-            return Ok(state);
-        }
-    }
-    Err(invalid("no root anchor points to a readable page arena"))
+    };
+    load_referenced_anchor_state::<T, N, F>(directory, anchor)
 }
 
 fn load_referenced_anchor_state<T, N, F>(

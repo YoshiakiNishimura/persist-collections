@@ -4201,3 +4201,12 @@ with the invariant required by subsequent alternating updates. The
 filesystem premise is explicit. The Rust test holds the old image open,
 ignores an abandoned partial stage and checks that a corrupted live
 first anchor still fails closed. Existing damaged anchors are not reset.
+
+`HistoryOpen` connects the fixed two-slot scan to generation selection.
+After length and schema checks, any sequence of modeled publications
+selects a nondecreasing generation. The loader is invoked only for that
+anchor. Its error is propagated even when the older manifest is readable.
+Rust shares the selection routine across the tree and both referenced
+database variants. Tests truncate the newest manifest and inject a
+one-shot decode timeout. This model assumes the existing decoded-slot
+transition contract and does not prove the filesystem read itself.

@@ -1055,38 +1055,34 @@ where
     V: DeserializeOwned,
     F: SnapshotFormat,
 {
-    let anchors = read_anchors(directory, schema)?;
-    if anchors.is_empty() {
+    let Some(anchor) = read_anchor(directory, schema)? else {
         return Ok(empty_state());
-    }
-    for anchor in anchors {
-        if let Ok(state) = load_anchor_state::<K, V, F>(directory, anchor) {
-            return Ok(state);
-        }
-    }
-    Err(invalid("no root anchor points to a readable page arena"))
+    };
+    load_anchor_state::<K, V, F>(directory, anchor)
 }
 
-fn read_anchors(directory: &Path, schema: u64) -> io::Result<Vec<Anchor>> {
+// Choose by anchor integrity before reading any pages. A failure loading
+// the selected generation must never authorize truncation to an older end.
+fn read_anchor(directory: &Path, schema: u64) -> io::Result<Option<Anchor>> {
     let anchor_path = directory.join(ANCHOR);
-    let mut bytes = Vec::new();
+    let mut bytes = [0; ANCHOR_BYTES];
     match File::open(&anchor_path) {
         Ok(mut file) => {
-            file.read_to_end(&mut bytes)?;
-            if bytes.len() != ANCHOR_BYTES {
+            if file.metadata()?.len() != ANCHOR_BYTES as u64 {
                 return Err(invalid("invalid root anchor length"));
             }
+            file.read_exact(&mut bytes)?;
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if page_path(directory, 0).try_exists()? || page_path(directory, 1).try_exists()? {
                 return Err(invalid("page file exists without a root anchor"));
             }
-            return Ok(Vec::new());
+            return Ok(None);
         }
         Err(error) => return Err(error),
     }
 
-    let mut anchors = Vec::new();
+    let mut newest: Option<Anchor> = None;
     let mut nonzero = false;
     for slot in bytes.as_chunks::<ANCHOR_SLOT_BYTES>().0 {
         nonzero |= slot.iter().any(|byte| *byte != 0);
@@ -1094,17 +1090,15 @@ fn read_anchors(directory: &Path, schema: u64) -> io::Result<Vec<Anchor>> {
             if anchor.schema != schema {
                 return Err(invalid("root anchor uses a different schema"));
             }
-            anchors.push(anchor);
+            if newest.is_none_or(|old| old.generation < anchor.generation) {
+                newest = Some(anchor);
+            }
         }
     }
-    if anchors.is_empty() {
-        if nonzero {
-            return Err(invalid("both root anchor slots are invalid"));
-        }
-        return Ok(Vec::new());
+    if newest.is_none() && nonzero {
+        return Err(invalid("both root anchor slots are invalid"));
     }
-    anchors.sort_unstable_by_key(|anchor| std::cmp::Reverse(anchor.generation));
-    Ok(anchors)
+    Ok(newest)
 }
 
 fn load_anchor_state<K, V, F>(directory: &Path, anchor: Anchor) -> io::Result<State<K>>
