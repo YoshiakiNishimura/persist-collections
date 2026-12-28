@@ -37,6 +37,19 @@ enum Page<K, V> {
     Branch(Vec<Link<K>>),
 }
 
+impl<K: Eq, V> Page<K, V> {
+    // Cached pages retain their structural validation, but a different
+    // incoming link can claim a different first key for the same address.
+    fn matches_fence(&self, link: &Link<K>) -> bool {
+        match self {
+            Self::Leaf(rows) => rows.first().is_some_and(|row| row.0 == link.first),
+            Self::Branch(children) => children
+                .first()
+                .is_some_and(|child| child.first == link.first),
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 struct Manifest<K> {
     root: Option<Link<K>>,
@@ -742,26 +755,20 @@ impl<F: SnapshotFormat> PageReader<F> {
         link: &Link<K>,
         payload: &[u8],
     ) -> io::Result<Page<K, V>> {
-        let page = F::decode(payload)?;
-        let valid = match &page {
-            Page::Leaf(rows) => {
-                !rows.is_empty()
-                    && rows.len() <= FANOUT
-                    && rows.first().is_some_and(|row| row.0 == link.first)
-                    && rows.windows(2).all(|pair| pair[0].0 < pair[1].0)
-            }
-            Page::Branch(children) => {
-                !children.is_empty()
-                    && children.len() <= FANOUT
-                    && children
-                        .first()
-                        .is_some_and(|child| child.first == link.first)
-                    && children
-                        .windows(2)
-                        .all(|pair| pair[0].first < pair[1].first)
-                    && children.iter().all(|child| child.address < link.address)
-            }
-        };
+        let page: Page<K, V> = F::decode(payload)?;
+        let valid = page.matches_fence(link)
+            && match &page {
+                Page::Leaf(rows) => {
+                    rows.len() <= FANOUT && rows.windows(2).all(|pair| pair[0].0 < pair[1].0)
+                }
+                Page::Branch(children) => {
+                    children.len() <= FANOUT
+                        && children
+                            .windows(2)
+                            .all(|pair| pair[0].first < pair[1].first)
+                        && children.iter().all(|child| child.address < link.address)
+                }
+            };
         if !valid {
             return Err(invalid("invalid B+ tree page"));
         }

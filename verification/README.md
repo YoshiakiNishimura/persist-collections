@@ -4317,3 +4317,13 @@ decoder. Link fence validation, transient I/O errors and the operating
 system's retention of the pinned file are outside this theorem. The Rust
 test compares pinned cached and uncached readers across publication,
 compaction and repeated eviction while the live tree has different rows.
+
+SessionFence models the first-key check shared by Rust decode_page and
+route. acceptedIff characterizes successful reads by decoded page and
+incoming fence; wrongFence rejects a mismatched cache hit even without
+assuming cache soundness. checkedTraceSpec covers repeated requests with
+different fences at one address. Each rejected step keeps the prior FIFO
+and payload map, while probe counters are accounted for separately.
+The key projection models the generic Rust first() check, which is tested
+on leaves and branches including empty pages, not extracted via Aeneas.
+Ordering, fanout and child addresses remain structural decoder obligations.

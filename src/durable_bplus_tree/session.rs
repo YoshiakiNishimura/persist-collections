@@ -235,16 +235,16 @@ fn route<K: Ord + Clone, V: Clone>(
     link: &Link<K>,
     key: &K,
 ) -> io::Result<Route<K, V>> {
+    if !page.matches_fence(link) {
+        return Err(invalid("inconsistent cached fence key"));
+    }
     match page {
-        Page::Leaf(rows) if rows[0].0 == link.first => Ok(Route::Value(
+        Page::Leaf(rows) => Ok(Route::Value(
             rows.binary_search_by(|(k, _)| k.cmp(key))
                 .ok()
                 .map(|i| rows[i].1.clone()),
         )),
-        Page::Branch(children) if children[0].first == link.first => {
-            Ok(Route::Next(children[child_index(children, key)].clone()))
-        }
-        _ => Err(invalid("inconsistent cached fence key")),
+        Page::Branch(children) => Ok(Route::Next(children[child_index(children, key)].clone())),
     }
 }
 
@@ -711,4 +711,42 @@ fn saturated_events_do_not_distort_occupancy() {
     assert_eq!(pool.stats.bytes, usize::MAX);
     assert_eq!(pool.stats.pages, 1);
     assert_eq!(pool.fifo, [3]);
+}
+
+#[cfg(feature = "postcard")]
+#[test]
+fn cached_and_decoded_pages_share_fence_validation() {
+    use crate::Postcard;
+    let link = Link {
+        first: 5u64,
+        address: 128,
+    };
+    let wrong = Link {
+        first: 6u64,
+        address: 128,
+    };
+    for page in [
+        Page::Leaf(vec![(5u64, 8u64)]),
+        Page::Branch(vec![Link {
+            first: 5,
+            address: 32,
+        }]),
+        Page::Leaf(vec![]),
+        Page::Branch(vec![]),
+    ] {
+        let mut bytes = Vec::new();
+        Postcard::encode(&mut bytes, &page).unwrap();
+        for incoming in [&link, &wrong] {
+            let expected = incoming.first == 5
+                && match &page {
+                    Page::Leaf(rows) => !rows.is_empty(),
+                    Page::Branch(children) => !children.is_empty(),
+                };
+            assert_eq!(route(&page, incoming, &7).is_ok(), expected);
+            assert_eq!(
+                PageReader::<Postcard>::decode_page::<u64, u64>(incoming, &bytes).is_ok(),
+                expected
+            );
+        }
+    }
 }
