@@ -4529,3 +4529,12 @@ agrees with replay of the original edits from the transaction generation.
 The path is a logical witness, not an extra disk walk for non-tracing
 strategies. Readable published links, timeline consistency, probe results
 and the pin permutation remain premises.
+
+`HistoryPublishedSweep.byteSweep` obtains the same sweep and conflict
+guarantees directly from the packed footer bytes at each published end
+offset. `Written` records the original reference-checksum encoding.
+Header round trips and the table-based checksum reader derive the walk,
+without assuming decoded predecessor values or a successful read.
+This is a model of intact bytes in the final arenas. It still assumes
+valid link metadata, correct placement and a consistent batch timeline.
+It does not establish OS durability or detection of arbitrary corruption.
