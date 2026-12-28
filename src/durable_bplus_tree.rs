@@ -1301,6 +1301,45 @@ fn crc32_table_matches_bitwise_format() {
     }
 }
 
+#[test]
+fn anchor_prefixes_preserve_old_or_new_or_reject() -> io::Result<()> {
+    for generation in [2, 256, u32::MAX as u64 + 1, u64::MAX] {
+        let next = Anchor {
+            arena: 1,
+            schema: 42,
+            generation,
+            end: 0x12345678,
+            manifest: 0x12345500,
+            manifest_len: 372,
+        };
+        let old = Anchor {
+            arena: 0,
+            generation: generation - 2,
+            end: 1024,
+            manifest: 900,
+            manifest_len: 120,
+            ..next
+        };
+        let encoded = encode_anchor(next);
+        for before in [encode_anchor(old), [0; ANCHOR_SLOT_BYTES]] {
+            for cut in 0..=ANCHOR_SLOT_BYTES {
+                let mut image = before;
+                image[..cut].copy_from_slice(&encoded[..cut]);
+                let decoded = decode_anchor(&image)?.map(encode_anchor);
+                if cut >= 56 {
+                    assert_eq!(decoded, Some(encoded));
+                } else if let Some(valid) = decoded {
+                    assert!(
+                        valid == before || valid == encoded,
+                        "generation={generation}, cut={cut}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 // Never unlink the lock files. Readers pin an arena under the anchor lock.
 // Reclamation must not wait for a reader that might itself start a write.
 fn pin_file(directory: &Path, arena: u32) -> io::Result<File> {

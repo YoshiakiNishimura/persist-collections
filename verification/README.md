@@ -4183,3 +4183,13 @@ valid history run for the recovered node. The model assumes a readable
 manifest, matching schema and no undetected mixed anchor. The Rust
 regression replays 14 slot-prefix images across both writes with an
 active pin. These are file fixtures, not simulated hardware crashes.
+
+`HistoryAnchorBytes` models the version-2 little-endian anchor,
+including the 52-byte CRC input, four checksum bytes and eight ignored
+padding bytes. Every prefix write of at least 56 bytes decodes as the
+new anchor. An identical prefix preserves the old result. For other
+cuts, recovery of the previous or next generation assumes a changed
+partial image either decodes as the new anchor or is rejected. CRC32
+does not establish that premise universally. The Rust unit test checks
+all 65 cuts for eight pairs of images, including generation carries
+and the last representable generation.
