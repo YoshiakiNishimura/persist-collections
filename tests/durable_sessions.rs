@@ -1396,3 +1396,31 @@ fn wire_directory_matches_generation_and_five_block_fields() -> io::Result<()> {
     check::<persist_collections::MessagePack>()?;
     Ok(())
 }
+
+#[test]
+fn later_publications_preserve_pinned_footer_and_delta() -> io::Result<()> {
+    use persist_collections::MapChange::Associate;
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.range(&1, &1)?;
+    writer.load_sorted(0, [(1, 10)])?;
+    let arena = dir.path().join("pages.0");
+    let side = dir.path().join("history/0.delta");
+    let first = std::fs::read(&arena)?;
+    let delta = std::fs::read(&side)?;
+    let end = first.windows(8).position(|w| w == b"PCDELTA1").unwrap() + 8;
+    let footer = &first[end - 52..end];
+    assert_eq!(u64::from_le_bytes(footer[..8].try_into().unwrap()), 0);
+    for value in 11..19 {
+        if value == 15 {
+            writer.compact(writer.generation())?;
+        }
+        writer.publish(writer.generation(), [Associate { key: 1, value }])?;
+        assert_eq!(&std::fs::read(&arena)?[end - 52..end], footer);
+        assert_eq!(std::fs::read(&side)?, delta);
+    }
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    Ok(())
+}

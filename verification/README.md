@@ -4134,3 +4134,14 @@ the updated state while accumulating a newest-first read back to the pin.
 Together with the GC timeline and pin coverage this yields equivalence
 to snapshot validation without a separate footer-placement hypothesis.
 The chain is a storage invariant, not a proof of Rust filesystem I/O.
+
+`HistoryAppend` constructs sidecars and 52-byte footers from the same
+index bytes. Induction over successful appends proves that later writes
+preserve earlier arena prefixes and all lower generation files. The
+reader therefore recovers the header and stored bytes at every step.
+`conflict` derives the read chain from these transitions. It assumes
+valid links, positions, size limits and per-batch directory agreement.
+This append-only model excludes in-place rewrites and failed writes.
+The Rust regression checks the first pinned footer and delta across
+eight updates and a compaction, without requiring unrelated page bytes
+to stay fixed.
