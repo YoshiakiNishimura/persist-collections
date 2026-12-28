@@ -1424,3 +1424,45 @@ fn later_publications_preserve_pinned_footer_and_delta() -> io::Result<()> {
     assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
     Ok(())
 }
+
+#[test]
+fn failed_sidecar_install_preserves_history_and_allows_retry() -> io::Result<()> {
+    use persist_collections::MapChange::Associate;
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let mut writer = open()?;
+    writer.load_sorted(0, [(1, 10)])?;
+    let mut reader = open()?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.range(&1, &1)?;
+    writer.publish(1, [Associate { key: 1, value: 11 }])?;
+    let history = dir.path().join("history");
+    let protected = std::fs::read(history.join("1.delta"))?;
+    let blocked = history.join("2.delta");
+    std::fs::create_dir(&blocked)?;
+    writer
+        .publish(2, [Associate { key: 1, value: 12 }])
+        .unwrap_err();
+    std::fs::remove_dir(&blocked)?;
+    // The failed publication left a tail. Reclaiming it requires an exclusive arena lock.
+    assert_eq!(
+        writer
+            .publish(2, [Associate { key: 1, value: 13 }])
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(writer.generation(), 2);
+    assert_eq!(std::fs::read(history.join("1.delta"))?, protected);
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    drop(writer);
+    let mut writer = open()?;
+    assert_eq!(writer.generation(), 2);
+    assert_eq!(
+        writer.read_session(CachePolicy::Disabled)?.get(&1)?,
+        Some(11)
+    );
+    writer.publish(2, [Associate { key: 1, value: 10 }])?;
+    assert_eq!(writer.generation(), 3);
+    Ok(())
+}

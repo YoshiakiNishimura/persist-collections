@@ -4152,3 +4152,15 @@ matching files at visited bases. `afterCollection` combines append
 and conflict validation with deletion of any subset below the global
 watermark derived from the pin scan. The same deletion is safe for
 each surviving reader with a valid chain and complete probe coverage.
+
+`HistoryRetry` fixes the last published root and committed arena
+prefixes. Before another root is published, any finite number of
+attempts may replace an uncommitted suffix and leave arbitrary or
+missing sidecar bytes at the current generation. Sweeps below the pin
+may interleave. Successful header parses survive suffix replacement.
+All traversed bases are strictly older than the root, so the original
+read chain and conflict equivalence survive. This excludes damage to
+committed bytes, uncertain root publication and invalid pin coverage.
+A Rust regression obstructs sidecar installation. A pinned reader
+blocks tail truncation until it finishes. Reopening then observes the
+prior value and retry succeeds after the reader releases the arena.
