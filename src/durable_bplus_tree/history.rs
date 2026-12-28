@@ -44,6 +44,59 @@ struct Block<K> {
     len: u64,
     crc: u32,
 }
+
+// Check the entire directory before skipping any payloads. Every key
+// contributes at least one length-prefixed record to its block.
+fn validate_directory<K: Ord>(blocks: &[Block<K>], index_at: u64) -> io::Result<()> {
+    let mut end = 0u64;
+    let mut previous = None;
+    for block in blocks {
+        if block.offset != end
+            || block.len < 8
+            || block.lo > block.hi
+            || previous.is_some_and(|hi| hi >= &block.lo)
+        {
+            return Err(invalid("invalid history block"));
+        }
+        end = end
+            .checked_add(block.len)
+            .ok_or_else(|| invalid("history offset overflow"))?;
+        previous = Some(&block.hi);
+    }
+    if end != index_at {
+        return Err(invalid("history directory does not cover payload"));
+    }
+    Ok(())
+}
+
+#[test]
+fn history_directory_rejects_gaps_overlaps_and_bad_fences() {
+    let block = |lo: u64, hi, offset, len| Block {
+        lo,
+        hi,
+        offset,
+        len,
+        crc: 0,
+    };
+    assert!(validate_directory::<u64>(&[], 0).is_ok());
+    assert!(validate_directory::<u64>(&[], 1).is_err());
+    assert!(validate_directory(&[block(1, 3, 0, 8), block(4, 4, 8, 12)], 20).is_ok());
+    for bad in [
+        block(3, 4, 8, 12),
+        block(4, 3, 8, 12),
+        block(4, 5, 9, 11),
+        block(4, 5, 7, 13),
+        block(4, 5, 8, 11),
+        block(4, 5, 8, 13),
+        block(4, 5, 8, u64::MAX),
+    ] {
+        assert!(validate_directory(&[block(1, 3, 0, 8), bad], 20).is_err());
+    }
+    for len in 0..8 {
+        assert!(validate_directory(&[block(1, 1, 0, len)], len).is_err());
+    }
+}
+
 struct Pending<K> {
     header: Vec<u8>,
     rows: BTreeMap<K, Vec<u8>>,
@@ -141,7 +194,9 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
                     crc: crc32(&buf),
                 });
                 tmp.write_all(&buf)?;
-                offset += len;
+                offset = offset
+                    .checked_add(len)
+                    .ok_or_else(|| invalid("history offset overflow"))?;
             }
             let mut index = Vec::new();
             F::encode(&mut index, &(p.base, blocks))?;
@@ -348,18 +403,12 @@ where
                 return Err(invalid("history index generation"));
             }
 
+            validate_directory(&blocks, index_at)?;
+
             // Traverse generations backwards but replay repeated writes within
             // each generation forwards to retain the first before and last after.
             let mut batch = BTreeMap::<K, (Option<V>, Option<V>)>::new();
             for block in blocks {
-                if block.lo > block.hi
-                    || block
-                        .offset
-                        .checked_add(block.len)
-                        .is_none_or(|x| x > index_at)
-                {
-                    return Err(invalid("invalid history block"));
-                }
                 let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
                 if !(n > 0 && *intervals[n - 1].1 >= block.lo)
                     && points.range(&block.lo..=&block.hi).next().is_none()
@@ -377,6 +426,9 @@ where
                     let (record, rest) = split_record(data)?;
                     data = rest;
                     let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
+                    if k < block.lo || k > block.hi {
+                        return Err(invalid("history record outside block bounds"));
+                    }
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
                     if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
                         batch.entry(k).or_insert((old, None)).1 = new;

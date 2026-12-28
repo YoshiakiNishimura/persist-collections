@@ -3908,3 +3908,19 @@ This model uses natural offsets and assumes representable file sizes,
 a directory codec law, trusted index length and checksum, and a separate
 selection predicate. Generation IDs and key fences are not serialized
 by this offset model.
+
+### History directory validation
+
+Rust checks every directory before any payload is skipped. Offsets must
+start at zero, advance without gaps or overlap, fit u64 and end at the
+index. Every block needs space for a record length, and inclusive key
+fences must be valid and strictly separated. Selected records are checked
+against their block fences. Noncanonical indexes now fail with InvalidData.
+Skipped payloads remain unread, so these checks cannot detect all changes
+to a sidecar, particularly a misreported fence with a matching checksum.
+
+`HistoryDirectory.positions` characterizes offsets by prefix sums and
+`ordered` characterizes the predecessor check by pairwise separation.
+`generated` connects the checks to sorted packing and framed nonempty
+blocks with representable total length. The two Lean lists model fields
+of the same entries. Rust iteration and deserialization are assumed.
