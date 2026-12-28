@@ -1,3 +1,4 @@
+import HistoryUnique
 import HistoryRounds
 
 namespace PersistCollectionsProofKernel.HistoryHolders
@@ -137,5 +138,49 @@ theorem cleanup_safe {a xs d} (ps : Probes a xs d)
   obtain ⟨le,_,free⟩ := bounds ps g
   exact ⟨registered g (Nat.lt_of_lt_of_le held le),
     fun mem => (Nat.ne_of_gt held) (free (exclusive g mem))⟩
+
+open Aeneas Aeneas.Std Result HistoryUnique HistoryNames HistoryWindow
+
+theorem present_id {names files} (entries : Entries names files)
+    {digits g} (mem : digits ∈ names) (canon : canonical digits g) :
+    g.val ∈ idsOf files := by
+  induction entries with
+  | nil => simp at mem
+  | stage _ _ ih => exact ih mem
+  | delta _ d k size call ih =>
+    change g.val ∈ k.val :: idsOf _
+    rcases List.mem_cons.mp mem with eq | rest
+    · subst digits
+      have same := (recognized d g).mpr canon
+      rw [call] at same
+      have e : k = g := by simpa using same
+      simp [e]
+    · exact List.mem_cons_of_mem _ (ih rest)
+
+theorem probed {xs : List Probe} {g : K} (mem : g.val ∈ idsOf (probeFiles xs)) :
+    ∃ flag, (g,flag) ∈ xs := by
+  induction xs with
+  | nil => simp [idsOf,probeFiles] at mem
+  | cons x xs ih =>
+    change g.val ∈ x.1.val :: idsOf (probeFiles xs) at mem
+    rcases List.mem_cons.mp mem with eq | rest
+    · exact ⟨x.2, List.mem_cons.mpr (.inl (by rw [UScalar.eq_of_val_eq eq]))⟩
+    · obtain ⟨flag,h⟩ := ih rest
+      exact ⟨flag,List.mem_cons_of_mem _ h⟩
+
+theorem coverage {a : Counts} {names xs} (entries : Entries names (probeFiles xs))
+    (registered : ∀ g, live a g → ∃ d ∈ names, canonical d g) : Covered a xs := by
+  intro g held
+  obtain ⟨d,mem,canon⟩ := registered g held
+  exact probed (present_id entries mem canon)
+
+theorem census {a xs d pins o names} (ps : Probes a xs d) (scan : Scan xs pins o)
+    (entries : Entries names (probeFiles xs)) (distinct : names.Nodup)
+    (registered : ∀ g, live a g → ∃ digits ∈ names, canonical digits g) :
+    pins.Nodup ∧ ∀ g : K, (live d g → g.val ∈ pins) ∧ (g.val ∈ pins → live a g) := by
+  refine ⟨active_unique scan (generations entries distinct),?_⟩
+  intro g
+  rw [HistoryPins.membership scan]
+  exact ⟨survivor ps (coverage entries registered),(bounds ps g).2.1⟩
 
 end PersistCollectionsProofKernel.HistoryHolders

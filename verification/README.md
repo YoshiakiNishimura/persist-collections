@@ -3759,3 +3759,10 @@ surviving reader. Assumptions include one registration per holder, complete
 enumeration, accurate lock probes and no new registration under the
 exclusive anchor. Rust tests race 16 rollbacks against three GC strategies
 while one reader checks for a phantom. Thread scheduling is uncontrolled.
+
+`HistoryHolders.census` derives probe coverage from the extracted decimal
+recognizer and the directory entry relation. Distinct canonical pin names
+yield a duplicate-free list containing every surviving generation and
+only generations live at scan entry. This assumes enumeration includes
+the canonical file of every initially registered generation. It cannot
+detect missing or externally renamed files.
