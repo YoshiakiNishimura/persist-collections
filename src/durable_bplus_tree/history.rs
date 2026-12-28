@@ -575,10 +575,9 @@ where
         use persist_collections_proof_kernel::history_gc as kernel;
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         if oldest_first {
-            deltas.sort_unstable_by_key(|(g, _)| *g);
-            if !deltas.is_sorted_by(|a, b| a.0 < b.0) {
-                return Err(invalid("duplicate or unordered history generation"));
-            }
+            incremental_front(&mut deltas, budget, |g| {
+                protected.removable(Some(g), cutoff, current, pins.is_empty())
+            })?;
         }
         let candidates = deltas
             .into_iter()
@@ -609,6 +608,42 @@ where
         sync_directory(&path)?;
         Ok(stats)
     }
+}
+
+// All candidate handles already exist for protection and sampling. Partition
+// them in place. The ordinary sweep still checks every actual unlink.
+fn incremental_front<T>(
+    deltas: &mut Vec<(u64, T)>,
+    budget: u64,
+    eligible: impl Fn(u64) -> bool,
+) -> io::Result<()> {
+    let limit = usize::try_from(budget).unwrap_or(usize::MAX);
+    if deltas.is_sorted_by(|a, b| a.0 < b.0) {
+        return Ok(());
+    }
+    // Avoid a hash table and a second protection pass for small or near-full sweeps.
+    if deltas.len() >= 4096 && limit <= deltas.len() / 4 {
+        let mut seen = std::collections::HashSet::with_capacity(deltas.len());
+        if !deltas.iter().all(|(g, _)| seen.insert(*g)) {
+            return Err(invalid("duplicate history generation"));
+        }
+        drop(seen);
+        deltas.retain(|(g, _)| eligible(*g));
+        if limit < deltas.len() {
+            if limit != 0 {
+                let (front, pivot, tail) = deltas.select_nth_unstable_by_key(limit, |e| e.0);
+                if front.iter().any(|e| e.0 >= pivot.0) || tail.iter().any(|e| e.0 <= pivot.0) {
+                    return Err(invalid("unordered history partition"));
+                }
+            }
+            deltas.truncate(limit);
+        }
+    }
+    deltas.sort_unstable_by_key(|e| e.0);
+    if !deltas.is_sorted_by(|a, b| a.0 < b.0) {
+        return Err(invalid("duplicate or unordered history generation"));
+    }
+    Ok(())
 }
 
 fn history_id(id: &str) -> Option<u64> {
@@ -736,4 +771,32 @@ fn typed_retention_preserves_policy_and_limits() {
             );
         }
     }
+}
+
+#[test]
+fn incremental_front_matches_full_sort_and_filter() {
+    for n in [0, 1, 4095, 4096, 4097, 8192] {
+        for budget in [0, 1, 16, 128, 1024, 1025, u64::MAX] {
+            for stride in [1, 3, 777, 4096] {
+                let eligible = |g| g % stride == 0;
+                let mut entries: Vec<_> = (0..n).rev().map(|i| (i, i + 3)).collect();
+                if n > 1 {
+                    entries.rotate_left(n as usize / 3);
+                }
+                let mut expected = entries.clone();
+                expected.sort_unstable();
+                incremental_front(&mut entries, budget, eligible).unwrap();
+                let project = |v: Vec<(u64, u64)>| {
+                    v.into_iter()
+                        .filter(|e| eligible(e.0))
+                        .take(usize::try_from(budget).unwrap_or(usize::MAX))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(project(entries), project(expected));
+            }
+        }
+    }
+    let mut duplicate: Vec<_> = (0..4096).map(|i| (i, ())).collect();
+    duplicate.push((999, ()));
+    assert!(incremental_front(&mut duplicate, 1, |_| false).is_err());
 }

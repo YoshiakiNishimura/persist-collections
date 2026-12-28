@@ -3648,3 +3648,22 @@ This adds a linear check. The proof assumes the checked sequence is the
 one visited, the sort preserves entries, removal outcomes are observed
 faithfully and the protection predicate stays fixed during the sweep.
 Staging candidates are indistinguishable in the generation projection.
+
+### Bounded incremental selection
+
+`HistoryFront.lean` proves that filtering and selecting the smallest
+eligible generations before sorting the selected prefix preserves the
+budgeted candidate list, including trailing staging files. The proof
+uses permutation of entries, separation at the pivot, the selected length
+and sortedness. `matches_full` transfers the interrupted sweep result to
+the full-sort specification. This is a proof of the selection algorithm's
+contract. The Rust Vec primitives and their permutation behavior are not
+extracted. Timing can change the number of successful unlinks.
+
+Already ordered input needs no sort. For unsorted inputs of at least 4096
+deltas with a budget at most a quarter of the input length, Rust checks
+all IDs with a temporary hash set, filters with the same stable protection
+predicate, partitions in place and sorts at most the budget. The temporary
+set costs O(N) additional memory. The protection pass may cost more for
+expensive predicates. Smaller or larger-budget sweeps retain the full sort.
+The numeric thresholds are heuristics, not requirements for correctness.
