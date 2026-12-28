@@ -4243,3 +4243,12 @@ Empty writes need no successor and can succeed at the largest generation.
 empty writes under a shared anchor lock and avoids acquiring a page pin
 for an empty generation-checked batch. Session capture now checks arena
 and extent as well as generation before exposing a pin.
+
+`SessionRead.equivalent` proves that a positional prefix of at most
+512 bytes, with fallback for short reads, produces the same payload
+and byte charge as the full record reader. `cacheHit` uses deterministic
+decoding and a stable committed prefix. These are models of successful
+I/O, not extraction of the file adapter. Rust reuses the validated file
+and offers its root to the bounded pool after snapshot validation and
+pin acquisition. The one-leaf regression measures two decodes through
+the first lookup when admitted and three when bypassed.

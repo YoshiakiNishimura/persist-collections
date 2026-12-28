@@ -33,7 +33,7 @@ Use `read_session(policy)` for a stable MVCC view across point and inclusive ran
 
 Use `begin_snapshot_write(policy)` for repeatable reads plus local `put` and `remove`. Use `begin_write()` for batches that revalidate unstaged reads. Both publish once via `commit()`. Dropping or rolling back discards staged changes. Commits serialize under the anchor lock. Even disjoint writers conflict on generation change. On conflict refresh and retry **all** reads and decisions. After an uncertain I/O failure reopen and check a request receipt before retrying. See [inventory](examples/inventory.rs) and [API tests](tests/durable_sessions.rs).
 
-`CachePolicy::Disabled`, `Branches` and `All` control a per-session FIFO for point reads. The two limits count pages and encoded bytes including lengths. Decoded heap usage can be higher. Inspect `stats()` for occupancy, hits, misses and evictions.
+`CachePolicy::Disabled`, `Branches` and `All` control a per-session FIFO for point reads. The two limits count pages and encoded bytes including lengths. Decoded heap usage can be higher. The session reuses the file opened during validation. If the policy admits the validated root, it counts toward occupancy immediately. Only lookups count as hits or misses. Inspect `stats()` for occupancy, hits, misses and evictions.
 
 Use cooperating processes on a local filesystem supporting shared and exclusive locks. Keep both readers.*.lock files. A pinned old arena survives compaction. Reusing it or trimming a pinned orphan tail can return `WouldBlock`. Release readers and retry. No historical lookup by generation, multi-tree atomicity or mixed-version writer support is promised.
 

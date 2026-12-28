@@ -63,7 +63,7 @@ impl<K, V> Pool<K, V> {
 impl<F: SnapshotFormat> PageReader<F> {
     // Fetch small records in one positional read. Never decode past the
     // declared record, even if the buffer includes part of the next page.
-    fn read_sized<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+    pub(super) fn read_sized<K: DeserializeOwned + Ord, V: DeserializeOwned>(
         &mut self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
@@ -137,7 +137,8 @@ where
         history: bool,
     ) -> io::Result<Capture<K, V, F>> {
         let lock = shared_anchor(&self.directory)?;
-        let state = read_state::<K, V, F>(&self.directory, self.schema)?;
+        let LoadedSnapshot { state, pages, root } =
+            read_snapshot::<K, V, F>(&self.directory, self.schema)?;
         if !persist_collections_proof_kernel::same_snapshot(
             self.generation(),
             self.state.arena,
@@ -151,11 +152,6 @@ where
                 "refresh stale generation",
             ));
         }
-        let pages = if state.root.is_some() {
-            Some(PageReader::open(&self.directory, state.arena, state.end)?)
-        } else {
-            None
-        };
         // Never expose a stale pin to a sweep between validation and capture.
         let subscription = if history {
             Some(history::subscribe_locked(
@@ -176,16 +172,20 @@ where
         } else {
             None
         };
+        let mut pool = Pool {
+            policy,
+            entries: HashMap::new(),
+            fifo: VecDeque::new(),
+            stats: CacheStats::default(),
+        };
+        if let (Some(link), Some((page, size))) = (&state.root, root) {
+            pool.admit(link.address, page, size);
+        }
         Ok((
             ReadSession {
                 state,
                 pages,
-                pool: Pool {
-                    policy,
-                    entries: HashMap::new(),
-                    fifo: VecDeque::new(),
-                    stats: CacheStats::default(),
-                },
+                pool,
                 _lock: guard,
             },
             subscription,

@@ -1,0 +1,46 @@
+import DurableGeneration
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+abbrev Bytes := List UInt8
+
+-- Bytes start at the requested address and end at the committed extent.
+-- Both paths use the same decoder for the four-byte length.
+def record (size : Bytes → Nat) (bytes : Bytes) : Option (Bytes × Nat) :=
+  let n := size (bytes.take 4)
+  if 4 ≤ bytes.length ∧ 0 < n ∧ n ≤ 16777216 ∧ n + 4 ≤ bytes.length then
+    some ((bytes.drop 4).take n,n + 4)
+  else none
+
+def sized (size : Bytes → Nat) (bytes : Bytes) (count : Nat) :=
+  let buf := bytes.take count
+  let n := size (buf.take 4)
+  if 4 ≤ buf.length ∧ 0 < n ∧ n ≤ buf.length - 4 then
+    some ((buf.drop 4).take n,n + 4)
+  else record size bytes
+
+theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
+    (bound : count ≤ 512) :
+    sized size bytes count = record size bytes := by
+  unfold sized
+  dsimp only
+  split
+  next h =>
+    rw [List.length_take] at h
+    have four : 4 ≤ count := by omega
+    rw [List.take_take,Nat.min_eq_left four] at h ⊢
+    have good : 4 ≤ bytes.length ∧ 0 < size (bytes.take 4) ∧
+        size (bytes.take 4) ≤ 16777216 ∧ size (bytes.take 4) + 4 ≤ bytes.length := by omega
+    unfold record
+    dsimp only
+    rw [ite_eq_left good,List.drop_take,List.take_take,Nat.min_eq_left (by omega)]
+  next => rfl
+
+theorem cacheHit {α : Type} (size : Bytes → Nat) (bytes : Bytes)
+    (decode : Bytes → Option α) (first second : Nat)
+    (small : first ≤ 512) (again : second ≤ 512) :
+    (sized size bytes first).bind (fun p => (decode p.1).map (fun page => (page,p.2))) =
+    (sized size bytes second).bind (fun p => (decode p.1).map (fun page => (page,p.2))) := by
+  rw [equivalent _ _ _ small,equivalent _ _ _ again]
+
+end PersistCollectionsProofKernel.SessionRead

@@ -1126,8 +1126,28 @@ where
     V: DeserializeOwned,
     F: SnapshotFormat,
 {
+    Ok(read_snapshot::<K, V, F>(directory, schema)?.state)
+}
+
+// Keep the file and root decoded for validation available to session capture.
+struct LoadedSnapshot<K, V, F> {
+    state: State<K>,
+    pages: Option<PageReader<F>>,
+    root: Option<(Page<K, V>, usize)>,
+}
+
+fn read_snapshot<K, V, F>(directory: &Path, schema: u64) -> io::Result<LoadedSnapshot<K, V, F>>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned,
+    F: SnapshotFormat,
+{
     let Some(anchor) = read_anchor(directory, schema)? else {
-        return Ok(empty_state());
+        return Ok(LoadedSnapshot {
+            state: empty_state(),
+            pages: None,
+            root: None,
+        });
     };
     load_anchor_state::<K, V, F>(directory, anchor)
 }
@@ -1172,7 +1192,10 @@ fn read_anchor(directory: &Path, schema: u64) -> io::Result<Option<Anchor>> {
     Ok(newest)
 }
 
-fn load_anchor_state<K, V, F>(directory: &Path, anchor: Anchor) -> io::Result<State<K>>
+fn load_anchor_state<K, V, F>(
+    directory: &Path,
+    anchor: Anchor,
+) -> io::Result<LoadedSnapshot<K, V, F>>
 where
     K: Clone + Ord + DeserializeOwned,
     V: DeserializeOwned,
@@ -1201,18 +1224,25 @@ where
     {
         return Err(invalid("root page is outside the published page region"));
     }
-    if let Some(root) = manifest.root.as_ref() {
-        let _: Page<K, V> = pages.read_page(root)?;
-    } else if manifest.len != 0 {
-        return Err(invalid("empty root has a nonzero length"));
-    }
-    Ok(State {
-        manifest: anchor.manifest,
-        arena: anchor.arena,
-        generation: anchor.generation,
-        end: anchor.end,
-        root: manifest.root,
-        len: manifest.len,
+    let (pages, root) = match manifest.root.as_ref() {
+        Some(link) => {
+            let page = pages.read_sized(link)?;
+            (Some(pages), Some(page))
+        }
+        None if manifest.len == 0 => (None, None),
+        None => return Err(invalid("empty root has a nonzero length")),
+    };
+    Ok(LoadedSnapshot {
+        state: State {
+            manifest: anchor.manifest,
+            arena: anchor.arena,
+            generation: anchor.generation,
+            end: anchor.end,
+            root: manifest.root,
+            len: manifest.len,
+        },
+        pages,
+        root,
     })
 }
 

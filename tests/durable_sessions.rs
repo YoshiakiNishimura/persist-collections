@@ -1755,3 +1755,59 @@ fn empty_operations_validate_the_expected_generation_without_publishing() -> io:
     assert_eq!(std::fs::read(dir.path().join("pages.0"))?, pages);
     Ok(())
 }
+
+#[test]
+fn session_reuses_validated_root_only_when_admitted() -> io::Result<()> {
+    use persist_collections::SnapshotFormat;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static DECODES: AtomicUsize = AtomicUsize::new(0);
+    struct Counting;
+    impl SnapshotFormat for Counting {
+        fn decode<T: serde::de::DeserializeOwned>(r: impl io::Read) -> io::Result<T> {
+            DECODES.fetch_add(1, Relaxed);
+            Postcard::decode(r)
+        }
+        fn encode<T: serde::Serialize + ?Sized>(w: impl io::Write, v: &T) -> io::Result<()> {
+            Postcard::encode(w, v)
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Counting>::open(dir.path(), 1)?;
+    db.load_sorted(0, [(1, 10)])?;
+    for (policy, hit) in [
+        (CachePolicy::Disabled, false),
+        (
+            CachePolicy::Branches {
+                pages: 1,
+                bytes: 512,
+            },
+            false,
+        ),
+        (CachePolicy::All { pages: 1, bytes: 1 }, false),
+        (
+            CachePolicy::All {
+                pages: 0,
+                bytes: 512,
+            },
+            false,
+        ),
+        (
+            CachePolicy::All {
+                pages: 1,
+                bytes: 512,
+            },
+            true,
+        ),
+    ] {
+        DECODES.store(0, Relaxed);
+        let mut view = db.read_session(policy)?;
+        assert_eq!(DECODES.load(Relaxed), 2);
+        assert_eq!(view.stats().pages, usize::from(hit));
+        assert_eq!(view.stats().hits, 0);
+        assert_eq!(view.get(&1)?, Some(10));
+        assert_eq!(DECODES.load(Relaxed), if hit { 2 } else { 3 });
+        assert_eq!(view.stats().hits, u64::from(hit));
+        assert_eq!(view.stats().misses, u64::from(!hit));
+    }
+    Ok(())
+}
