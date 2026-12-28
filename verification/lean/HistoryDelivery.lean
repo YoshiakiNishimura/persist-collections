@@ -79,4 +79,76 @@ theorem delivered {disk wire c s b x h} (stored : Stored disk wire c s b x h)
     Option.map_some,ite_true]
   rfl
 
+open HistoryPhysical (Visit header)
+open HistoryGenerations (Written recent)
+open HistoryLinks (ValidLink)
+open HistorySweep (K)
+
+inductive Chain (disk : Disk) (wire : HistoryWire.Codec) (c : Codec) (stop : K) :
+    Values → Node → Node → List Batch → List Directory → Prop where
+  | nil (s x) : Chain disk wire c stop s x x [] []
+  | cons {s b x h root bs ds} (d : Directory)
+      (got : header disk x = some h) (link : ValidLink stop x h.prev)
+      (stored : Stored disk wire c s b x h)
+      (one : allBlocks [d] = published s (blocks (build b)))
+      (tail : Chain disk wire c stop (run s b.edits) x root bs ds) :
+      Chain disk wire c stop s h.prev root (b::bs) (d::ds)
+
+theorem replay {disk wire c stop s x root bs ds}
+    (chain : Chain disk wire c stop s x root bs ds)
+    (decode : disk.decode = HistoryWire.decode wire) (test : Nat → Nat → Bool)
+    {last ns files}
+    (prior : Visit disk (fun z => test z.lo z.hi) stop x last ns files) :
+    Written s bs ds ∧
+    Visit disk (fun z => test z.lo z.hi) stop root last ((bs.map Batch.base).reverse ++ ns)
+      (((ds.map (select (fun z => test z.lo z.hi))).reverse.map (encoded c)) ++ files) := by
+  induction chain generalizing ns files with
+  | nil => exact ⟨.nil _,prior⟩
+  | cons d got link stored one tail ih =>
+    have next := Visit.step _ got link (delivered stored decode d one test) prior
+    rw [stored.base] at next
+    obtain ⟨written,visited⟩ := ih next
+    refine ⟨.cons _ d one written,?_⟩
+    simpa only [List.map_cons,List.reverse_cons,List.map_append,List.map_nil,
+      List.append_assoc,List.singleton_append] using visited
+
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+open HistoryBlocks (journal)
+open HistoryHolders (Probes Covered live survivor)
+open HistoryRequests (Track plan extend)
+open HistoryIntervals (search)
+open HistoryPublication (pick)
+open HistoryRows (Fits)
+open HistoryStream (Blocks)
+open HistoryCheckedStream (decoded)
+
+theorem conflict {floor retained} (bs : List Batch)
+    (path : HistoryRounds.Timeline floor retained (journal (bs.map build)))
+    {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
+    (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
+    {disk : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
+    {pin root : Node} (held : live d pin.generation) (s : Values) (t : Trace)
+    {ranges points} (tr : Track t.reads ranges points)
+    {c limit} (ds : List Directory)
+    (chain : Chain disk wire c pin.generation s pin root (recent pin.generation.val bs) ds)
+    (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b)) :
+    let ns := ((recent pin.generation.val bs).map Batch.base).reverse
+    let gs := ds.map (select (pick (t := t) tr))
+    Visit disk (pick (t := t) tr) pin.generation root pin ns (gs.reverse.map (encoded c)) ∧
+    ∃ outputs, List.Forall₂ Blocks (gs.map decoded) outputs ∧
+    (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
+      pin.generation.val ns outputs ↔
+      Valid s (run s ((recent pin.generation.val bs).flatMap Batch.edits)) t) := by
+  intro ns gs
+  obtain ⟨written,visited⟩ := replay chain decode
+    (search (plan tr) (extend points t.edits)) (.done pin rfl)
+  simp only [List.append_nil] at visited
+  have layout := (HistoryGenerations.flatten written).1
+  have low : floor.val ≤ pin.generation.val := by
+    rw [eq,HistoryPins.low scan]
+    exact watermark_le _ _ _ ((HistoryPins.membership scan _).mpr (survivor ps covered held))
+  rw [← HistoryGenerations.window,← HistoryRounds.later _ _ low,← HistoryRounds.replay path,
+    HistoryRounds.later _ _ low] at layout
+  exact ⟨visited,HistoryPublication.conflict bs path scan ps covered eq held s t tr ds layout fit visited⟩
+
 end PersistCollectionsProofKernel.HistoryDelivery

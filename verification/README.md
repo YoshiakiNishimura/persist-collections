@@ -4126,3 +4126,11 @@ generation consumed by conflict validation. It needs agreement only at
 the requested generation. The model requires a matching data file,
 header length and checksum, and the per-batch directory correspondence.
 Arbitrary other sidecars do not affect this local read.
+
+`HistoryDelivery.conflict` derives successful traversal instead of
+assuming it. A chronological chain supplies each parsed header, valid
+link, stored bytes and local directory correspondence. Induction threads
+the updated state while accumulating a newest-first read back to the pin.
+Together with the GC timeline and pin coverage this yields equivalence
+to snapshot validation without a separate footer-placement hypothesis.
+The chain is a storage invariant, not a proof of Rust filesystem I/O.
