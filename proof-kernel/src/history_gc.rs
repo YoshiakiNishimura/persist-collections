@@ -442,3 +442,9 @@ pub fn mark_byte(byte: u8, bit: u64) -> (u8, bool) {
     let mask = 1u8 << (bit % 8);
     (byte | mask, byte & mask == 0)
 }
+
+/// Membership in the ascending list of generations marked by a reverse walk.
+pub fn marked(marks: &[u64], generation: u64) -> bool {
+    let end = pin_count(marks, generation);
+    end != 0 && marks[end - 1] == generation
+}

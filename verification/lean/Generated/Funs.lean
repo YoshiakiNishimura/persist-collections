@@ -1019,6 +1019,19 @@ def history_gc.mark_byte
   let i2 ← lift (byte &&& mask)
   ok (i1, i2 = 0#u8)
 
+/-- [persist_collections_proof_kernel::history_gc::marked]:
+    Source: 'src/history_gc.rs', lines 447:0-450:1
+    Visibility: public -/
+def history_gc.marked
+  (marks : Slice Std.U64) (generation : Std.U64) : Result Bool := do
+  let «end» ← history_gc.pin_count marks generation
+  if «end» != 0#usize
+  then
+    let i ← «end» - 1#usize
+    let i1 ← Slice.index_usize marks i
+    ok (i1 = generation)
+  else ok false
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

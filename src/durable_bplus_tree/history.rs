@@ -608,7 +608,7 @@ pub enum HistoryGcStrategy {
 enum Protection<'a> {
     Boundary(Option<u64>),
     Counts(&'a [u64]),
-    Marks(BTreeSet<u64>),
+    Marks(Vec<u64>),
 }
 impl Protection<'_> {
     fn removable(&self, generation: Option<u64>, cutoff: u64, current: u64, no_pins: bool) -> bool {
@@ -616,7 +616,7 @@ impl Protection<'_> {
         let live = match self {
             Self::Counts(pins) => return kernel::pin_removable(generation, pins, cutoff, current),
             Self::Boundary(oldest) => generation.is_some_and(|g| oldest.is_some_and(|b| g >= b)),
-            Self::Marks(marked) => generation.is_some_and(|g| marked.contains(&g)),
+            Self::Marks(marks) => generation.is_some_and(|g| kernel::marked(marks, g)),
         };
         kernel::removable(generation, live, cutoff, current, no_pins)
     }
@@ -650,7 +650,7 @@ impl HistoryGcStrategy {
                 Protection::Counts(pins)
             }
             Self::MarkAndSweep => {
-                let mut marks = BTreeSet::new();
+                let mut marks = Vec::new();
                 if let Some(stop) = oldest {
                     let available =
                         mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g));
@@ -658,13 +658,16 @@ impl HistoryGcStrategy {
                         if !available.contains(&g) {
                             return Err(invalid("missing reachable history segment"));
                         }
-                        marks.insert(g);
+                        marks.push(g);
                         Ok(())
                     })?;
-                    if pins
-                        .iter()
-                        .any(|g| *g != state.generation && !marks.contains(g))
-                    {
+                    // Every checked link moves to a strictly earlier generation.
+                    marks.reverse();
+                    debug_assert!(marks.windows(2).all(|w| w[0] < w[1]));
+                    if pins.iter().any(|g| {
+                        *g != state.generation
+                            && !persist_collections_proof_kernel::history_gc::marked(&marks, *g)
+                    }) {
                         return Err(invalid("pinned generation outside published chain"));
                     }
                 }
@@ -1187,4 +1190,20 @@ fn mark_index_only_visits_the_pinned_window() {
         mark_candidates(u64::MAX - 1, u64::MAX, [u64::MAX, u64::MAX - 1].into_iter()),
         BTreeSet::from([u64::MAX - 1])
     );
+}
+
+#[test]
+fn packed_marks_match_set_across_gaps_and_extremes() {
+    use persist_collections_proof_kernel::history_gc::marked;
+    for mask in 0..256u64 {
+        let set: BTreeSet<_> = [0, 1, 3, 4, 6, 7, u64::MAX - 1, u64::MAX]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, g)| (mask & (1 << i) != 0).then_some(g))
+            .collect();
+        let marks: Vec<_> = set.iter().copied().collect();
+        for g in (0..=9).chain([u64::MAX - 2, u64::MAX - 1, u64::MAX]) {
+            assert_eq!(marked(&marks, g), set.contains(&g));
+        }
+    }
 }

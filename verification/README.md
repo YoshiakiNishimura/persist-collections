@@ -4386,3 +4386,12 @@ and sweep assumptions. The proof models set membership and collapses read
 errors to rejection. Rust still checks all pins and enumerates the directory;
 only the auxiliary availability index shrinks. An empty interval skips its
 construction without skipping validation.
+
+HistoryMarked.fromWalk uses strict predecessor descent to justify reversing
+the visited generations into an ascending vector. This makes mark collection
+linear in the number visited (availability checks remain separate).
+The extracted marked function uses the verified upper bound and compares
+the predecessor for exact membership, including gaps. sameRemoval connects
+it to the extracted deletion rule. Assumptions are faithful append/reverse
+and room for the virtual extra binary-search slot in a u64 slice.
+A differential test compares 256 sparse sets with BTreeSet membership.
