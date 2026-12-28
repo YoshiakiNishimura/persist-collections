@@ -180,18 +180,16 @@ impl AdaptiveHistoryGc {
         for (i, cell) in next.costs.iter_mut().enumerate() {
             *cell = kernel::observe(*cell, measured == Some(i), micros, s.files);
         }
-        if measured.is_some() {
-            next.budget = kernel::budget(next.budget, result.files_removed, ns);
-        }
-        next.previous = kernel::difference(s.files, result.files_removed);
-        next.delay = Duration::from_millis(kernel::delay(
-            self.delay.as_millis() as u64,
+        let (remaining, wait, budget) = kernel::feedback(
+            (self.previous, self.delay.as_millis() as u64, self.budget),
+            (s.files, s.eligible, s.bytes),
             result.files_removed,
             ns,
-            s.eligible,
-            s.bytes,
-            kernel::difference(s.files, self.previous),
-        ));
+            measured.is_some(),
+        );
+        next.previous = remaining;
+        next.delay = Duration::from_millis(wait);
+        next.budget = budget;
         next.last.elapsed = elapsed;
         next.last.result = result;
         next.last.next_check = next.delay;
@@ -380,4 +378,39 @@ fn contention_preserves_feedback_and_pending_switch() -> io::Result<()> {
     assert_eq!(gc.plan(sample)?.unwrap().0, ReferenceCounting);
     assert_eq!(gc.switches(), 1);
     Ok(())
+}
+
+#[test]
+fn feedback_uses_old_baseline_and_only_resizes_measured_batches() {
+    for previous in [0, 5, 6, 9, u64::MAX] {
+        for removed in [0, 1, 4, 9, u64::MAX] {
+            for ns in [0, 4_999_999, 5_000_000, 10_000_000, 10_000_001, u64::MAX] {
+                for measured in [true, false] {
+                    let (remaining, wait, budget) =
+                        kernel::feedback((previous, 750, 4), (9, 1, 17), removed, ns, measured);
+                    assert_eq!(remaining, 9u64.saturating_sub(removed));
+                    let expected = if removed == 0 || ns > 10_000_000 {
+                        1500
+                    } else if previous <= 5 {
+                        250
+                    } else {
+                        2000
+                    };
+                    assert_eq!(wait, expected);
+                    assert_eq!(
+                        budget,
+                        if measured {
+                            kernel::budget(4, removed, ns)
+                        } else {
+                            4
+                        }
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        kernel::feedback((0, 30000, 128), (0, 0, 0), 0, u64::MAX, false),
+        (0, 30000, 128)
+    );
 }

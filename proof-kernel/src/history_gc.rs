@@ -327,3 +327,25 @@ pub fn busy_delay(ms: u64) -> u64 {
         backoff(if ms < 250 { 250 } else { ms }, 2000)
     }
 }
+
+/// Update (remaining files, delay in ms, deletion budget) after a successful
+/// tick. Sample fields are (files, eligible files, logical bytes).
+pub fn feedback(
+    state: (u64, u64, u64),
+    sample: (u64, u64, u64),
+    removed: u64,
+    elapsed_ns: u64,
+    measured: bool,
+) -> (u64, u64, u64) {
+    let (previous, ms, allowance) = state;
+    let (files, eligible, bytes) = sample;
+    let growth = difference(files, previous);
+    let remaining = difference(files, removed);
+    let wait = delay(ms, removed, elapsed_ns, eligible, bytes, growth);
+    let next = if measured {
+        budget(allowance, removed, elapsed_ns)
+    } else {
+        allowance
+    };
+    (remaining, wait, next)
+}

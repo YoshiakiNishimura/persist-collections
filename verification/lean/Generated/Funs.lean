@@ -876,6 +876,26 @@ def history_gc.busy_delay (ms : Std.U64) : Result Std.U64 := do
                   else ok ms
       history_gc.backoff ms1 2000#u64
 
+/-- [persist_collections_proof_kernel::history_gc::feedback]:
+    Source: 'src/history_gc.rs', lines 333:0-351:1
+    Visibility: public -/
+def history_gc.feedback
+  (state : (Std.U64 × Std.U64 × Std.U64))
+  (sample : (Std.U64 × Std.U64 × Std.U64)) (removed : Std.U64)
+  (elapsed_ns : Std.U64) (measured : Bool) :
+  Result (Std.U64 × Std.U64 × Std.U64)
+  := do
+  let (previous, ms, allowance) := state
+  let (files, eligible, bytes) := sample
+  let growth ← history_gc.difference files previous
+  let remaining ← history_gc.difference files removed
+  let wait ← history_gc.delay ms removed elapsed_ns eligible bytes growth
+  if measured
+  then
+    let next ← history_gc.budget allowance removed elapsed_ns
+    ok (remaining, wait, next)
+  else ok (remaining, wait, allowance)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

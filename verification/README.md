@@ -3556,3 +3556,21 @@ takes measured durations, growth and workload as inputs. It does not
 predict wall-clock timing, prove OS lock fairness, or erase updates to the
 busy report and timer. Rust tests exercise real lock contention and retry
 with a pending choice, and check all valid millisecond intervals.
+
+### Feedback across repeated observations
+
+`HistoryFeedback.lean` threads the file baseline, timer, deletion budget,
+strategy state and cost cells across arbitrary tick sequences. The extracted
+`feedback` computes growth using the incoming baseline and records the
+saturating difference between observed files and removals for the next
+tick. It resizes the budget only for a selected plan. `exact_feedback`
+connects both branches to the existing delay and budget proofs.
+
+`replay` shows that erasing busy and failed ticks preserves active and
+pending strategies, switch count, baseline, budget and cost estimates for
+the same successful observations. Both schedules retain the 250–30000 ms
+timer and 1–256 file budget bounds. Their timers may differ. Directory
+observations, elapsed times and removal outcomes are external inputs and
+can change under different schedules. The model uses the per-slot EWMA
+specification and proves pointwise agreement with Rust's extracted
+`observe`. The array traversal and enum-to-slot mapping remain adapters.
