@@ -66,7 +66,30 @@ tx.commit()?;
 
 #### 変更履歴のガベージコレクション
 
-保守時などに `db.collect_history(policy)?` を明示的に呼びます。戻り値は、利用中の最古の世代 `oldest_active`、削除ファイル数 `files_removed`、削除した論理バイト数 `bytes_reclaimed` です。回収と利用登録・ルート公開を同じロックで調停し、世代ごとの共有ファイルロックで別プロセスの利用も検出します。プロセス終了時にはロックが解放されます。最古の開始世代が b なら b.delta 自体を含めて以降を保護します。利用者がいなければ公開済みの全履歴が回収候補です。
+保守時などに `db.collect_history(policy)?` を明示的に呼びます。戻り値は、利用中の最古の世代 `oldest_active`、削除ファイル数 `files_removed`、削除した論理バイト数 `bytes_reclaimed` です。回収と利用登録・ルート公開を同じロックで調停し、世代ごとの共有ファイルロックで別プロセスの利用も検出します。プロセス終了時にはロックが解放されます。既定方式では最古の開始世代が b なら b.delta 自体を含めて以降を保護します。利用者がいなければ公開済みの全履歴が回収候補です。
+
+`collect_history_with(strategy, policy)` で保護対象の判定方式と削除ポリシーを独立に指定します。従来の `collect_history(policy)` は Watermark を使います。9通りのどの組み合わせでも、実行中の VersionHistory トランザクションに必要な公開済みの履歴を保護します。ポリシーはさらに履歴を残せます。
+
+| HistoryGcStrategy | 保護対象の決め方 |
+|---|---|
+| `Watermark` | 最古の利用世代以降を保護。履歴が一本道なら通常はこれで十分です。 |
+| `ReferenceCounting` | 各ファイルの起点以前に開始した利用中の世代数を回収時に再集計します。同じ世代の最後の読み手が離れると参照が外れます。カウンターの永続化は行わず、保護範囲は世代境界方式と一致します。 |
+| `MarkAndSweep` | 現在のマニフェストから最古の利用世代まで検査値付きのリンクをたどります。追加の読み取りが必要ですが、コンパクションで飛ばした世代の未参照ファイルも回収できます。リンク破損や必要なファイルの欠落を検出した場合、変更ファイルの削除前に中止します。 |
+
+競合判定が一致しても、残る未参照ファイルは方式ごとに異なる場合があります。
+
+```rust
+# #[cfg(feature = "postcard")]
+# fn sweep(db: &persist_collections::DurableBPlusTree<u64,u64,persist_collections::Postcard>) -> std::io::Result<()> {
+use persist_collections::{HistoryGcPolicy, HistoryGcStrategy};
+let stats = db.collect_history_with(
+    HistoryGcStrategy::MarkAndSweep,
+    HistoryGcPolicy::Incremental { max_files: 16 },
+)?;
+# let _ = stats;
+# Ok(())
+# }
+```
 
 | HistoryGcPolicy | 1回の回収内容 |
 |---|---|

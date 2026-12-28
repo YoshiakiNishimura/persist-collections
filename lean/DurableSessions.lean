@@ -585,5 +585,87 @@ theorem indexed_gc_iff_scan (s : Values) (t : Trace) (q : Query t)
   exact ⟨fun h hit => (h hit).trans (index_point q _ s s k hit rfl),
     fun h hit => (h hit).trans (index_point q _ s s k hit rfl).symm⟩
 
+namespace Collection
+
+inductive Strategy where
+  | watermarkGC | references | markSweep
+
+-- One root per distinct active generation. Recount at the sweep.
+def references (pins : List Nat) (g : Nat) :=
+  (pins.filter (fun b => decide (b ≤ g))).length
+
+-- Verified predecessor links in newest-first order. A compaction link
+-- may skip a generation. Unpublished files are absent from this chain.
+def mark (stop : Nat) : List Nat → List Nat
+  | [] => []
+  | g::gs => if stop ≤ g then g :: mark stop gs else []
+
+theorem marked {stop g : Nat} {chain : List Nat}
+    (sorted : chain.Pairwise (· > ·)) (inside : g ∈ chain) (le : stop ≤ g) :
+    g ∈ mark stop chain := by
+  induction chain with
+  | nil => simp at inside
+  | cons x xs ih =>
+    obtain ⟨first,rest⟩ := List.pairwise_cons.mp sorted
+    rcases List.mem_cons.mp inside with h|h
+    · subst x; simp [mark,le]
+    · have gt := first g h
+      have keep : stop ≤ x := by omega
+      simp [mark,keep,ih rest h]
+
+def protect (mode : Strategy) (now : Nat) (pins chain : List Nat) (g : Nat) : Bool :=
+  match mode with
+  | .watermarkGC => decide (watermark now pins ≤ g)
+  | .references => decide (0 < references pins g)
+  | .markSweep => decide (g ∈ mark (watermark now pins) chain)
+
+theorem protected_live (mode : Strategy) (now b g : Nat) (pins chain : List Nat)
+    (sorted : chain.Pairwise (· > ·)) (inside : g ∈ chain)
+    (live : b ∈ pins) (le : b ≤ g) : protect mode now pins chain g = true := by
+  have low := Nat.le_trans (watermark_le now b pins live) le
+  cases mode with
+  | watermarkGC => exact decide_eq_true low
+  | references =>
+    have mem : b ∈ pins.filter (fun p => decide (p ≤ g)) :=
+      List.mem_filter.mpr ⟨live,decide_eq_true le⟩
+    exact decide_eq_true (List.length_pos_of_mem mem)
+  | markSweep => exact decide_eq_true (marked sorted inside low)
+
+-- Policy only adds retention. This quantifies over all retention choices,
+-- including a budget computed from the other deletions in the sweep.
+def collect (mode : Strategy) (now : Nat) (pins chain : List Nat)
+    (extra : Nat → Bool) (log : List Segment) :=
+  log.filter fun x => protect mode now pins chain x.base || extra x.base
+
+theorem safe (mode : Strategy) (now b : Nat) (pins chain : List Nat)
+    (extra : Nat → Bool) (log : List Segment)
+    (sorted : chain.Pairwise (· > ·)) (live : b ∈ pins)
+    (complete : ∀ x ∈ log, b ≤ x.base → x.base ∈ chain) :
+    needed b (collect mode now pins chain extra log) = needed b log := by
+  induction log with
+  | nil => rfl
+  | cons x xs ih =>
+    have tail := ih (fun y hy => complete y (by simp [hy]))
+    unfold collect needed at *
+    by_cases h : b ≤ x.base
+    · have keep := protected_live mode now b x.base pins chain sorted
+        (complete x (by simp) h) live h
+      simp [h,keep,tail]
+    · cases e : protect mode now pins chain x.base <;> cases f : extra x.base <;>
+        simp [h,e,f,tail]
+
+theorem equivalent (mode : Strategy) (now b : Nat) (pins chain : List Nat)
+    (extra : Nat → Bool) (log : List Segment)
+    (sorted : chain.Pairwise (· > ·)) (live : b ∈ pins)
+    (complete : ∀ x ∈ log, b ≤ x.base → x.base ∈ chain)
+    (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed b (collect mode now pins chain extra log)).filter
+      (intersects q)).map Segment.rows) t ↔
+    Valid s (current s ((needed b log).map Segment.rows)) t := by
+  rw [safe mode now b pins chain extra log sorted live complete]
+  simpa only [gc_safe now b pins live] using
+    indexed_gc_iff_scan s t q now b pins live extra log
+
+end Collection
 end MVCC
 end PersistCollections.BPlusTree.Cow.Sessions

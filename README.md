@@ -66,7 +66,30 @@ All processes must upgrade together with no live transactions. Keep `history.loc
 
 #### History collection
 
-Call `db.collect_history(policy)?` explicitly, for example during maintenance. The return value reports `oldest_active`, `files_removed` and `bytes_reclaimed` (logical file lengths). The anchor lock serializes the sweep with registration and publication. Generation pins use shared file locks across processes. Process death releases them. A live pin at b protects every segment from b onwards, including b.delta. When none remain, all published segments are eligible.
+Call `db.collect_history(policy)?` explicitly, for example during maintenance. The return value reports `oldest_active`, `files_removed` and `bytes_reclaimed` (logical file lengths). The anchor lock serializes the sweep with registration and publication. Generation pins use shared file locks across processes. Process death releases them. The default protects every segment from the oldest pin onwards. When none remain, all published segments are eligible.
+
+Use `collect_history_with(strategy, policy)` to select liveness independently from retention. The existing `collect_history(policy)` uses Watermark. All nine combinations protect the published changes required by active VersionHistory transactions. The policy can retain additional files.
+
+| HistoryGcStrategy | How it protects history |
+|---|---|
+| `Watermark` | Keep generations at or above the oldest pin. Recommended for a linear history. |
+| `ReferenceCounting` | Recompute each file’s count of distinct active starting generations at or before its base. The last reader releases a shared pin. This yields the same conservative protection as Watermark without persistent counters. |
+| `MarkAndSweep` | Trace checksummed predecessor links from the current manifest to the oldest pin before deleting. This costs extra reads but can release unreferenced files in compaction gaps. A broken link or missing reachable file aborts the sweep before delta deletion. |
+
+The guarantee concerns committed history. Physical orphan files can differ between strategies.
+
+```rust
+# #[cfg(feature = "postcard")]
+# fn sweep(db: &persist_collections::DurableBPlusTree<u64,u64,persist_collections::Postcard>) -> std::io::Result<()> {
+use persist_collections::{HistoryGcPolicy, HistoryGcStrategy};
+let stats = db.collect_history_with(
+    HistoryGcStrategy::MarkAndSweep,
+    HistoryGcPolicy::Incremental { max_files: 16 },
+)?;
+# let _ = stats;
+# Ok(())
+# }
+```
 
 | HistoryGcPolicy | Eligible files removed per call |
 |---|---|

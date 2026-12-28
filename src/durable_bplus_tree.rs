@@ -608,7 +608,7 @@ where
 }
 
 mod history;
-pub use history::{HistoryGc, HistoryGcPolicy};
+pub use history::{HistoryGc, HistoryGcPolicy, HistoryGcStrategy};
 mod session;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, ReadSession, Transaction, WriteBatch,

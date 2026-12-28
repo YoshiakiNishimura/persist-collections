@@ -185,6 +185,49 @@ fn read_delta(file: &mut File, end: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+// The validator and tracer follow exactly the same checksummed chain.
+// No payload decoding is needed to mark a segment.
+fn walk<K>(
+    dir: &Path,
+    state: &State<K>,
+    stop: u64,
+    mut visit: impl FnMut(u64, bool, &[u8]) -> io::Result<()>,
+) -> io::Result<(u32, u64)> {
+    if stop > state.generation {
+        return Err(invalid("history generation regressed"));
+    }
+    if stop == state.generation {
+        return Ok((state.arena, state.manifest));
+    }
+    let mut arena = state.arena;
+    let mut end = state.manifest;
+    let mut generation = state.generation;
+    let mut file = File::open(page_path(dir, arena))?;
+    while generation > stop {
+        let bytes = read_delta(&mut file, end)?;
+        let prev = read_u64(&bytes[..8]);
+        let source = read_u32(&bytes[8..12]);
+        let address = read_u64(&bytes[12..20]);
+        let bridge = source != arena;
+        if source > 1
+            || prev < stop
+            || generation.checked_sub(prev) != Some(1)
+                && !(bridge && generation.checked_sub(prev) == Some(2))
+            || (!bridge && address >= end)
+        {
+            return Err(invalid("invalid history link"));
+        }
+        visit(prev, bridge, &bytes)?;
+        generation = prev;
+        arena = source;
+        end = address;
+        if bridge && generation > stop {
+            file = File::open(page_path(dir, arena))?;
+        }
+    }
+    Ok((arena, end))
+}
+
 pub(super) fn validate<K, V, F>(
     tree: &DurableBPlusTree<K, V, F>,
     base: &State<K>,
@@ -211,90 +254,74 @@ where
         }
     }
     let mut net = BTreeMap::<K, (Option<V>, Option<V>)>::new();
-    let mut arena = tree.state.arena;
-    let mut end = tree.state.manifest;
-    let mut generation = tree.state.generation;
-    let mut file = File::open(page_path(&tree.directory, arena))?;
-    while generation > base.generation {
-        let bytes = read_delta(&mut file, end)?;
-        let prev = read_u64(&bytes[..8]);
-        let source = read_u32(&bytes[8..12]);
-        let address = read_u64(&bytes[12..20]);
-        let bridge = source != arena;
-        if source > 1
-            || prev < base.generation
-            || generation.checked_sub(prev) != Some(1)
-                && !(bridge && generation.checked_sub(prev) == Some(2))
-            || (!bridge && address >= end)
-        {
-            return Err(invalid("invalid history link"));
-        }
-        let mut side = File::open(tree.directory.join("history").join(format!("{prev}.delta")))?;
-        let index_len = read_u64(&bytes[20..28]);
-        let index_at = side
-            .metadata()?
-            .len()
-            .checked_sub(index_len)
-            .ok_or_else(|| invalid("short history index"))?;
-        side.seek(SeekFrom::Start(index_at))?;
-        let mut index = Vec::new();
-        side.read_to_end(&mut index)?;
-        if crc32(&index) != read_u32(&bytes[28..32]) {
-            return Err(invalid("history index checksum"));
-        }
-        let (id, blocks): (u64, Vec<Block<K>>) = F::decode(index.as_slice())?;
-        if id != prev || (bridge && !blocks.is_empty()) {
-            return Err(invalid("history index generation"));
-        }
+    let (arena, end) = walk(
+        &tree.directory,
+        &tree.state,
+        base.generation,
+        |prev, bridge, bytes| {
+            let mut side =
+                File::open(tree.directory.join("history").join(format!("{prev}.delta")))?;
+            let index_len = read_u64(&bytes[20..28]);
+            let index_at = side
+                .metadata()?
+                .len()
+                .checked_sub(index_len)
+                .ok_or_else(|| invalid("short history index"))?;
+            side.seek(SeekFrom::Start(index_at))?;
+            let mut index = Vec::new();
+            side.read_to_end(&mut index)?;
+            if crc32(&index) != read_u32(&bytes[28..32]) {
+                return Err(invalid("history index checksum"));
+            }
+            let (id, blocks): (u64, Vec<Block<K>>) = F::decode(index.as_slice())?;
+            if id != prev || (bridge && !blocks.is_empty()) {
+                return Err(invalid("history index generation"));
+            }
 
-        // Traverse generations backwards but replay repeated writes within
-        // each generation forwards to retain the first before and last after.
-        let mut batch = BTreeMap::<K, (Option<V>, Option<V>)>::new();
-        for block in blocks {
-            if block.lo > block.hi
-                || block
-                    .offset
-                    .checked_add(block.len)
-                    .is_none_or(|x| x > index_at)
-            {
-                return Err(invalid("invalid history block"));
-            }
-            let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
-            if !(n > 0 && *intervals[n - 1].1 >= block.lo)
-                && points.range(&block.lo..=&block.hi).next().is_none()
-            {
-                continue;
-            }
-            side.seek(SeekFrom::Start(block.offset))?;
-            let mut buf = Vec::new();
-            (&mut side).take(block.len).read_to_end(&mut buf)?;
-            if buf.len() as u64 != block.len || crc32(&buf) != block.crc {
-                return Err(invalid("history block checksum"));
-            }
-            let mut data = buf.as_slice();
-            while !data.is_empty() {
-                let bad = || invalid("invalid delta length");
-                let n =
-                    usize::try_from(read_u64(data.get(..8).ok_or_else(bad)?)).map_err(|_| bad())?;
-                let (record, rest) = data[8..].split_at_checked(n).ok_or_else(bad)?;
-                data = rest;
-                let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
-                let n = intervals.partition_point(|(lo, _)| *lo <= &k);
-                if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
-                    batch.entry(k).or_insert((old, None)).1 = new;
+            // Traverse generations backwards but replay repeated writes within
+            // each generation forwards to retain the first before and last after.
+            let mut batch = BTreeMap::<K, (Option<V>, Option<V>)>::new();
+            for block in blocks {
+                if block.lo > block.hi
+                    || block
+                        .offset
+                        .checked_add(block.len)
+                        .is_none_or(|x| x > index_at)
+                {
+                    return Err(invalid("invalid history block"));
+                }
+                let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
+                if !(n > 0 && *intervals[n - 1].1 >= block.lo)
+                    && points.range(&block.lo..=&block.hi).next().is_none()
+                {
+                    continue;
+                }
+                side.seek(SeekFrom::Start(block.offset))?;
+                let mut buf = Vec::new();
+                (&mut side).take(block.len).read_to_end(&mut buf)?;
+                if buf.len() as u64 != block.len || crc32(&buf) != block.crc {
+                    return Err(invalid("history block checksum"));
+                }
+                let mut data = buf.as_slice();
+                while !data.is_empty() {
+                    let bad = || invalid("invalid delta length");
+                    let n = usize::try_from(read_u64(data.get(..8).ok_or_else(bad)?))
+                        .map_err(|_| bad())?;
+                    let (record, rest) = data[8..].split_at_checked(n).ok_or_else(bad)?;
+                    data = rest;
+                    let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
+                    let n = intervals.partition_point(|(lo, _)| *lo <= &k);
+                    if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
+                        batch.entry(k).or_insert((old, None)).1 = new;
+                    }
                 }
             }
-        }
-        for (key, (old, new)) in batch {
-            net.entry(key).or_insert((None, new)).0 = old;
-        }
-        generation = prev;
-        arena = source;
-        end = address;
-        if bridge && generation > base.generation {
-            file = File::open(page_path(&tree.directory, arena))?;
-        }
-    }
+            for (key, (old, new)) in batch {
+                net.entry(key).or_insert((None, new)).0 = old;
+            }
+            Ok(())
+        },
+    )?;
     if arena != base.arena || end != base.manifest {
         return Err(invalid("history does not reach snapshot"));
     }
@@ -319,7 +346,80 @@ pub enum HistoryGcPolicy {
     Incremental { max_files: u64 },
 }
 
-/// Result of a manual oldest-active-generation sweep.
+/// How to determine which history files are live, independently of retention.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryGcStrategy {
+    #[default]
+    Watermark,
+    /// Recount references from distinct pinned generations at collection time.
+    ReferenceCounting,
+    /// Follow published links backwards before sweeping unmarked files.
+    MarkAndSweep,
+}
+
+enum Protection {
+    Boundary(Option<u64>),
+    Counts(BTreeMap<u64, usize>),
+    Marks(BTreeSet<u64>),
+}
+impl Protection {
+    fn contains(&self, g: u64) -> bool {
+        match self {
+            Self::Boundary(oldest) => oldest.is_some_and(|b| g >= b),
+            Self::Counts(counts) => counts[&g] != 0,
+            Self::Marks(marked) => marked.contains(&g),
+        }
+    }
+}
+impl HistoryGcStrategy {
+    fn protect<K>(
+        self,
+        dir: &Path,
+        state: &State<K>,
+        pins: &[u64],
+        deltas: &[(u64, fs::DirEntry)],
+    ) -> io::Result<Protection> {
+        let oldest = pins.first().copied();
+        if pins.last().is_some_and(|g| *g > state.generation) {
+            return Err(invalid("pin newer than durable state"));
+        }
+        Ok(match self {
+            Self::Watermark => Protection::Boundary(oldest),
+            Self::ReferenceCounting => {
+                // Each live root references every subsequent published delta.
+                // Duplicate transactions share a root until its last lock drops.
+                let counts = deltas
+                    .iter()
+                    .map(|(g, _)| (*g, pins.partition_point(|b| b <= g)))
+                    .collect();
+                Protection::Counts(counts)
+            }
+            Self::MarkAndSweep => {
+                let mut marks = BTreeSet::new();
+                if let Some(stop) = oldest {
+                    let available: BTreeSet<_> = deltas.iter().map(|(g, _)| *g).collect();
+                    walk(dir, state, stop, |g, _, _| {
+                        if !available.contains(&g) {
+                            return Err(invalid("missing reachable history segment"));
+                        }
+                        marks.insert(g);
+                        Ok(())
+                    })?;
+                    if pins
+                        .iter()
+                        .any(|g| *g != state.generation && !marks.contains(g))
+                    {
+                        return Err(invalid("pinned generation outside published chain"));
+                    }
+                }
+                Protection::Marks(marks)
+            }
+        })
+    }
+}
+
+/// Result of one manual collection.
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HistoryGc {
     pub oldest_active: Option<u64>,
@@ -336,9 +436,19 @@ where
     /// Remove obsolete version files without rewriting tree pages. A delta
     /// named g.delta describes edits after g, so retain g at the watermark.
     pub fn collect_history(&self, policy: HistoryGcPolicy) -> io::Result<HistoryGc> {
+        self.collect_history_with(HistoryGcStrategy::Watermark, policy)
+    }
+    /// Establish the live set before applying any retention or deletion budget.
+    pub fn collect_history_with(
+        &self,
+        strategy: HistoryGcStrategy,
+        policy: HistoryGcPolicy,
+    ) -> io::Result<HistoryGc> {
         let anchor = open_lock(&self.directory)?;
         anchor.lock()?;
-        let current = read_state::<K, V, F>(&self.directory, self.schema)?.generation;
+        let state = read_state::<K, V, F>(&self.directory, self.schema)?;
+        let current = state.generation;
+        let mut pins = Vec::new();
         let path = self.directory.join("history");
         let mut stats = HistoryGc::default();
         if !path.try_exists()? {
@@ -376,9 +486,7 @@ where
                             drop(f);
                             fs::remove_file(entry.path())?;
                         }
-                        Err(fs::TryLockError::WouldBlock) => {
-                            stats.oldest_active = Some(stats.oldest_active.map_or(g, |n| n.min(g)))
-                        }
+                        Err(fs::TryLockError::WouldBlock) => pins.push(g),
                         Err(fs::TryLockError::Error(e)) => return Err(e),
                     }
                 }
@@ -386,6 +494,9 @@ where
                 _ => {}
             }
         }
+        pins.sort_unstable();
+        stats.oldest_active = pins.first().copied();
+        let protected = strategy.protect(&self.directory, &state, &pins, &deltas)?;
         let (keep, budget) = match policy {
             HistoryGcPolicy::Eager => (0, u64::MAX),
             HistoryGcPolicy::KeepRecent(n) => (n, u64::MAX),
@@ -394,16 +505,13 @@ where
                 (0, max_files)
             }
         };
-        let cutoff = stats
-            .oldest_active
-            .unwrap_or(current)
-            .min(current.saturating_sub(keep));
+        let cutoff = current.saturating_sub(keep);
         for (g, entry) in deltas {
             if stats.files_removed >= budget {
                 break;
             }
             // An unpublished sidecar can remain after a failed publication.
-            if g < cutoff || (stats.oldest_active.is_none() && g >= current) {
+            if !protected.contains(g) && (g < cutoff || (pins.is_empty() && g >= current)) {
                 let size = entry.metadata()?.len();
                 fs::remove_file(entry.path())?;
                 stats.files_removed += 1;

@@ -556,3 +556,116 @@ fn indexed_blocks_skip_unrelated_payload_and_verify_selected_crc() -> io::Result
     );
     Ok(())
 }
+
+use persist_collections::HistoryGcStrategy::{MarkAndSweep, ReferenceCounting, Watermark};
+
+#[test]
+fn gc_strategy_policy_matrix() -> io::Result<()> {
+    for strategy in [Watermark, ReferenceCounting, MarkAndSweep] {
+        for policy in [Eager, KeepRecent(2), Incremental { max_files: 1 }] {
+            let dir = tempfile::tempdir()?;
+            let open = || Tree::open(dir.path(), 1);
+            let mut writer = open()?;
+            let mut early = open()?;
+            let before = early.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            writer.load_sorted(0, [(1, 10)])?;
+            let mut a = open()?;
+            let mut b = open()?;
+            let mut c = open()?;
+            let mut x = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            let mut y = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            let mut z = c.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            x.get(&1)?;
+            y.range(&40, &45)?;
+            z.range(&2, &12)?;
+            let mut w = writer.begin_write();
+            w.put(42, 3);
+            w.commit()?;
+            writer.compact(writer.generation())?;
+            let mut w = writer.begin_write();
+            w.put(1, 5);
+            w.commit()?;
+            assert_eq!(
+                writer.collect_history_with(strategy, policy)?.files_removed,
+                0
+            );
+            before.rollback();
+            let gc = writer.collect_history_with(strategy, policy)?;
+            assert_eq!(gc.oldest_active, Some(1));
+            assert_eq!(gc.files_removed, 1);
+            assert_eq!(x.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            assert_eq!(
+                writer.collect_history_with(strategy, policy)?.files_removed,
+                0
+            );
+            assert_eq!(y.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            z.commit()?;
+            let gc = writer.collect_history_with(strategy, policy)?;
+            assert_eq!(gc.oldest_active, None);
+            assert_eq!(
+                gc.files_removed,
+                match policy {
+                    Eager => 3,
+                    KeepRecent(_) => 2,
+                    Incremental { .. } => 1,
+                }
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mark_sweep_traces_links_and_skips_compaction_gap() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let mut tx = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.get(&7)?;
+    writer.load_sorted(0, [(7, 7)])?;
+    writer.compact(writer.generation())?;
+    // Compaction published generations 2 and 3 on one manifest. No link
+    // references a file based at 2, even though it lies above the watermark.
+    let orphan = dir.path().join("history/2.delta");
+    std::fs::write(&orphan, b"unpublished")?;
+    for strategy in [Watermark, ReferenceCounting] {
+        assert_eq!(
+            writer.collect_history_with(strategy, Eager)?.files_removed,
+            0
+        );
+    }
+    assert_eq!(
+        writer
+            .collect_history_with(MarkAndSweep, Eager)?
+            .files_removed,
+        1
+    );
+    assert!(!orphan.exists());
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    Ok(())
+}
+
+#[test]
+fn broken_trace_aborts_before_sweep() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let old = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    writer.load_sorted(0, [(1, 1)])?;
+    old.rollback();
+    reader.refresh()?;
+    let _live = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    let mut w = writer.begin_write();
+    w.put(1, 2);
+    w.commit()?;
+    std::fs::remove_file(dir.path().join("history/1.delta"))?;
+    assert_eq!(
+        writer
+            .collect_history_with(MarkAndSweep, Eager)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(dir.path().join("history/0.delta").exists());
+    Ok(())
+}
