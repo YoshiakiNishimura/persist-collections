@@ -4025,3 +4025,13 @@ the load. `identified` rules out mismatched generation IDs on success.
 `conflict` derives the visitor length condition. Trusted inputs include
 the header metadata and bridge flag, decoded directory fields, and the
 relation between selected files and published records.
+
+`HistoryPhysical` derives the sidecar generation, index length, CRC and
+arena crossing from each parsed footer. Successful visits refine the
+footer walk. With placed footers they terminate at the pin with exactly
+one group per retained base in reverse order. Cross-arena groups must
+be empty. The conflict theorem still requires the stored-row relation,
+successful decoding and checked output blocks. Directory decoding and
+the correspondence of disk bytes to committed edits remain assumptions.
+The Rust regression substitutes a valid compaction delta for a prior
+generation and checks that validation rejects it.

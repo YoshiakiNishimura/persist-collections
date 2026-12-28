@@ -1236,3 +1236,18 @@ fn oldest_generation_combines_direct_checks_and_newer_net_entries() -> io::Resul
     }
     Ok(())
 }
+
+#[test]
+fn valid_delta_from_another_generation_is_rejected() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.range(&0, &42)?;
+    writer.load_sorted(0, [(1, 10)])?;
+    writer.compact(writer.generation())?;
+    let history = dir.path().join("history");
+    std::fs::copy(history.join("1.delta"), history.join("0.delta"))?;
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
+    Ok(())
+}
