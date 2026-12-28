@@ -3793,3 +3793,10 @@ in chronological order. The Rust test probes every inserted key at sizes
 include ordered BTreeMap iteration, correct per-key grouping and faithful
 encoding and decoding. The model operates on logical rows and does not
 establish byte offsets or checksum correctness.
+
+`HistoryBuckets` models Journal::record as a left fold appending to
+per-key buffers. For ordered distinct map keys covering all input edits,
+`stable` proves that every key's subsequence is preserved exactly,
+including repeated writes and tombstones. `conflict` now compares the
+indexed journal after GC to replay of the original ungrouped batches.
+The BTreeMap contract and codec fidelity remain assumptions.
