@@ -4502,3 +4502,12 @@ The selected plan uses the pre-sweep sample and the cost cells use elapsed
 microseconds. A scan or sync error preserves the entire incoming runtime,
 including forecasts. The candidate next state in the theorem is hypothetical
 on error. The sweep context, directory observations and timing remain inputs.
+
+`HistoryPlannedSweep.plannedSweep` derives the active plan from eligibility
+or a pinned gap with files. The same forecast determines the controller's
+policy code and the extracted retention limits used by the actual sweep.
+Even on errors the removed prefix respects that budget and excludes live
+and retained generations. Only successful sync publishes the prospective
+controller and baseline (observed files minus prefix length, saturating).
+The protected predicate and ordered directory stream are still supplied
+by the caller. The busy and idle branches do not enter this theorem.
