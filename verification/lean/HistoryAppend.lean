@@ -117,4 +117,70 @@ theorem conflict {floor retained} (bs : List Batch)
   exact HistoryDelivery.conflict bs path scan ps covered eq ((preserved writes).1.trans decode)
     held s t tr ds (chain writes) fit
 
+def span (disk : Disk) (x : Node) :=
+  HistoryFooter.slice (disk.arena x.arena.val) (x.address.val - 52) 52
+
+-- Backward closure of the root, stopping before reading the pinned node.
+inductive Used (disk : Disk) (stop : K) (root : Node) : Node → Prop where
+  | root : Used disk stop root root
+  | prev {x h} (seen : Used disk stop root x) (got : header disk x = some h)
+      (link : ValidLink stop x h.prev) : Used disk stop root h.prev
+
+theorem locality {disk wire c stop s x root bs ds}
+    (ch : Chain disk wire c stop s x root bs ds) (after : Disk)
+    (spans : ∀ n, Used disk stop root n → stop.val < n.generation.val →
+      span after n = span disk n)
+    (files : ∀ n ∈ bs.map Batch.base, after.delta n = disk.delta n) :
+    Used disk stop root x ∧ Chain after wire c stop s x root bs ds := by
+  induction ch with
+  | nil => exact ⟨.root,.nil _ _⟩
+  | @cons s b x h root bs ds d got link stored one tail ih =>
+    obtain ⟨seen,rest⟩ := ih spans (fun n mem => files n (by simp [mem]))
+    have same := spans x seen (Nat.lt_of_le_of_lt link.2.1 link.2.2.1)
+    have read : header after x = some h := by
+      unfold span at same
+      unfold header HistoryWords.parse at got ⊢
+      rw [same]
+      exact got
+    have keep : Stored after wire c s b x h :=
+      { stored with data := (files b.base (by simp)).trans stored.data }
+    exact ⟨.prev seen got link,.cons d read link keep one rest⟩
+
+def collect (disk : Disk) (stop : K) (remove : Nat → Bool) : Disk :=
+  { disk with delta := fun n => if n < stop.val ∧ remove n then none else disk.delta n }
+
+theorem collected {disk wire c stop s x root bs ds}
+    (ch : Chain disk wire c stop s x root (recent stop.val bs) ds)
+    {floor : K} (bound : floor.val ≤ stop.val) (remove : Nat → Bool) :
+    Chain (collect disk floor remove) wire c stop s x root (recent stop.val bs) ds := by
+  refine (locality ch (collect disk floor remove) (fun _ _ _ => rfl) ?_).2
+  intro n mem
+  obtain ⟨b,hb,rfl⟩ := List.mem_map.mp mem
+  have le : stop.val ≤ b.base := of_decide_eq_true (List.mem_filter.mp hb).2
+  simp [collect,Nat.not_lt.mpr (Nat.le_trans bound le)]
+
+theorem afterCollection {floor retained} (bs : List Batch)
+    (path : HistoryRounds.Timeline floor retained (journal (bs.map build)))
+    {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
+    (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
+    {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
+    {pin root : Node} (held : live d pin.generation) (s : Values) (t : Trace)
+    {ranges points} (tr : Track t.reads ranges points)
+    {c limit} (ds : List Directory)
+    (writes : Writes wire c pin.generation disk s pin (recent pin.generation.val bs) ds final root)
+    (remove : Nat → Bool)
+    (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b)) :
+    let ns := ((recent pin.generation.val bs).map Batch.base).reverse
+    let gs := ds.map (select (pick (t := t) tr))
+    Visit (collect final floor remove) (pick (t := t) tr) pin.generation root pin ns (gs.reverse.map (encoded c)) ∧
+    ∃ outputs, List.Forall₂ Blocks (gs.map decoded) outputs ∧
+    (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
+      pin.generation.val ns outputs ↔
+      Valid s (run s ((recent pin.generation.val bs).flatMap Batch.edits)) t) := by
+  have low : floor.val ≤ pin.generation.val := by
+    rw [eq,HistoryPins.low scan]
+    exact watermark_le _ _ _ ((HistoryPins.membership scan _).mpr (HistoryHolders.survivor ps covered held))
+  exact HistoryDelivery.conflict bs path scan ps covered eq (disk := collect final floor remove) ((preserved writes).1.trans decode)
+    held s t tr ds (collected (chain writes) low remove) fit
+
 end PersistCollectionsProofKernel.HistoryAppend

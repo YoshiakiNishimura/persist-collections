@@ -4145,3 +4145,10 @@ This append-only model excludes in-place rewrites and failed writes.
 The Rust regression checks the first pinned footer and delta across
 eight updates and a compaction, without requiring unrelated page bytes
 to stay fixed.
+
+`HistoryAppend.locality` weakens whole-arena equality after publication
+to matching 52-byte slices on the reachable path above the pin and
+matching files at visited bases. `afterCollection` combines append
+and conflict validation with deletion of any subset below the global
+watermark derived from the pin scan. The same deletion is safe for
+each surviving reader with a valid chain and complete probe coverage.
