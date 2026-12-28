@@ -4035,3 +4035,9 @@ successful decoding and checked output blocks. Directory decoding and
 the correspondence of disk bytes to committed edits remain assumptions.
 The Rust regression substitutes a valid compaction delta for a prior
 generation and checks that validation rejects it.
+
+`HistoryPhysical.checkedConflict` specializes this result to frames
+encoded from checked generations in newest-first order. With bounded
+record sizes it derives successful decoding in chronological order and
+existence of stream outputs from validated fences and ordered rows.
+The checked layout and its relation to edits are still inputs.

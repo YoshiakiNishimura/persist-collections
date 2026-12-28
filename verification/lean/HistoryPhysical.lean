@@ -1,3 +1,4 @@
+import HistoryCheckedStream
 import HistoryFiles
 import HistoryWords
 
@@ -98,5 +99,45 @@ theorem conflict {floor retained} (bs : List Batch)
       Valid s (run s ((bs.filter (fun b => decide (g.val ≤ b.base))).flatMap Batch.edits)) t :=
   HistoryVisit.conflict bs path scan ps covered eq held s t tr stored decoded ok
     (refineWalk v).1 (refineWalk v).2
+
+open HistoryCheckedStream (Generation rows decoded validated)
+open HistoryRows (Codec Fits write load readBatch)
+
+def encoded (c : Codec) (g : Generation) := (g.selected.map rows).map (write c)
+
+theorem checkedLoad (c : Codec) (limit : Nat) (gs : List Generation)
+    (fit : ∀ g ∈ gs, ∀ rs ∈ g.selected.map rows, Fits c limit rs) :
+    load c limit (gs.map (encoded c)) = some (gs.reverse.map decoded) := by
+  have forward : (gs.map (encoded c)).mapM (readBatch c limit) = some (gs.map decoded) := by
+    induction gs with
+    | nil => rfl
+    | cons g gs ih =>
+      have one : readBatch c limit (encoded c g) = some (decoded g) := by
+        simpa [encoded,decoded,List.flatMap_def] using
+          HistoryRows.batch c limit (g.selected.map rows) (fit g (by simp))
+      simp [List.mapM_cons,one,ih (fun x hx => fit x (by simp [hx]))]
+  simp [load,forward,List.map_reverse]
+
+theorem checkedConflict {floor retained} (bs : List Batch)
+    (path : HistoryRounds.Timeline floor retained (journal (bs.map build)))
+    {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
+    (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
+    {g : K} (held : live d g) (s : Values) (t : Trace)
+    {ranges points} (tr : Track t.reads ranges points)
+    {c limit files} (stored : HistoryRows.Stored t c limit s
+      (((needed g.val retained).filter (fun z =>
+        search (plan tr) (extend points t.edits) z.lo z.hi)).map Segment.rows).flatten files)
+    (gs : List Generation) (layout : files = gs.map (encoded c))
+    (fit : ∀ gen ∈ gs, ∀ rs ∈ gen.selected.map rows, Fits c limit rs)
+    {disk x last ns} (v : Visit disk (fun z =>
+      search (plan tr) (extend points t.edits) z.lo z.hi) g x last ns files) :
+    ∃ outputs, List.Forall₂ Blocks (gs.reverse.map decoded) outputs ∧
+    (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
+      g.val ns outputs ↔
+      Valid s (run s ((bs.filter (fun b => decide (g.val ≤ b.base))).flatMap Batch.edits)) t) := by
+  subst files
+  obtain ⟨outputs,ok⟩ := validated gs.reverse
+  exact ⟨outputs,ok,conflict bs path scan ps covered eq held s t tr stored
+    (checkedLoad c limit gs fit) ok v⟩
 
 end PersistCollectionsProofKernel.HistoryPhysical
