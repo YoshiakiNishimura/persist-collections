@@ -4120,3 +4120,9 @@ at their original offsets. For any bounds predicate the recovered
 payloads equal the selected emitted buffers in order, even across gaps.
 The inputs require populated keys, a representable payload length and
 empty keys for cross-arena compaction.
+
+`HistoryDelivery.delivered` connects the wire reader to the checked
+generation consumed by conflict validation. It needs agreement only at
+the requested generation. The model requires a matching data file,
+header length and checksum, and the per-batch directory correspondence.
+Arbitrary other sidecars do not affect this local read.
