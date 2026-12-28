@@ -1076,3 +1076,44 @@ fn history_block_fences_cover_full_and_partial_chunks() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn reverse_history_fold_matches_raw_snapshot_after_repeated_edits() -> io::Result<()> {
+    use persist_collections::MapChange::{Associate, Remove};
+    for initial in [None, Some(0), Some(1)] {
+        for last in [None, Some(0), Some(1)] {
+            let dir = tempfile::tempdir()?;
+            let open = || Tree::open(dir.path(), 1);
+            let mut writer = open()?;
+            if let Some(value) = initial {
+                writer.load_sorted(0, [(4, value)])?;
+            }
+            let mut a = open()?;
+            let mut b = open()?;
+            let mut history = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            let mut scan = b.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+            history.get(&4)?;
+            scan.get(&4)?;
+            for value in [Some(9), None, Some(5), last] {
+                writer.publish(
+                    writer.generation(),
+                    [
+                        Associate { key: 4, value: 42 },
+                        Associate { key: 99, value: 1 },
+                        Remove { key: 4 },
+                        Associate { key: 4, value: 8 },
+                        value.map_or(Remove { key: 4 }, |value| Associate { key: 4, value }),
+                    ],
+                )?;
+                writer.collect_history_with(ReferenceCounting, Incremental { max_files: 1 })?;
+            }
+            let check = history.commit().err().map(|e| e.kind());
+            assert_eq!(check, scan.commit().err().map(|e| e.kind()));
+            assert_eq!(
+                check,
+                (initial != last).then_some(io::ErrorKind::WouldBlock)
+            );
+        }
+    }
+    Ok(())
+}

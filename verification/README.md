@@ -3800,3 +3800,16 @@ per-key buffers. For ordered distinct map keys covering all input edits,
 including repeated writes and tombstones. `conflict` now compares the
 indexed journal after GC to replay of the original ungrouped batches.
 The BTreeMap contract and codec fidelity remain assumptions.
+
+### Reverse generation validation
+
+`HistoryNet` models one key in the two Rust maps. The forward fold keeps
+the first old value and last new value within each generation. The reverse
+fold keeps the newest result and replaces the old value while walking
+backward. `chronological` proves equality with chronological combination
+for arbitrary group boundaries, including empty compaction batches.
+`conflict` connects this check to ungrouped replay after GC. It assumes
+the query selects exactly the touched keys and decoded per-key records
+match their chronological before/after values. The Rust differential test
+compares history and raw snapshot validation across nine combinations of
+initial and final values including absence and repeated edits.
