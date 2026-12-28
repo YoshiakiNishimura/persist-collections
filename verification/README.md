@@ -3679,3 +3679,13 @@ The extrema fold is modeled over lists. `dense_scan` proves that the dense
 guard excludes empty input, bounds all accesses and yields the exact
 distinctness verdict. Allocation, Vec operations and fallback dispatch remain
 Rust integration assumptions.
+
+`HistoryDispatch.dispatch` ties both successful paths to a canonical
+merge sort of the input. On the full path the final strict adjacency
+check implies uniqueness. On the partial path the bitmap scan checks
+even excluded generations. The proof handles a fitting input, truncation
+to zero without a pivot, and positive limits with both pivot checks.
+Every modeled interrupted sweep produces an ordered prefix of the same
+budgeted candidates. This uses permutation and length contracts of Vec
+operations and models successful branch checks. It does not prove that
+an I/O operation succeeds or that two executions stop at the same time.
