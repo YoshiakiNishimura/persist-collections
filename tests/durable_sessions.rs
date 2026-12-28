@@ -924,3 +924,31 @@ fn rolling_history_floor_survives_strategy_changes_and_idle_cleanup() -> io::Res
     fresh.commit()?;
     Ok(())
 }
+
+#[test]
+fn stale_transaction_does_not_register_an_obsolete_pin() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut stale = Tree::open(dir.path(), 1)?;
+    let pin = dir
+        .path()
+        .join("history")
+        .join(format!("{}.pin", stale.generation()));
+    let mut writer = Tree::open(dir.path(), 1)?;
+    writer.load_sorted(0, [(1, 10)])?;
+    assert!(!pin.try_exists()?);
+    assert!(
+        matches!(stale.begin_transaction(VersionHistory, CachePolicy::Disabled),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+    );
+    assert!(!pin.try_exists()?);
+    stale.refresh()?;
+    let tx = stale.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(
+        writer
+            .collect_history_with(MarkAndSweep, Eager)?
+            .oldest_active,
+        Some(writer.generation())
+    );
+    tx.rollback();
+    Ok(())
+}

@@ -3734,3 +3734,13 @@ segment bases strictly below it. The model assumes a stable publication
 during each sweep and excludes acquisition below the floor. The Rust
 rolling_history_floor test alternates all three strategies, verifies point
 and phantom conflicts, drains idle history and starts a fresh reader.
+
+`HistoryRounds.between_scans` derives the new-pin condition from modeled
+publication, checked capture and last-holder release events. Rust validates
+the handle generation and registers its history subscription under one
+shared anchor acquisition. Previously a stale handle could temporarily
+expose an obsolete pin before capture rejected it. The regression test
+checks rejection without creating that file, followed by a successful
+refresh and registration. The proof assumes coherent lock observations,
+monotone publication and last-holder release. OS lock behavior and the
+session adapter are outside the extracted kernel.

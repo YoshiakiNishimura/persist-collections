@@ -87,6 +87,8 @@ impl<F: SnapshotFormat> PageReader<F> {
     }
 }
 
+type Capture<K, V, F> = (ReadSession<K, V, F>, Option<(File, File)>);
+
 /// A stable root and page prefix. Normal snapshots allow concurrent publication.
 pub struct ReadSession<K, V, F> {
     state: State<K>,
@@ -121,17 +123,19 @@ where
     /// ```
     pub fn read_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
         self.capture(policy, false, false)
+            .map(|(session, _)| session)
     }
     /// Hold the shared anchor lock until drop. Drop before any write to this tree.
     pub fn locked_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
         self.capture(policy, true, false)
+            .map(|(session, _)| session)
     }
     fn capture(
         &self,
         policy: CachePolicy,
         blocking: bool,
         history: bool,
-    ) -> io::Result<ReadSession<K, V, F>> {
+    ) -> io::Result<Capture<K, V, F>> {
         let lock = open_lock(&self.directory)?;
         lock.lock_shared()?;
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
@@ -146,6 +150,16 @@ where
         } else {
             None
         };
+        // Never expose a stale pin to a sweep between validation and capture.
+        let subscription = if history {
+            Some(history::subscribe_locked(
+                &self.directory,
+                state.generation,
+                &lock,
+            )?)
+        } else {
+            None
+        };
         let guard = if blocking {
             Some(lock)
         } else if pages.is_some() || history {
@@ -156,17 +170,20 @@ where
         } else {
             None
         };
-        Ok(ReadSession {
-            state,
-            pages,
-            pool: Pool {
-                policy,
-                entries: HashMap::new(),
-                fifo: VecDeque::new(),
-                stats: CacheStats::default(),
+        Ok((
+            ReadSession {
+                state,
+                pages,
+                pool: Pool {
+                    policy,
+                    entries: HashMap::new(),
+                    fifo: VecDeque::new(),
+                    stats: CacheStats::default(),
+                },
+                _lock: guard,
             },
-            _lock: guard,
-        })
+            subscription,
+        ))
     }
 
     /// Read one stable version plus staged changes. Commit checks the whole generation.
@@ -525,12 +542,8 @@ where
         policy: CachePolicy,
     ) -> io::Result<Transaction<'_, K, V, F>> {
         let active = strategy == ConcurrencyControl::VersionHistory;
-        let subscription = if active {
-            Some(history::subscribe(&self.directory, self.generation())?)
-        } else {
-            None
-        };
-        let snapshot = Some(self.capture(policy, false, active)?);
+        let (session, subscription) = self.capture(policy, false, active)?;
+        let snapshot = Some(session);
         Ok(Transaction {
             _subscription: subscription,
             batch: WriteBatch {

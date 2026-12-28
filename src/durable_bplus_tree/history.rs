@@ -11,10 +11,12 @@ const FOOTER: usize = 52;
 const BLOCK_KEYS: usize = 32;
 
 // Pin creation and pin-file removal are mutually exclusive under anchor.lock.
-// Capture rechecks the handle generation after subscription.
-pub(super) fn subscribe(dir: &Path, generation: u64) -> io::Result<(File, File)> {
-    let anchor = open_lock(dir)?;
-    anchor.lock_shared()?;
+// The caller holds the shared anchor from generation validation through capture.
+pub(super) fn subscribe_locked(
+    dir: &Path,
+    generation: u64,
+    _anchor: &File,
+) -> io::Result<(File, File)> {
     let path = dir.join("history");
     fs::create_dir_all(&path)?;
     let pin = OpenOptions::new()

@@ -209,4 +209,39 @@ theorem advance_scan {b retained full} (path : Timeline b retained full)
     exact watermark_le _ _ _ ((HistoryPins.membership fresh g).mpr hg)
   rw [← later _ _ active retained,replay path',later _ _ active full]
 
+-- Serialized anchor observations. The set denotes generations with at
+-- least one live subscription. Release removes only the last holder.
+inductive Activity : K → (K → Prop) → K → (K → Prop) → Prop where
+  | start (now live) : Activity now live now live
+  | publish {now live mid active next} (prior : Activity now live mid active)
+      (forward : mid.val ≤ next.val) : Activity now live next active
+  | capture {now live mid active} (prior : Activity now live mid active)
+      (handle : K) (checked : handle = mid) :
+      Activity now live mid (fun g => active g ∨ g = handle)
+  | release {now live mid active} (prior : Activity now live mid active)
+      (last : K) : Activity now live mid (fun g => active g ∧ g ≠ last)
+
+theorem registration {now live after active} (steps : Activity now live after active) :
+    now.val ≤ after.val ∧ ∀ g, active g → live g ∨ now.val ≤ g.val := by
+  induction steps with
+  | start => exact ⟨Nat.le_refl _,fun _ h => Or.inl h⟩
+  | publish _ forward ih => exact ⟨ih.1.trans forward,ih.2⟩
+  | capture _ handle checked ih =>
+    refine ⟨ih.1,fun g h => ?_⟩
+    rcases h with old | eq
+    · exact ih.2 g old
+    · exact Or.inr (by rw [eq,checked]; exact ih.1)
+  | release _ _ ih => exact ⟨ih.1,fun g h => ih.2 g h.1⟩
+
+theorem between_scans {b retained full} (path : Timeline b retained full)
+    {xs pins o ys next z} (previous : HistoryPins.Scan xs pins o)
+    (fresh : HistoryPins.Scan ys next z) {now after : K}
+    (steps : Activity now (fun g => (g,false) ∈ xs) after (fun g => (g,false) ∈ ys))
+    (start : b.val = HistoryPins.oldest o now.val)
+    (floor : K) (finish : floor.val = HistoryPins.oldest z after.val) :
+    Timeline floor retained full ∧ ∀ g : K, (g,false) ∈ ys →
+      needed g.val retained = needed g.val full :=
+  advance_scan path previous fresh now after (registration steps).1
+    (registration steps).2 start floor finish
+
 end PersistCollectionsProofKernel.HistoryRounds
