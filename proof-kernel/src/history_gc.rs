@@ -462,3 +462,11 @@ pub fn mark_gap(upper: u64, lower: u64) -> Option<u64> {
 pub fn trace_contains(stop: u64, current: u64, gaps: &[u64], generation: u64) -> bool {
     stop <= generation && generation < current && !marked(gaps, generation)
 }
+
+/// Record the skipped generation, if any, after validating the visited link.
+#[inline]
+pub fn record_gap(gaps: &mut Vec<u64>, upper: u64, lower: u64) {
+    if let Some(gap) = mark_gap(upper, lower) {
+        gaps.push(gap);
+    }
+}

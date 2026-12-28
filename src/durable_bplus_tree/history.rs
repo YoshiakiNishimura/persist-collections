@@ -679,11 +679,9 @@ impl HistoryGcStrategy {
                         if !available.contains(&g) {
                             return Err(invalid("missing reachable history segment"));
                         }
-                        if let Some(gap) =
-                            persist_collections_proof_kernel::history_gc::mark_gap(upper, g)
-                        {
-                            gaps.push(gap);
-                        }
+                        persist_collections_proof_kernel::history_gc::record_gap(
+                            &mut gaps, upper, g,
+                        );
                         upper = g;
                         Ok(())
                     })?;
@@ -1241,7 +1239,7 @@ fn packed_marks_match_set_across_gaps_and_extremes() {
 
 #[test]
 fn compressed_trace_matches_all_short_bridge_patterns() {
-    use persist_collections_proof_kernel::history_gc::mark_gap;
+    use persist_collections_proof_kernel::history_gc::record_gap;
     for current in [16, u64::MAX] {
         for mask in 0..256u64 {
             let mut upper = current;
@@ -1250,7 +1248,7 @@ fn compressed_trace_matches_all_short_bridge_patterns() {
             for i in 0..8 {
                 let lower = upper - 1 - ((mask >> i) & 1);
                 visited.insert(lower);
-                gaps.extend(mark_gap(upper, lower));
+                record_gap(&mut gaps, upper, lower);
                 upper = lower;
             }
             gaps.reverse();

@@ -4406,3 +4406,11 @@ Contiguous traces allocate no gap storage. The availability index remains
 separate. The proof assumes faithful gap append/reversal, sufficient slice
 index space and a completed validated walk. Regression tests cover all 256
 eight-link patterns at two endpoints including u64::MAX.
+
+HistoryGapBuffer.complete discharges the gap append assumption with
+Aeneas record_gap and Vec.push_spec. For the predecessor sequence of a
+successful walk, the extracted updates from an empty vector followed by
+modeled reversal give exact extracted membership for every generation.
+Space is required only for actual gaps and a virtual search slot. The
+callback order, successful allocation and slice reversal semantics remain
+assumptions; this is not an allocator failure model.
