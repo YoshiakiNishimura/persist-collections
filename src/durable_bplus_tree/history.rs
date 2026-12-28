@@ -576,6 +576,9 @@ where
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         if oldest_first {
             deltas.sort_unstable_by_key(|(g, _)| *g);
+            if !deltas.is_sorted_by(|a, b| a.0 < b.0) {
+                return Err(invalid("duplicate or unordered history generation"));
+            }
         }
         let candidates = deltas
             .into_iter()

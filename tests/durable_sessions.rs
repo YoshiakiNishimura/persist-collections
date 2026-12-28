@@ -844,3 +844,31 @@ fn repeated_trace_errors_do_not_publish_a_switch() -> io::Result<()> {
     assert_eq!(gc.switches(), 1);
     Ok(())
 }
+
+#[test]
+fn incremental_sweep_visits_numeric_generations_before_stages() -> io::Result<()> {
+    for strategy in [Watermark, ReferenceCounting, MarkAndSweep] {
+        let dir = tempfile::tempdir()?;
+        let tree = Tree::open(dir.path(), 1)?;
+        let history = dir.path().join("history");
+        std::fs::create_dir_all(&history)?;
+        for g in [101, 9, 21, 3, 10] {
+            std::fs::write(history.join(format!("{g}.delta")), [g as u8])?;
+        }
+        let stage = history.join("stage-abandoned.delta.tmp");
+        std::fs::write(&stage, [0])?;
+        let two = Incremental { max_files: 2 };
+        for (gone, next) in [([3, 9], 10), ([10, 21], 101)] {
+            assert_eq!(tree.collect_history_with(strategy, two)?.files_removed, 2);
+            for g in gone {
+                assert!(!history.join(format!("{g}.delta")).exists());
+            }
+            assert!(history.join(format!("{next}.delta")).exists());
+            assert!(stage.exists());
+        }
+        assert_eq!(tree.collect_history_with(strategy, two)?.files_removed, 2);
+        assert!(!stage.exists());
+        assert!(!history.join("101.delta").exists());
+    }
+    Ok(())
+}

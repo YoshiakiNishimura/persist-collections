@@ -3631,3 +3631,20 @@ The prefix proof is independent of the protection strategy. For reference
 counting the selected limits are also connected to the pin-based conflict
 equivalence theorem. The ordering flag requests oldest-first processing.
 This proof does not verify the directory sort or the OS unlink operation.
+
+### Oldest-first incremental sweep
+
+`HistoryOrder.lean` indexes the sweep by its remaining candidate list.
+Every successful unlink trace is a prefix of the eligible subsequence,
+including when a deletion fails, a budget is reached or the pass stops
+early. Delta generations are strictly increasing, with staging candidates
+only after the eligible deltas. `bounded_front` limits that prefix to the
+first budget eligible entries. `conflict` connects this trace to the
+reference-counted conflict equivalence proof.
+
+Rust checks strictly increasing adjacent IDs after incremental sorting
+and rejects duplicates or disorder before deleting any delta or stage.
+This adds a linear check. The proof assumes the checked sequence is the
+one visited, the sort preserves entries, removal outcomes are observed
+faithfully and the protection predicate stays fixed during the sweep.
+Staging candidates are indistinguishable in the generation projection.
