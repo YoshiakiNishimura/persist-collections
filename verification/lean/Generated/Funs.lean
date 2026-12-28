@@ -273,6 +273,151 @@ def folding.max
     (folding.Extreme.Insts.Persist_collections_proof_kernelFoldingStepTOption
     CompareInst) input none { order, greatest := true }
 
+/-- [persist_collections_proof_kernel::replica::scale]:
+    Source: 'src/replica.rs', lines 11:0-18:1
+    Visibility: public -/
+def replica.scale (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U128 a)
+  let i1 ← lift (UScalar.cast .U128 b)
+  let p ← i * i1
+  if p > 18446744073709551615#u128
+  then ok core.num.U64.MAX
+  else ok (UScalar.cast .U64 p)
+
+/-- [persist_collections_proof_kernel::history_gc::cost]:
+    Source: 'src/history_gc.rs', lines 5:0-7:1
+    Visibility: public -/
+def history_gc.cost
+  (unit : Std.U64) (files : Std.U64) (incumbent : Bool) : Result Std.U64 := do
+  let i ← replica.scale unit files
+  let i1 ← if incumbent
+             then ok 0#u64
+             else ok 20#u64
+  ok (core.num.U64.saturating_add i i1)
+
+/-- [persist_collections_proof_kernel::history_gc::gate]:
+    Source: 'src/history_gc.rs', lines 10:0-18:1
+    Visibility: public -/
+def history_gc.gate
+  (eligible : Std.U64) (gaps : Std.U64) (pins : Std.U64) (files : Std.U64) :
+  Result Std.U64
+  := do
+  if eligible > 0#u64
+  then ok 2#u64
+  else
+    if gaps > 0#u64
+    then
+      if pins > 0#u64
+      then if files > 0#u64
+           then ok 1#u64
+           else ok 0#u64
+      else ok 0#u64
+    else ok 0#u64
+
+/-- [persist_collections_proof_kernel::replica::prefer]:
+    Source: 'src/replica.rs', lines 5:0-7:1
+    Visibility: public -/
+def replica.prefer
+  (score : Std.U64) (old : Std.U64) (active : Bool) : Result Bool := do
+  if score < old
+  then ok true
+  else if score = old
+       then ok active
+       else ok false
+
+/-- [persist_collections_proof_kernel::history_gc::winner]:
+    Source: 'src/history_gc.rs', lines 21:0-33:1
+    Visibility: public -/
+def history_gc.winner
+  (active : Std.U64) (w : Std.U64) (r : Std.U64) (m : Std.U64) :
+  Result Std.U64
+  := do
+  let b ← replica.prefer r w (active = 1#u64)
+  if b
+  then
+    let b1 ← replica.prefer m r (active = 2#u64)
+    if b1
+    then ok 2#u64
+    else ok 1#u64
+  else
+    let b1 ← replica.prefer m w (active = 2#u64)
+    if b1
+    then ok 2#u64
+    else ok 0#u64
+
+/-- [persist_collections_proof_kernel::history_gc::policy]:
+    Source: 'src/history_gc.rs', lines 36:0-44:1
+    Visibility: public -/
+def history_gc.policy
+  (files : Std.U64) (bytes : Std.U64) (budget : Std.U64) (growth : Std.U64)
+  (eligible : Std.U64) :
+  Result Std.U64
+  := do
+  if files > budget
+  then ok 2#u64
+  else
+    if bytes >= 67108864#u64
+    then ok 2#u64
+    else
+      if growth >= 4#u64
+      then if eligible > 2#u64
+           then ok 1#u64
+           else ok 0#u64
+      else ok 0#u64
+
+/-- [persist_collections_proof_kernel::history_gc::budget]:
+    Source: 'src/history_gc.rs', lines 46:0-62:1
+    Visibility: public -/
+def history_gc.budget
+  (n : Std.U64) (removed : Std.U64) (elapsed_ns : Std.U64) :
+  Result Std.U64
+  := do
+  if elapsed_ns > 10000000#u64
+  then if n < 2#u64
+       then ok 1#u64
+       else n / 2#u64
+  else
+    if removed >= n
+    then
+      if elapsed_ns < 5000000#u64
+      then if n >= 128#u64
+           then ok 256#u64
+           else n + n
+      else ok n
+    else ok n
+
+/-- [persist_collections_proof_kernel::history_gc::backoff]:
+    Source: 'src/history_gc.rs', lines 64:0-71:1
+    Visibility: public -/
+def history_gc.backoff (ms : Std.U64) (cap : Std.U64) : Result Std.U64 := do
+  let doubled ← lift (core.num.U64.saturating_add ms ms)
+  if doubled > cap
+  then ok cap
+  else ok doubled
+
+/-- [persist_collections_proof_kernel::history_gc::delay]:
+    Source: 'src/history_gc.rs', lines 73:0-88:1
+    Visibility: public -/
+def history_gc.delay
+  (ms : Std.U64) (removed : Std.U64) (elapsed_ns : Std.U64)
+  (eligible : Std.U64) (bytes : Std.U64) (growth : Std.U64) :
+  Result Std.U64
+  := do
+  if removed = 0#u64
+  then history_gc.backoff ms 30000#u64
+  else
+    if elapsed_ns > 10000000#u64
+    then history_gc.backoff ms 30000#u64
+    else
+      if eligible > removed
+      then ok 250#u64
+      else
+        if bytes >= 67108864#u64
+        then ok 250#u64
+        else if growth >= 4#u64
+             then ok 250#u64
+             else ok 2000#u64
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
@@ -2871,17 +3016,6 @@ def ranking.group_by
 def replica.fits (bytes : Std.U64) (budget : Std.U64) : Result Bool := do
   ok (bytes <= budget)
 
-/-- [persist_collections_proof_kernel::replica::prefer]:
-    Source: 'src/replica.rs', lines 5:0-7:1
-    Visibility: public -/
-def replica.prefer
-  (score : Std.U64) (old : Std.U64) (active : Bool) : Result Bool := do
-  if score < old
-  then ok true
-  else if score = old
-       then ok active
-       else ok false
-
 /-- [persist_collections_proof_kernel::replica::hold]:
     Source: 'src/replica.rs', lines 8:0-10:1
     Visibility: public -/
@@ -2892,17 +3026,6 @@ def replica.hold
        then ok (¬ confirmed)
        else ok false
   else ok false
-
-/-- [persist_collections_proof_kernel::replica::scale]:
-    Source: 'src/replica.rs', lines 11:0-18:1
-    Visibility: public -/
-def replica.scale (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
-  let i ← lift (UScalar.cast .U128 a)
-  let i1 ← lift (UScalar.cast .U128 b)
-  let p ← i * i1
-  if p > 18446744073709551615#u128
-  then ok core.num.U64.MAX
-  else ok (UScalar.cast .U64 p)
 
 /-- [persist_collections_proof_kernel::replica::score]:
     Source: 'src/replica.rs', lines 19:0-22:1

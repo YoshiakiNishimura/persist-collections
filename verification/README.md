@@ -3397,3 +3397,14 @@ budgetPrefixCTL splits the original execution with its budgets intact, as sugges
 [ReplicaReceiptReplayLoop](lean/ReplicaReceiptReplayLoop.lean) proves the extracted Rust replay loop equivalent to checkedReplay for every slice and initial window. replayExact covers zero rejection separately. replayedOpenEq derives the slice length bound from decoding, and replayPrefixCTL derives a nonzero checkpoint for every modeled budgeted prefix. Following Claude’s design review, production calls the kernel directly. A differential test compares 46,655 histories and checkpoints against the former validation logic, including saturation. Store identity, completeness of supplied receipts, filesystem guarantees and the outer I/O adapter remain external.
 
 [DurableGeneration](lean/DurableGeneration.lean) checks the extracted `committed_generation` used under the durable writer lock, including stale generation and overflow. The surrounding lock, file operations and batch algorithm are outside this extraction. See the [session model](../lean/DurableSessions.lean).
+
+### Adaptive history GC
+
+[HistoryGc.lean](lean/HistoryGc.lean) reasons about the pure [Rust functions](../proof-kernel/src/history_gc.rs) called by the worker, using generated Aeneas definitions. Strategy slots are Watermark (0), ReferenceCounting (1), and MarkAndSweep (2). The gate defers, requires tracing, or admits all three. Policy codes are Eager (0), KeepRecent(2) (1), and Incremental (2).
+
+* `cost_nat` and `optimal_recommendation` minimize the saturated u64 prediction for one observation. Multiply microseconds per file by file count, add 20 for switching, and clamp to the u64 maximum. Ties favor the incumbent, then slot order.
+* `installation`, `confirmed_minimum` and `trace_only` check the hold. A valid incumbent may remain for the first observation of a different best strategy. The selected cost never exceeds that incumbent's estimate. A confirmed choice attains the minimum. Tracing is mandatory if it alone is eligible.
+* `policy_spec`, `budget_spec`, `delay_spec` and `backoff_spec` check file-budget and timer decisions. `budget_bounds` preserves 1–256 from the initial 16. `delay_bounds` preserves 250–30000 ms from the initial 250 ms.
+* `tick_spec` checks composition of the extracted calls against the model. `tick_safe` and `tick_equivalent` extend an arbitrary prior adaptive history, using the pin and link assumptions of [DurableSessions](../lean/DurableSessions.lean).
+
+The optimum is for the supplied one-step estimates. Sampling, smoothing, slot conversion, Rust controller wiring, wall-clock waits, OS lock enforcement and physical deletion are outside the extraction. Retention may only preserve additional files.

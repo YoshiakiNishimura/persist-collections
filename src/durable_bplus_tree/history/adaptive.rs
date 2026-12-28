@@ -1,7 +1,11 @@
 //! Timed maintenance shares the query optimizer's cost ranking and hysteresis.
 use super::*;
-use crate::{Auto, CostEstimate, Objective, adaptive::Controller};
+use crate::{
+    Auto,
+    adaptive::{Choice, Controller},
+};
 use HistoryGcStrategy::{MarkAndSweep, ReferenceCounting, Watermark};
+use persist_collections_proof_kernel::history_gc as kernel;
 use std::{
     sync::mpsc::{Receiver, RecvTimeoutError},
     time::{Duration, Instant},
@@ -9,7 +13,6 @@ use std::{
 
 pub(super) const TARGET: Duration = Duration::from_millis(10);
 const FAST: Duration = Duration::from_millis(250);
-const IDLE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HistorySample {
@@ -44,8 +47,7 @@ pub struct AdaptiveHistoryGc {
 
 impl Auto {
     pub fn adaptive_history_gc(self) -> AdaptiveHistoryGc {
-        let mut control = Controller::new(Watermark);
-        control.set_objective(Objective::Latency);
+        let control = Controller::new(Watermark);
         AdaptiveHistoryGc {
             control,
             previous: 0,
@@ -88,44 +90,43 @@ impl AdaptiveHistoryGc {
         self.last.plan = None;
         // Gaps can indicate compaction. Only a link walk can distinguish
         // unreferenced files within a pinned span.
-        let trace = s.gaps > 0 && s.pins > 0 && s.files > 0;
-        if s.eligible == 0 && !trace {
+        let gate = kernel::gate(s.eligible, s.gaps, s.pins, s.files);
+        if gate == 0 {
             return Ok(None);
         }
-        let estimate = |strategy| {
-            let i = slot(strategy);
-            let unit = self.costs[i].unwrap_or([10, 15, 40][i]);
-            let transition = if strategy == self.control.active() {
-                0
-            } else {
-                20
-            };
-            let latency = unit.saturating_mul(s.files).saturating_add(transition);
-            (strategy, CostEstimate::memory(s.files, s.files, latency))
-        };
-        // With no ordinary candidates only tracing can discover more work.
-        let candidates = if trace && s.eligible == 0 {
-            vec![estimate(MarkAndSweep)]
-        } else {
-            vec![
-                estimate(Watermark),
-                estimate(ReferenceCounting),
-                estimate(MarkAndSweep),
-            ]
-        };
-        let policy = if s.files > self.budget || s.bytes >= 64 * 1024 * 1024 {
-            HistoryGcPolicy::Incremental {
+        let active = slot(self.control.active());
+        let scores = [0usize, 1, 2].map(|i| {
+            kernel::cost(
+                self.costs[i].unwrap_or([10, 15, 40][i]),
+                s.files,
+                i == active,
+            )
+        });
+        let policy = match kernel::policy(s.files, s.bytes, self.budget, growth, s.eligible) {
+            0 => HistoryGcPolicy::Eager,
+            1 => HistoryGcPolicy::KeepRecent(2),
+            _ => HistoryGcPolicy::Incremental {
                 max_files: self.budget,
-            }
-        } else if growth >= 4 && s.eligible > 2 {
-            HistoryGcPolicy::KeepRecent(2)
-        } else {
-            HistoryGcPolicy::Eager
+            },
         };
-        self.control
-            .step_costs(candidates[0], candidates[1..].iter().copied(), |_| {
-                Ok::<_, io::Error>(())
-            })?;
+        self.control.step(
+            || Some(scores),
+            std::convert::identity,
+            |[w, r, m], old| {
+                let best = if gate == 1 {
+                    MarkAndSweep
+                } else {
+                    [Watermark, ReferenceCounting, MarkAndSweep]
+                        [kernel::winner(active as u64, w, r, m) as usize]
+                };
+                Choice {
+                    best,
+                    incumbent_valid: gate == 2 || old == MarkAndSweep,
+                    payload: (),
+                }
+            },
+            |_, ()| Ok::<_, io::Error>(()),
+        )?;
         self.last.plan = Some((self.control.active(), policy));
         Ok(self.last.plan)
     }
@@ -142,7 +143,8 @@ impl AdaptiveHistoryGc {
         let anchor = open_lock(&tree.directory)?;
         match anchor.try_lock() {
             Err(fs::TryLockError::WouldBlock) => {
-                self.delay = (self.delay * 2).min(Duration::from_secs(2));
+                self.delay =
+                    Duration::from_millis(kernel::backoff(self.delay.as_millis() as u64, 2000));
                 self.last = HistoryDecision {
                     sample: Default::default(),
                     plan: None,
@@ -159,28 +161,23 @@ impl AdaptiveHistoryGc {
         let mut next = self.clone();
         let result = tree.sweep_locked(anchor, None, Some(&mut next))?;
         let elapsed = start.elapsed();
+        let ns = elapsed.as_nanos().min(u64::MAX as u128) as u64;
         let s = next.last.sample;
         if let Some((strategy, _)) = next.last.plan {
             let cost = &mut next.costs[slot(strategy)];
             let unit = (elapsed.as_micros().min(u64::MAX as u128) as u64).div_ceil(s.files.max(1));
             *cost = Some(cost.map_or(unit, |old| old.saturating_mul(3).saturating_add(unit) / 4));
-            if elapsed > TARGET {
-                next.budget = (next.budget / 2).max(1)
-            } else if result.files_removed >= next.budget && elapsed < TARGET / 2 {
-                next.budget = (next.budget * 2).min(256)
-            }
+            next.budget = kernel::budget(next.budget, result.files_removed, ns);
         }
         next.previous = s.files.saturating_sub(result.files_removed);
-        next.delay = if result.files_removed == 0 || elapsed > TARGET {
-            (self.delay * 2).min(IDLE)
-        } else if s.eligible > result.files_removed
-            || s.bytes >= 64 * 1024 * 1024
-            || s.files.saturating_sub(self.previous) >= 4
-        {
-            FAST
-        } else {
-            Duration::from_secs(2)
-        };
+        next.delay = Duration::from_millis(kernel::delay(
+            self.delay.as_millis() as u64,
+            result.files_removed,
+            ns,
+            s.eligible,
+            s.bytes,
+            s.files.saturating_sub(self.previous),
+        ));
         next.last.elapsed = elapsed;
         next.last.result = result;
         next.last.next_check = next.delay;
@@ -230,4 +227,36 @@ fn sustained_cost_advantage_switches_but_one_sample_does_not() {
     assert_eq!(gc.plan(s).unwrap().unwrap().0, ReferenceCounting);
     assert_eq!(gc.plan(s).unwrap().unwrap().0, Watermark);
     assert_eq!(gc.switches(), 2);
+}
+
+#[test]
+fn extracted_ranking_matches_shared_optimizer() {
+    use crate::{CostEstimate, Objective};
+    let modes = [Watermark, ReferenceCounting, MarkAndSweep];
+    for old in modes {
+        for files in [0, 1, 2, 100, u64::MAX] {
+            for units in [
+                [0, 0, 0],
+                [10, 15, 40],
+                [95, 0, 17],
+                [50, 30, 30],
+                [u64::MAX; 3],
+            ] {
+                let orig = modes.map(|m| {
+                    let score = units[slot(m)]
+                        .saturating_mul(files)
+                        .saturating_add(if m == old { 0 } else { 20 });
+                    (m, CostEstimate::memory(files, files, score))
+                });
+                let (expected, _) =
+                    crate::optimization::rank(orig, Some(old), |c| Objective::Latency.score(*c))
+                        .unwrap();
+                let [w, r, m] = modes.map(|m| kernel::cost(units[slot(m)], files, m == old));
+                assert_eq!(
+                    kernel::winner(slot(old) as u64, w, r, m),
+                    slot(expected) as u64
+                );
+            }
+        }
+    }
 }

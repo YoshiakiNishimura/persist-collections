@@ -821,6 +821,7 @@ mod tests {
 
 pub mod filesystem;
 pub mod folding;
+pub mod history_gc;
 pub mod joining;
 pub mod mapping;
 pub mod migration;
