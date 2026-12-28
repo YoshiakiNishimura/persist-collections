@@ -4347,3 +4347,12 @@ shape every time. fastAccepted also requires payload soundness against the
 pinned snapshot. These are model proofs; a Rust regression test changes the
 incoming fence of a seeded leaf and branch and checks rejection, occupancy,
 FIFO order and successful retry with both cached and uncached reads.
+
+SessionRoute.onceEq and onceTrace justify eliminating the duplicate fence
+comparison between read_sized and routing a miss. Both decoder paths validate
+the same immutable link before routing. Hits still check the incoming link.
+routeTrace connects that change to full revalidation under Certified and
+snapshot soundness. These model equalities concern returned pages and cache
+state, assuming lawful, stable key equality. The generic Rust route is not
+extracted here. A counting key checks one equality per page probe in a
+multi-level tree with small and large payloads, cold and warm.

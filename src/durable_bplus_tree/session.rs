@@ -238,13 +238,19 @@ fn route<K: Ord + Clone, V: Clone>(
     if !page.matches_fence(link) {
         return Err(invalid("inconsistent cached fence key"));
     }
+    Ok(route_validated(page, key))
+}
+
+// Only after checking the current link, either here on a hit or in
+// decode_page on both read_sized paths. No cache mutation intervenes.
+fn route_validated<K: Ord + Clone, V: Clone>(page: &Page<K, V>, key: &K) -> Route<K, V> {
     match page {
-        Page::Leaf(rows) => Ok(Route::Value(
+        Page::Leaf(rows) => Route::Value(
             rows.binary_search_by(|(k, _)| k.cmp(key))
                 .ok()
                 .map(|i| rows[i].1.clone()),
-        )),
-        Page::Branch(children) => Ok(Route::Next(children[child_index(children, key)].clone())),
+        ),
+        Page::Branch(children) => Route::Next(children[child_index(children, key)].clone()),
     }
 }
 
@@ -294,7 +300,7 @@ where
                 route(page, &current, key)?
             } else {
                 let (page, size) = reader.read_sized(&current)?;
-                let step = route(&page, &current, key)?;
+                let step = route_validated(&page, key);
                 self.pool.admit(address, page, size);
                 step
             };
@@ -835,6 +841,48 @@ fn seeded_root_rechecks_incoming_fence_without_disturbing_cache() -> io::Result<
             assert_eq!(view.pool.fifo, order);
             view.state.root.as_mut().unwrap().first = 1;
             assert_eq!(view.get(&1)?, Some(1));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "postcard")]
+#[test]
+fn point_lookup_checks_each_fence_once() -> io::Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static CHECKS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Clone, Eq, Ord, PartialOrd, Serialize, Deserialize)]
+    struct Key(u64);
+    impl PartialEq for Key {
+        fn eq(&self, other: &Self) -> bool {
+            CHECKS.fetch_add(1, Relaxed);
+            self.0 == other.0
+        }
+    }
+
+    for size in [8, 4096] {
+        let dir = tempfile::tempdir()?;
+        let mut db = DurableBPlusTree::<Key, String, crate::Postcard>::open(dir.path(), 1)?;
+        let value = "x".repeat(size);
+        db.load_sorted(0, (1..=40).map(|n| (Key(n), value.clone())))?;
+        for policy in [
+            CachePolicy::Disabled,
+            CachePolicy::All {
+                pages: 4,
+                bytes: 1 << 20,
+            },
+        ] {
+            let mut view = db.read_session(policy)?;
+            for _ in 0..2 {
+                let before = view.stats();
+                CHECKS.store(0, Relaxed);
+                assert_eq!(view.get(&Key(7))?.as_ref(), Some(&value));
+                let after = view.stats();
+                let probes = after.hits - before.hits + (after.misses - before.misses);
+                assert!(probes > 1);
+                assert_eq!(CHECKS.load(Relaxed) as u64, probes);
+            }
         }
     }
     Ok(())
