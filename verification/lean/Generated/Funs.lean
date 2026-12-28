@@ -1201,6 +1201,33 @@ def history_gc.sweep
   history_gc.sweep_loop CandidateInst SweepSourceInst source budget adaptive
     (0#u64, 0#u64)
 
+/-- [persist_collections_proof_kernel::history_gc::finish_sweep]:
+    Source: 'src/history_gc.rs', lines 545:0-552:1
+    Visibility: public -/
+def history_gc.finish_sweep
+  {E : Type _} {B : Type _} (SweepBarrierInst : history_gc.SweepBarrier B E)
+  (result : core.result.Result (Std.U64 × Std.U64) E) (barrier : B) :
+  Result ((core.result.Result (Std.U64 × Std.U64) E) × B)
+  := do
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (r, barrier1) ← SweepBarrierInst.sync barrier
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok val, barrier1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Std.U64 × Std.U64) (core.convert.FromSame E) residual
+      ok (r1, barrier1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Std.U64 × Std.U64) (core.convert.FromSame E) residual
+    ok (r, barrier)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

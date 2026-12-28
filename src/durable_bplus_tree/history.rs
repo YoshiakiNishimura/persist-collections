@@ -772,6 +772,16 @@ impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate
     }
 }
 
+struct DirectoryBarrier<'a>(&'a Path);
+
+impl persist_collections_proof_kernel::history_gc::SweepBarrier<io::Error>
+    for DirectoryBarrier<'_>
+{
+    fn sync(&mut self) -> io::Result<()> {
+        sync_directory(self.0)
+    }
+}
+
 struct SweepCursor<'a, I> {
     candidates: I,
     start: std::time::Instant,
@@ -962,7 +972,7 @@ where
             .map(|(g, entry)| (Some(g), entry))
             .chain(stages.into_iter().map(|entry| (None, entry)));
         let adaptive = auto.is_some();
-        (stats.files_removed, stats.bytes_reclaimed) = kernel::sweep(
+        let result = kernel::sweep(
             &mut SweepCursor {
                 candidates,
                 start,
@@ -974,8 +984,9 @@ where
             },
             budget,
             adaptive,
-        )?;
-        sync_directory(&path)?;
+        );
+        (stats.files_removed, stats.bytes_reclaimed) =
+            kernel::finish_sweep(result, &mut DirectoryBarrier(&path))?;
         Ok(stats)
     }
 }
@@ -1618,6 +1629,30 @@ fn sweep_preserves_candidate_order_and_stops_on_failed_observation() {
                     failure.map_or(Ok((expected.len() as u64, expected.iter().sum())), Err)
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn sweep_barrier_runs_once_on_success_and_preserves_the_first_error() {
+    use persist_collections_proof_kernel::history_gc::{SweepBarrier, finish_sweep, publish};
+    struct Barrier(u8, Result<(), u8>);
+    impl SweepBarrier<u8> for Barrier {
+        fn sync(&mut self) -> Result<(), u8> {
+            self.0 += 1;
+            self.1
+        }
+    }
+    for result in [Err(1), Ok((0, 0)), Ok((3, 42))] {
+        for sync in [Err(2), Ok(())] {
+            let mut barrier = Barrier(0, sync);
+            let mut previous = (1, 9);
+            let finished = finish_sweep(result, &mut barrier);
+            let expected = result.and_then(|counts| sync.map(|()| counts));
+            assert_eq!(finished, expected);
+            assert_eq!(barrier.0, u8::from(result.is_ok()));
+            assert_eq!(publish(&mut previous, finished), expected.map(|_| ()));
+            assert_eq!(previous, expected.unwrap_or((1, 9)));
         }
     }
 }

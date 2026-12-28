@@ -4485,3 +4485,12 @@ for a busy root, assuming the chosen live predicate and a sorted complete
 history chain. It models the iterator and ordinary OS outcomes, without
 asserting an error always leaves the filesystem unchanged. Rust checks
 1,344 combinations of eligibility, file budget and metadata failure.
+
+HistoryBarrier.activeSpec connects the extracted sweep loop, finish_sweep
+and publish for an active adaptive pass. A sweep error bypasses directory
+sync. A completed sweep calls sync once even at zero removals. The first
+error preserves controller state, while success publishes feedback derived
+from the completed counts. All outcomes retain the protected-prefix and
+budget guarantees. The counter models calls to the directory adapter,
+not OS durability or rollback of earlier filesystem changes. Feedback
+is parameterized; idle and lock-contention branches are separate.

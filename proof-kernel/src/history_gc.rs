@@ -535,3 +535,18 @@ pub fn sweep<C: Candidate, S: SweepSource<C>>(
     }
     Ok(counts)
 }
+
+/// Directory durability boundary after an active history sweep.
+pub trait SweepBarrier<E> {
+    fn sync(&mut self) -> Result<(), E>;
+}
+
+/// Propagate the first error. Prior unlinks are not rolled back.
+pub fn finish_sweep<E, B: SweepBarrier<E>>(
+    result: Result<(u64, u64), E>,
+    barrier: &mut B,
+) -> Result<(u64, u64), E> {
+    let counts = result?;
+    barrier.sync()?;
+    Ok(counts)
+}

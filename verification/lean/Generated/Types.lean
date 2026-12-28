@@ -151,6 +151,12 @@ structure history_gc.SweepSource (Self : Type _) (C : Type _) where
     Std.U128)) × Self)
   eligible : Self → Option Std.U64 → Result Bool
 
+/-- Trait declaration: [persist_collections_proof_kernel::history_gc::SweepBarrier]
+    Source: 'src/history_gc.rs', lines 540:0-542:1
+    Visibility: public -/
+structure history_gc.SweepBarrier (Self : Type _) (E : Type _) where
+  sync : Self → Result ((core.result.Result Unit E) × Self)
+
 /-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
     Source: 'src/joining.rs', lines 5:0-10:1
     Visibility: public -/
