@@ -3540,3 +3540,19 @@ assumes the candidate is supplied by the adapter. It does not verify Rust
 cloning, OS calls, or timekeeping. A regression removes a reachable segment
 after compaction, forces three failed trace attempts, then restores it and
 checks that exactly one switch is published.
+
+### Lock contention and mixed tick schedules
+
+`HistoryBusy.lean` proves the extracted contention delay never shortens
+a valid interval. After three consecutive busy ticks it stabilizes at the
+larger of two seconds and the original valid delay. A previous 30-second
+idle delay thus stays at 30 seconds during contention. This may defer a
+newly useful sweep, in exchange for fewer probes under contention.
+
+`mixed` proves the 250–30000 ms interval invariant for arbitrary successful,
+busy and failed ticks. The projected active strategy, pending choice and
+switch count agree with replaying only completed observations. The model
+takes measured durations, growth and workload as inputs. It does not
+predict wall-clock timing, prove OS lock fairness, or erase updates to the
+busy report and timer. Rust tests exercise real lock contention and retry
+with a pending choice, and check all valid millisecond intervals.

@@ -111,7 +111,7 @@ The [shared controller](verification/lean/ControllerStep.lean) installs the curr
 
 The controller observes file counts, logical bytes, active generations, gaps, backlog, file growth and sweep time. A small batch normally uses Eager, a burst may retain two generations, and a large backlog or 64 MiB of history triggers incremental deletion. The budget starts at 16 files and varies between 1 and 256. The 10 ms target is soft. Directory scans, marking, one deletion and sync may take longer. Contention defers the tick. The loop waits 250 ms to 30 s between checks. Each sweep verifies current pins under the anchor lock. `last()` reports the observation, plan, result and next delay. `switches()` counts strategy changes.
 
-If `tick()` returns an I/O error, the controller retains its previous state, including pending choices and cost estimates. Files already removed may stay removed. Retry with a fresh tick. Lock contention instead returns a successful busy observation.
+If `tick()` returns an I/O error, the controller retains its previous state, including pending choices and cost estimates. Files already removed may stay removed. Retry with a fresh tick. Lock contention returns a successful busy observation. Each busy tick doubles delays below two seconds up to that threshold and preserves longer idle intervals. It leaves pending choices, costs and the deletion budget unchanged.
 
 The example shows startup and shutdown. Keep the sender alive while serving requests. Dropping it or sending `()` stops the loop after any current sweep. Join the thread to observe I/O errors.
 

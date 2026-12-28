@@ -315,3 +315,15 @@ pub fn publish<T, E>(current: &mut T, candidate: Result<T, E>) -> Result<(), E> 
         Err(error) => Err(error),
     }
 }
+
+/// Raise short retry intervals up to two seconds, without shortening an
+/// existing idle interval. Keep the same upper bound as normal scheduling.
+pub fn busy_delay(ms: u64) -> u64 {
+    if ms >= 30000 {
+        30000
+    } else if ms >= 2000 {
+        ms
+    } else {
+        backoff(if ms < 250 { 250 } else { ms }, 2000)
+    }
+}

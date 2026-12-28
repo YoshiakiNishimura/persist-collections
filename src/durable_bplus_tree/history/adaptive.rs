@@ -157,7 +157,7 @@ impl AdaptiveHistoryGc {
             Err(fs::TryLockError::WouldBlock) => {
                 let mut next = self.clone();
                 next.delay =
-                    Duration::from_millis(kernel::backoff(self.delay.as_millis() as u64, 2000));
+                    Duration::from_millis(kernel::busy_delay(self.delay.as_millis() as u64));
                 next.last = HistoryDecision {
                     sample: Default::default(),
                     plan: None,
@@ -331,5 +331,53 @@ fn only_completed_measurement_updates_forecast() -> io::Result<()> {
     assert_eq!(gc.previous, 0);
     gc.tick(&tree)?;
     assert_eq!(gc.costs, expected);
+    Ok(())
+}
+
+#[test]
+fn busy_delay_is_bounded_and_never_shortens_an_idle_interval() {
+    for ms in (0..=30_001).chain([u64::MAX]) {
+        let d = kernel::busy_delay(ms);
+        assert_eq!(
+            d,
+            ms.clamp(250, 30_000)
+                .max((ms.saturating_mul(2)).clamp(500, 2000))
+        );
+        let settled = kernel::busy_delay(kernel::busy_delay(d));
+        assert_eq!(settled, ms.clamp(2000, 30_000));
+        assert_eq!(kernel::busy_delay(settled), settled);
+    }
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn contention_preserves_feedback_and_pending_switch() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let tree = DurableBPlusTree::<u64, u64, crate::Postcard>::open(dir.path(), 1)?;
+    let other = DurableBPlusTree::<u64, u64, crate::Postcard>::open(dir.path(), 1)?;
+    let _lock = tree.locked_session(crate::CachePolicy::Disabled)?;
+    let mut gc = Auto.adaptive_history_gc();
+    let sample = HistorySample {
+        files: 8,
+        eligible: 8,
+        ..Default::default()
+    };
+    gc.costs = [Some(90), Some(10), Some(80)];
+    gc.previous = 6;
+    gc.budget = 32;
+    assert_eq!(gc.plan(sample)?.unwrap().0, Watermark);
+    let costs = gc.costs;
+    for ms in [500, 1000, 2000, 2000, 30000, 30000] {
+        if ms == 30000 {
+            gc.delay = Duration::from_secs(30);
+        }
+        let d = gc.tick(&other)?;
+        assert!(d.busy && d.plan.is_none());
+        assert_eq!(d.next_check, Duration::from_millis(ms));
+        assert_eq!((gc.previous, gc.budget, gc.costs), (6, 32, costs));
+        assert_eq!(gc.switches(), 0);
+    }
+    assert_eq!(gc.plan(sample)?.unwrap().0, ReferenceCounting);
+    assert_eq!(gc.switches(), 1);
     Ok(())
 }

@@ -861,6 +861,21 @@ def history_gc.publish
   | core.result.Result.Ok next => ok (core.result.Result.Ok (), next)
   | core.result.Result.Err error => ok (core.result.Result.Err error, current)
 
+/-- [persist_collections_proof_kernel::history_gc::busy_delay]:
+    Source: 'src/history_gc.rs', lines 321:0-329:1
+    Visibility: public -/
+def history_gc.busy_delay (ms : Std.U64) : Result Std.U64 := do
+  if ms >= 30000#u64
+  then ok 30000#u64
+  else
+    if ms >= 2000#u64
+    then ok ms
+    else
+      let ms1 ← if ms < 250#u64
+                  then ok 250#u64
+                  else ok ms
+      history_gc.backoff ms1 2000#u64
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
