@@ -15,6 +15,41 @@ open HistoryCheckedStream (rows decoded)
 open HistoryRows (Fits)
 open HistoryStream (Blocks)
 
+open PersistCollections.BPlusTree.Cow.Sessions (Change put)
+open HistoryRows (Row capture Codec write)
+open HistoryBuckets (atKey)
+
+def atRow (k : Nat) (xs : List Row) := xs.filter (fun r => decide (k = r.key))
+
+theorem captureKey (s a : Values) (es : List Change) (k : Nat) (eq : s k = a k) :
+    atRow k (capture s es) = capture a (atKey k es) := by
+  induction es generalizing s a with
+  | nil => rfl
+  | cons e es ih =>
+    by_cases h : k = e.1
+    · subst k
+      have next := ih (put s e) (put a e) (by simp [put])
+      simpa [atRow,capture,atKey,eq] using next
+    · have next := ih (put s e) a (by simp [put,h,eq])
+      simpa [atRow,capture,atKey,h] using next
+
+def record (c : Codec) (m : Nat → HistoryFooter.Bytes) (r : Row) :=
+  fun k => if k = r.key then m k ++ write c [r] else m k
+
+theorem appendFrames (c : Codec) (m : Nat → HistoryFooter.Bytes) (rs : List Row) (k : Nat) :
+    rs.foldl (record c) m k = m k ++ write c (atRow k rs) := by
+  induction rs generalizing m with
+  | nil => simp [atRow,write,HistoryFrames.pack]
+  | cons r rs ih =>
+    rw [List.foldl_cons,ih]
+    by_cases h : k = r.key <;> simp [record,h,atRow,write,HistoryFrames.pack]
+
+theorem groupedFrames (c : Codec) (s : Values) (b : Batch) (k : Nat) :
+    (capture s b.edits).foldl (record c) (fun _ => []) k =
+      write c (atRow k (capture s ((blocks (build b)).flatMap Segment.rows))) := by
+  rw [appendFrames,List.nil_append,captureKey s s _ _ rfl,blocks,
+      (HistoryBlocks.layout _ _ _).1,captureKey s s _ _ rfl,HistoryBuckets.stable]
+
 def recent (low : Nat) (bs : List Batch) := bs.filter (fun b => decide (low ≤ b.base))
 
 theorem window (low : Nat) (bs : List Batch) :

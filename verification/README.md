@@ -4083,3 +4083,10 @@ This does not establish that arbitrary batch sequences are executable.
 In Rust a reader pin can block a second compaction. A regression checks
 that rejection leaves the generation unchanged and subsequent ABA and
 conflict checks still work.
+
+`HistoryGenerations.groupedFrames` models the per-key append in
+`Journal::record`. Even when edits interleave keys, the resulting bytes
+for each key equal the frames captured after grouping into blocks,
+including every intermediate old and new value. This uses the abstract
+row codec. Combining key buffers into physical blocks and validating
+the serialized directory are separate obligations.
