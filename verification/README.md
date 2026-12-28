@@ -3977,3 +3977,9 @@ discards the validation attempt, including partial in-memory results.
 to full chronological replay. The model assumes successful decoding and
 ordered block separation. It models map operations by their effect at
 each key and does not verify the standard library implementation.
+
+`HistoryCheckedStream.conflict` derives the existence of the streaming
+fold from directory validation, selection in index order, checked first
+and last keys, and nondecreasing rows. It covers empty selections and
+repeated keys. Successful decoding and the per-key storage relation of
+HistoryRows remain inputs.
