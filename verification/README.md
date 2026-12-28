@@ -3492,3 +3492,17 @@ delta IDs. `directory_choice` and `directory_failure` connect the resulting
 sample to the forecast, budget and controller model. Directory enumeration,
 metadata reads, pin count and oldest generation are inputs. A metadata error
 returns before planning. Logical lengths need not equal allocated space.
+
+### Validated sampling windows
+
+A live pin newer than the durable generation now returns InvalidData before
+planning or stale-pin cleanup, including when an adaptive tick would defer.
+Unlocked future names are still stale. The regression covers all three
+manual strategies and an idle automatic pass before and after unlocking.
+`HistoryWindow.lean` derives the generation watermark and pin count from
+checked observations and relates them to controller selection. Given unique
+delta IDs, the reported gap count is exactly the number of absent generations
+in the half-open interval from the oldest live pin to the durable generation.
+With no pins this interval is empty. Enumeration of this interval occurs only
+in the specification. OS probe fidelity, complete enumeration, distinct names
+and faithful Vec length conversion remain adapter obligations.

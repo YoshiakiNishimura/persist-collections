@@ -297,3 +297,9 @@ pub fn sample_file(
 pub fn sample_gaps(current: u64, oldest: u64, covered: u64) -> u64 {
     difference(difference(current, oldest), covered)
 }
+
+/// Stale names may come from abandoned generations. Only a live subscription
+/// beyond the durable state invalidates the observation.
+pub fn valid_pin(live: bool, generation: u64, current: u64) -> bool {
+    !live || generation <= current
+}

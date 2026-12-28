@@ -783,3 +783,37 @@ fn extracted_history_guard_matches_checked_subtraction() {
         }
     }
 }
+
+#[test]
+fn live_future_pin_blocks_even_idle_gc_before_cleanup() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let tree = Tree::open(dir.path(), 1)?;
+    let history = dir.path().join("history");
+    std::fs::create_dir_all(&history)?;
+    let future = history.join(format!("{}.pin", tree.generation() + 1));
+    let stale = history.join(format!("{}.pin", tree.generation()));
+    std::fs::write(&stale, [])?;
+    let pin = std::fs::File::create_new(&future)?;
+    pin.lock_shared()?;
+    let mut gc = persist_collections::Auto.adaptive_history_gc();
+    let before = gc.last();
+    assert_eq!(
+        gc.tick(&tree).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(gc.last().elapsed, before.elapsed);
+    assert_eq!(gc.switches(), 0);
+    for strategy in [Watermark, ReferenceCounting, MarkAndSweep] {
+        assert_eq!(
+            tree.collect_history_with(strategy, Eager)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert!(future.exists() && stale.exists());
+    }
+    drop(pin);
+    assert!(gc.tick(&tree)?.plan.is_none());
+    assert!(!future.exists() && !stale.exists());
+    Ok(())
+}

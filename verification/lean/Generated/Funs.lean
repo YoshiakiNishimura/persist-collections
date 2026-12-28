@@ -840,6 +840,15 @@ def history_gc.sample_gaps
   let i ← history_gc.difference current oldest
   history_gc.difference i covered
 
+/-- [persist_collections_proof_kernel::history_gc::valid_pin]:
+    Source: 'src/history_gc.rs', lines 303:0-305:1
+    Visibility: public -/
+def history_gc.valid_pin
+  (live : Bool) (generation : Std.U64) (current : Std.U64) : Result Bool := do
+  if live
+  then ok (generation <= current)
+  else ok true
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

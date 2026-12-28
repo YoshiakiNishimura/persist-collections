@@ -382,9 +382,6 @@ impl HistoryGcStrategy {
     ) -> io::Result<Protection<'a>> {
         debug_assert!(pins.is_sorted());
         let oldest = pins.first().copied();
-        if pins.last().is_some_and(|g| *g > state.generation) {
-            return Err(invalid("pin newer than durable state"));
-        }
         Ok(match self {
             Self::Watermark => Protection::Boundary(oldest),
             // Borrow the sorted roots. No per-delta table is needed for early stops.
@@ -496,6 +493,9 @@ where
                         g,
                         exclusive,
                     )?;
+                    if !persist_collections_proof_kernel::history_gc::valid_pin(live, g, current) {
+                        return Err(invalid("pin newer than durable state"));
+                    }
                     stats.oldest_active = oldest;
                     if live {
                         pins.push(g)
