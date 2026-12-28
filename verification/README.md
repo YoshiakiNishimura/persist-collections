@@ -4098,3 +4098,9 @@ round trip uses the model CRC and an invertible directory codec. It
 does not verify the Rust serializer. A Rust test compares the payload
 prefix against 130 independently framed Postcard records for 65 keys
 written in reverse and then forward order.
+
+`HistoryBuffers.validated` connects the emitted bytes to the directory
+validator. If every key came from an edit and total payload length fits
+in u64, block counts match, offsets are contiguous and fence validation
+succeeds. Each populated block has at least one eight-byte frame header.
+Empty histories require no minimum total size.

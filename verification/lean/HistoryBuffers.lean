@@ -93,4 +93,43 @@ theorem roundtrip (c : Codec) (s : Values) (b : Batch) (idx : Index) :
   dsimp only
   rw [HistorySidecar.roundtrip,blocks,physical _ _ _ _ _ (build b).asc (ready c s b)]
 
+open HistoryDirectory (offsets fences)
+
+theorem sizes (c : Codec) (s : Values) (zs : List Segment)
+    (nonempty : ∀ z ∈ zs, z.rows ≠ []) :
+    (payloads c s zs).length = zs.length ∧ ∀ p ∈ payloads c s zs, 8 ≤ p.length := by
+  induction zs generalizing s with
+  | nil => simp [payloads,published]
+  | cons z zs ih =>
+    obtain ⟨len,size⟩ := ih (run s z.rows) (fun x hx => nonempty x (by simp [hx]))
+    have populated : capture s z.rows ≠ [] := by
+      have h := nonempty z (by simp)
+      cases eq : z.rows with
+      | nil => contradiction
+      | cons => simp [capture]
+    change (write c (capture s z.rows) :: payloads c (run s z.rows) zs).length = _ ∧
+      ∀ p ∈ write c (capture s z.rows) :: payloads c (run s z.rows) zs, _
+    refine ⟨by simp [len],?_⟩
+    intro p hp
+    rcases List.mem_cons.mp hp with rfl | mem
+    · exact HistoryDirectory.minimum c _ populated
+    · exact size p mem
+
+theorem validated (c : Codec) (s : Values) (b : Batch)
+    (origin : ∀ k ∈ b.keys, ∃ e ∈ b.edits, e.1 = k)
+    (fit : (emit (pending c s b) (build b).keys).flatten.length < 2^64) :
+    let bs := emit (pending c s b) (build b).keys
+    bs.length = (blocks (build b)).length ∧
+    offsets bs.flatten.length 0 (HistorySidecar.directory HistoryTable.crc 0 bs) = true ∧
+    fences none (blocks (build b)) = true := by
+  intro bs
+  have same : bs = payloads c s (blocks (build b)) :=
+    physical _ _ _ _ _ (build b).asc (ready c s b)
+  obtain ⟨len,size⟩ := sizes c s _ (HistoryDirectory.nonempty b origin)
+  rw [← same] at len size
+  obtain ⟨_,valid,sep⟩ := HistoryBlocks.layout (build b).base (build b).keys (build b).asc
+  refine ⟨len,?_,(HistoryDirectory.ordered none _).mpr ⟨fun z hz => ⟨(valid z hz).2.1,by simp⟩,sep⟩⟩
+  simpa only [Nat.zero_add] using HistoryDirectory.accepts HistoryTable.crc bs 0 size
+    (by rw [Nat.zero_add]; exact fit)
+
 end PersistCollectionsProofKernel.HistoryBuffers
