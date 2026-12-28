@@ -3997,3 +3997,10 @@ one emission per generation. `conflict` connects direct comparisons to
 chronological validation, modeling the shared flag by the conjunction
 of per-key success conditions. The physical walk must reach the pinned
 base last, and the existing storage and codec assumptions still apply.
+
+`HistoryFlag.shared` models the single conflict flag and updates to an
+extensional map. It proves that a conflict remains set and that checking
+the combined flag and map agrees with checking every key independently.
+`projected` preserves record order under the query filter. The resulting
+`conflict` theorem uses the same storage and successful walk assumptions
+as HistoryDirect.
