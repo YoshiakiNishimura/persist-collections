@@ -179,36 +179,77 @@ theorem publication (s : Values) (zs : List Segment) (keep : Segment → Bool) :
     simp at aligned
     cases eq : keep z <;> simp [published,eq,round,order] <;> exact aligned
 
+structure Directory where
+  blocks : List Checked
+  valid : HistoryDirectory.fences none (blocks.map Checked.entry) = true
+
+def select (keep : Segment → Bool) (d : Directory) : Generation where
+  directory := d.blocks.map Checked.entry
+  valid := d.valid
+  selected := d.blocks.filter (fun b => keep b.entry)
+  subsequence := List.filter_sublist.map _
+
+def allBlocks (ds : List Directory) :=
+  (ds.flatMap Directory.blocks).map (fun b => (b.entry,rows b))
+
+theorem indexed (ds : List Directory) (keep : Segment → Bool) (i : Nat) :
+    (ds.map (select keep)).length = ds.length ∧
+    (ds.map (select keep))[i]? = ds[i]?.map (select keep) := by
+  simp
+
+theorem filtered (ds : List Directory) (keep : Segment → Bool) :
+    layout (ds.map (select keep)) = (allBlocks ds).filter (fun b => keep b.1) := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih =>
+    have one (bs : List Checked) :
+        (bs.filter (fun b => keep b.entry)).map (fun b => (b.entry,rows b)) =
+        (bs.map (fun b => (b.entry,rows b))).filter (fun b => keep b.1) := by
+      induction bs with
+      | nil => rfl
+      | cons b bs h => cases eq : keep b.entry <;> simp [eq,h]
+    unfold layout allBlocks at *
+    simp only [List.map_cons,List.flatMap_cons,List.map_append,List.filter_append,ih]
+    exact congrArg (fun xs => xs ++ _) (one d.blocks)
+
 theorem conflict {floor retained} (bs : List Batch)
     (path : HistoryRounds.Timeline floor retained (journal (bs.map build)))
     {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
     (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
     {g : K} (held : live d g) (s : Values) (t : Trace)
     {ranges points} (tr : Track t.reads ranges points)
-    {c limit} (gs : List Generation)
-    (written : layout gs = (published s (needed g.val retained)).filter
-      (fun b => pick (t := t) tr b.1))
-    (fit : ∀ gen ∈ gs, ∀ rs ∈ gen.selected.map rows, Fits c limit rs)
+    {c limit} (ds : List Directory)
+    (written : allBlocks ds = published s (needed g.val retained))
+    (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b))
     {disk x last ns} (v : Visit disk (fun z =>
-      search (plan tr) (extend points t.edits) z.lo z.hi) g x last ns (gs.reverse.map (encoded c))) :
-    ∃ outputs, List.Forall₂ Blocks (gs.map decoded) outputs ∧
+      search (plan tr) (extend points t.edits) z.lo z.hi) g x last ns
+        ((ds.map (select (pick (t := t) tr))).reverse.map (encoded c))) :
+    ∃ outputs, List.Forall₂ Blocks ((ds.map (select (pick (t := t) tr))).map decoded) outputs ∧
     (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
       g.val ns outputs ↔
       Valid s (run s ((bs.filter (fun b => decide (g.val ≤ b.base))).flatMap Batch.edits)) t) := by
+  let gs := ds.map (select (pick (t := t) tr))
+  have bounded : ∀ gen ∈ gs, ∀ rs ∈ gen.selected.map rows, Fits c limit rs := by
+    intro gen hg rs hr
+    obtain ⟨dir,hd,rfl⟩ := List.mem_map.mp hg
+    obtain ⟨b,hb,rfl⟩ := List.mem_map.mp hr
+    exact fit dir hd b (List.mem_filter.mp hb).1
+  have selectedLayout := filtered ds (pick (t := t) tr)
+  rw [written] at selectedLayout
   obtain ⟨fst,snd⟩ := projections gs
   obtain ⟨selected,matched⟩ := publication s (needed g.val retained) (pick (t := t) tr)
-  rw [← written,fst] at selected
-  rw [← written] at matched
+  rw [← selectedLayout,fst] at selected
+  rw [← selectedLayout] at matched
   have aligned : ∀ gen ∈ gs, ∀ b ∈ gen.selected, matchesEntry b := by
     intro gen hg b hb
     exact matched (b.entry,rows b) (List.mem_map.mpr
       ⟨b,List.mem_flatMap.mpr ⟨gen,hg,hb⟩,rfl⟩)
   have sel := selection (t := t) tr s (needed g.val retained)
-  rw [← written,snd] at sel
-  have h := stored t c limit gs s fit (fromEdits sel)
+  rw [← selectedLayout,snd] at sel
+  have h := stored t c limit gs s bounded (fromEdits sel)
   rw [changes gs aligned,selected] at h
   simpa only [List.reverse_reverse] using
     HistoryPhysical.checkedConflict bs path scan ps covered eq held s t tr h gs.reverse rfl
-      (fun gen mem => fit gen (List.mem_reverse.mp mem)) v
+      (fun gen mem => bounded gen (List.mem_reverse.mp mem)) v
 
 end PersistCollectionsProofKernel.HistoryPublication

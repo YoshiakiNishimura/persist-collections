@@ -4065,3 +4065,10 @@ order, edit alignment and selection from one layout equation between
 checked blocks and filtered publications. That equation still links
 the physical writer to the model. Empty generations are covered by
 the separate physical visit and frame grouping assumptions.
+
+The writer premise in `HistoryPublication.conflict` now concerns
+**unfiltered** directories only. `filtered` commutes per-directory
+selection with flattening, and `indexed` preserves generation positions
+including directories with no hits. Bounds for selected frames follow
+from the writer's record limits. The flattened writer equation alone
+does not certify generation boundaries or the Rust serializer.
