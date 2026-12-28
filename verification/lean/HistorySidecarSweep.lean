@@ -160,15 +160,113 @@ theorem minimumMember (n : Nat) (pins : List Nat) :
     · rw [min_eq_right (Nat.le_of_not_ge h)]
       exact ih.imp_right (List.mem_cons_of_mem _)
 
+namespace PinDirectory
+open Maintenance.Allocator.Mutation.Recursive.Planner.Folding (source)
+open HistoryHolders (Counts add dropOne)
+open HistoryPins (Probe Scan)
+
+abbrev Stem := Slice Std.U8
+
+def parse (n : Stem) :=
+  history_gc.history_number source n.val n.len (n.val.headD 0#u8)
+
+-- Only ordinary .pin files are represented. Reopening a shared file
+-- changes the count but leaves the set of names unchanged.
+inductive Trace : K → HistoryHolders.Counts → List Batch → (Stem → Prop) → Prop where
+  | start (g : K) (files : Stem → Prop) : Trace g (fun _ => 0) [] files
+  | publish {g c bs f} (prior : Trace g c bs f) (next : K) (b : Batch)
+      (forward : g.val < next.val) (base : b.base = g.val) :
+      Trace next c (bs ++ [b]) f
+  | capture {g c bs f} (prior : Trace g c bs f) (n : Stem)
+      (name : HistoryNames.canonical n.val g) :
+      Trace g (HistoryHolders.add c g) bs (fun m => f m ∨ m = n)
+  | release {g c bs f} (prior : Trace g c bs f) (k : K) (held : live c k) :
+      Trace g (dropOne c k) bs f
+  | unlink {g c bs f} (prior : Trace g c bs f) (n : Stem) (k : K)
+      (found : f n) (id : parse n = ok (some k)) (free : c k = 0) :
+      Trace g c bs (fun m => f m ∧ m ≠ n)
+
+theorem present {g c bs f} (trace : Trace g c bs f) :
+    Registrations g c bs ∧ ∀ k, live c k → ∃ n, f n ∧ parse n = ok (some k) := by
+  induction trace with
+  | start g f => exact ⟨.start _,fun _ h => False.elim (Nat.lt_irrefl 0 h)⟩
+  | publish _ next b forward base ih => exact ⟨.publish ih.1 next b forward base,ih.2⟩
+  | capture _ n name ih =>
+    refine ⟨.capture ih.1,?_⟩
+    rw [HistoryHolders.acquired]
+    intro k h
+    rcases h with old | rfl
+    · obtain ⟨m,mem,id⟩ := ih.2 k old
+      exact ⟨m,.inl mem,id⟩
+    · exact ⟨n,.inr rfl,(HistoryNames.recognized n _).mpr name⟩
+  | release _ k held ih =>
+    refine ⟨.release ih.1 k held,?_⟩
+    intro j h
+    apply ih.2
+    simp only [live,dropOne] at h ⊢
+    split at h <;> omega
+  | unlink _ n k _ id free ih =>
+    refine ⟨ih.1,?_⟩
+    intro j h
+    obtain ⟨m,mem,read⟩ := ih.2 j h
+    refine ⟨m,⟨mem,?_⟩,read⟩
+    intro eq
+    subst m
+    rw [id] at read
+    simp at read; subst j
+    simp [live,free] at h
+
+-- Successful directory traversal, in reverse discovery order. Readers
+-- can release a pin between entries but cannot acquire under the anchor.
+inductive Pass (a : HistoryHolders.Counts) :
+    List Stem → List Probe → HistoryHolders.Counts → List Nat → Option K → Prop where
+  | start : Pass a [] [] a [] none
+  | release {ns xs c pins o} (prior : Pass a ns xs c pins o) (k : K) (held : live c k) :
+      Pass a ns xs (dropOne c k) pins o
+  | skip {ns xs c pins o} (prior : Pass a ns xs c pins o) (n : Stem)
+      (bad : parse n = ok none) : Pass a (n::ns) xs c pins o
+  | probe {ns xs c pins o} (prior : Pass a ns xs c pins o) (n : Stem) (k : K)
+      (id : parse n = ok (some k)) (active : Bool) (z : Option K)
+      (lock : history_gc.pin_probe (E := Unit) o k (.Ok (decide (c k = 0))) =
+        ok (.Ok (active,z))) :
+      Pass a (n::ns) ((k,decide (c k = 0))::xs) c
+        (if active then pins ++ [k.val] else pins) z
+
+theorem observed {a ns xs d pins o} (pass : Pass a ns xs d pins o) :
+    Scan xs pins o ∧ Probes a xs d ∧
+    ∀ n ∈ ns, ∀ k, parse n = ok (some k) → ∃ flag, (k,flag) ∈ xs := by
+  induction pass with
+  | start => exact ⟨.empty,.start,by simp⟩
+  | release _ k held ih => exact ⟨ih.1,.release ih.2.1 k held,ih.2.2⟩
+  | skip _ n bad ih =>
+    refine ⟨ih.1,ih.2.1,?_⟩
+    intro m mem k id
+    rcases List.mem_cons.mp mem with rfl | tail
+    · simp [bad] at id
+    · exact ih.2.2 m tail k id
+  | probe _ n k id active z lock ih =>
+    refine ⟨.step ih.1 k _ active z lock,.probe ih.2.1 k,?_⟩
+    intro m mem j read
+    rcases List.mem_cons.mp mem with rfl | tail
+    · rw [id] at read
+      simp at read; subst j
+      exact ⟨_,List.mem_cons_self⟩
+    · obtain ⟨flag,h⟩ := ih.2.2 m tail j read
+      exact ⟨flag,List.mem_cons_of_mem _ h⟩
+
+end PinDirectory
+
 theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     (o : Observation) (go : enabled (planned old o))
     {pin root : Node} {retained} (bs : List Batch)
     (path : HistoryRounds.Timeline pin.generation retained (journal (bs.map build)))
-    {xs pins low a d} (scan : HistoryPins.Scan xs pins low) (ps : Probes a xs d)
-    (covered : Covered a xs) (eq : pin.generation.val = HistoryPins.oldest low root.generation.val)
+    {xs pins low a d files names}
+    (trace : PinDirectory.Trace root.generation a bs files)
+    (listing : ∀ n, files n ↔ n ∈ names)
+    (pass : PinDirectory.Pass a names xs d pins low) (eq : pin.generation.val = HistoryPins.oldest low root.generation.val)
     (orderedPins : List Nat) (perm : pins.Perm orderedPins)
     {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
-    (reg : Registrations root.generation a bs) (s : Values)
+    (s : Values)
     {c limit} (ds : List Directory)
     (steps : HistoryRetry.Run wire c pin.generation disk s pin (recent pin.generation.val bs) ds final root)
     (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b)) :
@@ -203,6 +301,12 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
           PersistCollections.BPlusTree.Cow.Sessions.MVCC.Valid state
             (run state ((recent g.val bs).flatMap Batch.edits)) t) := by
   intro ns
+  obtain ⟨reg,present⟩ := PinDirectory.present trace
+  obtain ⟨scan,ps,observed⟩ := PinDirectory.observed pass
+  have covered : Covered a xs := by
+    intro k h
+    obtain ⟨n,mem,id⟩ := present k h
+    exact observed n ((listing n).mp mem) k id
   obtain ⟨safe,ch⟩ := HistoryRetry.interleaved steps
   have pub := HistoryRetrySweep.recovered steps [] (by simp)
   have walk := HistoryChain.exact_walk pub

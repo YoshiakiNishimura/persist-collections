@@ -4570,6 +4570,10 @@ registration trace starts with no holders and records the previous
 generation as each published batch base. Captures, shared releases and
 publication imply that surviving holders reference real boundaries and
 never future generations. The scanned minimum need not still be held
-when the sweep starts. Assumptions include covered probes, a registration
-trace aligned with the batch history, consistent retry inputs, codec and
-block bounds, and exact mapping of deleted generation IDs to sidecars. This does not model OS directory aliasing or power loss.
+when the sweep starts. The pin directory trace records canonical name creation, sharing, release
+and stale-file removal. A successful pass derives probe coverage from
+the extracted number parser and lock outcomes, including releases during
+enumeration. It assumes a stable, complete OS listing of regular pin files,
+canonical formatting at capture, correct lock semantics, alignment with
+the batch history, consistent retry inputs, codec and block bounds, and
+exact mapping of deleted generation IDs to sidecars. This does not model OS directory aliasing or power loss.
