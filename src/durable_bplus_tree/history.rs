@@ -610,6 +610,35 @@ where
     }
 }
 
+// Check every ID before filtering. Sparse spans or allocation failure use
+// the full in-place sort, whose strict-order check also rejects duplicates.
+fn dense_unique<T>(deltas: &[(u64, T)]) -> io::Result<bool> {
+    use persist_collections_proof_kernel::history_gc::{bitmap_position, mark_byte};
+    let (min, max) = deltas
+        .iter()
+        .fold((u64::MAX, 0), |(lo, hi), &(g, _)| (lo.min(g), hi.max(g)));
+    let last = bitmap_position(min, max).0;
+    if last >= deltas.len() as u64 {
+        return Ok(false);
+    }
+    let bytes = last as usize + 1;
+    let mut seen = Vec::new();
+    if seen.try_reserve_exact(bytes).is_err() {
+        return Ok(false);
+    }
+    seen.resize(bytes, 0);
+    for &(g, _) in deltas {
+        let (index, bit) = bitmap_position(min, g);
+        let byte = &mut seen[index as usize];
+        let (marked, fresh) = mark_byte(*byte, bit);
+        if !fresh {
+            return Err(invalid("duplicate history generation"));
+        }
+        *byte = marked;
+    }
+    Ok(true)
+}
+
 // All candidate handles already exist for protection and sampling. Partition
 // them in place. The ordinary sweep still checks every actual unlink.
 fn incremental_front<T>(
@@ -621,13 +650,7 @@ fn incremental_front<T>(
     if deltas.is_sorted_by(|a, b| a.0 < b.0) {
         return Ok(());
     }
-    // Avoid a hash table and a second protection pass for small or near-full sweeps.
-    if deltas.len() >= 4096 && limit <= deltas.len() / 4 {
-        let mut seen = std::collections::HashSet::with_capacity(deltas.len());
-        if !deltas.iter().all(|(g, _)| seen.insert(*g)) {
-            return Err(invalid("duplicate history generation"));
-        }
-        drop(seen);
+    if deltas.len() >= 4096 && limit <= deltas.len() / 4 && dense_unique(deltas)? {
         deltas.retain(|(g, _)| eligible(*g));
         if limit < deltas.len() {
             if limit != 0 {
@@ -799,4 +822,27 @@ fn incremental_front_matches_full_sort_and_filter() {
     let mut duplicate: Vec<_> = (0..4096).map(|i| (i, ())).collect();
     duplicate.push((999, ()));
     assert!(incremental_front(&mut duplicate, 1, |_| false).is_err());
+}
+
+#[test]
+fn bitmap_checks_all_generations_with_bounded_span() -> io::Result<()> {
+    use persist_collections_proof_kernel::history_gc::mark_byte;
+    for old in 0..=u8::MAX {
+        for bit in 0..8 {
+            let mask = 1u8 << bit;
+            assert_eq!(mark_byte(old, bit), (old | mask, old & mask == 0));
+        }
+    }
+    assert!(dense_unique(&[(u64::MAX, ()), (u64::MAX - 15, ())])?);
+    assert!(!dense_unique(&[(16, ()), (0, ())])?);
+    assert!(!dense_unique(&[(u64::MAX, ()), (0, ())])?);
+    assert!(dense_unique(&[(u64::MAX, ()), (u64::MAX, ())]).is_err());
+    let mut sparse: Vec<_> = (0..4096).rev().map(|i| (i * 64, ())).collect();
+    sparse.push((u64::MAX, ()));
+    incremental_front(&mut sparse, 1, |_| true)?;
+    assert_eq!(sparse.len(), 4097);
+    assert_eq!(sparse[0].0, 0);
+    sparse.push((u64::MAX, ()));
+    assert!(incremental_front(&mut sparse, 0, |_| false).is_err());
+    Ok(())
 }

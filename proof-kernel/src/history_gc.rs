@@ -430,3 +430,15 @@ pub fn limits(policy: Retention, current: u64) -> (u64, u64, bool) {
         Retention::Incremental(n) => (current, n, true),
     }
 }
+
+/// Offset from the minimum generation, split into byte and bit positions.
+pub fn bitmap_position(base: u64, generation: u64) -> (u64, u64) {
+    let offset = difference(generation, base);
+    (offset / 8, offset % 8)
+}
+
+/// Return the updated byte and whether this position was previously clear.
+pub fn mark_byte(byte: u8, bit: u64) -> (u8, bool) {
+    let mask = 1u8 << (bit % 8);
+    (byte | mask, byte & mask == 0)
+}

@@ -3662,8 +3662,18 @@ extracted. Timing can change the number of successful unlinks.
 
 Already ordered input needs no sort. For unsorted inputs of at least 4096
 deltas with a budget at most a quarter of the input length, Rust checks
-all IDs with a temporary hash set, filters with the same stable protection
-predicate, partitions in place and sorts at most the budget. The temporary
-set costs O(N) additional memory. The protection pass may cost more for
-expensive predicates. Smaller or larger-budget sweeps retain the full sort.
-The numeric thresholds are heuristics, not requirements for correctness.
+all IDs before filtering. Dense generations use one bit per generation
+in the inclusive min-to-max span, rounded up to whole bytes. A contiguous
+131072-entry input needs 16384 bytes of bitmap payload. A span requiring
+more than N bytes or a failed reservation falls back to sorting and
+checking the complete input. The dense path partitions eligible entries
+in place and sorts at most the budget. Smaller or larger-budget sweeps
+retain the full sort. Thresholds are performance heuristics.
+
+`HistoryBitmap.lean` proves the extracted byte offset and bit update,
+collision freedom above the lower bound, and the byte bound given the
+computed extrema. From a zero table, `scan_spec` detects exactly whether
+all generations are distinct, including entries outside the deletion
+budget. The scan models Vec indexing and mutation by a functional table.
+The extrema fold, allocation, Vec operations and fallback dispatch remain
+Rust integration assumptions.

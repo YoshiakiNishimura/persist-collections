@@ -998,6 +998,27 @@ def history_gc.limits
     ok (i, core.num.U64.MAX, false)
   | history_gc.Retention.Incremental n => ok (current, n, true)
 
+/-- [persist_collections_proof_kernel::history_gc::bitmap_position]:
+    Source: 'src/history_gc.rs', lines 435:0-438:1
+    Visibility: public -/
+def history_gc.bitmap_position
+  (base : Std.U64) (generation : Std.U64) : Result (Std.U64 × Std.U64) := do
+  let offset ← history_gc.difference generation base
+  let i ← offset / 8#u64
+  let i1 ← offset % 8#u64
+  ok (i, i1)
+
+/-- [persist_collections_proof_kernel::history_gc::mark_byte]:
+    Source: 'src/history_gc.rs', lines 441:0-444:1
+    Visibility: public -/
+def history_gc.mark_byte
+  (byte : Std.U8) (bit : Std.U64) : Result (Std.U8 × Bool) := do
+  let i ← bit % 8#u64
+  let mask ← 1#u8 <<< i
+  let i1 ← lift (byte ||| mask)
+  let i2 ← lift (byte &&& mask)
+  ok (i1, i2 = 0#u8)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
