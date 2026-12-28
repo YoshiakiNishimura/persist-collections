@@ -597,7 +597,7 @@ where
         let mut base = snapshot.expect("transactions always pin their snapshot");
         let lock = open_lock(&tree.directory)?;
         lock.lock()?;
-        let latest = DurableBPlusTree::<K, V, F>::open(&tree.directory, tree.schema)?;
+        let latest = DurableBPlusTree::<K, V, F>::open_locked(&tree.directory, tree.schema, &lock)?;
         let generation = latest.generation();
         if generation < base.generation() {
             return Err(invalid("durable generation regressed"));
@@ -611,12 +611,12 @@ where
                 history::validate(&latest, &base.state, &points, &self.ranges)?;
             } else {
                 for key in points {
-                    if base.get(&key)? != latest.get(&key)? {
+                    if base.get(&key)? != latest.get_locked(&key, &lock)? {
                         return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
                     }
                 }
                 for (lo, hi) in self.ranges {
-                    if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
+                    if base.range(&lo, &hi)? != latest.range_locked(&lo, &hi, &lock)? {
                         return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
                     }
                 }

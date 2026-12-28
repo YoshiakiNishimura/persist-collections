@@ -1647,3 +1647,81 @@ fn failed_whole_value_refresh_does_not_adopt_a_partial_snapshot() -> io::Result<
     observer.rollback(9)?;
     Ok(())
 }
+
+#[test]
+fn direct_reads_reject_recycled_arena_addresses() -> io::Result<()> {
+    use persist_collections::MapChange::Associate;
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    writer.load_sorted(0, [(1, 10)])?;
+    let mut stale = Tree::open(dir.path(), 1)?;
+    writer.publish(1, [Associate { key: 1, value: 11 }])?;
+    for _ in 0..2 {
+        writer.compact(writer.generation())?;
+    }
+    assert_eq!(stale.get(&1).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        stale.range(&0, &2).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    stale.refresh()?;
+    assert_eq!(stale.get(&1)?, Some(11));
+    assert_eq!(stale.range(&0, &2)?, [(1, 11)]);
+    Ok(())
+}
+
+#[test]
+fn referenced_root_rejects_stale_physical_generation() -> io::Result<()> {
+    use persist_collections::{Database, DurableDatabaseSystem};
+    type Store = DurableDatabaseSystem<u64, String, String, i32, Postcard>;
+    let dir = tempfile::tempdir()?;
+    let mut writer = Store::create(dir.path(), 1, Database::new())?;
+    let mut reader = Store::open(dir.path(), 1)?;
+    writer.compact()?;
+    writer.compact()?;
+    assert!(matches!(reader.root(),Err(e) if e.kind()==io::ErrorKind::WouldBlock));
+    reader.refresh()?;
+    let _ = reader.root()?;
+    Ok(())
+}
+
+#[test]
+fn standalone_reads_hold_anchor_guard_through_page_decode() -> io::Result<()> {
+    use persist_collections::SnapshotFormat;
+    use std::{
+        cell::RefCell,
+        fs::{File, TryLockError},
+    };
+    thread_local! {
+        static PROBE: RefCell<Option<File>> = const { RefCell::new(None) };
+    }
+    struct Checked;
+    impl SnapshotFormat for Checked {
+        fn decode<T: serde::de::DeserializeOwned>(r: impl io::Read) -> io::Result<T> {
+            PROBE.with(|probe| {
+                let probe = probe.borrow();
+                assert!(matches!(
+                    probe.as_ref().unwrap().try_lock(),
+                    Err(TryLockError::WouldBlock)
+                ));
+            });
+            Postcard::decode(r)
+        }
+        fn encode<T: serde::Serialize + ?Sized>(w: impl io::Write, v: &T) -> io::Result<()> {
+            Postcard::encode(w, v)
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    Tree::open(dir.path(), 1)?.load_sorted(0, (0..64).map(|k| (k, k)))?;
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.path().join("anchor.lock"))?;
+    PROBE.set(Some(lock));
+    let mut reader = DurableBPlusTree::<u64, u64, Checked>::open(dir.path(), 1)?;
+    reader.refresh()?;
+    assert_eq!(reader.get(&31)?, Some(31));
+    assert_eq!(reader.range(&0, &63)?.len(), 64);
+    PROBE.take().unwrap().try_lock()?;
+    Ok(())
+}

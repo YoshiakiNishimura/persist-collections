@@ -4225,3 +4225,13 @@ and I/O outcomes remain modeled. A failed install leaves the local
 cache unchanged even if the disk outcome is unknown.
 Rust regressions exercise publication and compaction conflicts and a
 decode failure during refresh after the manifest has been read.
+
+`HistorySnapshot` verifies the extracted `same_snapshot` guard for
+standalone page reads. In the alternating-slot transition model a
+generation can remain unchanged only if the node stays the same.
+Consequently a successful guard identifies the same node and extent.
+A later generation is rejected even when the arena and end repeat.
+This assumes no generation reuse outside the publication model,
+cooperating locks, and a stable store identity. Lock acquisition and
+the OS lifetime of the guard are tested in Rust, not extracted. The
+regressions exercise two compactions and probe the lock during decode.

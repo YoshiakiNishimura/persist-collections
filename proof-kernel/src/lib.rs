@@ -843,3 +843,16 @@ pub fn publish_staged<T, R, E>(current: &mut T, result: Result<(T, R), E>) -> Re
         Err(error) => Err(error),
     }
 }
+
+/// A recycled arena can repeat an earlier byte extent. Require the physical
+/// generation as well before dereferencing an unpinned handle under the lock.
+pub fn same_snapshot(
+    generation: u64,
+    arena: u32,
+    end: u64,
+    current_generation: u64,
+    current_arena: u32,
+    current_end: u64,
+) -> bool {
+    generation == current_generation && arena == current_arena && end == current_end
+}

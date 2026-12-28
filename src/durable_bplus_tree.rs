@@ -92,11 +92,19 @@ where
 {
     /// Open an existing store or an empty directory.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
-        let directory = directory.as_ref().to_path_buf();
-        fs::create_dir_all(&directory)?;
-        let state = read_state::<K, V, F>(&directory, schema)?;
+        Self::open_guarded(directory.as_ref(), schema).map(|(tree, _)| tree)
+    }
+
+    fn open_guarded(directory: &Path, schema: u64) -> io::Result<(Self, File)> {
+        fs::create_dir_all(directory)?;
+        let guard = shared_anchor(directory)?;
+        Ok((Self::open_locked(directory, schema, &guard)?, guard))
+    }
+
+    fn open_locked(directory: &Path, schema: u64, _lock: &File) -> io::Result<Self> {
+        let state = read_state::<K, V, F>(directory, schema)?;
         Ok(Self {
-            directory,
+            directory: directory.to_path_buf(),
             schema,
             state,
             format: PhantomData,
@@ -118,12 +126,24 @@ where
 
     /// Re-read the newest valid anchor slot and its manifest.
     pub fn refresh(&mut self) -> io::Result<()> {
+        let _guard = shared_anchor(&self.directory)?;
         self.state = read_state::<K, V, F>(&self.directory, self.schema)?;
         Ok(())
     }
 
-    /// Read one value from the version named by the observed anchor.
+    /// Read one value under a shared anchor lock. A stale handle returns WouldBlock.
     pub fn get(&self, key: &K) -> io::Result<Option<V>> {
+        let guard = guard_snapshot(
+            &self.directory,
+            self.schema,
+            self.state.generation,
+            self.state.arena,
+            self.state.end,
+        )?;
+        self.get_locked(key, &guard)
+    }
+
+    fn get_locked(&self, key: &K, _lock: &File) -> io::Result<Option<V>> {
         if self.state.root.is_none() {
             return Ok(None);
         }
@@ -131,8 +151,19 @@ where
         tree_get(&mut pages, self.state.root.clone(), key)
     }
 
-    /// Read an inclusive key interval in ascending order.
+    /// Read an inclusive interval under a shared lock. A stale handle returns WouldBlock.
     pub fn range(&self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        let guard = guard_snapshot(
+            &self.directory,
+            self.schema,
+            self.state.generation,
+            self.state.arena,
+            self.state.end,
+        )?;
+        self.range_locked(first, last, &guard)
+    }
+
+    fn range_locked(&self, first: &K, last: &K, _lock: &File) -> io::Result<Vec<(K, V)>> {
         if first > last || self.state.root.is_none() {
             return Ok(Vec::new());
         }
@@ -499,11 +530,7 @@ where
 
     /// Open a durable database system. Use [`Self::create`] for a new store.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
-        let directory = directory.as_ref();
-        fs::create_dir_all(directory)?;
-        let lock = open_lock(directory)?;
-        lock.lock_shared()?;
-        let tree = DurableBPlusTree::open(directory, schema)?;
+        let (tree, lock) = DurableBPlusTree::open_guarded(directory.as_ref(), schema)?;
         let raw = load_database_system(&tree)?;
         drop(lock);
         let system = ConstrainedDatabaseSystem::try_from_raw(raw)?;
@@ -1432,6 +1459,47 @@ fn reclaim_lock(directory: &Path, arena: u32) -> io::Result<File> {
     let lock = pin_file(directory, arena)?;
     lock.try_lock()?;
     Ok(lock)
+}
+
+fn shared_anchor(directory: &Path) -> io::Result<File> {
+    let lock = match File::open(directory.join(LOCK)) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => open_lock(directory)?,
+        Err(e) => return Err(e),
+    };
+    lock.lock_shared()?;
+    Ok(lock)
+}
+
+// Keep the guard until the last page read. Checking before locking would
+// allow compaction to recycle the address between validation and use.
+fn guard_snapshot(
+    directory: &Path,
+    schema: u64,
+    generation: u64,
+    arena: u32,
+    end: u64,
+) -> io::Result<File> {
+    let guard = shared_anchor(directory)?;
+    let current = read_anchor(directory, schema)?;
+    let matches = match current {
+        Some(a) => persist_collections_proof_kernel::same_snapshot(
+            generation,
+            arena,
+            end,
+            a.generation,
+            a.arena,
+            a.end,
+        ),
+        None => generation == 0 && arena == 0 && end == 0,
+    };
+    if !matches {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "refresh stale generation",
+        ));
+    }
+    Ok(guard)
 }
 
 fn open_lock(directory: &Path) -> io::Result<File> {

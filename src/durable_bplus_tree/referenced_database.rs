@@ -76,7 +76,9 @@ where
     ) -> io::Result<Self> {
         let directory = directory.as_ref().to_path_buf();
         fs::create_dir_all(&directory)?;
+        let guard = shared_anchor(&directory)?;
         let state = read_referenced_state::<T, N, F>(&directory, schema)?;
+        drop(guard);
         if state.generation != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -111,6 +113,7 @@ where
     /// Open an existing root-referenced database.
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
         let directory = directory.as_ref().to_path_buf();
+        let _guard = shared_anchor(&directory)?;
         let state = read_referenced_state::<T, N, F>(&directory, schema)?;
         if state.generation == 0 {
             return Err(io::Error::new(
@@ -134,6 +137,7 @@ where
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
+        let _guard = shared_anchor(&self.directory)?;
         self.state = read_referenced_state::<T, N, F>(&self.directory, self.schema)?;
         Ok(())
     }
@@ -249,6 +253,13 @@ where
 
     /// Materialize the currently adopted logical database.
     pub fn root(&self) -> io::Result<PersistentBPlusTree<N, PersistentBPlusTree<K, V>>> {
+        let _guard = guard_snapshot(
+            &self.directory,
+            self.schema,
+            self.state.generation,
+            self.state.arena,
+            self.state.end,
+        )?;
         let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
         let version = referenced_version(
             &mut pages,

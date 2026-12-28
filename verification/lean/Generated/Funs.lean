@@ -2065,6 +2065,21 @@ def publish_staged
     ok (core.result.Result.Ok output, next)
   | core.result.Result.Err error => ok (core.result.Result.Err error, current)
 
+/-- [persist_collections_proof_kernel::same_snapshot]:
+    Source: 'src/lib.rs', lines 849:0-858:1
+    Visibility: public -/
+def same_snapshot
+  (generation : Std.U64) (arena : Std.U32) («end» : Std.U64)
+  (current_generation : Std.U64) (current_arena : Std.U32)
+  (current_end : Std.U64) :
+  Result Bool
+  := do
+  if generation = current_generation
+  then if arena = current_arena
+       then ok («end» = current_end)
+       else ok false
+  else ok false
+
 /-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
     Source: 'src/mapping.rs', lines 17:4-22:5
     Visibility: public -/

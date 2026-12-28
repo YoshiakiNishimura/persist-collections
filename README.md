@@ -29,7 +29,7 @@ For an initial ordered import, `DurableBPlusTree::load_sorted(generation, entrie
 
 ### Single-tree sessions (0.1)
 
-Use `read_session(policy)` for a stable MVCC view across point and inclusive range reads. Other writers can publish while it lives. `locked_session(policy)` instead prevents publication until drop. Ordinary handle reads do not pin pages across compaction.
+Use `read_session(policy)` for a stable MVCC view across point and inclusive range reads. Other writers can publish while it lives. `locked_session(policy)` instead prevents publication until drop. Standalone `get`, `range` and page-backed database `root` calls hold a shared anchor lock for one call. They return `WouldBlock` when the handle is stale, even if compaction has reused the same arena and byte extent. Call `refresh()` and retry. A long direct scan delays publication. For repeated reads or concurrent writers, use a read session to amortize validation and pin the pages. Do not start writes to the same store from a decoder or constraint callback running under the lock.
 
 Use `begin_snapshot_write(policy)` for repeatable reads plus local `put` and `remove`. Use `begin_write()` for batches that revalidate unstaged reads. Both publish once via `commit()`. Dropping or rolling back discards staged changes. Commits serialize under the anchor lock. Even disjoint writers conflict on generation change. On conflict refresh and retry **all** reads and decisions. After an uncertain I/O failure reopen and check a request receipt before retrying. See [inventory](examples/inventory.rs) and [API tests](tests/durable_sessions.rs).
 

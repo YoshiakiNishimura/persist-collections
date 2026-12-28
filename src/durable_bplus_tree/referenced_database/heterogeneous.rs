@@ -190,7 +190,9 @@ where
         validate_logical_database::<N, C, P>(&database)?;
         let directory = directory.as_ref().to_path_buf();
         fs::create_dir_all(&directory)?;
+        let guard = shared_anchor(&directory)?;
         let state = read_heterogeneous_state::<T, N, F>(&directory, schema)?;
+        drop(guard);
         if state.generation != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -223,6 +225,7 @@ where
 
     pub fn open(directory: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
         let directory = directory.as_ref().to_path_buf();
+        let _guard = shared_anchor(&directory)?;
         let state = read_heterogeneous_state::<T, N, F>(&directory, schema)?;
         if state.generation == 0 {
             return Err(io::Error::new(
@@ -247,8 +250,8 @@ where
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
-        self.state = read_heterogeneous_state::<T, N, F>(&self.directory, self.schema)?;
-        self.validate_all_versions()
+        *self = Self::open(&self.directory, self.schema)?;
+        Ok(())
     }
 
     /// Rebuild only typed collections reachable from ROOT or retained
@@ -364,6 +367,13 @@ where
     }
 
     pub fn root(&self) -> io::Result<HeterogeneousDatabase<N, C>> {
+        let _guard = guard_snapshot(
+            &self.directory,
+            self.schema,
+            self.state.generation,
+            self.state.arena,
+            self.state.end,
+        )?;
         let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
         let version = heterogeneous_version(
             &mut pages,
@@ -1230,6 +1240,19 @@ mod tests {
 
     fn empty_system(directory: &Path) -> io::Result<System> {
         System::create(directory, 91, HeterogeneousDatabase::new())
+    }
+
+    #[test]
+    fn stale_heterogeneous_root_requires_refresh_after_reuse() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut writer = empty_system(dir.path())?;
+        let mut reader = System::open(dir.path(), 91)?;
+        writer.compact()?;
+        writer.compact()?;
+        assert!(matches!(reader.root(), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
+        reader.refresh()?;
+        let _ = reader.root()?;
+        Ok(())
     }
 
     fn stored_collection(system: &System, name: &str) -> io::Result<StoredCollectionRoot> {
