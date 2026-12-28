@@ -196,7 +196,7 @@ where
     ///
     /// Publication succeeds only when the durable generation still equals
     /// `expected_generation`. New pages are synced before the inactive anchor
-    /// slot is replaced and synced.
+    /// slot is replaced and synced. Empty changes validate the generation without writing.
     pub fn publish(
         &mut self,
         expected_generation: u64,
@@ -204,7 +204,7 @@ where
     ) -> io::Result<u64> {
         let changes = changes.into_iter().collect::<Vec<_>>();
         if changes.is_empty() {
-            return Ok(self.state.generation);
+            return self.validate_noop(expected_generation);
         }
 
         self.publish_with(expected_generation, |pages, durable, journal| {
@@ -238,7 +238,7 @@ where
     /// Stream strictly increasing, unique keys into an empty tree in one publication.
     /// The iterator runs under the writer lock and must not reenter this store.
     /// Invalid input leaves the published generation unchanged. Unpublished pages
-    /// are discarded by the next writer. An empty input is a no-op.
+    /// are discarded by the next writer. Empty input only checks the generation.
     pub fn load_sorted(
         &mut self,
         expected_generation: u64,
@@ -246,7 +246,7 @@ where
     ) -> io::Result<u64> {
         let mut entries = entries.into_iter().peekable();
         if entries.peek().is_none() {
-            return Ok(self.state.generation);
+            return self.validate_noop(expected_generation);
         }
         self.publish_with(expected_generation, |pages, durable, journal| {
             if durable.len != 0 {
@@ -273,6 +273,22 @@ where
             });
             let root = build_sorted(pages, checked)?;
             Ok((root, len))
+        })
+    }
+
+    // Linearize empty writes under a shared lock. No new slot, page, or
+    // history subscription is needed, but the expected version still matters.
+    fn validate_noop(&mut self, expected: u64) -> io::Result<u64> {
+        let _guard = shared_anchor(&self.directory)?;
+        let durable = read_state::<K, V, F>(&self.directory, self.schema)?;
+        let observed =
+            persist_collections_proof_kernel::observe_generation(durable.generation, expected);
+        self.state = durable;
+        observed.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "root generation changed before publication",
+            )
         })
     }
 

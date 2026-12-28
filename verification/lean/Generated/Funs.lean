@@ -2080,6 +2080,15 @@ def same_snapshot
        else ok false
   else ok false
 
+/-- [persist_collections_proof_kernel::observe_generation]:
+    Source: 'src/lib.rs', lines 862:0-868:1
+    Visibility: public -/
+def observe_generation
+  (current : Std.U64) (expected : Std.U64) : Result (Option Std.U64) := do
+  if current = expected
+  then ok (some current)
+  else ok none
+
 /-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
     Source: 'src/mapping.rs', lines 17:4-22:5
     Visibility: public -/

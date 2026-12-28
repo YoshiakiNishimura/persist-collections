@@ -4235,3 +4235,11 @@ This assumes no generation reuse outside the publication model,
 cooperating locks, and a stable store identity. Lock acquisition and
 the OS lifetime of the guard are tested in Rust, not extracted. The
 regressions exercise two compactions and probe the lock during decode.
+
+`HistoryCache.sameGuard` connects extracted `observe_generation` to
+`committed_generation`. Both require equality with the observed root.
+Empty writes need no successor and can succeed at the largest generation.
+`replayObservation` also covers staged cache transitions. Rust checks
+empty writes under a shared anchor lock and avoids acquiring a page pin
+for an empty generation-checked batch. Session capture now checks arena
+and extent as well as generation before exposing a pin.

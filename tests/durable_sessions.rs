@@ -1725,3 +1725,33 @@ fn standalone_reads_hold_anchor_guard_through_page_decode() -> io::Result<()> {
     PROBE.take().unwrap().try_lock()?;
     Ok(())
 }
+
+#[test]
+fn empty_operations_validate_the_expected_generation_without_publishing() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut stale = Tree::open(dir.path(), 1)?;
+    assert_eq!(stale.publish(0, [])?, 0);
+    assert_eq!(stale.load_sorted(0, [])?, 0);
+    assert!(!dir.path().join("anchor").exists());
+    writer.load_sorted(0, [(1, 10)])?;
+    let anchor = std::fs::read(dir.path().join("anchor"))?;
+    let pages = std::fs::read(dir.path().join("pages.0"))?;
+    for expected in [0, 2, u64::MAX] {
+        assert_eq!(
+            stale.publish(expected, []).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            stale.load_sorted(expected, []).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+    assert_eq!(stale.publish(1, [])?, 1);
+    assert_eq!(stale.get(&1)?, Some(10));
+    assert_eq!(stale.load_sorted(1, [])?, 1);
+    assert_eq!(stale.begin_write().commit()?, 1);
+    assert_eq!(std::fs::read(dir.path().join("anchor"))?, anchor);
+    assert_eq!(std::fs::read(dir.path().join("pages.0"))?, pages);
+    Ok(())
+}

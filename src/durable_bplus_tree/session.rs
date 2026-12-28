@@ -136,10 +136,16 @@ where
         blocking: bool,
         history: bool,
     ) -> io::Result<Capture<K, V, F>> {
-        let lock = open_lock(&self.directory)?;
-        lock.lock_shared()?;
+        let lock = shared_anchor(&self.directory)?;
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
-        if state.generation != self.generation() {
+        if !persist_collections_proof_kernel::same_snapshot(
+            self.generation(),
+            self.state.arena,
+            self.state.end,
+            state.generation,
+            state.arena,
+            state.end,
+        ) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "refresh stale generation",
@@ -364,8 +370,7 @@ where
         drop(self.snapshot);
         let generation = self.tree.generation();
         if self.changes.is_empty() {
-            let _guard = self.tree.read_session(CachePolicy::Disabled)?;
-            return Ok(generation);
+            return self.tree.validate_noop(generation);
         }
         self.tree.publish_with(generation, |pages, state, journal| {
             apply_changes(pages, state, journal, self.changes)

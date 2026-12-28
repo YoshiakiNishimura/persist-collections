@@ -109,4 +109,38 @@ theorem replay_guard {s : Cache α} (same : Aligned s) (es : List (Event α))
   rw [replay_eq,bind_ok]
   exact authorized same es root next
 
+-- A no-op observes the current generation. It never invokes successor
+-- arithmetic, even at the maximum physical generation.
+theorem observe (current expected observed : Std.U64) :
+    observe_generation current expected = ok (some observed) ↔
+      expected = current ∧ observed = current := by
+  unfold observe_generation
+  split <;> simp_all [eq_comm]
+
+theorem reject (current expected : Std.U64) :
+    observe_generation current expected = ok none ↔ expected ≠ current := by
+  unfold observe_generation
+  split <;> simp_all [eq_comm]
+
+theorem unchanged (current : Std.U64) :
+    observe_generation current current = ok (some current) :=
+  (observe _ _ _).mpr ⟨rfl,rfl⟩
+
+theorem sameGuard (current expected next : Std.U64) :
+    committed_generation current expected = ok (.Ok next) ↔
+      observe_generation current expected = ok (some current) ∧
+      next.val = current.val + 1 := by
+  rw [durable_success,observe]
+  simp only [and_true]
+  exact and_congr (Iff.intro UScalar.eq_of_val_eq (fun eq => by rw [eq])) Iff.rfl
+
+theorem replayObservation {s : Cache α} (same : Aligned s) (es : List (Event α))
+    (current observed : Std.U64) :
+    (do
+      let cache ← replay s es
+      observe_generation current cache.physical) = ok (some observed) ↔
+      (es.foldl step s).logical = current ∧ observed = current := by
+  rw [replay_eq,bind_ok,observe,show (es.foldl step s).physical =
+    (es.foldl step s).logical from aligned same es]
+
 end PersistCollectionsProofKernel.HistoryCache

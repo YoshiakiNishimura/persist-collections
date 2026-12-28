@@ -25,7 +25,7 @@ cargo run --release --example inventory -- ./stock list
 
 Use a new request ID for each distinct move. Retry an uncertain move with exactly the same ID and arguments. The receipt and both balances share one root. Receipts are retained indefinitely. The example retries generation conflicts up to 64 attempts and reports other errors. It does not coordinate transactions across stores.
 
-For an initial ordered import, `DurableBPlusTree::load_sorted(generation, entries)` accepts strictly increasing key/value pairs on an empty tree. It validates keys as it builds pages under the writer lock. Avoid reentering the store from the iterator. Duplicate or out-of-order keys leave the old generation visible. An empty input is a no-op. Existing stores can continue using `publish`. See the [benchmark and failure tests](tools/bench/README.md).
+For an initial ordered import, `DurableBPlusTree::load_sorted(generation, entries)` accepts strictly increasing key/value pairs on an empty tree. It validates keys as it builds pages under the writer lock. Avoid reentering the store from the iterator. Duplicate or out-of-order keys leave the old generation visible. Empty input to `load_sorted` or `publish` checks the expected generation under a shared lock. A mismatch returns `WouldBlock`. Success leaves the generation unchanged. Existing stores can continue using `publish`. See the [benchmark and failure tests](tools/bench/README.md).
 
 ### Single-tree sessions (0.1)
 

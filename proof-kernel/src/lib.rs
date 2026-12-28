@@ -856,3 +856,13 @@ pub fn same_snapshot(
 ) -> bool {
     generation == current_generation && arena == current_arena && end == current_end
 }
+
+/// Validate an empty publication without consuming a generation, including
+/// when the last representable generation is already in use.
+pub fn observe_generation(current: u64, expected: u64) -> Option<u64> {
+    if current == expected {
+        Some(current)
+    } else {
+        None
+    }
+}
