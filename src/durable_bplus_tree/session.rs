@@ -1,5 +1,6 @@
 //! Opt-in pinned reads and generation-checked, coalesced writes.
 use super::*;
+use persist_collections_proof_kernel::{cache_event, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 /// Cache admission policy. Byte limits charge the encoded page including
@@ -18,7 +19,8 @@ pub enum CachePolicy {
     },
 }
 
-/// Counters for one read session. Byte counts refer to encoded sizes.
+/// Counters for one read session. Hits, misses and evictions saturate at
+/// `u64::MAX`. Pages and encoded bytes report current occupancy exactly.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct CacheStats {
     pub hits: u64,
@@ -55,13 +57,13 @@ impl<K, V> Pool<K, V> {
             }
             let oldest = self.fifo.pop_front().expect("nonempty FIFO");
             let (_, size) = self.entries.remove(&oldest).expect("resident page");
-            self.stats.bytes -= size;
-            self.stats.evictions += 1;
+            self.stats.bytes = cache_release(self.stats.bytes, size);
+            self.stats.evictions = cache_event(self.stats.evictions);
         }
         self.fifo.push_back(address);
         self.entries.insert(address, (page, charge));
         self.stats.pages = self.entries.len();
-        self.stats.bytes += charge;
+        self.stats.bytes = cache_reserve(self.stats.bytes, charge);
     }
 }
 
@@ -283,10 +285,10 @@ where
         loop {
             let address = current.address;
             let step = if let Some((page, _)) = self.pool.entries.get(&address) {
-                self.pool.stats.hits += 1;
+                self.pool.stats.hits = cache_event(self.pool.stats.hits);
                 route(page, &current, key)?
             } else {
-                self.pool.stats.misses += 1;
+                self.pool.stats.misses = cache_event(self.pool.stats.misses);
                 let (page, size) = reader.read_sized(&current)?;
                 let step = route(&page, &current, key)?;
                 self.pool.admit(address, page, size);
@@ -681,4 +683,28 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
             }
         }
     }
+}
+
+#[test]
+fn saturated_events_do_not_distort_occupancy() {
+    assert_eq!(cache_event(u64::MAX - 1), u64::MAX);
+    let mut pool = Pool::<u64, u64> {
+        policy: CachePolicy::All {
+            pages: 2,
+            bytes: usize::MAX,
+        },
+        entries: HashMap::new(),
+        fifo: VecDeque::new(),
+        stats: CacheStats {
+            evictions: u64::MAX - 1,
+            ..CacheStats::default()
+        },
+    };
+    for (address, charge) in [(1, 1), (2, usize::MAX - 1), (3, usize::MAX)] {
+        pool.admit(address, Page::Leaf(vec![]), charge);
+    }
+    assert_eq!(pool.stats.evictions, u64::MAX);
+    assert_eq!(pool.stats.bytes, usize::MAX);
+    assert_eq!(pool.stats.pages, 1);
+    assert_eq!(pool.fifo, [3]);
 }

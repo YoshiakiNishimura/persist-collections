@@ -890,3 +890,19 @@ pub fn cache_action(
         CacheAction::Admit
     }
 }
+
+/// Cumulative session events saturate; current occupancy stays exact.
+#[inline]
+pub fn cache_event(count: u64) -> u64 {
+    count.saturating_add(1)
+}
+
+#[inline]
+pub fn cache_release(used: usize, oldest: usize) -> usize {
+    used - oldest
+}
+
+#[inline]
+pub fn cache_reserve(used: usize, incoming: usize) -> usize {
+    used + incoming
+}

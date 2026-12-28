@@ -4267,3 +4267,11 @@ miss (or empty initial pool), accurate length and byte counters and ordinary
 map/queue semantics. Disabled and excluded pages leave the pool untouched.
 The Rust loop and standard containers are tested against a suffix oracle
 across 20 budget pairs including usize::MAX, not extracted wholesale.
+
+SessionCounters extracts the three production counter operations.
+eventsSpec covers any number of increments with saturation at u64::MAX.
+releaseSpec and exactBytes prove that removing the minimal prefix and
+charging the incoming page preserve the sum exactly without machine
+underflow or overflow, including bypass. They assume an initially accurate
+counter and charges in FIFO order. Event classification and the number of
+calls made by the Rust reader remain outside this arithmetic proof.

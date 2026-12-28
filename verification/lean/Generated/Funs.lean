@@ -2111,6 +2111,26 @@ def cache_action
         then ok CacheAction.Evict
         else ok CacheAction.Admit
 
+/-- [persist_collections_proof_kernel::cache_event]:
+    Source: 'src/lib.rs', lines 896:0-898:1
+    Visibility: public -/
+def cache_event (count : Std.U64) : Result Std.U64 := do
+  ok (core.num.U64.saturating_add count 1#u64)
+
+/-- [persist_collections_proof_kernel::cache_release]:
+    Source: 'src/lib.rs', lines 901:0-903:1
+    Visibility: public -/
+def cache_release
+  (used : Std.Usize) (oldest : Std.Usize) : Result Std.Usize := do
+  used - oldest
+
+/-- [persist_collections_proof_kernel::cache_reserve]:
+    Source: 'src/lib.rs', lines 906:0-908:1
+    Visibility: public -/
+def cache_reserve
+  (used : Std.Usize) (incoming : Std.Usize) : Result Std.Usize := do
+  used + incoming
+
 /-- [persist_collections_proof_kernel::mapping::{impl persist_collections_proof_kernel::folding::Source<Clause1_Output> for persist_collections_proof_kernel::mapping::Mapped<S, F>}::next_item]:
     Source: 'src/mapping.rs', lines 17:4-22:5
     Visibility: public -/
