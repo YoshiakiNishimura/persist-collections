@@ -3454,3 +3454,15 @@ requires the count lookup correspondence only at actually removed deltas.
 `interrupted` derives conflict-check equivalence for busy pins without a
 chain completeness hypothesis for this mode. Sorting/permutation, BTreeMap
 lookup fidelity, file identity and the OS probe/unlink trace remain boundaries.
+
+### Lazy references and sorted inputs
+
+`HistoryLazy.endToEnd` supersedes the per-delta map assumption above.
+Reference counting sorts only after a sweep is selected, borrows the pin
+slice and calls the extracted `pin_live` after the budget check. The extracted
+merge sort supplies both permutation and sortedness under the existing
+Sequence model. The proof assumes faithful Vec/iterator and comparison
+adapters, space for one extra index, and that successful delta unlinks use
+the observed live bit. Staging files need no count. No delta-count map
+is allocated. Merge sort uses temporary space proportional to pin count
+and may cost more than unstable sorting when pins vastly outnumber deltas.

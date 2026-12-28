@@ -768,6 +768,14 @@ def history_gc.pin_count
   child_index history_gc.PinFences.Insts.Persist_collections_proof_kernelFences
     { pins, generation } i1
 
+/-- [persist_collections_proof_kernel::history_gc::pin_live]:
+    Source: 'src/history_gc.rs', lines 255:0-257:1
+    Visibility: public -/
+def history_gc.pin_live
+  (pins : Slice Std.U64) (generation : Std.U64) : Result Bool := do
+  let i ← history_gc.pin_count pins generation
+  ok (i != 0#usize)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

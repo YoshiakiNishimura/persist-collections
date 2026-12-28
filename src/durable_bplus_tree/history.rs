@@ -356,48 +356,37 @@ pub enum HistoryGcStrategy {
     MarkAndSweep,
 }
 
-enum Protection {
+enum Protection<'a> {
     Boundary(Option<u64>),
-    Counts(BTreeMap<u64, usize>),
+    Counts(&'a [u64]),
     Marks(BTreeSet<u64>),
 }
-impl Protection {
+impl Protection<'_> {
     fn contains(&self, g: u64) -> bool {
         match self {
             Self::Boundary(oldest) => oldest.is_some_and(|b| g >= b),
-            Self::Counts(counts) => counts[&g] != 0,
+            Self::Counts(pins) => persist_collections_proof_kernel::history_gc::pin_live(pins, g),
             Self::Marks(marked) => marked.contains(&g),
         }
     }
 }
 impl HistoryGcStrategy {
-    fn protect<K>(
+    fn protect<'a, K>(
         self,
         dir: &Path,
         state: &State<K>,
-        pins: &[u64],
+        pins: &'a [u64],
         deltas: &[(u64, fs::DirEntry)],
-    ) -> io::Result<Protection> {
+    ) -> io::Result<Protection<'a>> {
+        debug_assert!(pins.is_sorted());
         let oldest = pins.first().copied();
         if pins.last().is_some_and(|g| *g > state.generation) {
             return Err(invalid("pin newer than durable state"));
         }
         Ok(match self {
             Self::Watermark => Protection::Boundary(oldest),
-            Self::ReferenceCounting => {
-                // Each live root references every subsequent published delta.
-                // Duplicate transactions share a root until its last lock drops.
-                let counts = deltas
-                    .iter()
-                    .map(|(g, _)| {
-                        (
-                            *g,
-                            persist_collections_proof_kernel::history_gc::pin_count(pins, *g),
-                        )
-                    })
-                    .collect();
-                Protection::Counts(counts)
-            }
+            // Borrow the sorted roots. No per-delta table is needed for early stops.
+            Self::ReferenceCounting => Protection::Counts(pins),
             Self::MarkAndSweep => {
                 let mut marks = BTreeSet::new();
                 if let Some(stop) = oldest {
@@ -516,8 +505,6 @@ where
                 _ => {}
             }
         }
-        pins.sort_unstable();
-        debug_assert_eq!(stats.oldest_active, pins.first().copied());
         // Keep the directory stable during enumeration. The exclusive anchor
         // still prevents any new subscription while stale files are unlinked.
         for stale in stale_pins {
@@ -551,6 +538,12 @@ where
             };
             pair
         };
+        if strategy == HistoryGcStrategy::ReferenceCounting {
+            pins = crate::sort(pins);
+        } else {
+            pins.sort_unstable();
+        }
+        debug_assert_eq!(stats.oldest_active, pins.first().copied());
         let protected = strategy.protect(&self.directory, &state, &pins, &deltas)?;
         let (keep, budget) = match policy {
             HistoryGcPolicy::Eager => (0, u64::MAX),
@@ -645,4 +638,15 @@ fn pin_counts_match_partition_point() {
     }
     pins.push(u64::MAX);
     assert_eq!(pin_count(&pins, u64::MAX), pins.len());
+}
+
+#[test]
+fn lazy_protection_matches_eager_counts() {
+    for roots in [vec![], vec![u64::MAX, 8, 1, 4, 4], vec![u64::MAX, 0]] {
+        let sorted = crate::sort(roots.clone());
+        let live = Protection::Counts(&sorted);
+        for g in [0, 1, 2, 3, 4, 5, 8, u64::MAX - 1, u64::MAX] {
+            assert_eq!(live.contains(g), roots.iter().any(|b| *b <= g));
+        }
+    }
 }

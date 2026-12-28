@@ -250,3 +250,8 @@ impl crate::Fences for PinFences<'_> {
 pub fn pin_count(pins: &[u64], generation: u64) -> usize {
     crate::child_index(&PinFences { pins, generation }, pins.len() + 1)
 }
+
+/// Compute protection only for a visited delta, after the sweep budget check.
+pub fn pin_live(pins: &[u64], generation: u64) -> bool {
+    pin_count(pins, generation) != 0
+}
