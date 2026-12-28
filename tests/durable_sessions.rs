@@ -1338,3 +1338,61 @@ fn interleaved_key_frames_match_sorted_block_bytes() -> io::Result<()> {
     assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
     Ok(())
 }
+
+#[cfg(feature = "checksum")]
+#[test]
+fn wire_directory_matches_generation_and_five_block_fields() -> io::Result<()> {
+    #[derive(serde::Deserialize, serde::Serialize, Debug, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    struct Block {
+        lo: u64,
+        hi: u64,
+        offset: u64,
+        len: u64,
+        crc: u32,
+    }
+    fn check<F: persist_collections::SnapshotFormat>() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let open = || DurableBPlusTree::<u64, u64, F>::open(dir.path(), 1);
+        let mut writer = open()?;
+        let mut reader = open()?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.range(&31, &32)?;
+        writer.load_sorted(0, (0..33).map(|k| (k, k)))?;
+        writer.compact(writer.generation())?;
+        for (base, count) in [(0u64, 33usize), (1, 0)] {
+            let data = std::fs::read(dir.path().join(format!("history/{base}.delta")))?;
+            let mut cursor = 0;
+            let mut expected = Vec::new();
+            for start in (0..count).step_by(32) {
+                let offset = cursor;
+                let end = (start + 32).min(count);
+                for _ in start..end {
+                    let len = u64::from_le_bytes(data[cursor..cursor + 8].try_into().unwrap());
+                    cursor += 8 + len as usize;
+                }
+                expected.push(Block {
+                    lo: start as u64,
+                    hi: (end - 1) as u64,
+                    offset: offset as u64,
+                    len: (cursor - offset) as u64,
+                    crc: crc32fast::hash(&data[offset..cursor]),
+                });
+            }
+            let index = &data[cursor..];
+            let actual: (u64, Vec<Block>) = F::decode(index)?;
+            assert_eq!(actual, (base, expected));
+            let mut encoded = Vec::new();
+            F::encode(&mut encoded, &actual)?;
+            assert_eq!(encoded, index);
+        }
+        assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        Ok(())
+    }
+    check::<Postcard>()?;
+    #[cfg(feature = "json")]
+    check::<persist_collections::Json>()?;
+    #[cfg(feature = "msgpack")]
+    check::<persist_collections::MessagePack>()?;
+    Ok(())
+}

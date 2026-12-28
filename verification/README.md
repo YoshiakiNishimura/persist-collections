@@ -4104,3 +4104,12 @@ validator. If every key came from an edit and total payload length fits
 in u64, block counts match, offsets are contiguous and fence validation
 succeeds. Each populated block has at least one eight-byte frame header.
 Empty histories require no minimum total size.
+
+`HistoryWire` represents the generation and the five Rust block fields.
+Erasing logical edits and redundant per-block bases preserves offsets,
+fences, bridge emptiness and any bounds-only selection. With a
+round-tripping codec the reader scans precisely those entries. The
+codec law is assumed, as are representable fields. With checksum enabled,
+a Rust regression checks a 33-key generation and an empty compaction
+against independently parsed frame lengths and CRCs. It decodes and
+re-encodes the trailer byte for byte for each enabled format.
