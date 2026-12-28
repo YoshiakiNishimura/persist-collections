@@ -1842,6 +1842,28 @@ fn probe_counts_include_failed_reads_and_exclude_skipped_pages() -> io::Result<(
     assert_eq!(view.get(&5)?, Some(10));
     assert_eq!(view.get(&6)?, None);
     assert_eq!((view.stats().hits, view.stats().misses), (0, 3));
+    drop(view);
+
+    // A cached branch may be probed before a failing child read.
+    let other = tempfile::tempdir()?;
+    let mut multi = DurableBPlusTree::<u64, u64, Fault>::open(other.path(), 1)?;
+    multi.load_sorted(0, (1..4100).map(|i| (i, i)))?;
+    let mut session = multi.read_session(CachePolicy::All {
+        pages: 64,
+        bytes: 1 << 20,
+    })?;
+    let seeded = session.stats();
+    assert_eq!(seeded.pages, 1);
+    FAIL.store(true, Relaxed);
+    assert!(session.get(&5).is_err());
+    let failed = session.stats();
+    assert_eq!((failed.hits, failed.misses), (1, 1));
+    assert_eq!((failed.pages, failed.bytes), (seeded.pages, seeded.bytes));
+    assert_eq!(session.get(&5)?, Some(5));
+    let retry = session.stats();
+    assert_eq!(retry.hits, 2);
+    assert!(retry.misses > failed.misses);
+    assert_eq!(retry.pages, 1 + (retry.misses - failed.misses) as usize);
     Ok(())
 }
 

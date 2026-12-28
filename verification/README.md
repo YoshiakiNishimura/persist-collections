@@ -4295,3 +4295,14 @@ update per callback. PointGet's layout and exactness requirements remain.
 This does not extract the concrete session HashMap or the generic Rust
 routing adapter. A multi-level test checks a second search for present
 and absent keys against the first path length with unrestricted caching.
+
+SessionAdapter constructs Meter for a stateful FIFO accounting wrapper
+around any PointRead. Its initial Pool carries the domain and budget
+invariants; missBound preserves them, so tick and validity are derived.
+trackedGet needs the underlying reader layout only. liftFault preserves the
+reader error path, failedRead leaves the failing step's pool unchanged
+(earlier successful admissions can persist), and residentRead preserves
+FIFO order. Errors here are returned Rust Err values, not Aeneas panics.
+The wrapper delegates logical page contents to the underlying reader even
+on hits. It does not prove that actual cached values match disk contents,
+or that an address uniquely identifies a page across generations.
