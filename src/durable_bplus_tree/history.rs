@@ -1551,3 +1551,73 @@ fn extracted_sweep_stops_before_the_next_eligibility_check() {
         assert_eq!(cursor.gates.get(), gates);
     }
 }
+
+#[test]
+fn sweep_preserves_candidate_order_and_stops_on_failed_observation() {
+    use persist_collections_proof_kernel::history_gc::{Candidate, SweepSource, sweep};
+    use std::cell::RefCell;
+    struct Item<'a>(u64, &'a RefCell<Vec<u64>>, Option<u64>);
+    impl Candidate for Item<'_> {
+        type Error = u64;
+        fn size(&self) -> Result<u64, u64> {
+            if self.2 == Some(self.0) {
+                Err(self.0)
+            } else {
+                Ok(self.0)
+            }
+        }
+        fn remove(self) -> Result<(), u64> {
+            self.1.borrow_mut().push(self.0);
+            Ok(())
+        }
+    }
+    struct Source<'a> {
+        todo: std::array::IntoIter<u64, 5>,
+        seen: &'a RefCell<Vec<u64>>,
+        mask: u64,
+        fail: Option<u64>,
+    }
+    impl<'a> SweepSource<Item<'a>> for Source<'a> {
+        fn next(&mut self, removed: u64) -> Option<(Option<u64>, Item<'a>, u128)> {
+            assert_eq!(removed as usize, self.seen.borrow().len());
+            let g = self.todo.next()?;
+            Some((Some(g), Item(g, self.seen, self.fail), 0))
+        }
+        fn eligible(&self, generation: Option<u64>) -> bool {
+            self.mask & (1 << generation.unwrap()) != 0
+        }
+    }
+    let order = [4, 0, 2, 1, 3];
+    for mask in 0..32 {
+        for budget in 0..=6 {
+            for fail in order.into_iter().map(Some).chain([None]) {
+                let seen = RefCell::new(Vec::new());
+                let mut source = Source {
+                    todo: order.into_iter(),
+                    seen: &seen,
+                    mask,
+                    fail,
+                };
+                let result = sweep(&mut source, budget, false);
+                let eligible = order
+                    .into_iter()
+                    .filter(|g| mask & (1u64 << g) != 0)
+                    .take(budget as usize);
+                let mut expected = Vec::new();
+                let mut failure = None;
+                for g in eligible {
+                    if Some(g) == fail {
+                        failure = fail;
+                        break;
+                    }
+                    expected.push(g);
+                }
+                assert_eq!(seen.into_inner(), expected);
+                assert_eq!(
+                    result,
+                    failure.map_or(Ok((expected.len() as u64, expected.iter().sum())), Err)
+                );
+            }
+        }
+    }
+}

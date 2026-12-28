@@ -4475,3 +4475,13 @@ budget, byte accounting and protection conditions, including on errors
 where only the error is returned to the caller. The cursor adapter must
 implement the eligibility predicate, decrease on each candidate and return
 ordinary I/O outcomes. The directory sync after the loop remains separate.
+
+HistorySweepLoop.Directory.conflicts instantiates the loop with a finite
+sequence of directory observations, including metadata and removal errors.
+The remaining generations lose exactly their head on each fetch. Successful
+deletions form a sublist of the input, preserving order and multiplicity.
+The theorem connects all three protection strategies to conflict equivalence
+for a busy root, assuming the chosen live predicate and a sorted complete
+history chain. It models the iterator and ordinary OS outcomes, without
+asserting an error always leaves the filesystem unchanged. Rust checks
+1,344 combinations of eligibility, file budget and metadata failure.
