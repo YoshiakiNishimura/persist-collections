@@ -37,6 +37,27 @@ Use `begin_snapshot_write(policy)` for repeatable reads plus local `put` and `re
 
 Use cooperating processes on a local filesystem supporting shared and exclusive locks. Keep both readers.*.lock files. A pinned old arena survives compaction. Reusing it or trimming a pinned orphan tail can return `WouldBlock`. Release readers and retry. No historical lookup by generation, multi-tree atomicity or mixed-version writer support is promised.
 
+#### Choosing concurrency control
+
+`begin_transaction(strategy, policy)` pins a snapshot with an independent cache policy. Choose `ConcurrencyControl::Generation` for the whole-tree check, or `ConcurrencyControl::KeyRange` to let disjoint writers commit from the same snapshot. The existing batch APIs retain their generation checks.
+
+KeyRange validates all point reads (including misses), inclusive scans (including empty gaps), and write keys (including blind writes) against the latest root. It compares the original snapshots without local edits. If validation succeeds, it merges the edits into the latest tree. Changes outside these keys and ranges are preserved. A changed dependency returns `WouldBlock`. Refresh and repeat the transaction from its first read.
+
+All decisions must use transaction reads. Key order must define canonical identity and value equality must reflect every observable field. A value that changes and returns to its original state passes validation. Use Generation if intervening publications matter. Staging is concurrent. Validation, page writes and root publication share one exclusive lock. After a generation change, scans are materialized again on both snapshots under that lock. Large or overlapping ranges can delay other commits.
+
+```rust
+# #[cfg(feature = "postcard")]
+# fn transfer(db: &mut persist_collections::DurableBPlusTree<u64,u64,persist_collections::Postcard>) -> std::io::Result<()> {
+use persist_collections::{CachePolicy, ConcurrencyControl};
+let mut tx = db.begin_transaction(ConcurrencyControl::KeyRange, CachePolicy::Disabled)?;
+if tx.range(&10, &19)?.is_empty() {
+    tx.put(10, 1);
+}
+tx.commit()?;
+# Ok(())
+# }
+```
+
 ## Get started
 
 Use a recent stable Rust toolchain with Cargo. The examples were verified with Rust 1.93.1. To try the CLI, clone the repository and run:

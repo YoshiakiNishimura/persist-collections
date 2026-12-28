@@ -301,4 +301,118 @@ theorem pinned_cache (pin : Bool) (a : Arenas) (ops : List Action)
   rw [cachedFile_eq, ht]
   simp
 
+
+namespace MVCC
+
+-- Point reads use [k,k]. An interval observes absence at every gap.
+def observe (s : Values) (lo hi : Nat) : Values :=
+  fun k => if lo ≤ k ∧ k ≤ hi then s k else none
+
+inductive Program where
+  | done
+  | write (e : Change) (next : Program)
+  | read (lo hi : Nat) (next : Values → Program)
+
+structure Trace where
+  reads : List (Nat × Nat × Values)
+  edits : List Change
+
+def execute (s : Values) : Program → Trace
+  | .done => ⟨[], []⟩
+  | .write e p =>
+    let t := execute (put s e) p
+    {t with edits := e :: t.edits}
+  | .read l h next =>
+    let answer := observe s l h
+    let t := execute s (next answer)
+    {t with reads := (l,h,answer) :: t.reads}
+
+-- Validate the unmodified snapshots, even for a local overwrite.
+def Valid (base now : Values) (t : Trace) : Prop :=
+  (∀ q ∈ t.reads, observe base q.1 q.2.1 = observe now q.1 q.2.1) ∧
+  (∀ e ∈ t.edits, base e.1 = now e.1)
+
+theorem replay (base now : Values) (p : Program)
+    (v : Valid base now (execute base p)) : execute base p = execute now p := by
+  induction p generalizing base now with
+  | done => rfl
+  | read l h next ih =>
+    have eq := v.1 (l,h,observe base l h) (by simp [execute])
+    change observe base l h = observe now l h at eq
+    have rest : Valid base now (execute base (next (observe base l h))) :=
+      ⟨fun q hq => v.1 q (by simp [execute,hq]), v.2⟩
+    simp only [execute, ← eq, ih _ base now rest]
+  | write e p ih =>
+    have rest : Valid (put base e) (put now e) (execute (put base e) p) := by
+      constructor
+      · intro q hq
+        have same := v.1 q hq
+        funext k
+        by_cases hit : k = e.1
+        · simp [observe,put,hit]
+        · simpa [observe,put,hit] using congrFun same k
+      · intro x hx
+        have same := v.2 x (by simp [execute,hx])
+        simp [put,same]
+    simp only [execute, ih _ _ rest]
+
+-- The lock orders successful commits. Each program may have started on
+-- an arbitrary older snapshot. Only its grouped edits reach the latest root.
+inductive History : Values → List Program → Values → Prop where
+  | nil (s) : History s [] s
+  | step (base now final : Values) (p : Program) (ps : List Program)
+      (ok : Valid base now (execute base p))
+      (tail : History (run now (grouped (execute base p).edits)) ps final) :
+      History now (p :: ps) final
+
+def sequential (s : Values) : List Program → Values
+  | [] => s
+  | p::ps => sequential (run s (execute s p).edits) ps
+
+theorem serializable {s final : Values} {ps : List Program}
+    (h : History s ps final) : final = sequential s ps := by
+  induction h with
+  | nil => rfl
+  | step base now final p ps ok tail ih =>
+    rw [ih, grouped_eq, replay base now p ok]
+    rfl
+
+def touches (t : Trace) (k : Nat) : Prop :=
+  (∃ q ∈ t.reads, q.1 ≤ k ∧ k ≤ q.2.1) ∨ ∃ e ∈ t.edits, e.1 = k
+
+theorem valid_iff (a b : Values) (t : Trace) :
+    Valid a b t ↔ ∀ k, touches t k → a k = b k := by
+  constructor
+  · intro v k hk
+    rcases hk with ⟨q,hq,hl,hh⟩ | ⟨e,he,rfl⟩
+    · simpa [observe,hl,hh] using congrFun (v.1 q hq) k
+    · exact v.2 e he
+  · intro same
+    constructor
+    · intro q hq
+      funext k
+      unfold observe
+      split
+      · rename_i h
+        exact same k (.inl ⟨q,hq,h⟩)
+      · rfl
+    · exact fun e he => same e.1 (.inr ⟨e,he,rfl⟩)
+
+theorem disjoint_valid (a : Values) (t : Trace) (xs : List Change)
+    (free : ∀ e ∈ xs, ¬ touches t e.1) : Valid a (run a xs) t := by
+  rw [valid_iff]
+  intro k hk
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih =>
+    have ne : k ≠ x.1 := fun h => free x (by simp) (h ▸ hk)
+    exact (show a k = put a x k by simp [put,ne]).trans
+      (ih (put a x) (fun e he => free e (by simp [he])))
+
+theorem phantom_conflict (a b : Values) (t : Trace) (l h k : Nat) (answer : Values)
+    (read : (l,h,answer) ∈ t.reads) (inside : l ≤ k ∧ k ≤ h)
+    (changed : a k ≠ b k) : ¬ Valid a b t :=
+  fun ok => changed ((valid_iff a b t).mp ok k (.inl ⟨_,read,inside⟩))
+
+end MVCC
 end PersistCollections.BPlusTree.Cow.Sessions

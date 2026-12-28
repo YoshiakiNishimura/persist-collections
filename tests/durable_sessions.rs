@@ -272,3 +272,123 @@ fn process_pin() -> io::Result<()> {
     assert_eq!(snapshot.get(&1)?, Some(9));
     Ok(())
 }
+
+use persist_collections::ConcurrencyControl::{Generation, KeyRange};
+
+#[test]
+fn simultaneous_disjoint_commits() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, [(0, 0)])?;
+    let gate = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for key in 1..=8 {
+            let gate = &gate;
+            let path = dir.path();
+            scope.spawn(move || {
+                let mut db = Tree::open(path, 1).unwrap();
+                let mut tx = db
+                    .begin_transaction(KeyRange, CachePolicy::Disabled)
+                    .unwrap();
+                assert_eq!(tx.get(&key).unwrap(), None);
+                tx.put(key, key);
+                gate.wait();
+                tx.commit().unwrap();
+            });
+        }
+    });
+    db.refresh()?;
+    assert_eq!(
+        db.range(&0, &8)?,
+        (0..=8).map(|k| (k, k)).collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[test]
+fn validate_inclusive_gaps_and_writes() -> io::Result<()> {
+    for (key, conflict) in [
+        (1, false),
+        (2, true),
+        (3, true),
+        (4, true),
+        (5, false),
+        (8, true),
+        (9, true),
+        (10, true),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut a = Tree::open(dir.path(), 1)?;
+        a.load_sorted(0, [(8, 1), (10, 1)])?;
+        let mut b = Tree::open(dir.path(), 1)?;
+        let mut tx = a.begin_transaction(
+            KeyRange,
+            CachePolicy::All {
+                pages: 16,
+                bytes: 4096,
+            },
+        )?;
+        assert!(tx.range(&2, &4)?.is_empty());
+        assert!(tx.range(&6, &1)?.is_empty());
+        assert_eq!(tx.get(&9)?, None);
+        tx.remove(8);
+        tx.put(10, 7);
+        assert_eq!(tx.get(&10)?, Some(7));
+        let mut other = b.begin_write();
+        other.put(key, 2);
+        other.commit()?;
+        if conflict {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            b.refresh()?;
+            assert_eq!(b.get(&10)?, Some(if key == 10 { 2 } else { 1 }));
+        } else {
+            tx.commit()?;
+            assert_eq!(a.get(&key)?, Some(2));
+            assert_eq!(a.get(&8)?, None);
+            assert_eq!(a.get(&10)?, Some(7));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_write_skew_and_range_deletion() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    a.load_sorted(0, [(1, 1), (2, 1)])?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut c = Tree::open(dir.path(), 1)?;
+    let mut x = a.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+    let mut y = b.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+    let mut z = c.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+    assert_eq!(x.get(&2)?, Some(1));
+    assert_eq!(y.get(&1)?, Some(1));
+    assert_eq!(z.range(&0, &1)?, vec![(1, 1)]);
+    x.remove(1);
+    y.remove(2);
+    x.commit()?;
+    for result in [y.commit(), z.commit()] {
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
+    Ok(())
+}
+
+#[test]
+fn strategy_controls_rebase_across_compaction() -> io::Result<()> {
+    for strategy in [Generation, KeyRange] {
+        let dir = tempfile::tempdir()?;
+        let mut a = Tree::open(dir.path(), 1)?;
+        a.load_sorted(0, [(1, 1)])?;
+        let mut b = Tree::open(dir.path(), 1)?;
+        let mut tx = a.begin_transaction(strategy, CachePolicy::Disabled)?;
+        tx.put(2, 2);
+        b.compact(b.generation())?;
+        if strategy == Generation {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        } else {
+            tx.commit()?;
+            assert_eq!(a.get(&2)?, Some(2));
+        }
+    }
+    Ok(())
+}

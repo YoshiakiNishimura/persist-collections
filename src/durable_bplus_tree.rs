@@ -247,6 +247,17 @@ where
         let lock = open_lock(&self.directory)?;
         lock.lock()?;
         let durable = read_state::<K, V, F>(&self.directory, self.schema)?;
+        self.publish_locked(lock, durable, expected_generation, build)
+    }
+
+    // Consume the same exclusive lock held during validation, through anchor sync.
+    fn publish_locked(
+        &mut self,
+        _lock: File,
+        durable: State<K>,
+        expected_generation: u64,
+        build: impl FnOnce(&mut PageWriter<F>, State<K>) -> io::Result<(Option<Link<K>>, u64)>,
+    ) -> io::Result<u64> {
         use persist_collections_proof_kernel::{GenerationError, committed_generation};
         let generation = match committed_generation(durable.generation, expected_generation) {
             Ok(next) => next,
@@ -580,7 +591,9 @@ where
 }
 
 mod session;
-pub use session::{CachePolicy, CacheStats, ReadSession, WriteBatch};
+pub use session::{
+    CachePolicy, CacheStats, ConcurrencyControl, ReadSession, Transaction, WriteBatch,
+};
 mod referenced_database;
 pub use referenced_database::{
     DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,

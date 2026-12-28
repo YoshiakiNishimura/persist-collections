@@ -37,6 +37,27 @@ cargo run --release --example inventory -- ./stock list
 
 共有・排他ロックが効くローカル環境で、全プロセスが同じ規約を使い、readers.*.lock は残してください。コンパクションは参照中の旧領域を残します。その再利用や参照中の領域の余分な末尾の切り詰めが `WouldBlock` になった場合は、読み手を解放して再試行します。過去の世代指定、複数の木をまたぐ確定、旧実装との混在書き込みは対象外です。
 
+#### 並行性制御の選択
+
+`begin_transaction(strategy, policy)` は版を固定し、キャッシュとは独立に競合判定を選択します。`ConcurrencyControl::Generation` は木全体の世代を検査します。`ConcurrencyControl::KeyRange` なら、同じ版から始めた複数の書き手が互いに独立した変更をそれぞれ確定できます。従来のバッチAPIは世代検査を維持します。
+
+KeyRange は点検索（該当なしを含む）、両端を含む範囲検索（空の区間を含む）、書き込み先（読まずに更新したキーを含む）を検査します。自分の変更を重ねる前の旧版と最新版を比較し、一致すれば最新版に自分の変更を反映します。範囲外の他者の変更も残ります。競合時は `WouldBlock` を返すため、`refresh()` 後に読み取りからやり直してください。
+
+判断に使う値は必ずトランザクション経由で取得してください。キーは順序上等しいものを同一視し、値の等価判定には観測対象の全項目を含めます。値が途中で変化して元に戻った場合も確定できます。途中の公開自体を検出したい場合は Generation を使います。読み取りと変更の準備は並行に進み、検査・ページ書き込み・ルート公開は排他制御します。世代が変わるとロック中に新旧両方の範囲を再取得するため、広い範囲や重複する範囲の検索は他の確定処理を待たせます。
+
+```rust
+# #[cfg(feature = "postcard")]
+# fn transfer(db: &mut persist_collections::DurableBPlusTree<u64,u64,persist_collections::Postcard>) -> std::io::Result<()> {
+use persist_collections::{CachePolicy, ConcurrencyControl};
+let mut tx = db.begin_transaction(ConcurrencyControl::KeyRange, CachePolicy::Disabled)?;
+if tx.range(&10, &19)?.is_empty() {
+    tx.put(10, 1);
+}
+tx.commit()?;
+# Ok(())
+# }
+```
+
 ## はじめ方
 
 最近の安定版RustとCargoを使ってください。使用例はRust 1.93.1で検証しました。CLIを試すには、リポジトリを取得して実行します。

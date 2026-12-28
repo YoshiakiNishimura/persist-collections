@@ -346,22 +346,35 @@ where
             return Ok(generation);
         }
         self.tree.publish_with(generation, |pages, state| {
-            let mut len = state.len;
-            let mut edits = self.changes.into_iter().peekable();
-            let mut level = if let Some(root) = state.root {
-                rewrite(pages, root, &mut edits, None, &mut len)?
-            } else {
-                merge_leaf(pages, Vec::new(), &mut edits, None, &mut len)?
-            };
-            if edits.peek().is_some() {
-                return Err(invalid("unconsumed edits"));
-            }
-            while level.len() > 1 {
-                level = branches::<K, V, F>(pages, level)?;
-            }
-            Ok((level.pop(), len))
+            apply_changes(pages, state, self.changes)
         })
     }
+}
+
+fn apply_changes<K, V, F>(
+    pages: &mut PageWriter<F>,
+    state: State<K>,
+    changes: BTreeMap<K, Option<V>>,
+) -> io::Result<(Option<Link<K>>, u64)>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    let mut len = state.len;
+    let mut edits = changes.into_iter().peekable();
+    let mut level = if let Some(root) = state.root {
+        rewrite(pages, root, &mut edits, None, &mut len)?
+    } else {
+        merge_leaf(pages, Vec::new(), &mut edits, None, &mut len)?
+    };
+    if edits.peek().is_some() {
+        return Err(invalid("unconsumed edits"));
+    }
+    while level.len() > 1 {
+        level = branches::<K, V, F>(pages, level)?;
+    }
+    Ok((level.pop(), len))
 }
 
 type Edits<K, V> = std::iter::Peekable<std::collections::btree_map::IntoIter<K, Option<V>>>;
@@ -466,4 +479,115 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         links.push(write_leaf(pages, block)?);
     }
     Ok(links)
+}
+
+/// Conflict detection for a pinned, single-tree transaction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConcurrencyControl {
+    /// Reject any intervening publication, including compaction.
+    #[default]
+    Generation,
+    /// Compare point reads, inclusive intervals and all write keys by value.
+    KeyRange,
+}
+
+#[must_use]
+pub struct Transaction<'a, K, V, F> {
+    batch: WriteBatch<'a, K, V, F>,
+    strategy: ConcurrencyControl,
+    points: std::collections::BTreeSet<K>,
+    ranges: Vec<(K, K)>,
+}
+
+impl<K, V, F> DurableBPlusTree<K, V, F>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: Clone + Eq + DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    /// Start from this handle's current snapshot. Equality must capture all
+    /// observable value differences. Use canonical keys (Ord defines identity).
+    pub fn begin_transaction(
+        &mut self,
+        strategy: ConcurrencyControl,
+        policy: CachePolicy,
+    ) -> io::Result<Transaction<'_, K, V, F>> {
+        Ok(Transaction {
+            batch: self.begin_snapshot_write(policy)?,
+            strategy,
+            points: Default::default(),
+            ranges: Vec::new(),
+        })
+    }
+}
+
+impl<K, V, F> Transaction<'_, K, V, F>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: Clone + Eq + DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
+        if self.strategy == ConcurrencyControl::KeyRange {
+            self.points.insert(key.clone());
+        }
+        self.batch.get(key)
+    }
+    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        if self.strategy == ConcurrencyControl::KeyRange && first <= last {
+            self.ranges.push((first.clone(), last.clone()));
+        }
+        self.batch.range(first, last)
+    }
+    pub fn put(&mut self, key: K, value: V) {
+        self.batch.put(key, value)
+    }
+    pub fn remove(&mut self, key: K) {
+        self.batch.remove(key)
+    }
+    pub fn rollback(self) {}
+    /// Validate against the latest committed root and apply only local edits.
+    /// Retry the whole transaction after a conflict (WouldBlock).
+    pub fn commit(self) -> io::Result<u64> {
+        if self.strategy == ConcurrencyControl::Generation {
+            return self.batch.commit();
+        }
+        let WriteBatch {
+            tree,
+            snapshot,
+            changes,
+        } = self.batch;
+        let mut base = snapshot.expect("transactions always pin their snapshot");
+        let lock = open_lock(&tree.directory)?;
+        lock.lock()?;
+        let latest = DurableBPlusTree::<K, V, F>::open(&tree.directory, tree.schema)?;
+        let generation = latest.generation();
+        if generation < base.generation() {
+            return Err(invalid("durable generation regressed"));
+        }
+        if generation != base.generation() {
+            // Compare raw snapshots, never the overlay. Even blind writes
+            // and absent keys participate in validation.
+            let mut points = self.points;
+            points.extend(changes.keys().cloned());
+            for key in points {
+                if base.get(&key)? != latest.get(&key)? {
+                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
+                }
+            }
+            for (lo, hi) in self.ranges {
+                if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
+                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
+                }
+            }
+        }
+        drop(base);
+        if changes.is_empty() {
+            tree.state = latest.state;
+            return Ok(generation);
+        }
+        tree.publish_locked(lock, latest.state, generation, |pages, state| {
+            apply_changes(pages, state, changes)
+        })
+    }
 }
