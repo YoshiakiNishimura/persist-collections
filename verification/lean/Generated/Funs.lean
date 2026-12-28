@@ -776,6 +776,21 @@ def history_gc.pin_live
   let i ← history_gc.pin_count pins generation
   ok (i != 0#usize)
 
+/-- [persist_collections_proof_kernel::history_gc::pin_removable]:
+    Source: 'src/history_gc.rs', lines 260:0-266:1
+    Visibility: public -/
+def history_gc.pin_removable
+  (generation : Option Std.U64) (pins : Slice Std.U64) (cutoff : Std.U64)
+  (current : Std.U64) :
+  Result Bool
+  := do
+  let live ←
+    match generation with
+    | none => ok false
+    | some g => history_gc.pin_live pins g
+  let b ← core.slice.Slice.is_empty pins
+  history_gc.removable generation live cutoff current b
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

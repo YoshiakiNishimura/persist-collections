@@ -3466,3 +3466,16 @@ adapters, space for one extra index, and that successful delta unlinks use
 the observed live bit. Staging files need no count. No delta-count map
 is allocated. Merge sort uses temporary space proportional to pin count
 and may cost more than unstable sorting when pins vastly outnumber deltas.
+
+### Reference sweep decisions
+
+`HistoryDecision.endToEnd` derives the live-bit correspondence previously
+required by `HistoryLazy` from the extracted `pin_removable` call. It
+combines budget and timer checks, skips, successful unlinks and terminal
+unlink failure. Staging candidates bypass the pin search. For any such
+trace starting within budget, successful removals stay within budget,
+the byte counter saturates at u64::MAX, and a busy transaction sees the
+same conflict result as a full scan. The trace models observed OS outcomes,
+not the Rust filesystem loop or durability of directory changes. Directory
+identity, lock coverage, input order adapters and faithful OS results remain
+assumptions. This theorem is specific to reference counting.

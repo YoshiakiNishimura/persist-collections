@@ -255,3 +255,12 @@ pub fn pin_count(pins: &[u64], generation: u64) -> usize {
 pub fn pin_live(pins: &[u64], generation: u64) -> bool {
     pin_count(pins, generation) != 0
 }
+
+/// Staging files have no generation and never probe the sorted pin slice.
+pub fn pin_removable(generation: Option<u64>, pins: &[u64], cutoff: u64, current: u64) -> bool {
+    let live = match generation {
+        Some(g) => pin_live(pins, g),
+        None => false,
+    };
+    removable(generation, live, cutoff, current, pins.is_empty())
+}

@@ -362,12 +362,14 @@ enum Protection<'a> {
     Marks(BTreeSet<u64>),
 }
 impl Protection<'_> {
-    fn contains(&self, g: u64) -> bool {
-        match self {
-            Self::Boundary(oldest) => oldest.is_some_and(|b| g >= b),
-            Self::Counts(pins) => persist_collections_proof_kernel::history_gc::pin_live(pins, g),
-            Self::Marks(marked) => marked.contains(&g),
-        }
+    fn removable(&self, generation: Option<u64>, cutoff: u64, current: u64, no_pins: bool) -> bool {
+        use persist_collections_proof_kernel::history_gc as kernel;
+        let live = match self {
+            Self::Counts(pins) => return kernel::pin_removable(generation, pins, cutoff, current),
+            Self::Boundary(oldest) => generation.is_some_and(|g| oldest.is_some_and(|b| g >= b)),
+            Self::Marks(marked) => generation.is_some_and(|g| marked.contains(&g)),
+        };
+        kernel::removable(generation, live, cutoff, current, no_pins)
     }
 }
 impl HistoryGcStrategy {
@@ -568,13 +570,7 @@ where
             if kernel::stop(stats.files_removed, budget, auto.is_some(), elapsed) {
                 break;
             }
-            if !kernel::removable(
-                generation,
-                generation.is_some_and(|g| protected.contains(g)),
-                cutoff,
-                current,
-                pins.is_empty(),
-            ) {
+            if !protected.removable(generation, cutoff, current, pins.is_empty()) {
                 continue;
             }
             let size = entry.metadata()?.len();
@@ -646,7 +642,12 @@ fn lazy_protection_matches_eager_counts() {
         let sorted = crate::sort(roots.clone());
         let live = Protection::Counts(&sorted);
         for g in [0, 1, 2, 3, 4, 5, 8, u64::MAX - 1, u64::MAX] {
-            assert_eq!(live.contains(g), roots.iter().any(|b| *b <= g));
+            for cut in [0, 4, u64::MAX] {
+                let expected =
+                    !roots.iter().any(|b| *b <= g) && (g < cut || (roots.is_empty() && g >= 8));
+                assert_eq!(live.removable(Some(g), cut, 8, roots.is_empty()), expected);
+                assert!(live.removable(None, cut, 8, roots.is_empty()));
+            }
         }
     }
 }
