@@ -3884,3 +3884,17 @@ input is exactly the concatenation of its decoded frames with no leftover
 bytes. This covers framing, not interpretation of the record payloads.
 Rust tests include short headers, short bodies, zero-length records,
 multi-byte lengths and a maximum-u64 length with no body.
+
+### Selected record decoding
+
+`HistoryRows` models triples of key, old value and new value, with absence
+distinct from an empty string. It composes length framing with a fallible
+single-record decoder, then reads blocks in index order and generations
+newest first. `reject_row` and `reject_block` propagate any selected
+decode failure through the whole load. `conflict` derives validation from
+a per-record round-trip law, representable lengths, and the stored order
+and values of touched keys. Unrelated rows in the same block need not
+have their previous values reconstructed from the filtered history.
+The serializer implementations and physical block placement remain
+assumptions. A Rust integration test exercises JSON, MessagePack and
+Postcard with Unicode, embedded NUL, absence, empty strings and ABA.

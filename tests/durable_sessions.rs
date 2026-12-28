@@ -1117,3 +1117,61 @@ fn reverse_history_fold_matches_raw_snapshot_after_repeated_edits() -> io::Resul
     }
     Ok(())
 }
+
+#[test]
+fn journal_record_codecs_preserve_absence_and_repeated_updates() -> io::Result<()> {
+    use persist_collections::MapChange::{Associate, Remove};
+    fn check<F: persist_collections::SnapshotFormat>() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let open = || DurableBPlusTree::<u64, String, F>::open(dir.path(), 1);
+        let mut writer = open()?;
+        let original = "日本語\0é".repeat(128);
+        writer.load_sorted(0, [(1, original.clone())])?;
+        let mut a = open()?;
+        let mut b = open()?;
+        let mut unchanged = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut changed = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        unchanged.range(&1, &2)?;
+        changed.get(&u64::MAX)?;
+        writer.publish(
+            writer.generation(),
+            [
+                Remove { key: 1 },
+                Associate {
+                    key: 1,
+                    value: String::new(),
+                },
+                Associate {
+                    key: 2,
+                    value: original.clone(),
+                },
+                Associate {
+                    key: u64::MAX,
+                    value: String::new(),
+                },
+            ],
+        )?;
+        writer.publish(
+            writer.generation(),
+            [
+                Remove { key: 2 },
+                Associate {
+                    key: 1,
+                    value: original,
+                },
+            ],
+        )?;
+        assert_eq!(
+            changed.commit().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        unchanged.commit()?;
+        Ok(())
+    }
+    check::<Postcard>()?;
+    #[cfg(feature = "json")]
+    check::<persist_collections::Json>()?;
+    #[cfg(feature = "msgpack")]
+    check::<persist_collections::MessagePack>()?;
+    Ok(())
+}
