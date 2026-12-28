@@ -36,6 +36,63 @@ theorem survives {disk wire c stop s x root bs ds events}
       { stored with data := by simp [erase,keep b (by simp),stored.data] }
     exact .cons d got link kept one (ih (fun z hz => keep z (by simp [hz])))
 
+def snapshot (s : Values) (g : K) (bs : List Batch) :=
+  run s ((bs.filter (fun b => decide (b.base < g.val))).flatMap Batch.edits)
+
+theorem fromHere {disk wire c stop s x root bs ds}
+    (ch : Chain disk wire c stop s x root bs ds) (g : K) (le : g.val ≤ x.generation.val) :
+    bs.filter (fun b => decide (b.base < g.val)) = [] ∧
+    Chain disk wire c g s x root (recent g.val bs) ds := by
+  induction ch with
+  | nil => exact ⟨rfl,.nil _ _⟩
+  | @cons s b x h root bs ds d got link stored one tail ih =>
+    have low := le.trans_eq stored.base
+    obtain ⟨empty,rest⟩ := ih (le.trans link.2.2.1.le)
+    constructor
+    · simp [Nat.not_lt.mpr low,empty]
+    · simp only [HistoryGenerations.recent,List.filter_cons,low,decide_true,↓reduceIte]
+      exact .cons d got ⟨link.1,le,link.2.2⟩ stored one rest
+
+theorem lower {disk wire c stop s x root bs ds}
+    (ch : Chain disk wire c stop s x root bs ds) (g : K)
+    (boundary : g = root.generation ∨ g.val ∈ bs.map Batch.base) :
+    x.generation.val ≤ g.val := by
+  induction ch with
+  | nil =>
+    rw [boundary.resolve_right (by simp)]
+  | cons _ _ link stored _ _ ih =>
+    simp only [List.map_cons,List.mem_cons] at boundary
+    rcases boundary with h | h | h
+    · exact link.2.2.1.le.trans (ih (.inl h))
+    · exact (stored.base.trans h.symm).le
+    · exact link.2.2.1.le.trans (ih (.inr h))
+
+-- Generations skipped by an arena switch are not snapshot boundaries.
+theorem suffix {disk wire c stop s x root bs ds}
+    (ch : Chain disk wire c stop s x root bs ds) (g : K)
+    (boundary : g = root.generation ∨ g.val ∈ bs.map Batch.base) :
+    ∃ y : Node, ∃ dirs : List Directory, y.generation = g ∧ (∀ dir ∈ dirs, dir ∈ ds) ∧
+      Chain disk wire c g (snapshot s g bs) y root (recent g.val bs) dirs := by
+  induction ch with
+  | nil =>
+    have eq : g = _ := boundary.resolve_right (by simp)
+    exact ⟨_,[],eq.symm,fun _ h => h,.nil _ _⟩
+  | @cons s b x h root bs ds d got link stored one tail ih =>
+    by_cases same : g.val = b.base
+    · have eq : h.prev.generation = g := UScalar.eq_of_val_eq (stored.base.trans same.symm)
+      obtain ⟨empty,rest⟩ := fromHere (Chain.cons d got link stored one tail) g (by rw [eq])
+      refine ⟨_,_,eq,fun _ h => h,?_⟩
+      unfold snapshot
+      rw [empty]
+      exact rest
+    · have bound : g = root.generation ∨ g.val ∈ bs.map Batch.base := by
+        simpa [same] using boundary
+      obtain ⟨y,dirs,eq,inside,rest⟩ := ih bound
+      have lt := link.2.2.1.trans_le (lower tail g bound)
+      rw [stored.base] at lt
+      refine ⟨y,dirs,eq,fun z hz => List.mem_cons_of_mem _ (inside z hz),?_⟩
+      simpa [snapshot,HistoryGenerations.recent,lt,Nat.not_le.mpr lt,run,List.foldl_append] using rest
+
 theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     (o : Observation) (go : enabled (planned old o))
     {pin root : Node} {retained} (bs : List Batch)
@@ -65,15 +122,19 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
            | none => match syncErr with
              | some _ => (old,1)
              | none => (next,1)) ∧
+        ∀ g : K, live d g → (g = root.generation ∨ g.val ∈ ns) →
+        ∃ y : Node, ∃ dirs : List Directory, y.generation = g ∧
         ∀ (t : Trace) {ranges points} (tr : Track t.reads ranges points),
-        let gs := ds.map (select (pick (t := t) tr))
-        Visit (erase final events) (pick (t := t) tr) pin.generation root pin ns
+        let gs := dirs.map (select (pick (t := t) tr))
+        let bases := ((recent g.val bs).map Batch.base).reverse
+        let state := snapshot s g (recent pin.generation.val bs)
+        Visit (erase final events) (pick (t := t) tr) g root y bases
           (gs.reverse.map (encoded c)) ∧
         ∃ outputs, List.Forall₂ Blocks (gs.map decoded) outputs ∧
         (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
-          pin.generation.val ns outputs ↔
-          PersistCollections.BPlusTree.Cow.Sessions.MVCC.Valid s
-            (run s ((recent pin.generation.val bs).flatMap Batch.edits)) t) := by
+          g.val bases outputs ↔
+          PersistCollections.BPlusTree.Cow.Sessions.MVCC.Valid state
+            (run state ((recent g.val bs).flatMap Batch.edits)) t) := by
   intro ns
   obtain ⟨safe,ch⟩ := HistoryRetry.interleaved steps
   have pub := HistoryRetrySweep.recovered steps [] (by simp)
@@ -95,8 +156,25 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
       b.base orderedPins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
       livePin (of_decide_eq_true (List.mem_filter.mp hb).2)))
   refine ⟨events,counts,err,next,prior,result,?_⟩
+  intro g active boundary
+  have lowG : pin.generation.val ≤ g.val := by
+    rw [eq,HistoryPins.low scan]
+    exact watermark_le _ _ _ ((HistoryPins.membership scan g).mpr (survivor ps covered active))
+  obtain ⟨y,dirs,gen,inside,rest⟩ := suffix kept g
+    (boundary.imp_right (fun mem => List.mem_reverse.mp mem))
+  have collapse : recent g.val (recent pin.generation.val bs) = recent g.val bs := by
+    unfold HistoryGenerations.recent
+    rw [List.filter_filter]
+    congr 1
+    funext b
+    by_cases h : g.val ≤ b.base
+    · simp [h,lowG.trans h]
+    · simp [h]
+  rw [collapse] at rest
+  refine ⟨y,dirs,gen,?_⟩
   intro t ranges points tr
-  exact HistoryDelivery.conflict (disk := erase final events) bs path scan ps covered eq (safe.decode.trans decode)
-    held s t tr ds kept fit
+  subst g
+  exact HistoryDelivery.conflict (disk := erase final events) bs path scan ps covered eq
+    (safe.decode.trans decode) active _ t tr dirs rest (fun dir mem => fit dir (inside dir mem))
 
 end PersistCollectionsProofKernel.HistorySidecarSweep
