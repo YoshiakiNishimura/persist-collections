@@ -3675,5 +3675,7 @@ collision freedom above the lower bound, and the byte bound given the
 computed extrema. From a zero table, `scan_spec` detects exactly whether
 all generations are distinct, including entries outside the deletion
 budget. The scan models Vec indexing and mutation by a functional table.
-The extrema fold, allocation, Vec operations and fallback dispatch remain
+The extrema fold is modeled over lists. `dense_scan` proves that the dense
+guard excludes empty input, bounds all accesses and yields the exact
+distinctness verdict. Allocation, Vec operations and fallback dispatch remain
 Rust integration assumptions.

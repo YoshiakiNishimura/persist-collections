@@ -144,4 +144,37 @@ theorem scan_spec {base : K} (gs : List K) (lo : ∀ g ∈ gs, base.val ≤ g.va
     · have recEq := ih (fun x hx => lo x (by simp [hx])) next (by simp [h,nd])
       simp [scan,call,h,recEq]
 
+def span (s : K × K) (g : K) : K × K :=
+  (if g.val < s.1.val then g else s.1, if s.2.val < g.val then g else s.2)
+
+theorem extrema (gs : List K) (s : K × K) :
+    let r := gs.foldl span s
+    r.1.val ≤ s.1.val ∧ s.2.val ≤ r.2.val ∧
+      ∀ g ∈ gs, r.1.val ≤ g.val ∧ g.val ≤ r.2.val := by
+  induction gs generalizing s with
+  | nil => simp
+  | cons g gs ih =>
+    simp only [List.foldl_cons,List.mem_cons]
+    obtain ⟨l,h,rest⟩ := ih (span s g)
+    have step : (span s g).1.val ≤ s.1.val ∧ s.2.val ≤ (span s g).2.val ∧
+        (span s g).1.val ≤ g.val ∧ g.val ≤ (span s g).2.val := by
+      unfold span; split_ifs <;> simp only <;> omega
+    refine ⟨l.trans step.1,step.2.1.trans h,?_⟩
+    intro x hx
+    rcases hx with rfl | mem
+    · exact ⟨l.trans step.2.2.1,step.2.2.2.trans h⟩
+    · exact rest x mem
+
+theorem dense_scan (gs : List K) (s : K × K) :
+    let r := gs.foldl span s
+    let last := byteAt r.1 r.2
+    last < gs.length →
+      gs ≠ [] ∧ last + 1 ≤ gs.length ∧
+      (∀ g ∈ gs, byteAt r.1 g < last + 1) ∧
+      scan r.1 (fun _ => 0#u8) gs = ok (decide gs.Nodup) := by
+  intro r last dense
+  have bounds := (extrema gs s).2.2
+  refine ⟨by intro e; simp [e] at dense, dense, fun g hg => (bounded (bounds g hg).2 dense).1,?_⟩
+  simpa using scan_spec gs (fun g hg => (bounds g hg).1) (empty r.1) (by simp)
+
 end PersistCollectionsProofKernel.HistoryBitmap
