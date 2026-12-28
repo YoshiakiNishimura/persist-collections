@@ -3836,3 +3836,11 @@ payload at its base encodes the original before/after records, and the
 generation codec round-trips. It does not verify actual sidecar framing,
 storage integrity or the serializer. The logical disk model supplies
 these contracts explicitly.
+
+`HistoryChain.conflict` replaces the separate base-membership and ordering
+hypotheses with a publication model starting at the pinned node. Each
+publication records its predecessor generation and a valid readable
+link in the final view. The walk then reaches the exact pinned node,
+including arena and manifest address, in strictly decreasing order.
+Older links may be unreadable. Preservation of the modeled links by
+physical writes and crash recovery remains a separate obligation.
