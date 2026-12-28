@@ -4511,3 +4511,12 @@ and retained generations. Only successful sync publishes the prospective
 controller and baseline (observed files minus prefix length, saturating).
 The protected predicate and ordered directory stream are still supplied
 by the caller. The busy and idle branches do not enter this theorem.
+
+`HistoryAdaptiveConflicts.conflicts` uses the prospective controller mode
+to instantiate protection before the sweep, even if an error later leaves
+the previous mode installed. One removal prefix works simultaneously for
+every busy pin discovered by the scan and every query. Indexed validation
+on the surviving history agrees with validation against the original
+current state. This assumes a permutation of scanned pins, a descending
+chain covering the required log segments, and the abstract protection
+function. Directory operations and synchronization are modeled outcomes.

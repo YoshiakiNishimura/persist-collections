@@ -23,7 +23,7 @@ theorem plannedSweep (old : Runtime) (valid : Valid old.schedule) (o : Observati
     (go : enabled (planned old o)) (now : K) :
     ∃ s : HistoryDecision.Settings,
       configuredPlan (planned old o) now = ok (s,ordered (selected (planned old o))) ∧
-      s.auto = true ∧ s.budget.val = budget (selected (planned old o)) ∧
+      s.current = now ∧ s.auto = true ∧ s.budget.val = budget (selected (planned old o)) ∧
       ∀ live empty (xs : List (Directory.Entry Unit)) syncErr,
       ∃ events final, ∃ err : Option Unit, ∃ next : Runtime,
         Prefix (context s live empty) (0#u64,0#u64) events final ∧
@@ -42,7 +42,7 @@ theorem plannedSweep (old : Runtime) (valid : Valid old.schedule) (o : Observati
         model (planned old o) old.control.1 old.control.2.1 =
           some (next.control.1,code (selected (planned old o))) := by
   obtain ⟨s,call,h,auto,cut,b⟩ := configured (planned old o) now
-  refine ⟨s,call,auto,b,?_⟩
+  refine ⟨s,call,h,auto,b,?_⟩
   intro live empty xs syncErr
   obtain ⟨events,final,err,next,plan,prior,_,_,safe,run,v,base,choice,ctrl,_,_⟩ :=
     measured (context s live empty) xs old valid o syncErr
