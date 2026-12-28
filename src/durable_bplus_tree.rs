@@ -282,7 +282,7 @@ where
                 ));
             }
         };
-        ensure_anchor(&self.directory)?;
+        ensure_anchor(&self.directory, durable.generation)?;
 
         let pages_path = page_path(&self.directory, durable.arena);
         let pages_existed = pages_path.try_exists()?;
@@ -358,7 +358,7 @@ where
         if durable.generation > u64::MAX - 2 {
             return Err(invalid("root generation cannot advance through compaction"));
         }
-        ensure_anchor(&self.directory)?;
+        ensure_anchor(&self.directory, durable.generation)?;
 
         let _target = reclaim_lock(&self.directory, 1 - durable.arena)?;
         let old = match reclaim_lock(&self.directory, durable.arena) {
@@ -1188,26 +1188,56 @@ fn read_record_bytes(file: &mut File, address: u64, end: u64) -> io::Result<(u32
     Ok((length, payload))
 }
 
-fn ensure_anchor(directory: &Path) -> io::Result<()> {
-    let path = directory.join(ANCHOR);
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)?;
-    match file.metadata()?.len() {
-        0 => {
-            file.set_len(ANCHOR_BYTES as u64)?;
-            file.sync_all()?;
+// The lock lives in anchor.lock, so replacing the anchor inode is safe.
+// Before generation one there is no valid fallback slot for a torn write.
+fn install_anchor(directory: &Path, first: Option<Anchor>) -> io::Result<()> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("stage-anchor-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut tmp = builder.tempfile_in(directory)?;
+    let mut bytes = [0; ANCHOR_BYTES];
+    if let Some(anchor) = first {
+        bytes[ANCHOR_SLOT_BYTES..].copy_from_slice(&encode_anchor(anchor));
+        let old = OpenOptions::new()
+            .write(true)
+            .open(directory.join(ANCHOR))?;
+        tmp.as_file()
+            .set_permissions(old.metadata()?.permissions())?;
+    }
+    tmp.write_all(&bytes)?;
+    tmp.as_file().sync_all()?;
+    if first.is_some() {
+        tmp.persist(directory.join(ANCHOR))
+    } else {
+        tmp.persist_noclobber(directory.join(ANCHOR))
+    }
+    .map_err(|e| e.error)?;
+    sync_directory(directory)
+}
+
+fn ensure_anchor(directory: &Path, generation: u64) -> io::Result<()> {
+    match fs::metadata(directory.join(ANCHOR)) {
+        Err(e) if generation == 0 && e.kind() == io::ErrorKind::NotFound => {
+            install_anchor(directory, None)
+        }
+        Err(e) => Err(e),
+        // An earlier attempt may have installed the blank image but failed directory sync.
+        Ok(meta) if meta.len() == ANCHOR_BYTES as u64 && generation == 0 => {
             sync_directory(directory)
         }
-        length if length == ANCHOR_BYTES as u64 => Ok(()),
-        _ => Err(invalid("invalid root anchor length")),
+        Ok(meta) if meta.len() == ANCHOR_BYTES as u64 => Ok(()),
+        Ok(_) => Err(invalid("invalid root anchor length")),
     }
 }
 
 fn publish_anchor(directory: &Path, anchor: Anchor) -> io::Result<()> {
+    if anchor.generation == 1 {
+        return install_anchor(directory, Some(anchor));
+    }
     let mut file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -1337,6 +1367,32 @@ fn anchor_prefixes_preserve_old_or_new_or_reject() -> io::Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[cfg(feature = "postcard")]
+#[test]
+fn first_anchor_replaces_empty_image_and_ignores_staging_files() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(ANCHOR);
+    let stage = dir.path().join("stage-anchor-interrupted");
+    fs::write(&stage, [1; 77])?;
+    let open = || DurableBPlusTree::<u64, u64, crate::Postcard>::open(dir.path(), 42);
+    assert_eq!(open()?.generation(), 0);
+    ensure_anchor(dir.path(), 0)?;
+    let mut empty = File::open(&path)?;
+    fs::write(page_path(dir.path(), 0), [0; 17])?;
+    let mut tree = open()?;
+    assert_eq!(tree.generation(), 0);
+    tree.load_sorted(0, [(7, 42)])?;
+    let mut original = Vec::new();
+    empty.read_to_end(&mut original)?;
+    assert_eq!(original, [0; ANCHOR_BYTES]);
+    assert_eq!(open()?.generation(), 1);
+    let mut broken = fs::read(&path)?;
+    broken[ANCHOR_SLOT_BYTES + 52] ^= 1;
+    fs::write(path, broken)?;
+    assert!(matches!(open(),Err(e) if e.kind() == io::ErrorKind::InvalidData));
     Ok(())
 }
 

@@ -489,10 +489,15 @@ active arena, committed page-file end, and root-manifest location. A publication
 2. truncates any unpublished tail left by an interrupted writer,
 3. writes copy-on-write B+ tree pages and one root manifest,
 4. syncs the page file, and
-5. replaces and syncs the inactive anchor slot.
+5. publishes the root anchor.
 
-Opening chooses the newest valid slot. A torn newest slot therefore exposes the
-previous complete root, never a mixture.
+Initialization and generation one use complete, synced 128-byte temporary
+images in the store directory. The first root atomically replaces the
+blank anchor. Later generations write and sync only the inactive slot.
+Opening selects the newest valid, readable root. Recovery assumes atomic
+replacement, durable directory entries and detection of torn slots.
+Directory sync is implemented on Unix. If both slots are invalid and
+the anchor contains nonzero data, opening fails with `InvalidData`.
 
 `DurableDatabaseSystem<T, N, K, V, F>` is the default database strategy for
 `Database<N, Database<K, V>>`. It stores three separately copy-on-write levels

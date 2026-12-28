@@ -4193,3 +4193,11 @@ partial image either decodes as the new anchor or is rejected. CRC32
 does not establish that premise universally. The Rust unit test checks
 all 65 cuts for eight pairs of images, including generation carries
 and the last representable generation.
+
+`HistoryAnchorBytes.bootstrap` covers the missing initial fallback.
+Given atomic replacement of the blank anchor by a synced first image,
+the two decoded slots yield either the empty store or generation one
+with the invariant required by subsequent alternating updates. The
+filesystem premise is explicit. The Rust test holds the old image open,
+ignores an abandoned partial stage and checks that a corrupted live
+first anchor still fails closed. Existing damaged anchors are not reset.

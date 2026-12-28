@@ -542,7 +542,7 @@ where
                 "root generation changed before publication",
             ));
         }
-        ensure_anchor(&self.directory)?;
+        ensure_anchor(&self.directory, durable.generation)?;
         let path = page_path(&self.directory, durable.arena);
         let existed = path.try_exists()?;
         let file = OpenOptions::new()

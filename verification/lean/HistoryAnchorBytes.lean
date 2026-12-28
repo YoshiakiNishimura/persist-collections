@@ -104,4 +104,48 @@ theorem boundary (s : Slots) (x : Node) (ok : Current s x) (old : Bytes)
   rw [eq]
   exact .inl (HistoryAnchor.reads (HistoryAnchor.preserves ok next .rejected))
 
+def blank : Bytes := List.replicate 64 0
+
+def slots (image : Bytes) : Slots := fun i =>
+  node ((image.drop (64 * i)).take 64)
+
+theorem recordWidth (a : Anchor) : (encode a).length = 64 := by
+  simp [encode,recordSize]
+
+theorem zero : node blank = none := by
+  have bad : ((blank.take 56).take 52).take 12 ≠ tag := by decide
+  simp only [node,read,decode,bad,false_and,ite_false,Option.map_none]
+
+theorem first (a : Anchor) (gen : a.node.generation.val = 1) :
+    Current (slots (blank ++ encode a)) a.node := by
+  have odd : slot a.node = 1 := by simp [slot,gen]
+  have len : blank.length = 64 := rfl
+  have left : slots (blank ++ encode a) 0 = none := by
+    change node ((blank ++ encode a).take 64) = none
+    rw [← len,List.take_left,zero]
+  constructor
+  · rw [odd]
+    change node (((blank ++ encode a).drop 64).take 64) = _
+    have right : (blank ++ encode a).drop 64 = encode a := by rw [← len,List.drop_left]
+    rw [right,List.take_of_length_le (recordWidth a).le,node,read,encode,
+      ← recordSize a,List.take_left,inverse]
+    rfl
+  · intro i y ne got
+    rw [odd] at ne
+    by_cases h : i = 0
+    · rw [h,left] at got; contradiction
+    have endPos : (blank ++ encode a).length ≤ 64*i := by rw [List.length_append,len,recordWidth]; omega
+    rw [slots,List.drop_eq_nil_of_le endPos] at got
+    contradiction
+
+theorem bootstrap (a : Anchor) (gen : a.node.generation.val = 1)
+    (image : Bytes) (atomic : image = blank ++ blank ∨ image = blank ++ encode a) :
+    recover (slots image) = none ∨
+      (recover (slots image) = some a.node ∧ Current (slots image) a.node) := by
+  rcases atomic with rfl | rfl
+  · left
+    change HistoryAnchor.newest (node blank) (node blank) = none
+    rw [zero]; rfl
+  · exact .inr ⟨HistoryAnchor.reads (first a gen),first a gen⟩
+
 end PersistCollectionsProofKernel.HistoryAnchorBytes
