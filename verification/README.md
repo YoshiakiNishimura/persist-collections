@@ -4336,3 +4336,14 @@ on rejection. The model projects keys and child addresses from a page
 and checks shape on every access; Rust relies on prior validation on hits.
 The projections, Rust iterator semantics and lawful Ord remain assumptions.
 Local checks alone do not imply disjoint subtrees or global tree validity.
+
+SessionReuse proves why a hit can skip structural validation while still
+checking the incoming fence. Certified ties every resident page to the
+address at which its child offsets were validated. insertCertified and
+inspectCertified preserve that invariant across replacement, eviction,
+bypass and rejection. reuseTrace and seededTrace give equal responses
+and final cache state for arbitrary finite accesses compared with checking
+shape every time. fastAccepted also requires payload soundness against the
+pinned snapshot. These are model proofs; a Rust regression test changes the
+incoming fence of a seeded leaf and branch and checks rejection, occupancy,
+FIFO order and successful retry with both cached and uncached reads.

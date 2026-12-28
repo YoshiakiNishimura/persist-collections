@@ -804,3 +804,38 @@ fn decoder_checks_page_shape_even_when_the_fence_matches() {
         );
     }
 }
+
+#[cfg(feature = "postcard")]
+#[test]
+fn seeded_root_rechecks_incoming_fence_without_disturbing_cache() -> io::Result<()> {
+    for count in [1, FANOUT as u64 + 1] {
+        let dir = tempfile::tempdir()?;
+        let mut db = DurableBPlusTree::<u64, u64, crate::Postcard>::open(dir.path(), 1)?;
+        db.load_sorted(0, (1..=count).map(|key| (key, key)))?;
+        for policy in [
+            CachePolicy::Disabled,
+            CachePolicy::All {
+                pages: 2,
+                bytes: 4096,
+            },
+        ] {
+            let mut view = db.read_session(policy)?;
+            let before = view.stats();
+            let order = view.pool.fifo.clone();
+            // Simulate a second incoming link to the same address.
+            view.state.root.as_mut().unwrap().first = 0;
+            assert_eq!(view.get(&1).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            let after = view.stats();
+            assert_eq!(after.hits, u64::from(policy != CachePolicy::Disabled));
+            assert_eq!(after.misses, u64::from(policy == CachePolicy::Disabled));
+            assert_eq!(
+                (after.pages, after.bytes, after.evictions),
+                (before.pages, before.bytes, before.evictions)
+            );
+            assert_eq!(view.pool.fifo, order);
+            view.state.root.as_mut().unwrap().first = 1;
+            assert_eq!(view.get(&1)?, Some(1));
+        }
+    }
+    Ok(())
+}
