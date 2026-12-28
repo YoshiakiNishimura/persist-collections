@@ -2,6 +2,8 @@
 //! and signals writers to publish an indexed sidecar with each manifest.
 //! A compacted root bridges to the pinned arena with an empty delta.
 use super::*;
+mod adaptive;
+pub use adaptive::{AdaptiveHistoryGc, HistoryDecision, HistorySample};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAGIC: &[u8; 8] = b"PCDELTA1";
@@ -446,12 +448,24 @@ where
     ) -> io::Result<HistoryGc> {
         let anchor = open_lock(&self.directory)?;
         anchor.lock()?;
+        self.sweep_locked(anchor, Some((strategy, policy)), None)
+    }
+    fn sweep_locked(
+        &self,
+        _anchor: File,
+        manual: Option<(HistoryGcStrategy, HistoryGcPolicy)>,
+        mut auto: Option<&mut AdaptiveHistoryGc>,
+    ) -> io::Result<HistoryGc> {
+        let start = std::time::Instant::now();
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
         let current = state.generation;
         let mut pins = Vec::new();
         let path = self.directory.join("history");
         let mut stats = HistoryGc::default();
         if !path.try_exists()? {
+            if let Some(gc) = auto {
+                gc.plan(HistorySample::default())?;
+            }
             return Ok(stats);
         }
         let mut deltas = Vec::new();
@@ -496,6 +510,34 @@ where
         }
         pins.sort_unstable();
         stats.oldest_active = pins.first().copied();
+        let (strategy, policy) = if let Some(pair) = manual {
+            pair
+        } else {
+            let mut sample = HistorySample {
+                files: (deltas.len() + stages.len()) as u64,
+                pins: pins.len() as u64,
+                ..Default::default()
+            };
+            let oldest = stats.oldest_active.unwrap_or(current);
+            let mut covered = 0;
+            for (g, entry) in &deltas {
+                sample.bytes = sample.bytes.saturating_add(entry.metadata()?.len());
+                if *g < oldest || pins.is_empty() {
+                    sample.eligible += 1;
+                } else if *g < current {
+                    covered += 1;
+                }
+            }
+            for entry in &stages {
+                sample.bytes = sample.bytes.saturating_add(entry.metadata()?.len());
+                sample.eligible += 1;
+            }
+            sample.gaps = current.saturating_sub(oldest).saturating_sub(covered);
+            let Some(pair) = auto.as_mut().expect("automatic sweep").plan(sample)? else {
+                return Ok(stats);
+            };
+            pair
+        };
         let protected = strategy.protect(&self.directory, &state, &pins, &deltas)?;
         let (keep, budget) = match policy {
             HistoryGcPolicy::Eager => (0, u64::MAX),
@@ -507,7 +549,11 @@ where
         };
         let cutoff = current.saturating_sub(keep);
         for (g, entry) in deltas {
-            if stats.files_removed >= budget {
+            if stats.files_removed >= budget
+                || (auto.is_some()
+                    && stats.files_removed > 0
+                    && start.elapsed() >= adaptive::TARGET)
+            {
                 break;
             }
             // An unpublished sidecar can remain after a failed publication.
@@ -519,7 +565,11 @@ where
             }
         }
         for entry in stages {
-            if stats.files_removed >= budget {
+            if stats.files_removed >= budget
+                || (auto.is_some()
+                    && stats.files_removed > 0
+                    && start.elapsed() >= adaptive::TARGET)
+            {
                 break;
             }
             let size = entry.metadata()?.len();

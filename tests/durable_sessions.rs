@@ -669,3 +669,69 @@ fn broken_trace_aborts_before_sweep() -> io::Result<()> {
     assert!(dir.path().join("history/0.delta").exists());
     Ok(())
 }
+
+#[test]
+fn adaptive_history_checks_busy_idle_and_pinned_compaction() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut gc = persist_collections::Auto.adaptive_history_gc();
+    let idle = gc.tick(&writer)?;
+    assert!(idle.plan.is_none());
+    let lock = a.locked_session(CachePolicy::Disabled)?;
+    assert!(gc.tick(&writer)?.busy);
+    drop(lock);
+    let mut tx = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.range(&2, &7)?;
+    writer.load_sorted(0, [(3, 9)])?;
+    assert!(gc.tick(&writer)?.plan.is_none());
+    writer.compact(writer.generation())?;
+    let d = gc.tick(&writer)?;
+    assert_eq!(d.plan, Some((MarkAndSweep, Eager)));
+    assert_eq!(d.result.files_removed, 0);
+    assert_eq!(d.sample.pins, 1);
+    assert_eq!(d.sample.gaps, 1);
+    assert_eq!(gc.switches(), 1);
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    for _ in 0..3 {
+        gc.tick(&writer)?;
+    }
+    assert_eq!(gc.last().sample.files, 0);
+    Ok(())
+}
+
+#[test]
+fn adaptive_history_budgets_and_timer() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let tx = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    for i in 0..20 {
+        let mut w = writer.begin_write();
+        w.put(i, i);
+        w.commit()?;
+    }
+    tx.rollback();
+    let mut gc = persist_collections::Auto.adaptive_history_gc();
+    let d = gc.tick(&writer)?;
+    assert_eq!(d.plan, Some((Watermark, Incremental { max_files: 16 })));
+    assert!((1..=16).contains(&d.result.files_removed));
+    assert_eq!(d.sample.eligible, 20);
+    assert!(d.sample.bytes > 0);
+    let (send, recv) = std::sync::mpsc::channel();
+    let service = Tree::open(dir.path(), 1)?;
+    let worker = std::thread::spawn(move || {
+        persist_collections::Auto
+            .adaptive_history_gc()
+            .run(&service, recv)
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while dir.path().join("history/19.delta").exists() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(send);
+    worker.join().unwrap()?;
+    assert!(!dir.path().join("history/19.delta").exists());
+    assert_eq!(writer.get(&19)?, Some(19));
+    Ok(())
+}

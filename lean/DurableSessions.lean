@@ -666,6 +666,46 @@ theorem equivalent (mode : Strategy) (now b : Nat) (pins chain : List Nat)
   simpa only [gc_safe now b pins live] using
     indexed_gc_iff_scan s t q now b pins live extra log
 
+-- Fix any transaction that stays live over the interval. Forecasts, timing,
+-- budget and mode may change arbitrarily between observations. Compare to
+-- a shadow log with the same publications and no collection at all.
+inductive Adaptive (b : Nat) : List Segment → List Segment → Prop where
+  | start (log) : Adaptive b log log
+  | publish {full kept} (prior : Adaptive b full kept) (fresh : List Segment) :
+      Adaptive b (full ++ fresh) (kept ++ fresh)
+  | defer {full kept} (prior : Adaptive b full kept) : Adaptive b full kept
+  | step {full kept} (prior : Adaptive b full kept)
+      (mode : Strategy) (now : Nat) (pins chain : List Nat) (extra : Nat → Bool)
+      (sorted : chain.Pairwise (· > ·)) (live : b ∈ pins)
+      (complete : ∀ x ∈ kept, b ≤ x.base → x.base ∈ chain) :
+      Adaptive b full (collect mode now pins chain extra kept)
+
+theorem adaptive_safe {b : Nat} {full kept : List Segment}
+    (h : Adaptive b full kept) : needed b kept = needed b full := by
+  induction h with
+  | start => rfl
+  | publish _ _ ih => simp only [needed,List.filter_append] at *; rw [ih]
+  | defer _ ih => exact ih
+  | step _ mode now pins chain extra sorted live complete ih =>
+    exact (safe mode now b pins chain extra _ sorted live complete).trans ih
+
+theorem adaptive_iff_scan {b : Nat} {full kept : List Segment}
+    (h : Adaptive b full kept) (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed b kept).filter (intersects q)).map Segment.rows) t ↔
+    Valid s (current s ((needed b full).map Segment.rows)) t := by
+  rw [adaptive_safe h, history_iff_scan,valid_iff,valid_iff]
+  apply forall_congr'
+  intro k
+  exact ⟨fun ok hit => (ok hit).trans (index_point q _ s s k hit rfl),
+    fun ok hit => (ok hit).trans (index_point q _ s s k hit rfl).symm⟩
+
+theorem adaptive_replay {b : Nat} {full kept : List Segment}
+    (h : Adaptive b full kept) (s : Values) (p : Program) (q : Query (execute s p))
+    (ok : HistoryValid s (((needed b kept).filter (intersects q)).map Segment.rows)
+      (execute s p)) :
+    execute s p = execute (current s ((needed b full).map Segment.rows)) p :=
+  replay _ _ _ ((adaptive_iff_scan h s _ q).mp ok)
+
 end Collection
 end MVCC
 end PersistCollections.BPlusTree.Cow.Sessions

@@ -99,6 +99,30 @@ let stats = db.collect_history_with(
 
 削除数の上限には変更ファイルと放棄された一時ファイルを含みます。ディレクトリ走査・失効した登録の掃除・ロック時間には上限がありません。途中で停止しても再実行できます。保持期間を設けても過去版の直接参照はできません。自動実行スレッドは起動しません。
 
+#### 適応型の履歴GC
+
+ストアごとに `Auto.adaptive_history_gc()` で制御器を作ります。`tick(&db)` は1回の観測と判断を実行します。専用スレッドで `run` を呼ぶと、挿入処理から独立して次回の実行時刻も自動で決めます。既存の最適化器の Controller が3方式を予測所要時間で比較します。方式変更のコストを加味し、現在の方式が使える間は同じ候補が2回続いた時点で切り替えます。初期コストは仮の値で、実行後にファイル当たり所要時間の移動平均で更新します。通常の回収候補がなく保護区間に欠番があれば、MarkAndSweep で未参照ファイルを調べます。
+
+ファイル数、論理バイト数、利用世代数、世代の欠番、回収候補数、ファイルの増加量、処理時間を観測します。少量なら一括回収、急増時には直近2世代の保持、件数が予算を超えるか履歴が64 MiB以上なら増分回収を選びます。削除予算は初期16件で1〜256件に調整します。10 msは目標です。ディレクトリ走査、マーク処理、1件の削除、同期などで超過し得ます。ロック競合時は見送り、次の観測までの待ち時間は250 ms〜30秒です。保護対象は毎回ロック内で確認します。`last()` で観測値・選択内容・結果・次回までの待ち時間、`switches()` で方式の切り替え回数を確認できます。
+
+以下は起動と停止の例です。運用中は送信側を保持してください。送信側を破棄するか `()` を送ると、進行中の回収が終わり次第停止します。スレッドの終了結果からI/Oエラーを確認できます。
+
+```no_run
+# #[cfg(feature = "postcard")]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{Auto, DurableBPlusTree, Postcard};
+let db = DurableBPlusTree::<u64, u64, Postcard>::open("stock", 1)?;
+let (stop, receiver) = std::sync::mpsc::channel();
+let worker = std::thread::spawn(move || {
+    Auto.adaptive_history_gc().run(&db, receiver)
+});
+// Serve requests through another handle to the same tree.
+drop(stop);
+worker.join().expect("GC thread panicked")?;
+# Ok(())
+# }
+```
+
 #### 並行実行の依存関係と異常
 
 以下は単一の木で、判断に使う値をすべて同一トランザクションから読む場合です。RAW・WAR・WAW はアクセス順を示し、それだけで異常とは限りません。表の検査は KeyRange と VersionHistory に共通です。

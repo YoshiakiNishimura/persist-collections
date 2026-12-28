@@ -99,6 +99,30 @@ let stats = db.collect_history_with(
 
 The limit covers delta and abandoned staging files. It does not bound directory scans, stale pin cleanup or lock time. Repeating a sweep after interruption is safe. Retention does not provide historical snapshot access. No background worker is started.
 
+#### Adaptive history collection
+
+`Auto.adaptive_history_gc()` creates one stateful controller per store. Use `tick(&db)` to observe and act once, or use `run` on a dedicated thread for automatic scheduling. No work is attached to inserts. The existing optimizer Controller ranks Watermark, ReferenceCounting and MarkAndSweep by estimated latency with a switching penalty and two-observation hysteresis. It learns a moving average of elapsed microseconds per inspected file. Initial costs are heuristics. With no ordinary candidates but gaps in a pinned interval, it tries tracing to find unreachable files.
+
+The controller observes file counts, logical bytes, active generations, gaps, backlog, file growth and sweep time. A small batch normally uses Eager, a burst may retain two generations, and a large backlog or 64 MiB of history triggers incremental deletion. The budget starts at 16 files and varies between 1 and 256. The 10 ms target is soft. Directory scans, marking, one deletion and sync may take longer. Contention defers the tick. The loop waits 250 ms to 30 s between checks. Each sweep verifies current pins under the anchor lock. `last()` reports the observation, plan, result and next delay. `switches()` counts strategy changes.
+
+The example shows startup and shutdown. Keep the sender alive while serving requests. Dropping it or sending `()` stops the loop after any current sweep. Join the thread to observe I/O errors.
+
+```no_run
+# #[cfg(feature = "postcard")]
+# fn example() -> std::io::Result<()> {
+use persist_collections::{Auto, DurableBPlusTree, Postcard};
+let db = DurableBPlusTree::<u64, u64, Postcard>::open("stock", 1)?;
+let (stop, receiver) = std::sync::mpsc::channel();
+let worker = std::thread::spawn(move || {
+    Auto.adaptive_history_gc().run(&db, receiver)
+});
+// Serve requests through another handle to the same tree.
+drop(stop);
+worker.join().expect("GC thread panicked")?;
+# Ok(())
+# }
+```
+
 #### Dependencies and concurrency anomalies
 
 RAW, WAR and WAW describe order, not necessarily anomalies. Both value strategies assume one tree, with all decision inputs read inside the transaction.
