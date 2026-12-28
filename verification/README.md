@@ -3957,3 +3957,9 @@ initialized as specified. Rust tests compare prefixes and a known vector.
 A local optimized microbenchmark (five-run medians, about 4 MiB per run)
 measured 16.8 to 4.3 ms for 40-byte chunks and 17.5 to 7.9 ms for 4 KiB
 chunks. These timings isolate checksum work and do not measure DB latency.
+
+`HistoryTable` models the 256 constant table writes and the low-byte XOR
+used for indexing. It proves every accessed slot contains the eight-round
+value and connects the resulting checksum to HistoryWords. `read_old`
+shows the new lookup reads an intact chain written by the earlier bitwise
+algorithm. The model treats array writes as functional updates.

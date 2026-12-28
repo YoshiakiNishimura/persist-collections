@@ -53,3 +53,30 @@ The Rust tests also kill a child deterministically after a leaf write during ini
 ## Scope
 
 One physical tree and one generation are the atomic boundary here. Writers coordinate through the store lock and stale generations fail with WouldBlock. The example retries only observed generation conflicts. Do not treat an arbitrary I/O error as proof that nothing committed. Request receipts grow with use. Receipt retention, cross-store transactions, long-duration fault testing and a stable on-disk upgrade policy require further work. The benchmark and the new bulk loader are outside the existing Lean proof scope.
+
+## MVCC conflict validation
+
+Run from the repository root with a temporary directory on native Linux storage.
+
+```sh
+cargo test --release --locked --test history_latency -- --ignored --nocapture
+```
+
+Each process opens 52 VersionHistory readers on an empty tree, alternating
+a point lookup at 4096 with an inclusive range over 0 through 8191. A writer
+bulk loads all 8192 rows in one publication. The test times only commit,
+checks that every transaction reports a conflict, discards the first pair
+and prints each case's median over 25 attempts. OS caches are warm.
+
+Five WSL release processes per revision, interleaved AB BA AB BA AB, used
+the same harness and separate build directories. Times below are medians
+of process medians, with their minimum and maximum in parentheses.
+
+| Revision | Point (µs) | Range (ms) |
+|---|---:|---:|
+| 8a5c811 | 47.604 (45.770–52.464) | 2.076 (2.007–2.140) |
+| 9f27169 | 35.083 (33.531–38.683) | 1.331 (1.294–1.348) |
+
+The combined buffer, seek and CRC changes reduced median conflict latency
+by 26% and 36% in these two cases. This comparison does not isolate the
+changes or measure successful commits, durability barriers or cold caches.
