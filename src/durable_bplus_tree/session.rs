@@ -750,3 +750,57 @@ fn cached_and_decoded_pages_share_fence_validation() {
         }
     }
 }
+
+#[cfg(feature = "postcard")]
+#[test]
+fn decoder_checks_page_shape_even_when_the_fence_matches() {
+    use crate::Postcard;
+    let link = Link {
+        first: 1u64,
+        address: 128,
+    };
+    let accepts = |page: Page<u64, u64>| {
+        let mut bytes = Vec::new();
+        Postcard::encode(&mut bytes, &page).unwrap();
+        PageReader::<Postcard>::decode_page::<u64, u64>(&link, &bytes).is_ok()
+    };
+    for n in 1..=FANOUT + 1 {
+        let keys = 1..=n as u64;
+        assert_eq!(
+            accepts(Page::Leaf(keys.clone().map(|k| (k, k)).collect())),
+            n <= FANOUT
+        );
+        assert_eq!(
+            accepts(Page::Branch(
+                keys.map(|first| Link {
+                    first,
+                    address: first * 4
+                })
+                .collect()
+            )),
+            n <= FANOUT
+        );
+    }
+    for keys in [[1, 3, 3], [1, 3, 2]] {
+        assert!(!accepts(Page::Leaf(keys.map(|k| (k, k)).to_vec())));
+        assert!(!accepts(Page::Branch(
+            keys.map(|first| Link {
+                first,
+                address: first * 4
+            })
+            .to_vec()
+        )));
+    }
+    for address in [127, 128, 129, u64::MAX] {
+        assert_eq!(
+            accepts(Page::Branch(vec![
+                Link {
+                    first: 1,
+                    address: 4
+                },
+                Link { first: 2, address }
+            ])),
+            address < link.address
+        );
+    }
+}

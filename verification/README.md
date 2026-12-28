@@ -4327,3 +4327,12 @@ and payload map, while probe counters are accounted for separately.
 The key projection models the generic Rust first() check, which is tested
 on leaves and branches including empty pages, not extracted via Aeneas.
 Ordering, fanout and child addresses remain structural decoder obligations.
+
+SessionStructure.inspectSpec combines the fence check with FANOUT = 16,
+strict order and the extracted valid_child now shared by the durable
+decoder. Adjacent comparisons imply pairwise order for a linear order.
+inspectState preserves payload soundness and leaves the pool unchanged
+on rejection. The model projects keys and child addresses from a page
+and checks shape on every access; Rust relies on prior validation on hits.
+The projections, Rust iterator semantics and lawful Ord remain assumptions.
+Local checks alone do not imply disjoint subtrees or global tree validity.

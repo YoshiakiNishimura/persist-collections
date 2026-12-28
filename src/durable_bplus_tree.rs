@@ -5,7 +5,7 @@ use crate::{
     ApplyBatch, Associate, Collection, DatabaseChange, DatabaseOperation, MapChange, One,
     PersistentBPlusTree, SnapshotFormat, apply, restrict,
 };
-use persist_collections_proof_kernel::publish_staged;
+use persist_collections_proof_kernel::{publish_staged, valid_child};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs::{self, File, OpenOptions},
@@ -766,7 +766,9 @@ impl<F: SnapshotFormat> PageReader<F> {
                         && children
                             .windows(2)
                             .all(|pair| pair[0].first < pair[1].first)
-                        && children.iter().all(|child| child.address < link.address)
+                        && children
+                            .iter()
+                            .all(|child| valid_child(child.address, link.address))
                 }
             };
         if !valid {
