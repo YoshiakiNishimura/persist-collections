@@ -1175,3 +1175,24 @@ fn journal_record_codecs_preserve_absence_and_repeated_updates() -> io::Result<(
     check::<persist_collections::MessagePack>()?;
     Ok(())
 }
+
+#[test]
+fn early_history_conflict_does_not_hide_later_corruption() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.range(&0, &63)?;
+    writer.load_sorted(0, (0..64).map(|k| (k, k)))?;
+    let path = dir.path().join("history/0.delta");
+    let mut bytes = std::fs::read(&path)?;
+    let mut offset = 0;
+    for _ in 0..32 {
+        let len = u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
+        offset += 8 + len as usize;
+    }
+    bytes[offset + 8] ^= 1;
+    std::fs::write(path, bytes)?;
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
+    Ok(())
+}

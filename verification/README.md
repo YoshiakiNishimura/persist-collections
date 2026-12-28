@@ -3983,3 +3983,17 @@ fold from directory validation, selection in index order, checked first
 and last keys, and nondecreasing rows. It covers empty selections and
 repeated keys. Successful decoding and the per-key storage relation of
 HistoryRows remain inputs.
+
+### Final generation comparison
+
+When the reverse walk reaches the pinned base, keys absent from the newer
+map can be compared directly. The validator keeps a conflict flag and
+continues decoding selected blocks so later corruption still takes
+precedence. Previously encountered keys retain the newest value for ABA.
+
+`HistoryDirect.unique` derives strictly increasing emitted keys from
+successful run folding and block separation. `once` limits each key to
+one emission per generation. `conflict` connects direct comparisons to
+chronological validation, modeling the shared flag by the conjunction
+of per-key success conditions. The physical walk must reach the pinned
+base last, and the existing storage and codec assumptions still apply.

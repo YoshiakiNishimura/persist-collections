@@ -487,6 +487,7 @@ where
             intervals.push((lo, hi));
         }
     }
+    let mut direct_conflict = false;
     let mut net = BTreeMap::<K, (Option<V>, Option<V>)>::new();
     let (arena, end) = walk(
         &tree.directory,
@@ -531,7 +532,18 @@ where
                 fold_block::<K, V, F>(&block, reader.payload(&block)?, |k, old, new| {
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
                     if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
-                        net.entry(k).or_insert((None, new)).0 = old;
+                        // fold_block emits each key once across disjoint blocks.
+                        // At the pinned base no older change can cancel a
+                        // first-seen key. Still validate all remaining bytes.
+                        if prev == base.generation {
+                            if let Some(entry) = net.get_mut(&k) {
+                                entry.0 = old;
+                            } else {
+                                direct_conflict |= old != new;
+                            }
+                        } else {
+                            net.entry(k).or_insert((None, new)).0 = old;
+                        }
                     }
                 })?;
             }
@@ -541,7 +553,7 @@ where
     if arena != base.arena || end != base.manifest {
         return Err(invalid("history does not reach snapshot"));
     }
-    if net.values().any(|(a, b)| a != b) {
+    if direct_conflict || net.values().any(|(a, b)| a != b) {
         return Err(io::Error::new(
             io::ErrorKind::WouldBlock,
             "history conflict",

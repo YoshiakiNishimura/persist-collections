@@ -90,3 +90,15 @@ instead of building a per-generation map. The baseline was remeasured.
 | Streaming fold | 34.349 (31.786–37.770) | 0.935 (0.930–1.009) |
 
 Median range conflict latency fell 29%. The point samples overlap.
+
+A third paired run compared the streaming fold with direct comparison for
+keys first encountered at the pinned generation, using the same protocol.
+
+| Version | Point (µs) | Range (ms) |
+|---|---:|---:|
+| 83b467d | 33.652 (32.376–34.862) | 0.971 (0.947–0.992) |
+| Direct comparison | 30.886 (29.582–35.611) | 0.572 (0.550–0.587) |
+
+Median range conflict latency fell 41%. This workload has exactly one
+generation to validate, so every key qualifies for direct comparison.
+The point samples overlap. A long history can benefit less.
