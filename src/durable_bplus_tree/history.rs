@@ -656,6 +656,24 @@ impl Protection<'_> {
         kernel::removable(generation, live, cutoff, current, no_pins)
     }
 }
+
+fn push_entry<T>(out: &mut Vec<T>, entry: T) -> io::Result<()> {
+    push_with_reserve(out, entry, |v| v.try_reserve(1))
+}
+
+fn push_with_reserve<T>(
+    out: &mut Vec<T>,
+    entry: T,
+    reserve: impl FnOnce(&mut Vec<T>) -> Result<(), std::collections::TryReserveError>,
+) -> io::Result<()> {
+    let ready = out.len() < out.capacity() || reserve(out).is_ok();
+    if persist_collections_proof_kernel::history_gc::push_if_ready(out, entry, ready) {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::OutOfMemory.into())
+    }
+}
+
 // link_valid permits only predecessors in [stop, current). Do not
 // index old garbage or speculative files, or scan at all for an empty span.
 fn mark_candidates(
@@ -677,10 +695,7 @@ fn pack_candidates(
         return Ok(index);
     }
     for g in ids.filter(|g| (stop..current).contains(g)) {
-        if index.len() == index.capacity() {
-            reserve(&mut index).map_err(|_| io::ErrorKind::OutOfMemory)?;
-        }
-        index.push(g);
+        push_with_reserve(&mut index, g, &mut reserve)?;
     }
     index.sort_unstable();
     index.dedup();
@@ -804,7 +819,7 @@ where
             let Some(name) = name.to_str() else { continue };
             // The writer lock excludes any staging file still being filled.
             if name.starts_with("stage-") && name.ends_with(".delta.tmp") {
-                stages.push(entry);
+                push_entry(&mut stages, entry)?;
                 continue;
             }
             let Some((id, kind)) = name.split_once('.') else {
@@ -832,19 +847,19 @@ where
                     }
                     stats.oldest_active = oldest;
                     if !live {
-                        stale_pins.push(entry.path());
+                        push_entry(&mut stale_pins, entry)?;
                     } else if retain_pins {
-                        pins.push(g);
+                        push_entry(&mut pins, g)?;
                     }
                 }
-                "delta" => deltas.push((g, entry)),
+                "delta" => push_entry(&mut deltas, (g, entry))?,
                 _ => {}
             }
         }
         // Keep the directory stable during enumeration. The exclusive anchor
         // still prevents any new subscription while stale files are unlinked.
         for stale in stale_pins {
-            fs::remove_file(stale)?;
+            fs::remove_file(stale.path())?;
         }
         let no_pins = stats.oldest_active.is_none();
         let (strategy, retention) = if let Some((strategy, policy)) = manual {
@@ -1362,4 +1377,25 @@ fn failed_availability_growth_does_not_return_a_partial_index() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn scan_growth_failure_preserves_owned_entries() {
+    let mut entries = Vec::with_capacity(1);
+    push_with_reserve(&mut entries, String::from("first"), |_| {
+        panic!("spare slot")
+    })
+    .unwrap();
+    while entries.len() < entries.capacity() {
+        entries.push(String::new());
+    }
+    let before = entries.clone();
+    let err = push_with_reserve(&mut entries, String::from("rejected"), |v| {
+        v.try_reserve(usize::MAX)
+    })
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::OutOfMemory);
+    assert_eq!(entries, before);
+    push_entry(&mut entries, String::from("retry")).unwrap();
+    assert_eq!(entries.last().unwrap(), "retry");
 }

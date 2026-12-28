@@ -4437,3 +4437,13 @@ The model treats sort_unstable as producing an ordered permutation,
 dedup as retaining one copy per ID, and allocation refusal as returning
 no index. It uses the extracted marked search. A Rust test forces failure
 after a nonempty prefix. Other GC allocations can still fail independently.
+
+HistoryScanBuffer.allBuckets verifies the extracted generic push_if_ready
+over any interleaving of classified live pins, stale pins, deltas and stages.
+A completed scan returns every bucket in directory encounter order; a
+refused growth exposes no partial scan to cleanup. The single-vector
+completeOrAbort also covers filtered availability candidates. Rust checks
+capacity or calls try_reserve before pushing and propagates failure before
+unlinking stale pins. This assumes correct event classification and successful
+reservations providing room. Filesystem calls, path construction and other
+allocations remain outside the model.

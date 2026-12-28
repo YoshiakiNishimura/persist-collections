@@ -487,3 +487,13 @@ pub fn try_record_gap(gaps: &mut Vec<u64>, upper: u64, lower: u64, ready: bool) 
     record_gap(gaps, upper, lower);
     true
 }
+
+/// Append one scanned entry only after space has been reserved.
+#[inline]
+pub fn push_if_ready<T>(out: &mut Vec<T>, entry: T, ready: bool) -> bool {
+    if !ready {
+        return false;
+    }
+    out.push(entry);
+    true
+}

@@ -1096,6 +1096,18 @@ def history_gc.try_record_gap
        ok (true, gaps1)
   else ok (false, gaps)
 
+/-- [persist_collections_proof_kernel::history_gc::push_if_ready]:
+    Source: 'src/history_gc.rs', lines 493:0-499:1
+    Visibility: public -/
+def history_gc.push_if_ready
+  {T : Type _} (out : alloc.vec.Vec T) (entry : T) (ready : Bool) :
+  Result (Bool × (alloc.vec.Vec T))
+  := do
+  if ready
+  then let out1 ← alloc.vec.Vec.push out entry
+       ok (true, out1)
+  else ok (false, out)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
