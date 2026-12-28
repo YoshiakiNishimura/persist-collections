@@ -3779,3 +3779,17 @@ bounds equal. `conflict` connects block filtering to surviving readers
 and full-log validation. This Nat model assumes the sort permutation and
 order, point set semantics, partition-point contract, valid block fences
 and query coverage. It does not extract the standard library or byte decoder.
+
+### Journal block construction
+
+`HistoryBlocks.pack` models Journal::finish on strictly ascending key
+buckets, taking one bucket and up to 31 more. The first and last keys
+bound every change. `layout` proves disjoint ordered fences within each
+generation and exact row preservation, including repeated writes.
+`conflict` derives the valid-block condition for retained history and
+relates interval-filtered validation to replay of the unblocked buckets
+in chronological order. The Rust test probes every inserted key at sizes
+31, 32, 33, 64 and 65, plus a gap between consecutive blocks. Assumptions
+include ordered BTreeMap iteration, correct per-key grouping and faithful
+encoding and decoding. The model operates on logical rows and does not
+establish byte offsets or checksum correctness.

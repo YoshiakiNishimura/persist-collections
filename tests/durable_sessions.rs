@@ -1046,3 +1046,33 @@ fn history_interval_predecessor_matches_inclusive_union() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn history_block_fences_cover_full_and_partial_chunks() -> io::Result<()> {
+    for count in [31, 32, 33, 64, 65] {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut writer = open()?;
+        let mut readers = (0..count).map(|_| open()).collect::<io::Result<Vec<_>>>()?;
+        let mut txs = Vec::new();
+        for (i, reader) in readers.iter_mut().enumerate() {
+            let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            let key = 2 * i as u64;
+            tx.range(&key, &key)?;
+            txs.push(tx);
+        }
+        let mut between = open()?;
+        let mut gap = between.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        gap.range(&63, &63)?;
+        writer.load_sorted(0, (0..count).map(|k| (2 * k, k)))?;
+        for (i, tx) in txs.into_iter().enumerate() {
+            assert_eq!(
+                tx.commit().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock,
+                "count={count} index={i}"
+            );
+        }
+        gap.commit()?;
+    }
+    Ok(())
+}

@@ -1,0 +1,155 @@
+import HistoryIntervals
+
+namespace PersistCollectionsProofKernel.HistoryBlocks
+open PersistCollections.BPlusTree.Cow.Sessions (Change Values)
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+structure Bucket where
+  key : Nat
+  rows : List Change
+  same : ∀ e ∈ rows, e.1 = key
+
+def lt (a b : Bucket) := a.key < b.key
+
+theorem fences (a : Bucket) (xs : List Bucket) (asc : (a::xs).Pairwise lt)
+    (b : Bucket) (mem : b ∈ a::xs) :
+    a.key ≤ b.key ∧ b.key ≤ ((a::xs).getLast (by simp)).key := by
+  induction xs generalizing a b with
+  | nil => simp at mem; subst b; simp
+  | cons c cs ih =>
+    obtain ⟨low,tail⟩ := List.pairwise_cons.mp asc
+    have ac : a.key ≤ c.key := Nat.le_of_lt (low c (by simp))
+    rcases List.mem_cons.mp mem with rfl | h
+    · exact ⟨Nat.le_refl _,ac.trans (ih c tail c (by simp)).2⟩
+    · exact ⟨Nat.le_of_lt (low b h),(ih c tail b h).2⟩
+
+def block (base : Nat) (a : Bucket) (xs : List Bucket) (asc : (a::xs).Pairwise lt) :
+    Segment where
+  base := base
+  lo := a.key
+  hi := ((a::xs).getLast (by simp)).key
+  rows := (a::xs).flatMap Bucket.rows
+  covers := by
+    intro e he
+    obtain ⟨b,hb,row⟩ := List.mem_flatMap.mp he
+    rw [b.same e row]
+    exact fences a xs asc b hb
+
+def pack (base : Nat) (xs : List Bucket) (asc : xs.Pairwise lt) : List Segment :=
+  match xs with
+  | [] => []
+  | a::rest =>
+    block base a (rest.take 31) (show ((a::rest).take 32).Pairwise lt from asc.take) ::
+      pack base (rest.drop 31) (List.pairwise_cons.mp asc).2.drop
+termination_by xs.length
+decreasing_by simp
+
+theorem layout (base : Nat) (xs : List Bucket) (asc : xs.Pairwise lt) :
+    (pack base xs asc).flatMap Segment.rows = xs.flatMap Bucket.rows ∧
+    (∀ z ∈ pack base xs asc, z.base = base ∧ z.lo ≤ z.hi ∧ ∃ k ∈ xs, z.lo = k.key) ∧
+    (pack base xs asc).Pairwise (fun x y => x.hi < y.lo) := by
+  cases xs with
+  | nil => simp [pack]
+  | cons a rest =>
+    have tail := (List.pairwise_cons.mp asc).2
+    obtain ⟨rows,valid,sep⟩ := layout base (rest.drop 31) tail.drop
+    rw [pack]
+    refine ⟨?_,?_,?_⟩
+    · rw [List.flatMap_cons,rows]
+      simp only [block,List.flatMap_cons, List.append_assoc,← List.flatMap_append,List.take_append_drop]
+    · intro z hz
+      rcases List.mem_cons.mp hz with eq | mem
+      · subst z
+        exact ⟨rfl,(fences a (rest.take 31) (show ((a::rest).take 32).Pairwise lt from asc.take)
+          a (by simp)).2,a,by simp,rfl⟩
+      · obtain ⟨b,h,k,hk,e⟩ := valid z mem
+        exact ⟨b,h,k,List.mem_cons_of_mem _ (List.mem_of_mem_drop hk),e⟩
+    · refine List.pairwise_cons.mpr ⟨?_,sep⟩
+      intro z hz
+      obtain ⟨_,_,k,hk,e⟩ := valid z hz
+      rw [e]
+      have split : ((a::rest.take 31) ++ rest.drop 31).Pairwise lt := by simpa using asc
+      exact (List.pairwise_append.mp split).2.2 _ (List.getLast_mem _) k hk
+termination_by xs.length
+decreasing_by simp_wf; simp_all
+
+structure Generation where
+  base : Nat
+  keys : List Bucket
+  asc : keys.Pairwise lt
+
+def blocks (v : Generation) := pack v.base v.keys v.asc
+def journal (vs : List Generation) := vs.flatMap blocks
+
+theorem replay (vs : List Generation) (b : Nat) :
+    (needed b (journal vs)).flatMap Segment.rows =
+    (vs.filter (fun v => decide (b ≤ v.base))).flatMap (fun v => v.keys.flatMap Bucket.rows) := by
+  induction vs with
+  | nil => simp [journal,needed]
+  | cons v vs ih =>
+    have part := layout v.base v.keys v.asc
+    have same : needed b (blocks v) = if b ≤ v.base then blocks v else [] := by
+      unfold needed
+      split
+      next h =>
+        apply List.filter_eq_self.mpr
+        intro z hz
+        exact decide_eq_true (by rw [(part.2.1 z hz).1]; exact h)
+      next h =>
+        apply List.filter_eq_nil_iff.mpr
+        intro z hz
+        simp [(part.2.1 z hz).1,h]
+    have eq : needed b (journal (v::vs)) = needed b (blocks v) ++ needed b (journal vs) := by
+      simp [needed,journal]
+    rw [eq,same,List.flatMap_append,ih]
+    by_cases h : b ≤ v.base <;> simp [h,blocks,part.1]
+
+theorem retained_rows {b retained full} (path : HistoryRounds.Timeline b retained full) :
+    ∀ z ∈ retained, z ∈ full := by
+  induction path with
+  | start => exact fun _ h => h
+  | publish _ batch ih =>
+    intro z hz
+    exact List.mem_append.mpr ((List.mem_append.mp hz).imp_left (ih z))
+  | advance _ _ ih => exact ih
+  | unordered _ _ _ _ _ ih | idle _ _ _ _ _ ih =>
+    exact fun z hz => ih z (List.mem_filter.mp hz).1
+  | sweep _ runs ih =>
+    have sub : ∀ {g log reports out}, HistoryRounds.Rounds g log reports out →
+        ∀ z ∈ out, z ∈ log := by
+      intro g log reports out r
+      induction r with
+      | done => exact fun _ h => h
+      | step _ _ _ _ _ _ recStep => exact fun z hz => (List.mem_filter.mp (recStep z hz)).1
+    exact fun z hz => ih z (sub runs z hz)
+
+open PersistCollections.BPlusTree.Cow.Sessions (run)
+open HistoryHolders (Probes Covered live)
+open HistoryIntervals (Plan requests search)
+open HistorySweep (K)
+
+theorem flatten_run (s : Values) (zs : List Segment) :
+    current s (zs.map Segment.rows) = run s (zs.flatMap Segment.rows) := by
+  induction zs generalizing s with
+  | nil => rfl
+  | cons z zs ih => simp [current,ih,run,List.foldl_append]
+
+theorem conflict {floor retained vs} (path : HistoryRounds.Timeline floor retained (journal vs))
+    {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
+    (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
+    {g : K} (held : live d g) (s : Values) (t : Trace) (q : Query t)
+    {ranges} (p : Plan ranges) (points : List Nat) (req : q.ranges = requests ranges points) :
+    HistoryValid s (((needed g.val retained).filter
+      (fun z => search p points z.lo z.hi)).map Segment.rows) t ↔
+      Valid s (run s ((vs.filter (fun v => decide (g.val ≤ v.base))).flatMap
+        (fun v => v.keys.flatMap Bucket.rows))) t := by
+  have valid : ∀ z ∈ needed g.val retained, z.lo ≤ z.hi := by
+    intro z hz
+    have mem := retained_rows path z (List.mem_filter.mp hz).1
+    obtain ⟨v,_,inside⟩ := List.mem_flatMap.mp mem
+    exact ((layout v.base v.keys v.asc).2.1 z inside).2.1
+  rw [HistoryIntervals.conflict path scan ps covered eq held s t q p points req valid,
+    flatten_run,replay]
+
+end PersistCollectionsProofKernel.HistoryBlocks
