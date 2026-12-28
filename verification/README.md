@@ -3719,7 +3719,18 @@ interleaved commits, pin release by the protected reader or crash replay.
 `HistoryRounds.Timeline` additionally interleaves sweeps with logical
 publication. At each finite prefix, `replay` compares retained history
 against a log without GC. `interleaved` proves conflict equivalence for
-any snapshot at or above the continuously pinned generation, given its
+any snapshot at or above the current protection floor, given its
 starting values. Both logs receive identical committed batches in replay
 order. This is a logical append model, independent of the reverse physical
 walk. Publication atomicity and snapshot acquisition are outside this lemma.
+
+`advance_scan` derives a nondecreasing floor from two observed pin scans.
+Readers may leave in any order. A newly observed generation must be at
+least the previous published generation, and publication cannot regress.
+Every busy generation in the second scan retains its needed history.
+Timeline also accepts unsorted eager or retention walks. An idle sweep
+requires an empty pin observation at the current floor and all published
+segment bases strictly below it. The model assumes a stable publication
+during each sweep and excludes acquisition below the floor. The Rust
+rolling_history_floor test alternates all three strategies, verifies point
+and phantom conflicts, drains idle history and starts a fresh reader.

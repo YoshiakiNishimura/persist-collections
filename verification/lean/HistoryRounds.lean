@@ -99,24 +99,6 @@ theorem conflict {b log reports out} (runs : Rounds b log reports out)
   rw [(invariant runs).1]
   exact adaptive_iff_scan (.start log : Adaptive b.val log log) s t q
 
--- Logical segments are ordered by replay time. New segments are appended
--- identically to the retained log and to a reference log without deletion.
-inductive Timeline (b : K) : List Segment → List Segment → Prop where
-  | start (log) : Timeline b log log
-  | publish {retained full} (prior : Timeline b retained full) (batch : List Segment) :
-      Timeline b (retained ++ batch) (full ++ batch)
-  | sweep {retained full reports out} (prior : Timeline b retained full)
-      (runs : Rounds b retained reports out) : Timeline b out full
-
-theorem replay {b retained full} (path : Timeline b retained full) :
-    needed b.val retained = needed b.val full := by
-  induction path with
-  | start => rfl
-  | publish _ batch ih =>
-    unfold needed at *
-    rw [List.filter_append,List.filter_append,ih]
-  | sweep _ runs ih => exact (invariant runs).1.trans ih
-
 theorem later (low high : Nat) (le : low ≤ high) (log : List Segment) :
     needed high (needed low log) = needed high log := by
   unfold needed
@@ -127,6 +109,52 @@ theorem later (low high : Nat) (le : low ≤ high) (log : List Segment) :
   · simp [h,le.trans h]
   · simp [h]
 
+-- Logical segments are ordered by replay time. New segments are appended
+-- identically to the retained log and to a reference log without deletion.
+inductive Timeline : K → List Segment → List Segment → Prop where
+  | start {b} (log) : Timeline b log log
+  | publish {b retained full} (prior : Timeline b retained full) (batch : List Segment) :
+      Timeline b (retained ++ batch) (full ++ batch)
+  | sweep {b retained full reports out} (prior : Timeline b retained full)
+      (runs : Rounds b retained reports out) : Timeline b out full
+
+  | advance {b next retained full} (prior : Timeline b retained full)
+      (le : b.val ≤ next.val) : Timeline next retained full
+  | unordered {b retained full ctx xs pins o cs events final}
+      (prior : Timeline b retained full)
+      (scan : HistoryPins.Scan xs pins o) (busy : (b,false) ∈ xs)
+      (p : Protection ctx pins o retained)
+      (run : Walk ctx (0#u64,0#u64) cs events final) :
+      Timeline b (remaining events retained) full
+  | idle {b retained full ctx cs events final}
+      (prior : Timeline b retained full)
+      (now : b = ctx.current) (empty : ctx.empty = true)
+      (past : ∀ z ∈ full, z.base < b.val)
+      (run : Walk ctx (0#u64,0#u64) cs events final) :
+      Timeline b (remaining events retained) full
+
+theorem replay {b retained full} (path : Timeline b retained full) :
+    needed b.val retained = needed b.val full := by
+  induction path with
+  | start => rfl
+  | publish _ batch ih =>
+    unfold needed at *
+    rw [List.filter_append,List.filter_append,ih]
+  | sweep _ runs ih => exact (invariant runs).1.trans ih
+  | @advance low high retained full _ le ih =>
+    rw [← later _ _ le retained, ih, later _ _ le full]
+  | unordered _ scan busy p run ih => exact (preserve scan busy p run).trans ih
+  | @idle low retained full _ _ _ _ _ now empty past run ih =>
+    unfold needed remaining at *
+    rw [List.filter_filter, ← ih]
+    apply List.filter_congr
+    intro z hz
+    by_cases h : low.val ≤ z.base
+    · have m : z ∈ retained.filter (fun x => decide (low.val ≤ x.base)) := List.mem_filter.mpr ⟨hz,decide_eq_true h⟩
+      rw [ih] at m
+      exact False.elim (Nat.not_lt_of_ge h (past z (List.mem_filter.mp m).1))
+    · simp [h]
+
 theorem interleaved {b retained full} (path : Timeline b retained full)
     (snapshot : Nat) (le : b.val ≤ snapshot)
     (s : Values) (t : Trace) (q : Query t) :
@@ -134,5 +162,51 @@ theorem interleaved {b retained full} (path : Timeline b retained full)
       Valid s (current s ((needed snapshot full).map Segment.rows)) t := by
   rw [← later b.val snapshot le retained,replay path,later b.val snapshot le full]
   exact adaptive_iff_scan (.start full : Adaptive snapshot full full) s t q
+
+-- Existing pins may disappear in any order. A newly observed pin must
+-- come from the previous publication or a later one.
+theorem rollover {xs pins o ys next z} (previous : HistoryPins.Scan xs pins o)
+    (fresh : HistoryPins.Scan ys next z) (now after : K) (forward : now.val ≤ after.val)
+    (acquired : ∀ g : K, (g,false) ∈ ys → (g,false) ∈ xs ∨ now.val ≤ g.val) :
+    HistoryPins.oldest o now.val ≤ HistoryPins.oldest z after.val := by
+  rw [HistoryPins.low previous, HistoryPins.low fresh]
+  have base : watermark now.val pins ≤ now.val := by
+    clear previous
+    induction pins with
+    | nil => exact Nat.le_refl _
+    | cons a ps ih => exact Nat.le_trans (min_le_right _ _) ih
+  have each : ∀ g ∈ next, watermark now.val pins ≤ g := by
+    intro g hg
+    by_cases h : g < 2 ^ 64
+    · let k : K := UScalar.ofNatCore g h
+      have eq : k.val = g := by simp [k]
+      rw [← eq] at hg ⊢
+      rcases acquired k ((HistoryPins.membership fresh k).mp hg) with old | new
+      · exact watermark_le _ _ _ ((HistoryPins.membership previous k).mpr old)
+      · exact base.trans new
+    · exact base.trans (Nat.le_trans (Nat.le_of_lt now.hBounds) (Nat.le_of_not_lt h))
+  clear fresh
+  induction next with
+  | nil => exact base.trans forward
+  | cons a rest ih =>
+    exact le_min (each a (by simp)) (ih (fun g hg => each g (by simp [hg])))
+
+theorem advance_scan {b retained full} (path : Timeline b retained full)
+    {xs pins o ys next z} (previous : HistoryPins.Scan xs pins o)
+    (fresh : HistoryPins.Scan ys next z) (now after : K) (forward : now.val ≤ after.val)
+    (acquired : ∀ g : K, (g,false) ∈ ys → (g,false) ∈ xs ∨ now.val ≤ g.val)
+    (start : b.val = HistoryPins.oldest o now.val)
+    (floor : K) (finish : floor.val = HistoryPins.oldest z after.val) :
+    Timeline floor retained full ∧ ∀ g : K, (g,false) ∈ ys →
+      needed g.val retained = needed g.val full := by
+  have le : b.val ≤ floor.val := by
+    rw [start,finish]; exact rollover previous fresh now after forward acquired
+  have path' := Timeline.advance path le
+  refine ⟨path',?_⟩
+  intro g hg
+  have active : floor.val ≤ g.val := by
+    rw [finish,HistoryPins.low fresh]
+    exact watermark_le _ _ _ ((HistoryPins.membership fresh g).mpr hg)
+  rw [← later _ _ active retained,replay path',later _ _ active full]
 
 end PersistCollectionsProofKernel.HistoryRounds

@@ -872,3 +872,55 @@ fn incremental_sweep_visits_numeric_generations_before_stages() -> io::Result<()
     }
     Ok(())
 }
+
+#[test]
+fn rolling_history_floor_survives_strategy_changes_and_idle_cleanup() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let mut writer = open()?;
+    let mut early = open()?;
+    let old = early.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    writer.load_sorted(0, [(1, 10)])?;
+    let mut middle = open()?;
+    let mut point = middle.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    point.get(&1)?;
+    let mut w = writer.begin_write();
+    w.put(1, 11);
+    w.commit()?;
+    let mut late = open()?;
+    let mut range = late.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    range.range(&4, &8)?;
+    assert_eq!(
+        writer.collect_history_with(Watermark, Eager)?.files_removed,
+        0
+    );
+    old.rollback();
+    let first = writer.collect_history_with(ReferenceCounting, Incremental { max_files: 1 })?;
+    assert_eq!((first.oldest_active, first.files_removed), (Some(1), 1));
+    assert_eq!(
+        point.commit().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    let mut w = writer.begin_write();
+    w.put(6, 60);
+    w.commit()?;
+    let second = writer.collect_history_with(MarkAndSweep, Eager)?;
+    assert_eq!((second.oldest_active, second.files_removed), (Some(2), 1));
+    assert_eq!(
+        range.commit().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    let idle = writer.collect_history_with(Watermark, Eager)?;
+    assert_eq!((idle.oldest_active, idle.files_removed), (None, 1));
+
+    let mut reader = open()?;
+    let mut fresh = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    fresh.get(&6)?;
+    let mut w = writer.begin_write();
+    w.put(9, 90);
+    w.commit()?;
+    let gc = writer.collect_history_with(ReferenceCounting, Eager)?;
+    assert_eq!((gc.oldest_active, gc.files_removed), (Some(3), 0));
+    fresh.commit()?;
+    Ok(())
+}
