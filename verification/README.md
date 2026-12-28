@@ -3506,3 +3506,18 @@ in the half-open interval from the oldest live pin to the durable generation.
 With no pins this interval is empty. Enumeration of this interval occurs only
 in the specification. OS probe fidelity, complete enumeration, distinct names
 and faithful Vec length conversion remain adapter obligations.
+
+### Canonical generation uniqueness
+
+`HistoryUnique.directory_gaps` derives distinct delta generations from distinct
+accepted filename stems and Aeneas decoder calls. The proof peels the final
+digit, proves equality of the preceding digits recursively, and distinguishes
+the valid single zero from an empty name and padded aliases. Staging names
+do not participate. The remaining directory assumption is that a regular
+file with a given exact suffix and byte stem is enumerated at most once.
+This does not establish completeness of OS enumeration.
+
+For the separate pin namespace, `distinct_count` proves that the runtime
+count represents distinct live generations, including when multiple
+transactions share one lock file. `distinct_choice` carries that cardinality
+into the controller model. The proof counts generations, not lock holders.
