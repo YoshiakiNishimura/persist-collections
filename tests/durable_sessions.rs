@@ -1844,3 +1844,29 @@ fn probe_counts_include_failed_reads_and_exclude_skipped_pages() -> io::Result<(
     assert_eq!((view.stats().hits, view.stats().misses), (0, 3));
     Ok(())
 }
+
+#[test]
+fn warm_lookup_replays_the_same_path_entirely_from_cache() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    db.load_sorted(0, (1..4100).map(|i| (2 * i, i)))?;
+    let mut view = db.read_session(CachePolicy::All {
+        pages: usize::MAX,
+        bytes: usize::MAX,
+    })?;
+    for key in [2, 3, 4096, 8198, 8199] {
+        let before = view.stats();
+        let expected = db.get(&key)?;
+        assert_eq!(view.get(&key)?, expected);
+        let first = view.stats();
+        let probes = first.hits - before.hits + (first.misses - before.misses);
+        assert!(probes > 1);
+        assert_eq!(view.get(&key)?, expected);
+        let second = view.stats();
+        assert_eq!(second.hits - first.hits, probes);
+        assert_eq!(second.misses, first.misses);
+        assert_eq!(second.pages, first.pages);
+        assert_eq!(second.bytes, first.bytes);
+    }
+    Ok(())
+}

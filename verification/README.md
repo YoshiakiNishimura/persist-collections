@@ -4284,3 +4284,14 @@ Residency is sampled before the read. The trace supplies aligned maps,
 addresses and failure flags; the HashMap implementation and routing loop
 are not extracted here. A Rust fault-injection test covers a decode error,
 retry, absent key, early return and range-scan exclusion.
+
+SessionLookup connects SessionProbes to the extracted PointGet loop.
+countedGet constructs a trace along the selected path, proves the logical
+answer and bounds the number of probes by tree depth. Empty trees and
+below-fence lookups need no probes. Counts.totals gives both saturated
+counts; countedError includes the failing callback and propagates the error.
+The Meter contract assumes aligned pre-read snapshots and one cache_probe
+update per callback. PointGet's layout and exactness requirements remain.
+This does not extract the concrete session HashMap or the generic Rust
+routing adapter. A multi-level test checks a second search for present
+and absent keys against the first path length with unrestricted caching.
