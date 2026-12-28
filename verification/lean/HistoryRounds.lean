@@ -99,4 +99,40 @@ theorem conflict {b log reports out} (runs : Rounds b log reports out)
   rw [(invariant runs).1]
   exact adaptive_iff_scan (.start log : Adaptive b.val log log) s t q
 
+-- Logical segments are ordered by replay time. New segments are appended
+-- identically to the retained log and to a reference log without deletion.
+inductive Timeline (b : K) : List Segment → List Segment → Prop where
+  | start (log) : Timeline b log log
+  | publish {retained full} (prior : Timeline b retained full) (batch : List Segment) :
+      Timeline b (retained ++ batch) (full ++ batch)
+  | sweep {retained full reports out} (prior : Timeline b retained full)
+      (runs : Rounds b retained reports out) : Timeline b out full
+
+theorem replay {b retained full} (path : Timeline b retained full) :
+    needed b.val retained = needed b.val full := by
+  induction path with
+  | start => rfl
+  | publish _ batch ih =>
+    unfold needed at *
+    rw [List.filter_append,List.filter_append,ih]
+  | sweep _ runs ih => exact (invariant runs).1.trans ih
+
+theorem later (low high : Nat) (le : low ≤ high) (log : List Segment) :
+    needed high (needed low log) = needed high log := by
+  unfold needed
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro z _
+  by_cases h : high ≤ z.base
+  · simp [h,le.trans h]
+  · simp [h]
+
+theorem interleaved {b retained full} (path : Timeline b retained full)
+    (snapshot : Nat) (le : b.val ≤ snapshot)
+    (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed snapshot retained).filter (intersects q)).map Segment.rows) t ↔
+      Valid s (current s ((needed snapshot full).map Segment.rows)) t := by
+  rw [← later b.val snapshot le retained,replay path,later b.val snapshot le full]
+  exact adaptive_iff_scan (.start full : Adaptive snapshot full full) s t q
+
 end PersistCollectionsProofKernel.HistoryRounds

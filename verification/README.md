@@ -3715,3 +3715,11 @@ requires a successful predecessor walk and coverage of published segments
 from its stop generation. The model assumes stable pin observations,
 faithful set membership and unlink reports. These rounds contain no
 interleaved commits, pin release by the protected reader or crash replay.
+
+`HistoryRounds.Timeline` additionally interleaves sweeps with logical
+publication. At each finite prefix, `replay` compares retained history
+against a log without GC. `interleaved` proves conflict equivalence for
+any snapshot at or above the continuously pinned generation, given its
+starting values. Both logs receive identical committed batches in replay
+order. This is a logical append model, independent of the reverse physical
+walk. Publication atomicity and snapshot acquisition are outside this lemma.
