@@ -1,0 +1,156 @@
+#![cfg(feature = "postcard")]
+use persist_collections::{DurableBPlusTree, MapChange, Postcard};
+use std::io;
+type Tree = DurableBPlusTree<u64, u64, Postcard>;
+
+#[test]
+fn streamed_load_handles_boundaries_and_reopen() -> io::Result<()> {
+    for n in [0, 1, 15, 16, 17, 255, 256, 257, 4097] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        assert_eq!(db.get(&0)?, None);
+        let rows = (0..n).map(|k| (k, k + 42));
+        let generation = db.load_sorted(0, rows.clone())?;
+        assert_eq!(generation, u64::from(n != 0));
+        let mut fresh = Tree::open(dir.path(), 1)?;
+        assert_eq!(fresh.len(), n);
+        assert_eq!(fresh.range(&0, &u64::MAX)?, rows.collect::<Vec<_>>());
+        fresh.publish(generation, [MapChange::Associate { key: n, value: 1 }])?;
+        assert_eq!(fresh.get(&n)?, Some(1));
+    }
+    Ok(())
+}
+
+#[test]
+fn failed_or_stale_import_cannot_publish_a_partial_tree() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let mut stale = Tree::open(dir.path(), 1)?;
+    for bad in [32, 1] {
+        let rows = (0..=32).map(|i| (i, i)).chain([(bad, 99)]);
+        assert_eq!(
+            db.load_sorted(0, rows).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert!(Tree::open(dir.path(), 1)?.is_empty());
+    }
+    db.load_sorted(0, [(3, 9)])?;
+    assert_eq!(
+        stale.load_sorted(0, [(1, 1)]).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        db.load_sorted(1, [(4, 9)]).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &9)?, [(3, 9)]);
+    Ok(())
+}
+
+// Block the child while serializing the second leaf, after the first has been
+// appended. The parent can kill it deterministically without timing sleeps.
+struct Interrupted;
+impl persist_collections::SnapshotFormat for Interrupted {
+    fn decode<T: serde::de::DeserializeOwned>(reader: impl io::Read) -> io::Result<T> {
+        Postcard::decode(reader)
+    }
+    fn encode<T: serde::Serialize + ?Sized>(writer: impl io::Write, data: &T) -> io::Result<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        if CALLS.fetch_add(1, Ordering::SeqCst) == 1 {
+            if let Some(marker) = std::env::var_os("PC_TEST_MARKER") {
+                std::fs::write(marker, b"ready")?;
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                return Err(io::Error::other("parent did not kill child"));
+            }
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        Postcard::encode(writer, data)
+    }
+}
+
+#[test]
+fn interrupted_import() {
+    let child = std::env::var_os("PC_TEST_MARKER");
+    let scratch = child.is_none().then(|| tempfile::tempdir().unwrap());
+    let dir = child
+        .as_ref()
+        .map(|s| std::path::Path::new(s).parent().unwrap())
+        .unwrap_or_else(|| scratch.as_ref().unwrap().path());
+    let mut db = DurableBPlusTree::<u64, u64, Interrupted>::open(dir, 1).unwrap();
+    if child.is_some() && !db.is_empty() {
+        db.publish(1, transfer()).unwrap();
+        panic!("unexpected publication");
+    }
+    let err = db.load_sorted(0, (0..100).map(|k| (k, k))).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::StorageFull);
+    let mut clean = Tree::open(dir, 1).unwrap();
+    assert!(clean.is_empty());
+    clean.load_sorted(0, [(1, 1)]).unwrap();
+    assert_eq!(clean.range(&0, &100).unwrap(), [(1, 1)]);
+}
+
+#[test]
+fn killed_import_recovers_then_retries() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    kill_after_first_leaf(dir.path())?;
+    assert!(dir.path().join("pages.0").metadata()?.len() > 0);
+    let mut clean = Tree::open(dir.path(), 1)?;
+    assert_eq!(clean.generation(), 0);
+    clean.load_sorted(0, [(7, 8)])?;
+    assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &100)?, [(7, 8)]);
+    Ok(())
+}
+
+fn transfer() -> [MapChange<u64, u64>; 2] {
+    [
+        MapChange::Associate { key: 1, value: 90 },
+        MapChange::Associate { key: 2, value: 10 },
+    ]
+}
+
+#[test]
+fn killed_transfer_never_debits_only_one_location() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    Tree::open(dir.path(), 1)?.load_sorted(0, [(1, 100), (2, 0)])?;
+    let pages = dir.path().join("pages.0");
+    let before = pages.metadata()?.len();
+    kill_after_first_leaf(dir.path())?;
+    assert!(pages.metadata()?.len() > before);
+    let mut reopened = Tree::open(dir.path(), 1)?;
+    assert_eq!(reopened.generation(), 1);
+    assert_eq!(reopened.range(&1, &2)?, [(1, 100), (2, 0)]);
+    reopened.publish(1, transfer())?;
+    assert_eq!(
+        Tree::open(dir.path(), 1)?.range(&1, &2)?,
+        [(1, 90), (2, 10)]
+    );
+    Ok(())
+}
+
+fn kill_after_first_leaf(dir: &std::path::Path) -> io::Result<()> {
+    use std::{
+        process::Command,
+        time::{Duration, Instant},
+    };
+    let marker = dir.join("ready");
+    let mut child = Command::new(std::env::current_exe()?)
+        .args(["--exact", "interrupted_import"])
+        .env("PC_TEST_MARKER", &marker)
+        .spawn()?;
+    let start = Instant::now();
+    while !marker.exists() {
+        if child.try_wait()?.is_some() {
+            panic!("writer exited before second leaf");
+        }
+        if start.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("writer did not reach second leaf");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    child.kill()?;
+    assert!(!child.wait()?.success());
+    Ok(())
+}

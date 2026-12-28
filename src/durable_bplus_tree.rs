@@ -121,6 +121,9 @@ where
 
     /// Read one value from the version named by the observed anchor.
     pub fn get(&self, key: &K) -> io::Result<Option<V>> {
+        if self.state.root.is_none() {
+            return Ok(None);
+        }
         let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
         tree_get(&mut pages, self.state.root.clone(), key)
     }
@@ -170,6 +173,77 @@ where
             return Ok(self.state.generation);
         }
 
+        self.publish_with(expected_generation, |pages, durable| {
+            let mut root = durable.root;
+            let mut len = durable.len;
+            for change in changes {
+                match change {
+                    MapChange::Associate { key, value } => {
+                        let insertion = tree_insert(pages, root, key, value)?;
+                        root = Some(insertion.root);
+                        len = len
+                            .checked_add(u64::from(insertion.added))
+                            .ok_or_else(|| invalid("collection length overflow"))?;
+                    }
+                    MapChange::Remove { key } => {
+                        let deletion = tree_delete::<K, V, F>(pages, root, &key)?;
+                        root = deletion.root;
+                        len = len
+                            .checked_sub(u64::from(deletion.removed))
+                            .ok_or_else(|| invalid("collection length underflow"))?;
+                    }
+                }
+            }
+
+            Ok((root, len))
+        })
+    }
+
+    /// Stream strictly increasing, unique keys into an empty tree in one publication.
+    /// The iterator runs under the writer lock and must not reenter this store.
+    /// Invalid input leaves the published generation unchanged. Unpublished pages
+    /// are discarded by the next writer. An empty input is a no-op.
+    pub fn load_sorted(
+        &mut self,
+        expected_generation: u64,
+        entries: impl IntoIterator<Item = (K, V)>,
+    ) -> io::Result<u64> {
+        let mut entries = entries.into_iter().peekable();
+        if entries.peek().is_none() {
+            return Ok(self.state.generation);
+        }
+        self.publish_with(expected_generation, |pages, durable| {
+            if durable.len != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "bulk load requires an empty tree",
+                ));
+            }
+            let mut last = None;
+            let mut len = 0u64;
+            let checked = entries.map(|(key, value)| {
+                if last.as_ref().is_some_and(|prev| prev >= &key) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "bulk keys must strictly increase",
+                    ));
+                }
+                last = Some(key.clone());
+                len = len
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("collection length overflow"))?;
+                Ok((key, value))
+            });
+            let root = build_sorted(pages, checked)?;
+            Ok((root, len))
+        })
+    }
+
+    fn publish_with(
+        &mut self,
+        expected_generation: u64,
+        build: impl FnOnce(&mut PageWriter<F>, State<K>) -> io::Result<(Option<Link<K>>, u64)>,
+    ) -> io::Result<u64> {
         let lock = open_lock(&self.directory)?;
         lock.lock()?;
         let durable = read_state::<K, V, F>(&self.directory, self.schema)?;
@@ -197,43 +271,26 @@ where
             tail: durable.end,
             format: PhantomData,
         };
-        let mut root = durable.root;
-        let mut len = durable.len;
-        for change in changes {
-            match change {
-                MapChange::Associate { key, value } => {
-                    let insertion = tree_insert(&mut pages, root, key, value)?;
-                    root = Some(insertion.root);
-                    len = len
-                        .checked_add(u64::from(insertion.added))
-                        .ok_or_else(|| invalid("collection length overflow"))?;
-                }
-                MapChange::Remove { key } => {
-                    let deletion = tree_delete::<K, V, F>(&mut pages, root, &key)?;
-                    root = deletion.root;
-                    len = len
-                        .checked_sub(u64::from(deletion.removed))
-                        .ok_or_else(|| invalid("collection length underflow"))?;
-                }
-            }
-        }
-
+        let arena = durable.arena;
+        let generation = durable.generation;
+        let (root, len) = build(&mut pages, durable)?;
         let manifest = Manifest {
             root: root.clone(),
             len,
         };
         let (manifest_address, manifest_len) = pages.write_record(&manifest)?;
         pages.file.sync_all()?;
-        if !pages_existed {
+        // A previous failed first import can leave a file whose directory entry
+        // has never been synced. Publish it durably on the retry as well.
+        if !pages_existed || pages.committed_end == 0 {
             sync_directory(&self.directory)?;
         }
 
-        let generation = durable
-            .generation
+        let generation = generation
             .checked_add(1)
             .ok_or_else(|| invalid("root generation overflow"))?;
         let anchor = Anchor {
-            arena: durable.arena,
+            arena,
             schema: self.schema,
             generation,
             end: pages.tail,
@@ -242,7 +299,7 @@ where
         };
         publish_anchor(&self.directory, anchor)?;
         self.state = State {
-            arena: durable.arena,
+            arena,
             generation,
             end: pages.tail,
             root,
@@ -737,10 +794,19 @@ where
     V: Serialize,
     F: SnapshotFormat,
 {
-    let mut entries = entries.into_iter();
+    build_sorted(pages, entries.into_iter().map(Ok))
+}
+
+fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    mut entries: impl Iterator<Item = io::Result<(K, V)>>,
+) -> io::Result<Option<Link<K>>> {
     let mut level = Vec::new();
     loop {
-        let rows = entries.by_ref().take(FANOUT).collect::<Vec<_>>();
+        let rows = entries
+            .by_ref()
+            .take(FANOUT)
+            .collect::<io::Result<Vec<_>>>()?;
         if rows.is_empty() {
             break;
         }

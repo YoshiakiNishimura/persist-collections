@@ -30,3 +30,8 @@ tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "rand", "process"] }
+
+[[example]]
+name = "inventory"
+required-features = ["postcard"]
+test = true

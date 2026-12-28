@@ -12,6 +12,21 @@ Choose the data structure, storage backend, and file format separately. `Stored<
 | Storage backend | `Memory`, `FileSnapshot<F>`, and `DaemonSnapshot<F>` on Unix | Implement `Save<C>` and provide your own loading API |
 | Snapshot format | JSON, MessagePack, and Postcard | Implement `SnapshotFormat` |
 
+## Durable inventory example
+
+[Inventory](examples/inventory.rs) moves stock between locations in one generation-checked publication. Run these commands with a fresh directory. The last two moves share request 42, so the final balances are 90 and 10.
+
+```sh
+cargo run --release --example inventory -- ./stock put 1 100
+cargo run --release --example inventory -- ./stock move 42 1 2 10
+cargo run --release --example inventory -- ./stock move 42 1 2 10
+cargo run --release --example inventory -- ./stock list
+```
+
+Use a new request ID for each distinct move. Retry an uncertain move with exactly the same ID and arguments. The receipt and both balances share one root. Receipts are retained indefinitely. The example retries generation conflicts up to 64 attempts and reports other errors. It does not coordinate transactions across stores.
+
+For an initial ordered import, `DurableBPlusTree::load_sorted(generation, entries)` accepts strictly increasing key/value pairs on an empty tree. It validates keys as it builds pages under the writer lock. Avoid reentering the store from the iterator. Duplicate or out-of-order keys leave the old generation visible. An empty input is a no-op. Existing stores can continue using `publish`. See the [benchmark and failure tests](tools/bench/README.md).
+
 ## Get started
 
 Use a recent stable Rust toolchain with Cargo. The examples were verified with Rust 1.93.1. To try the CLI, clone the repository and run:

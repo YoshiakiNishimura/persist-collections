@@ -1,0 +1,136 @@
+//! Stock counts and request receipts share a single durable tree.
+use persist_collections::{DurableBPlusTree, MapChange, Postcard};
+use serde::{Deserialize, Serialize};
+use std::{env, io, path::Path};
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+enum Key {
+    Location(u64),
+    Request(u64),
+}
+
+#[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
+enum Record {
+    Count(u64),
+    Moved { from: u64, to: u64, qty: u64 },
+}
+
+type Stock = DurableBPlusTree<Key, Record, Postcard>;
+const SCHEMA: u64 = 0x53544f434b02;
+const USAGE: &str = "inventory DIR {put ID COUNT | move REQUEST FROM TO COUNT | list}";
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+fn parse(s: &str) -> io::Result<u64> {
+    s.parse().map_err(|_| invalid(USAGE))
+}
+fn put(id: u64, n: u64) -> MapChange<Key, Record> {
+    MapChange::Associate {
+        key: Key::Location(id),
+        value: Record::Count(n),
+    }
+}
+fn count(db: &Stock, id: u64) -> io::Result<u64> {
+    match db.get(&Key::Location(id))? {
+        Some(Record::Count(n)) => Ok(n),
+        None => Ok(0),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
+fn transfer(db: &mut Stock, request: u64, from: u64, to: u64, qty: u64) -> io::Result<()> {
+    if from == to || qty == 0 {
+        return Err(invalid("use different locations and a positive count"));
+    }
+    for _ in 0..64 {
+        let generation = db.generation();
+        let key = Key::Request(request);
+        let value = Record::Moved { from, to, qty };
+        if let Some(previous) = db.get(&key)? {
+            return if previous == value {
+                Ok(())
+            } else {
+                Err(invalid("request ID already used for another transfer"))
+            };
+        }
+        let left = count(db, from)?
+            .checked_sub(qty)
+            .ok_or_else(|| invalid("insufficient stock"))?;
+        let right = count(db, to)?
+            .checked_add(qty)
+            .ok_or_else(|| invalid("stock overflow"))?;
+        let changes = [
+            put(from, left),
+            put(to, right),
+            MapChange::Associate { key, value },
+        ];
+        match db.publish(generation, changes) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock && db.generation() != generation => {
+                db.refresh()?;
+                std::thread::yield_now();
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::WouldBlock, "busy store"))
+}
+
+fn run(dir: &Path, args: &[String]) -> io::Result<()> {
+    let mut db = Stock::open(dir, SCHEMA)?;
+    match args {
+        [cmd, id, n] if cmd == "put" => {
+            db.publish(db.generation(), [put(parse(id)?, parse(n)?)])?;
+        }
+        [cmd, req, src, dst, n] if cmd == "move" => {
+            transfer(&mut db, parse(req)?, parse(src)?, parse(dst)?, parse(n)?)?
+        }
+        [cmd] if cmd == "list" => {
+            for row in db.range(&Key::Location(0), &Key::Location(u64::MAX))? {
+                let (Key::Location(id), Record::Count(count)) = row else {
+                    return Err(io::ErrorKind::InvalidData.into());
+                };
+                println!("{id}\t{count}");
+            }
+        }
+        _ => return Err(invalid(USAGE)),
+    }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let mut args = env::args().skip(1);
+    let dir = args.next().ok_or_else(|| invalid(USAGE))?;
+    run(Path::new(&dir), &args.collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn concurrent_transfers_preserve_stock() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = Stock::open(dir.path(), SCHEMA)?;
+        db.publish(0, [put(1, 1000)])?;
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let path = dir.path();
+                scope.spawn(move || {
+                    let mut handle = Stock::open(path, SCHEMA).unwrap();
+                    transfer(&mut handle, 0, 1, 2, 1).unwrap();
+                    for i in 1..=25 {
+                        transfer(&mut handle, worker * 25 + i, 1, 2, 1).unwrap();
+                    }
+                });
+            }
+        });
+        let mut db = Stock::open(dir.path(), SCHEMA)?;
+        transfer(&mut db, 0, 1, 2, 1)?;
+        assert!(transfer(&mut db, 0, 1, 2, 2).is_err());
+        assert!(transfer(&mut db, 101, 1, 2, 900).is_err());
+        assert_eq!((count(&db, 1)?, count(&db, 2)?), (899, 101));
+        assert_eq!(db.generation(), 102);
+        Ok(())
+    }
+}

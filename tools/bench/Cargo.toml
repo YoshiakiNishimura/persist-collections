@@ -1,0 +1,11 @@
+[package]
+name = "persist-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+persist-collections = { path = "../.." }
+redb = "5"
+rusqlite = { version = "0.43", features = ["bundled"] }
+tempfile = "3"

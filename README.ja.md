@@ -12,6 +12,21 @@ Rustのデータ構造、保存バックエンド、ファイル形式をそれ�
 | 保存バックエンド | `Memory`、`FileSnapshot<F>`、Unixの `DaemonSnapshot<F>` | `Save<C>` を実装し、読み込みAPIを用意 |
 | ファイル形式 | JSON、MessagePack、Postcard | `SnapshotFormat` を実装 |
 
+## 在庫移動アプリ
+
+[在庫管理の例](examples/inventory.rs)では、移動元と移動先の残数、依頼IDを同じ世代に確定します。新しいディレクトリで実行してください。同じ依頼42を再送しても、最終残数は90と10です。
+
+```sh
+cargo run --release --example inventory -- ./stock put 1 100
+cargo run --release --example inventory -- ./stock move 42 1 2 10
+cargo run --release --example inventory -- ./stock move 42 1 2 10
+cargo run --release --example inventory -- ./stock list
+```
+
+`move` の引数は依頼ID、移動元、移動先、数量の順です。別の移動には新しいIDを使い、結果が不明なときは同じIDと内容で再送します。履歴は無期限に保持します。世代競合時は最大64回まで試行し、その他のエラーは呼び出し元に返します。複数ストアをまたぐトランザクションは扱いません。
+
+空の永続B+木には `DurableBPlusTree::load_sorted(generation, entries)` でキー昇順のデータを一括登録できます。書き込みロックを保持して順序を確認しながらページを構築するため、イテレータから同じストアを呼び出さないでください。キーが重複・逆転すると旧世代のままです。空入力では何も変更しません。通常の更新は引き続き `publish` を使えます。[計測結果と障害試験](tools/bench/README.md)も参照してください。
+
 ## はじめ方
 
 最近の安定版RustとCargoを使ってください。使用例はRust 1.93.1で検証しました。CLIを試すには、リポジトリを取得して実行します。
