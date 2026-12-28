@@ -45,6 +45,73 @@ struct Block<K> {
     crc: u32,
 }
 
+// Own the reader so a cached position cannot be invalidated between blocks.
+struct BlockReader<R> {
+    side: R,
+    position: Option<u64>,
+    buf: Vec<u8>,
+}
+
+impl<R: Read + Seek> BlockReader<R> {
+    fn payload<K>(&mut self, block: &Block<K>) -> io::Result<&[u8]> {
+        // Invalidate before fallible I/O. A retry must seek after any failure.
+        if self.position.take() != Some(block.offset) {
+            self.side.seek(SeekFrom::Start(block.offset))?;
+        }
+        self.buf.clear();
+        (&mut self.side)
+            .take(block.len)
+            .read_to_end(&mut self.buf)?;
+        if self.buf.len() as u64 != block.len || crc32(&self.buf) != block.crc {
+            return Err(invalid("history block checksum"));
+        }
+        self.position = block.offset.checked_add(block.len);
+        Ok(&self.buf)
+    }
+}
+
+#[test]
+fn history_block_reader_seeks_once_per_run_and_retries_after_error() -> io::Result<()> {
+    struct Counted(io::Cursor<Vec<u8>>, usize);
+    impl Read for Counted {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            self.0.read(out)
+        }
+    }
+    impl Seek for Counted {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.1 += 1;
+            self.0.seek(pos)
+        }
+    }
+    let data: Vec<_> = (0u8..96).collect();
+    let mut reader = BlockReader {
+        side: Counted(io::Cursor::new(data.clone()), 0),
+        position: None,
+        buf: vec![255; 128],
+    };
+    let block = |a: usize, b: usize| Block {
+        lo: (),
+        hi: (),
+        offset: a as u64,
+        len: (b - a) as u64,
+        crc: crc32(&data[a..b]),
+    };
+    for (a, b) in [(0, 32), (32, 40), (64, 72), (72, 88)] {
+        assert_eq!(reader.payload(&block(a, b))?, &data[a..b]);
+    }
+    assert_eq!(reader.side.1, 2);
+    let mut bad = block(88, 96);
+    bad.crc ^= 1;
+    assert!(reader.payload(&bad).is_err());
+    assert_eq!(reader.position, None);
+    assert_eq!(reader.payload(&block(88, 96))?, &data[88..]);
+    assert_eq!(reader.side.1, 3);
+    assert!(reader.payload(&Block { offset: 96, ..bad }).is_err());
+    assert_eq!(reader.position, None);
+    Ok(())
+}
+
 // Check the entire directory before skipping any payloads. Every key
 // contributes at least one length-prefixed record to its block.
 fn validate_directory<K: Ord>(blocks: &[Block<K>], index_at: u64) -> io::Result<()> {
@@ -404,6 +471,11 @@ where
             }
 
             validate_directory(&blocks, index_at)?;
+            let mut reader = BlockReader {
+                side,
+                position: None,
+                buf: index,
+            };
 
             // Traverse generations backwards but replay repeated writes within
             // each generation forwards to retain the first before and last after.
@@ -415,13 +487,7 @@ where
                 {
                     continue;
                 }
-                side.seek(SeekFrom::Start(block.offset))?;
-                let mut buf = Vec::new();
-                (&mut side).take(block.len).read_to_end(&mut buf)?;
-                if buf.len() as u64 != block.len || crc32(&buf) != block.crc {
-                    return Err(invalid("history block checksum"));
-                }
-                let mut data = buf.as_slice();
+                let mut data = reader.payload(&block)?;
                 while !data.is_empty() {
                     let (record, rest) = split_record(data)?;
                     data = rest;

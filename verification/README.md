@@ -3929,3 +3929,19 @@ of the same entries. Rust iteration and deserialization are assumed.
 row bounds for generated blocks. Every map key must originate from an
 edit. The proof allows repeated changes to a key and an empty batch.
 It uses the single-record codec law and representable frame lengths.
+
+### Adjacent payload reads
+
+Rust reuses the decoded index's byte buffer for selected history blocks.
+The reader owns the file and skips a seek only when the previous complete
+checksum-verified read ended exactly at the requested offset. An error
+invalidates the position. A counting reader exercises two contiguous runs,
+a checksum failure, retry and truncation.
+
+`HistoryCursor.equivalent` compares the cached position to independent
+offset reads, including checksum and short-input rejection. `indexed`
+connects it to selected sidecar payloads. `first_only` shows that a
+successful nonempty full payload scan of a validated directory needs
+exactly one explicit seek, excluding index loading. This models stable
+file bytes and standard cursor advancement, not operating system syscall
+counts, timing or injected seek failures.
