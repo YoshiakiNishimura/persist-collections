@@ -86,3 +86,64 @@ pub fn delay(
         2000
     }
 }
+
+fn clip(x: u128) -> u64 {
+    if x > 18446744073709551615 {
+        u64::MAX
+    } else {
+        x as u64
+    }
+}
+
+/// Duration is sampled once. Divide before clipping the microsecond reading.
+pub fn elapsed(ns: u128) -> (u64, u64) {
+    (clip(ns), clip(ns / 1000))
+}
+
+pub fn per_file(micros: u64, files: u64) -> u64 {
+    if files == 0 {
+        micros
+    } else {
+        micros.div_ceil(files)
+    }
+}
+
+pub fn smooth(old: Option<u64>, unit: u64) -> u64 {
+    match old {
+        None => unit,
+        Some(x) => scale(x, 3).saturating_add(unit) / 4,
+    }
+}
+
+/// One independent cell of the three-strategy predictor.
+pub fn observe(old: Option<u64>, sampled: bool, micros: u64, files: u64) -> Option<u64> {
+    if sampled {
+        Some(smooth(old, per_file(micros, files)))
+    } else {
+        old
+    }
+}
+
+pub fn estimate(old: Option<u64>, slot: u64) -> u64 {
+    match old {
+        Some(v) => v,
+        None => {
+            if slot == 0 {
+                10
+            } else if slot == 1 {
+                15
+            } else {
+                40
+            }
+        }
+    }
+}
+
+/// Used for both post-sweep inventory and growth over that baseline.
+pub fn difference(now: u64, previous: u64) -> u64 {
+    if now > previous {
+        now - previous
+    } else {
+        0
+    }
+}

@@ -85,7 +85,7 @@ impl AdaptiveHistoryGc {
         &mut self,
         s: HistorySample,
     ) -> io::Result<Option<(HistoryGcStrategy, HistoryGcPolicy)>> {
-        let growth = s.files.saturating_sub(self.previous);
+        let growth = kernel::difference(s.files, self.previous);
         self.last.sample = s;
         self.last.plan = None;
         // Gaps can indicate compaction. Only a link walk can distinguish
@@ -97,7 +97,7 @@ impl AdaptiveHistoryGc {
         let active = slot(self.control.active());
         let scores = [0usize, 1, 2].map(|i| {
             kernel::cost(
-                self.costs[i].unwrap_or([10, 15, 40][i]),
+                kernel::estimate(self.costs[i], i as u64),
                 s.files,
                 i == active,
             )
@@ -161,22 +161,23 @@ impl AdaptiveHistoryGc {
         let mut next = self.clone();
         let result = tree.sweep_locked(anchor, None, Some(&mut next))?;
         let elapsed = start.elapsed();
-        let ns = elapsed.as_nanos().min(u64::MAX as u128) as u64;
+        let (ns, micros) = kernel::elapsed(elapsed.as_nanos());
         let s = next.last.sample;
-        if let Some((strategy, _)) = next.last.plan {
-            let cost = &mut next.costs[slot(strategy)];
-            let unit = (elapsed.as_micros().min(u64::MAX as u128) as u64).div_ceil(s.files.max(1));
-            *cost = Some(cost.map_or(unit, |old| old.saturating_mul(3).saturating_add(unit) / 4));
+        let measured = next.last.plan.map(|(strategy, _)| slot(strategy));
+        for (i, cell) in next.costs.iter_mut().enumerate() {
+            *cell = kernel::observe(*cell, measured == Some(i), micros, s.files);
+        }
+        if measured.is_some() {
             next.budget = kernel::budget(next.budget, result.files_removed, ns);
         }
-        next.previous = s.files.saturating_sub(result.files_removed);
+        next.previous = kernel::difference(s.files, result.files_removed);
         next.delay = Duration::from_millis(kernel::delay(
             self.delay.as_millis() as u64,
             result.files_removed,
             ns,
             s.eligible,
             s.bytes,
-            s.files.saturating_sub(self.previous),
+            kernel::difference(s.files, self.previous),
         ));
         next.last.elapsed = elapsed;
         next.last.result = result;
@@ -259,4 +260,64 @@ fn extracted_ranking_matches_shared_optimizer() {
             }
         }
     }
+}
+
+#[test]
+fn forecast_matches_integer_reference_at_boundaries() {
+    let limit = u128::from(u64::MAX);
+    for ns in [
+        0,
+        1,
+        999,
+        1000,
+        1001,
+        limit,
+        limit + 1,
+        limit * 1000 + 999,
+        u128::MAX,
+    ] {
+        let elapsed = Duration::from_nanos(ns.min(limit) as u64);
+        let (n, us) = kernel::elapsed(ns);
+        assert_eq!(n, elapsed.as_nanos() as u64);
+        assert_eq!(us, (ns / 1000).min(limit) as u64);
+        for files in [0, 1, 2, 3, 17, u64::MAX] {
+            let unit = u128::from(us).div_ceil(u128::from(files.max(1)));
+            for old in [None, Some(0), Some(1), Some(2), Some(9), Some(u64::MAX)] {
+                let expected = old.map_or(unit, |x| (3 * u128::from(x) + unit).min(limit) / 4);
+                assert_eq!(kernel::observe(old, true, us, files), Some(expected as u64));
+                assert_eq!(kernel::observe(old, false, us, files), old);
+                for i in 0..3 {
+                    assert_eq!(
+                        kernel::estimate(old, i),
+                        old.unwrap_or([10, 15, 40][i as usize])
+                    );
+                }
+            }
+            assert_eq!(kernel::difference(files, us), files.saturating_sub(us));
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "postcard")]
+fn only_completed_measurement_updates_forecast() -> io::Result<()> {
+    let d = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, u64, crate::Postcard>::open(d.path(), 1)?;
+    let mut gc = Auto.adaptive_history_gc();
+    gc.tick(&tree)?;
+    assert_eq!(gc.costs, [None; 3]);
+    let mut tx = tree.begin_transaction(
+        crate::ConcurrencyControl::VersionHistory,
+        crate::CachePolicy::Disabled,
+    )?;
+    tx.put(4, 6);
+    tx.commit()?;
+    let decision = gc.tick(&tree)?;
+    let mut expected = [None; 3];
+    expected[slot(decision.plan.unwrap().0)] = Some(decision.elapsed.as_micros() as u64);
+    assert_eq!(gc.costs, expected);
+    assert_eq!(gc.previous, 0);
+    gc.tick(&tree)?;
+    assert_eq!(gc.costs, expected);
+    Ok(())
 }

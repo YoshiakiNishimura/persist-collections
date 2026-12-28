@@ -418,6 +418,81 @@ def history_gc.delay
              then ok 250#u64
              else ok 2000#u64
 
+/-- [persist_collections_proof_kernel::history_gc::clip]:
+    Source: 'src/history_gc.rs', lines 90:0-96:1 -/
+def history_gc.clip (x : Std.U128) : Result Std.U64 := do
+  if x > 18446744073709551615#u128
+  then ok core.num.U64.MAX
+  else ok (UScalar.cast .U64 x)
+
+/-- [persist_collections_proof_kernel::history_gc::elapsed]:
+    Source: 'src/history_gc.rs', lines 99:0-101:1
+    Visibility: public -/
+def history_gc.elapsed (ns : Std.U128) : Result (Std.U64 × Std.U64) := do
+  let i ← history_gc.clip ns
+  let i1 ← ns / 1000#u128
+  let i2 ← history_gc.clip i1
+  ok (i, i2)
+
+/-- [persist_collections_proof_kernel::history_gc::per_file]:
+    Source: 'src/history_gc.rs', lines 103:0-109:1
+    Visibility: public -/
+def history_gc.per_file
+  (micros : Std.U64) (files : Std.U64) : Result Std.U64 := do
+  if files = 0#u64
+  then ok micros
+  else core.num.U64.div_ceil micros files
+
+/-- [persist_collections_proof_kernel::history_gc::smooth]:
+    Source: 'src/history_gc.rs', lines 111:0-116:1
+    Visibility: public -/
+def history_gc.smooth
+  (old : Option Std.U64) (unit : Std.U64) : Result Std.U64 := do
+  match old with
+  | none => ok unit
+  | some x =>
+    let i ← replica.scale x 3#u64
+    let i1 ← lift (core.num.U64.saturating_add i unit)
+    i1 / 4#u64
+
+/-- [persist_collections_proof_kernel::history_gc::observe]:
+    Source: 'src/history_gc.rs', lines 119:0-125:1
+    Visibility: public -/
+def history_gc.observe
+  (old : Option Std.U64) (sampled : Bool) (micros : Std.U64) (files : Std.U64)
+  :
+  Result (Option Std.U64)
+  := do
+  if sampled
+  then
+    let i ← history_gc.per_file micros files
+    let i1 ← history_gc.smooth old i
+    ok (some i1)
+  else ok old
+
+/-- [persist_collections_proof_kernel::history_gc::estimate]:
+    Source: 'src/history_gc.rs', lines 127:0-140:1
+    Visibility: public -/
+def history_gc.estimate
+  (old : Option Std.U64) (slot : Std.U64) : Result Std.U64 := do
+  match old with
+  | none =>
+    if slot = 0#u64
+    then ok 10#u64
+    else if slot = 1#u64
+         then ok 15#u64
+         else ok 40#u64
+  | some v => ok v
+
+/-- [persist_collections_proof_kernel::history_gc::difference]:
+    Source: 'src/history_gc.rs', lines 143:0-149:1
+    Visibility: public -/
+def history_gc.difference
+  (now : Std.U64) (previous : Std.U64) : Result Std.U64 := do
+  if now > previous
+  then now - previous
+  else ok 0#u64
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

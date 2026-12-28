@@ -3407,4 +3407,10 @@ budgetPrefixCTL splits the original execution with its budgets intact, as sugges
 * `policy_spec`, `budget_spec`, `delay_spec` and `backoff_spec` check file-budget and timer decisions. `budget_bounds` preserves 1–256 from the initial 16. `delay_bounds` preserves 250–30000 ms from the initial 250 ms.
 * `tick_spec` checks composition of the extracted calls against the model. `tick_safe` and `tick_equivalent` extend an arbitrary prior adaptive history, using the pin and link assumptions of [DurableSessions](../lean/DurableSessions.lean).
 
-The optimum is for the supplied one-step estimates. Sampling, smoothing, slot conversion, Rust controller wiring, wall-clock waits, OS lock enforcement and physical deletion are outside the extraction. Retention may only preserve additional files.
+The optimum is for the supplied one-step estimates. Clock acquisition, slot conversion, Rust controller wiring, wall-clock waits, OS lock enforcement and physical deletion are outside the extraction. Retention may only preserve additional files.
+
+### GC forecast feedback
+
+[HistoryForecast](lean/HistoryForecast.lean) starts from the observed duration in nanoseconds (u128), prior optional strategy estimates, file counts, actual removals and the measured strategy. The clock and filesystem remain inputs. Nanoseconds for budgeting and microseconds for forecasting saturate independently. The divisor for per-file ceiling division is at least one. First observations initialize a cell. Subsequent estimates use floor(min(u64::MAX, 3 × old + unit) / 4). Unmeasured cells retain their exact prior value, including absence. Defaults are 10, 15 and 40.
+
+`forecast_spec` connects the extracted time, growth, cell and default operations to the next sample. `forecast_optimal` specializes the cost minimum to those updated estimates when all three strategies are eligible. `next_decision_spec` includes the feedback budget, gate and switch hold. `forecast_equivalent` connects successful ticks to full-scan validation for any prior adaptive history. It assumes the Rust adapter supplies the correct measured slot and fresh counts. It makes no assertion about forecast accuracy or convergence.

@@ -105,6 +105,8 @@ The limit covers delta and abandoned staging files. It does not bound directory 
 
 The [Lean proof](verification/lean/HistoryGc.lean) checks the Rust ranking, budget and scheduling kernels. A switch adds 20 estimated microseconds. The recommendation minimizes this one-step score capped at the u64 maximum. A valid incumbent can remain until the alternative is confirmed. This does not guarantee the fastest actual sweep.
 
+The [forecast proof](verification/lean/HistoryForecast.lean) starts at elapsed nanoseconds. It rounds microseconds per file up, divides by at least one file, and updates only the sampled strategy. The first measurement replaces the initial estimate. Later samples use three parts old estimate and one part new, with saturation before integer division. Growth is measured against the prior file count minus actual removals, with decreases counted as zero.
+
 The controller observes file counts, logical bytes, active generations, gaps, backlog, file growth and sweep time. A small batch normally uses Eager, a burst may retain two generations, and a large backlog or 64 MiB of history triggers incremental deletion. The budget starts at 16 files and varies between 1 and 256. The 10 ms target is soft. Directory scans, marking, one deletion and sync may take longer. Contention defers the tick. The loop waits 250 ms to 30 s between checks. Each sweep verifies current pins under the anchor lock. `last()` reports the observation, plan, result and next delay. `switches()` counts strategy changes.
 
 The example shows startup and shutdown. Keep the sender alive while serving requests. Dropping it or sending `()` stops the loop after any current sweep. Join the thread to observe I/O errors.
