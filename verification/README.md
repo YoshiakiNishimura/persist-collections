@@ -3813,3 +3813,10 @@ the query selects exactly the touched keys and decoded per-key records
 match their chronological before/after values. The Rust differential test
 compares history and raw snapshot validation across nine combinations of
 initial and final values including absence and repeated edits.
+
+`HistoryRequests.exact_keys` derives exact query membership from a trace
+of get and range calls plus edits. Inverted ranges contribute no keys,
+inclusive singleton ranges count, and blind writes enter the point set.
+`conflict` builds a sorted plan and applies the reverse history proof.
+This models membership in Rust sets by deduplication and uses a logical
+sort by lower endpoint. Disk record fidelity remains an assumption.
