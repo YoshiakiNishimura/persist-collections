@@ -97,4 +97,65 @@ theorem generated (crc : Checksum) (c : Codec) (base : Nat)
   · simpa only [Nat.zero_add] using accepts crc bs 0 size (by rw [Nat.zero_add]; exact fit)
   · exact (ordered none zs).mpr ⟨fun z hz => ⟨(valid z hz).2.1,by simp⟩,sep⟩
 
+open HistoryBuckets (Batch build bucket)
+open HistoryBlocks (blocks)
+open HistoryRows (capture)
+open PersistCollections.BPlusTree.Cow.Sessions (Values Change)
+
+theorem populated (base : Nat) (xs : List Bucket) (asc : xs.Pairwise lt)
+    (present : ∀ x ∈ xs, x.rows ≠ []) :
+    ∀ z ∈ pack base xs asc, z.rows ≠ [] := by
+  cases xs with
+  | nil => simp [pack]
+  | cons a rest =>
+    rw [pack]
+    intro z hz
+    rcases List.mem_cons.mp hz with eq | mem
+    · subst z
+      simp [HistoryBlocks.block,present a (by simp)]
+    · exact populated base (rest.drop 31) (List.pairwise_cons.mp asc).2.drop
+        (fun x hx => present x (List.mem_cons_of_mem _ (List.mem_of_mem_drop hx))) z mem
+termination_by xs.length
+decreasing_by simp_wf; simp_all
+
+theorem nonempty (b : Batch) (origin : ∀ k ∈ b.keys, ∃ e ∈ b.edits, e.1 = k) :
+    ∀ z ∈ blocks (build b), z.rows ≠ [] := by
+  apply populated
+  intro x hx
+  obtain ⟨k,hk,rfl⟩ := List.mem_map.mp hx
+  obtain ⟨e,he,eq⟩ := origin k hk
+  have mem : e ∈ (bucket b.edits k).rows := by
+    simp [bucket,HistoryBuckets.lookup,HistoryBuckets.atKey,he,eq]
+  exact List.ne_nil_of_mem mem
+
+theorem keys (s : Values) (xs : List Change) :
+    (capture s xs).map Row.key = xs.map Prod.fst := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons e xs ih => simp [capture,ih]
+
+theorem records (b : Batch) (origin : ∀ k ∈ b.keys, ∃ e ∈ b.edits, e.1 = k)
+    (z : Segment) (mem : z ∈ blocks (build b)) (s : Values) :
+    capture s z.rows ≠ [] ∧ ∀ r ∈ capture s z.rows, z.lo ≤ r.key ∧ r.key ≤ z.hi := by
+  constructor
+  · have h := nonempty b origin z mem
+    cases hr : z.rows with
+    | nil => contradiction
+    | cons => simp [capture]
+  · intro r hr
+    have inside : r.key ∈ (capture s z.rows).map Row.key := List.mem_map_of_mem hr
+    rw [keys] at inside
+    obtain ⟨e,he,eq⟩ := List.mem_map.mp inside
+    rw [← eq]
+    exact z.covers e he
+
+theorem decoded (b : Batch) (origin : ∀ k ∈ b.keys, ∃ e ∈ b.edits, e.1 = k)
+    (z : Segment) (mem : z ∈ blocks (build b)) (s : Values) (c : Codec) (limit : Nat)
+    (fit : HistoryRows.Fits c limit (capture s z.rows)) :
+    let bytes := write c (capture s z.rows)
+    8 ≤ bytes.length ∧ ∃ rows, HistoryRows.read c limit bytes = some rows ∧
+      ∀ r ∈ rows, z.lo ≤ r.key ∧ r.key ≤ z.hi := by
+  obtain ⟨ne,valid⟩ := records b origin z mem s
+  exact ⟨minimum c _ ne,_,HistoryRows.roundtrip c limit _ fit,valid⟩
+
 end PersistCollectionsProofKernel.HistoryDirectory

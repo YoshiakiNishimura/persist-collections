@@ -3924,3 +3924,8 @@ to a sidecar, particularly a misreported fence with a matching checksum.
 `generated` connects the checks to sorted packing and framed nonempty
 blocks with representable total length. The two Lean lists model fields
 of the same entries. Rust iteration and deserialization are assumed.
+
+`HistoryDirectory.decoded` derives the minimum block length and decoded
+row bounds for generated blocks. Every map key must originate from an
+edit. The proof allows repeated changes to a key and an empty batch.
+It uses the single-record codec law and representable frame lengths.
