@@ -389,7 +389,12 @@ impl HistoryGcStrategy {
                 // Duplicate transactions share a root until its last lock drops.
                 let counts = deltas
                     .iter()
-                    .map(|(g, _)| (*g, pins.partition_point(|b| b <= g)))
+                    .map(|(g, _)| {
+                        (
+                            *g,
+                            persist_collections_proof_kernel::history_gc::pin_count(pins, *g),
+                        )
+                    })
                     .collect();
                 Protection::Counts(counts)
             }
@@ -626,4 +631,18 @@ fn history_id_matches_canonical_decimal() {
         check(&format!("0{n}"));
         check(&format!("{n}x"));
     }
+}
+
+#[test]
+fn pin_counts_match_partition_point() {
+    use persist_collections_proof_kernel::history_gc::pin_count;
+    let mut pins = Vec::new();
+    for i in 0..=256 {
+        for g in [0, i / 3, i, u64::MAX - 1, u64::MAX] {
+            assert_eq!(pin_count(&pins, g), pins.partition_point(|b| *b <= g));
+        }
+        pins.push(i / 3);
+    }
+    pins.push(u64::MAX);
+    assert_eq!(pin_count(&pins, u64::MAX), pins.len());
 }

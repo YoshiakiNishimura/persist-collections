@@ -3442,3 +3442,15 @@ returned u64, including generation zero. `named_membership` relates busy
 pin observations to these IDs. Directory completeness, regular-file and
 suffix checks, byte iterator fidelity and OS lock semantics remain assumptions.
 The Rust regression test compares against parsing and formatting back to text.
+
+### Reference-counted history collection
+
+`HistoryCounts.lean` uses the extracted branch binary search with a virtual
+zero slot. On a nondecreasing u64 slice with space for the extra index,
+the result equals the number of pinned generations at or before the delta,
+including ties, and cannot exceed the slice length. The Rust test compares
+with `partition_point`. For every interrupted sweep prefix, `unlinked_zero`
+requires the count lookup correspondence only at actually removed deltas.
+`interrupted` derives conflict-check equivalence for busy pins without a
+chain completeness hypothesis for this mode. Sorting/permutation, BTreeMap
+lookup fidelity, file identity and the OS probe/unlink trace remain boundaries.

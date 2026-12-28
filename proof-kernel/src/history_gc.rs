@@ -233,3 +233,20 @@ pub fn history_number<S: crate::folding::Source<Item = u8>>(
     }
     crate::folding::fold(digits, Some(0), crate::replica::DecimalDigit)
 }
+
+struct PinFences<'a> {
+    pins: &'a [u64],
+    generation: u64,
+}
+
+impl crate::Fences for PinFences<'_> {
+    fn at_or_before(&self, slot: usize) -> bool {
+        self.pins[slot - 1] <= self.generation
+    }
+}
+
+/// Count sorted live roots at or before this delta. Virtual slot zero
+/// means no references. A valid u64 slice has room for the extra slot.
+pub fn pin_count(pins: &[u64], generation: u64) -> usize {
+    crate::child_index(&PinFences { pins, generation }, pins.len() + 1)
+}

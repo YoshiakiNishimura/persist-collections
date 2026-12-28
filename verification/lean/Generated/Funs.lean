@@ -696,6 +696,78 @@ def history_gc.history_number
           replica.DecimalDigit.Insts.Persist_collections_proof_kernelFoldingStepU8OptionU64
           digits (some 0#u64) ()
 
+/-- [persist_collections_proof_kernel::history_gc::{impl persist_collections_proof_kernel::Fences for persist_collections_proof_kernel::history_gc::PinFences<'_0>}::at_or_before]:
+    Source: 'src/history_gc.rs', lines 243:4-245:5
+    Visibility: public -/
+def
+  history_gc.PinFences.Insts.Persist_collections_proof_kernelFences.at_or_before
+  (self : history_gc.PinFences) (slot : Std.Usize) : Result Bool := do
+  let i ← slot - 1#usize
+  let i1 ← Slice.index_usize self.pins i
+  ok (i1 <= self.generation)
+
+/-- Trait implementation: [persist_collections_proof_kernel::history_gc::{impl persist_collections_proof_kernel::Fences for persist_collections_proof_kernel::history_gc::PinFences<'_0>}]
+    Source: 'src/history_gc.rs', lines 242:0-246:1 -/
+@[reducible]
+def history_gc.PinFences.Insts.Persist_collections_proof_kernelFences : Fences
+  history_gc.PinFences := {
+  at_or_before :=
+    history_gc.PinFences.Insts.Persist_collections_proof_kernelFences.at_or_before
+}
+
+/-- [persist_collections_proof_kernel::child_index]: loop body 0:
+    Source: 'src/lib.rs', lines 396:4-403:5
+    Visibility: public -/
+@[rust_loop_body]
+def child_index_loop.body
+  {F : Type _} (FencesInst : Fences F) (fences : F) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i ← hi - lo
+  if i > 1#usize
+  then
+    let i1 ← i / 2#usize
+    let mid ← lo + i1
+    let b ← FencesInst.at_or_before fences mid
+    if b
+    then ok (cont (mid, hi))
+    else ok (cont (lo, mid))
+  else ok (done lo)
+
+/-- [persist_collections_proof_kernel::child_index]: loop 0:
+    Source: 'src/lib.rs', lines 396:4-403:5
+    Visibility: public -/
+@[rust_loop]
+def child_index_loop
+  {F : Type _} (FencesInst : Fences F) (fences : F) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (lo1, hi1) => child_index_loop.body FencesInst fences lo1 hi1)
+    (lo, hi)
+
+/-- [persist_collections_proof_kernel::child_index]:
+    Source: 'src/lib.rs', lines 393:0-405:1
+    Visibility: public -/
+@[reducible]
+def child_index
+  {F : Type _} (FencesInst : Fences F) (fences : F) (len : Std.Usize) :
+  Result Std.Usize
+  := do
+  child_index_loop FencesInst fences 0#usize len
+
+/-- [persist_collections_proof_kernel::history_gc::pin_count]:
+    Source: 'src/history_gc.rs', lines 250:0-252:1
+    Visibility: public -/
+def history_gc.pin_count
+  (pins : Slice Std.U64) (generation : Std.U64) : Result Std.Usize := do
+  let i := Slice.len pins
+  let i1 ← i + 1#usize
+  child_index history_gc.PinFences.Insts.Persist_collections_proof_kernelFences
+    { pins, generation } i1
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
@@ -1494,49 +1566,6 @@ def rewrite
       | core.result.Result.Err _ => ok (r1, tree2)
   | core.result.Result.Err e => ok (core.result.Result.Err e, tree1)
 partial_fixpoint
-
-/-- [persist_collections_proof_kernel::child_index]: loop body 0:
-    Source: 'src/lib.rs', lines 396:4-403:5
-    Visibility: public -/
-@[rust_loop_body]
-def child_index_loop.body
-  {F : Type _} (FencesInst : Fences F) (fences : F) (lo : Std.Usize)
-  (hi : Std.Usize) :
-  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
-  := do
-  let i ← hi - lo
-  if i > 1#usize
-  then
-    let i1 ← i / 2#usize
-    let mid ← lo + i1
-    let b ← FencesInst.at_or_before fences mid
-    if b
-    then ok (cont (mid, hi))
-    else ok (cont (lo, mid))
-  else ok (done lo)
-
-/-- [persist_collections_proof_kernel::child_index]: loop 0:
-    Source: 'src/lib.rs', lines 396:4-403:5
-    Visibility: public -/
-@[rust_loop]
-def child_index_loop
-  {F : Type _} (FencesInst : Fences F) (fences : F) (lo : Std.Usize)
-  (hi : Std.Usize) :
-  Result Std.Usize
-  := do
-  loop
-    (fun (lo1, hi1) => child_index_loop.body FencesInst fences lo1 hi1)
-    (lo, hi)
-
-/-- [persist_collections_proof_kernel::child_index]:
-    Source: 'src/lib.rs', lines 393:0-405:1
-    Visibility: public -/
-@[reducible]
-def child_index
-  {F : Type _} (FencesInst : Fences F) (fences : F) (len : Std.Usize) :
-  Result Std.Usize
-  := do
-  child_index_loop FencesInst fences 0#usize len
 
 /-- [persist_collections_proof_kernel::leaf_search]: loop body 0:
     Source: 'src/lib.rs', lines 418:4-425:5

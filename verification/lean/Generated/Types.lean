@@ -106,6 +106,18 @@ structure folding.Extreme (C : Type _) where
 @[reducible]
 def replica.DecimalDigit := Unit
 
+/-- [persist_collections_proof_kernel::history_gc::PinFences]
+    Source: 'src/history_gc.rs', lines 237:0-240:1 -/
+structure history_gc.PinFences where
+  pins : Slice Std.U64
+  generation : Std.U64
+
+/-- Trait declaration: [persist_collections_proof_kernel::Fences]
+    Source: 'src/lib.rs', lines 387:0-389:1
+    Visibility: public -/
+structure Fences (Self : Type _) where
+  at_or_before : Self → Std.Usize → Result Bool
+
 /-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
     Source: 'src/joining.rs', lines 5:0-10:1
     Visibility: public -/
@@ -250,12 +262,6 @@ structure TreeEdit (Self : Type _) (Self_Link : Type _) (Self_Branch : Type _)
     Self_Branch Self_Output) Self_Error) × Self)
   rebuild : Self → Self_Branch → Self_Output → Bool → Result
     ((core.result.Result Self_Output Self_Error) × Self)
-
-/-- Trait declaration: [persist_collections_proof_kernel::Fences]
-    Source: 'src/lib.rs', lines 387:0-389:1
-    Visibility: public -/
-structure Fences (Self : Type _) where
-  at_or_before : Self → Std.Usize → Result Bool
 
 /-- Trait declaration: [persist_collections_proof_kernel::LeafKeys]
     Source: 'src/lib.rs', lines 408:0-411:1
