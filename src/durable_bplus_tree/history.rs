@@ -886,3 +886,20 @@ fn bitmap_checks_all_generations_with_bounded_span() -> io::Result<()> {
     assert!(incremental_front(&mut sparse, 0, |_| false).is_err());
     Ok(())
 }
+
+#[test]
+fn history_footer_little_endian_fixture() -> io::Result<()> {
+    // Independently packed with <Q I Q Q I Q and zlib CRC32 over 40 bytes.
+    let bytes = [
+        1, 2, 3, 4, 5, 6, 7, 8, 1, 0, 0, 0, 0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88, 0xff,
+        0xde, 0xbc, 0x9a, 0x78, 0x56, 0x34, 0x12, 0x98, 0xba, 0xdc, 0xfe, 52, 0, 0, 0, 0, 0, 0, 0,
+        0x6d, 0x1d, 0x51, 0x73, b'P', b'C', b'D', b'E', b'L', b'T', b'A', b'1',
+    ];
+    let header = read_delta(&mut io::Cursor::new(bytes), 52)?;
+    assert_eq!(read_u64(&header[..8]), 0x0807_0605_0403_0201);
+    assert_eq!(read_u32(&header[8..12]), 1);
+    assert_eq!(read_u64(&header[12..20]), 0x8899_aabb_ccdd_eeff);
+    assert_eq!(read_u64(&header[20..28]), 0x1234_5678_9abc_deff);
+    assert_eq!(read_u32(&header[28..]), 0xfedc_ba98);
+    Ok(())
+}

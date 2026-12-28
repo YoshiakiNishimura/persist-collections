@@ -3868,3 +3868,11 @@ operations directly in Lean and is not extracted from std::io.
 `publish` discharges the header-width and predecessor-decoding conditions
 of Placed for an encoded header. Primitive 32-bit and 64-bit word codecs
 are assumed to have the declared widths and round-trip laws.
+
+`HistoryWords` instantiates the header fields with base-256 little-endian
+encoding. It proves both directions for all 4- and 8-byte words and shows
+that numeric size and CRC comparisons accept exactly the byte comparisons
+in HistoryFooter. `walk` uses those checks to reach the pinned node.
+The Rust fixture uses independently packed fields and a zlib checksum.
+The model assumes a common checksum function, intact placement and the
+standard Rust integer conversion semantics. It does not extract std::io.
