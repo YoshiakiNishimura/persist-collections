@@ -4016,3 +4016,12 @@ facts with the shared flag proof. Inputs still pair one selected file
 group with each visited generation and assume successful decoding.
 The Rust test mixes ABA across compaction with a separate oldest-only
 key, exercising both outcomes of the direct check.
+
+`HistoryFiles` models lookup by generation, trailer length and checksum,
+index generation checks, empty compaction bridges, directory validation,
+and selected cursor reads. Successful collection produces one ordered
+group per visited generation including empty groups. Missing files fail
+the load. `identified` rules out mismatched generation IDs on success.
+`conflict` derives the visitor length condition. Trusted inputs include
+the header metadata and bridge flag, decoded directory fields, and the
+relation between selected files and published records.
