@@ -60,9 +60,21 @@ tx.commit()?;
 
 #### Versioned validation
 
-Select `ConcurrencyControl::VersionHistory` for the same value semantics as KeyRange without repeating point or range queries. While subscribed, writers append before/after images and a predecessor link before the manifest under the same publication. Bulk imports are recorded. Compaction links arenas with an empty delta. Use supporting binaries in every process and keep `history.lock` in place.
+Choose `ConcurrencyControl::VersionHistory` for KeyRange value semantics without repeating data queries. While subscribed, writers group changes by key in blocks of up to 32 distinct keys. Each `history/g.delta` describes the transition **from** generation g. The writer syncs this file and its directory before publishing the root. A checksummed link before the manifest binds the index. Validation reads each intervening index and only the blocks overlapping requested points or inclusive intervals. It checks selected block checksums and compares the earliest before and latest after per dependency. A→B→A passes. Invalid links, indexes or selected blocks abort validation. Skipped blocks are not scrubbed.
 
-Validation still checks the root. It walks changes back to the snapshot, comparing the oldest before and newest after for each dependency. Missing or corrupt history fails closed. This favors wide reads with few changes. It adds write volume, buffers each generation's changes and inspects all intervening deltas. Records remain until arena reclamation.
+All processes must upgrade together with no live transactions. Keep `history.lock` and reserve the `history/` directory for the library. A compaction links generations with an empty delta. Old inline records are reclaimed by arena compaction. New files cost extra syncs and memory for a batch. Long transactions still traverse many generation indexes.
+
+#### History collection
+
+Call `db.collect_history(policy)?` explicitly, for example during maintenance. The return value reports `oldest_active`, `files_removed` and `bytes_reclaimed` (logical file lengths). The anchor lock serializes the sweep with registration and publication. Generation pins use shared file locks across processes. Process death releases them. A live pin at b protects every segment from b onwards, including b.delta. When none remain, all published segments are eligible.
+
+| HistoryGcPolicy | Eligible files removed per call |
+|---|---|
+| `Eager` | All |
+| `KeepRecent(n)` | Preserve files based in the last n generation numbers as well |
+| `Incremental { max_files }` | At most max_files, oldest eligible deltas first |
+
+The limit covers delta and abandoned staging files. It does not bound directory scans, stale pin cleanup or lock time. Repeating a sweep after interruption is safe. Retention does not provide historical snapshot access. No background worker is started.
 
 #### Dependencies and concurrency anomalies
 

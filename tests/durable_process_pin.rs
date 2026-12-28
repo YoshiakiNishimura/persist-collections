@@ -13,6 +13,9 @@ fn process_pin() -> io::Result<()> {
         tx.put(1, 42);
         tx.commit()?;
         writer.compact(writer.generation())?;
+        let gc = writer.collect_history(persist_collections::HistoryGcPolicy::Eager)?;
+        assert_eq!(gc.oldest_active, Some(1));
+        assert_eq!(gc.files_removed, 0);
         assert_eq!(
             writer.compact(writer.generation()).unwrap_err().kind(),
             io::ErrorKind::WouldBlock

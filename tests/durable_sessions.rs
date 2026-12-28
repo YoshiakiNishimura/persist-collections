@@ -458,7 +458,7 @@ fn history_does_not_rescan_data_pages() -> io::Result<()> {
     w.commit()?;
     DECODES.store(0, Relaxed);
     tx.commit()?;
-    // Manifest + root integrity check + one changed record.
+    // Manifest + root integrity check + index only (no matching blocks).
     assert_eq!(DECODES.load(Relaxed), 3);
     Ok(())
 }
@@ -480,5 +480,79 @@ fn history_corruption_cannot_publish() -> io::Result<()> {
     b.refresh()?;
     assert_eq!(b.get(&3)?, None);
     assert_eq!(b.get(&1)?, Some(1));
+    Ok(())
+}
+
+use persist_collections::HistoryGcPolicy::{Eager, Incremental, KeepRecent};
+
+#[test]
+fn generation_watermark_and_policies() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let mut first = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    first.get(&42)?;
+    writer.load_sorted(0, [(1, 1)])?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut second = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    second.range(&41, &43)?;
+    for k in [2, 3, 42] {
+        let mut w = writer.begin_write();
+        w.put(k, k);
+        w.commit()?;
+    }
+    for policy in [Eager, KeepRecent(1), Incremental { max_files: 100 }] {
+        let gc = writer.collect_history(policy)?;
+        assert_eq!(gc.oldest_active, Some(0));
+        assert_eq!(gc.files_removed, 0);
+    }
+    first.rollback();
+    let gc = writer.collect_history(Eager)?;
+    assert_eq!(gc.oldest_active, Some(1));
+    assert_eq!(gc.files_removed, 1);
+    assert!(gc.bytes_reclaimed > 0);
+    assert_eq!(
+        second.commit().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(writer.collect_history(KeepRecent(2))?.files_removed, 1);
+    assert_eq!(
+        writer
+            .collect_history(Incremental { max_files: 0 })?
+            .files_removed,
+        0
+    );
+    assert_eq!(
+        writer
+            .collect_history(Incremental { max_files: 1 })?
+            .files_removed,
+        1
+    );
+    assert!(dir.path().join("history/3.delta").is_file());
+    assert_eq!(writer.collect_history(Eager)?.files_removed, 1);
+    assert_eq!(writer.collect_history(Eager)?.files_removed, 0);
+    Ok(())
+}
+
+#[test]
+fn indexed_blocks_skip_unrelated_payload_and_verify_selected_crc() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut first = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    let mut last = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    first.get(&0)?;
+    last.range(&998, &1001)?;
+    writer.load_sorted(0, (0..1000).map(|k| (k, k)))?;
+    let path = dir.path().join("history/0.delta");
+    let mut bytes = std::fs::read(&path)?;
+    bytes[0] ^= 1;
+    std::fs::write(path, bytes)?;
+    assert_eq!(last.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        first.commit().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
     Ok(())
 }

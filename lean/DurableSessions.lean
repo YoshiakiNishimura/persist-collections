@@ -486,5 +486,104 @@ theorem history_replay (s : Values) (vs : List (List Change)) (p : Program)
     execute s p = execute (current s vs) p :=
   replay _ _ _ ((history_iff_scan _ _ _).mp ok)
 
+-- A generation can contain many ordered blocks. Equal keys stay together.
+structure Segment where
+  base : Nat
+  lo : Nat
+  hi : Nat
+  rows : List Change
+  covers : ∀ e ∈ rows, lo ≤ e.1 ∧ e.1 ≤ hi
+
+def watermark (now : Nat) (pins : List Nat) := pins.foldr min now
+
+theorem watermark_le (now b : Nat) (pins : List Nat) (live : b ∈ pins) :
+    watermark now pins ≤ b := by
+  induction pins with
+  | nil => simp at live
+  | cons x xs ih =>
+    change min x (watermark now xs) ≤ b
+    rcases List.mem_cons.mp live with h|h
+    · omega
+    · have := ih h; omega
+
+-- extra is arbitrary retention (young generations or exhausted budget).
+def sweep (now : Nat) (pins : List Nat) (extra : Nat → Bool) (log : List Segment) :=
+  log.filter fun x => decide (watermark now pins ≤ x.base) || extra x.base
+
+def needed (b : Nat) (log : List Segment) :=
+  log.filter fun x => decide (b ≤ x.base)
+
+theorem gc_safe (now b : Nat) (pins : List Nat) (live : b ∈ pins)
+    (extra : Nat → Bool) (log : List Segment) :
+    needed b (sweep now pins extra log) = needed b log := by
+  have le := watermark_le now b pins live
+  induction log with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold sweep needed at *
+    by_cases h : b ≤ x.base
+    · have keep := Nat.le_trans le h
+      simp [h,keep,ih]
+    · by_cases keep : watermark now pins ≤ x.base <;> cases e : extra x.base <;>
+        simp [h,keep,e,ih]
+
+-- A block qualifies if any requested point or interval overlaps its fences.
+structure Query (t : Trace) where
+  ranges : List (Nat × Nat)
+  cover : ∀ k, touches t k → ∃ r ∈ ranges, r.1 ≤ k ∧ k ≤ r.2
+
+def intersects {t : Trace} (q : Query t) (x : Segment) :=
+  q.ranges.any fun r => decide (r.1 ≤ x.hi ∧ x.lo ≤ r.2)
+
+theorem skip_safe {t : Trace} (q : Query t) (s : Values) (x : Segment)
+    (skip : intersects q x = false) (k : Nat) (hit : touches t k) :
+    run s x.rows k = s k := by
+  obtain ⟨r,hr,hl,hh⟩ := q.cover k hit
+  have absent : ∀ e ∈ x.rows, k ≠ e.1 := by
+    intro e he eq
+    obtain ⟨a,b⟩ := x.covers e he
+    have yes : intersects q x = true := List.any_eq_true.mpr
+      ⟨r,hr,decide_eq_true (by omega)⟩
+    simp [skip] at yes
+  generalize x.rows = xs at absent ⊢
+  induction xs generalizing s with
+  | nil => rfl
+  | cons e xs ih =>
+    change run (put s e) xs k = _
+    rw [ih _ (fun y hy => absent y (by simp [hy]))]
+    simp [put,absent e (by simp)]
+
+theorem run_point (a b : Values) (k : Nat) (same : a k = b k) (xs : List Change) :
+    run a xs k = run b xs k := by
+  induction xs generalizing a b with
+  | nil => exact same
+  | cons e xs ih => exact ih (put a e) (put b e) (by simp [put,same])
+
+theorem index_point {t : Trace} (q : Query t) (log : List Segment)
+    (a b : Values) (k : Nat) (hit : touches t k) (same : a k = b k) :
+    current a ((log.filter (intersects q)).map Segment.rows) k =
+    current b (log.map Segment.rows) k := by
+  induction log generalizing a b with
+  | nil => exact same
+  | cons x xs ih =>
+    cases f : intersects q x with
+    | false =>
+      simp only [List.filter_cons,f, Bool.false_eq_true, ↓reduceIte,List.map_cons,current]
+      exact ih _ _ (same.trans (skip_safe q b x f k hit).symm)
+    | true =>
+      simp only [List.filter_cons,f,↓reduceIte,List.map_cons,current]
+      exact ih _ _ (run_point a b k same x.rows)
+
+theorem indexed_gc_iff_scan (s : Values) (t : Trace) (q : Query t)
+    (now b : Nat) (pins : List Nat) (live : b ∈ pins)
+    (extra : Nat → Bool) (log : List Segment) :
+    HistoryValid s (((needed b (sweep now pins extra log)).filter (intersects q)).map Segment.rows) t
+      ↔ Valid s (current s ((needed b log).map Segment.rows)) t := by
+  rw [gc_safe now b pins live, history_iff_scan,valid_iff,valid_iff]
+  apply forall_congr'
+  intro k
+  exact ⟨fun h hit => (h hit).trans (index_point q _ s s k hit rfl),
+    fun h hit => (h hit).trans (index_point q _ s s k hit rfl).symm⟩
+
 end MVCC
 end PersistCollections.BPlusTree.Cow.Sessions

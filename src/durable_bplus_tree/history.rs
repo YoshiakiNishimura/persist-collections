@@ -1,13 +1,27 @@
 //! Ephemeral demand, durable data. A live transaction pins its starting arena
-//! and signals writers to append a delta before each ordinary manifest.
+//! and signals writers to publish an indexed sidecar with each manifest.
 //! A compacted root bridges to the pinned arena with an empty delta.
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAGIC: &[u8; 8] = b"PCDELTA1";
-const FOOTER: usize = 40;
+const FOOTER: usize = 52;
+const BLOCK_KEYS: usize = 32;
 
-pub(super) fn subscribe(dir: &Path) -> io::Result<File> {
+// Pin creation and pin-file removal are mutually exclusive under anchor.lock.
+// Capture rechecks the handle generation after subscription.
+pub(super) fn subscribe(dir: &Path, generation: u64) -> io::Result<(File, File)> {
+    let anchor = open_lock(dir)?;
+    anchor.lock_shared()?;
+    let path = dir.join("history");
+    fs::create_dir_all(&path)?;
+    let pin = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.join(format!("{generation}.pin")))?;
+    pin.lock_shared()?;
     let f = OpenOptions::new()
         .read(true)
         .write(true)
@@ -15,12 +29,26 @@ pub(super) fn subscribe(dir: &Path) -> io::Result<File> {
         .truncate(false)
         .open(dir.join("history.lock"))?;
     f.lock_shared()?;
-    Ok(f)
+    Ok((f, pin))
 }
 
-pub(super) struct Journal(Option<Vec<u8>>);
-impl Journal {
-    pub fn start<K>(dir: &Path, base: &State<K>) -> io::Result<Self> {
+#[derive(Serialize, Deserialize)]
+struct Block<K> {
+    lo: K,
+    hi: K,
+    offset: u64,
+    len: u64,
+    crc: u32,
+}
+struct Pending<K> {
+    header: Vec<u8>,
+    rows: BTreeMap<K, Vec<u8>>,
+    path: PathBuf,
+    base: u64,
+}
+pub(super) struct Journal<K>(Option<Pending<K>>);
+impl<K: Ord + Clone + Serialize> Journal<K> {
+    pub fn start(dir: &Path, base: &State<K>) -> io::Result<Self> {
         let f = match OpenOptions::new()
             .read(true)
             .write(true)
@@ -37,17 +65,23 @@ impl Journal {
                 b.extend(base.generation.to_le_bytes());
                 b.extend(base.arena.to_le_bytes());
                 b.extend(base.manifest.to_le_bytes());
-                Ok(Self(Some(b)))
+                Ok(Self(Some(Pending {
+                    header: b,
+                    rows: BTreeMap::new(),
+                    path: dir.join("history"),
+                    base: base.generation,
+                })))
             }
         }
     }
-    pub fn record<K: Serialize, V: Serialize, F: SnapshotFormat>(
+    pub fn record<V: Serialize, F: SnapshotFormat>(
         &mut self,
         key: &K,
         old: Option<&V>,
         new: Option<&V>,
     ) -> io::Result<()> {
-        if let Some(b) = &mut self.0 {
+        if let Some(pending) = &mut self.0 {
+            let b = pending.rows.entry(key.clone()).or_default();
             let at = b.len();
             b.extend([0; 8]);
             F::encode(&mut *b, &(key, old, new))?;
@@ -56,7 +90,7 @@ impl Journal {
         }
         Ok(())
     }
-    pub fn lookup<K, V, F>(
+    pub fn lookup<V, F>(
         &mut self,
         pages: &PageWriter<F>,
         root: &Option<Link<K>>,
@@ -70,12 +104,53 @@ impl Journal {
     {
         if self.0.is_some() {
             let old: Option<V> = tree_get(&mut pages.reader()?, root.clone(), key)?;
-            self.record::<K, V, F>(key, old.as_ref(), new)?;
+            self.record::<V, F>(key, old.as_ref(), new)?;
         }
         Ok(())
     }
-    pub fn finish<F>(self, pages: &mut PageWriter<F>) -> io::Result<()> {
-        if let Some(mut b) = self.0 {
+    pub fn finish<F: SnapshotFormat>(self, pages: &mut PageWriter<F>) -> io::Result<()> {
+        if let Some(p) = self.0 {
+            let mut b = p.header;
+            // This file becomes reachable only after the root is synced. An
+            // unsuccessful attempt can be replaced at the same base generation.
+            let mut tmp = tempfile::Builder::new()
+                .prefix("stage-")
+                .suffix(".delta.tmp")
+                .tempfile_in(&p.path)?;
+            let mut blocks = Vec::new();
+            let mut rows = p.rows.into_iter().peekable();
+            let mut offset = 0u64;
+            while let Some((first, _)) = rows.peek() {
+                let lo = first.clone();
+                let mut hi = lo.clone();
+                let mut buf = Vec::new();
+                for (key, bytes) in rows.by_ref().take(BLOCK_KEYS) {
+                    hi = key;
+                    buf.extend(bytes);
+                }
+                let len = buf.len() as u64;
+                blocks.push(Block {
+                    lo,
+                    hi,
+                    offset,
+                    len,
+                    crc: crc32(&buf),
+                });
+                tmp.write_all(&buf)?;
+                offset += len;
+            }
+            let mut index = Vec::new();
+            F::encode(&mut index, &(p.base, blocks))?;
+            tmp.write_all(&index)?;
+            tmp.as_file().sync_all()?;
+            tmp.persist(p.path.join(format!("{}.delta", p.base)))
+                .map_err(|e| e.error)?;
+            sync_directory(&p.path)?;
+            if let Some(parent) = p.path.parent() {
+                sync_directory(parent)?;
+            }
+            b.extend((index.len() as u64).to_le_bytes());
+            b.extend(crc32(&index).to_le_bytes());
             let size = b.len() as u64 + 20;
             b.extend(size.to_le_bytes());
             b.extend(crc32(&b).to_le_bytes());
@@ -97,7 +172,7 @@ fn read_delta(file: &mut File, end: u64) -> io::Result<Vec<u8>> {
     let mut trailer = [0; 20];
     file.read_exact(&mut trailer)?;
     let size = read_u64(&trailer[..8]);
-    if &trailer[12..] != MAGIC || size < FOOTER as u64 || size > end {
+    if &trailer[12..] != MAGIC || size != FOOTER as u64 || size > end {
         return Err(err());
     }
     file.seek(SeekFrom::Start(end - size))?;
@@ -151,23 +226,63 @@ where
             || generation.checked_sub(prev) != Some(1)
                 && !(bridge && generation.checked_sub(prev) == Some(2))
             || (!bridge && address >= end)
-            || (bridge && bytes.len() != 20)
         {
             return Err(invalid("invalid history link"));
         }
-        let mut data = &bytes[20..];
+        let mut side = File::open(tree.directory.join("history").join(format!("{prev}.delta")))?;
+        let index_len = read_u64(&bytes[20..28]);
+        let index_at = side
+            .metadata()?
+            .len()
+            .checked_sub(index_len)
+            .ok_or_else(|| invalid("short history index"))?;
+        side.seek(SeekFrom::Start(index_at))?;
+        let mut index = Vec::new();
+        side.read_to_end(&mut index)?;
+        if crc32(&index) != read_u32(&bytes[28..32]) {
+            return Err(invalid("history index checksum"));
+        }
+        let (id, blocks): (u64, Vec<Block<K>>) = F::decode(index.as_slice())?;
+        if id != prev || (bridge && !blocks.is_empty()) {
+            return Err(invalid("history index generation"));
+        }
+
         // Traverse generations backwards but replay repeated writes within
         // each generation forwards to retain the first before and last after.
         let mut batch = BTreeMap::<K, (Option<V>, Option<V>)>::new();
-        while !data.is_empty() {
-            let bad = || invalid("invalid delta length");
-            let n = usize::try_from(read_u64(data.get(..8).ok_or_else(bad)?)).map_err(|_| bad())?;
-            let (record, rest) = data[8..].split_at_checked(n).ok_or_else(bad)?;
-            data = rest;
-            let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
-            let n = intervals.partition_point(|(lo, _)| *lo <= &k);
-            if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
-                batch.entry(k).or_insert((old, None)).1 = new;
+        for block in blocks {
+            if block.lo > block.hi
+                || block
+                    .offset
+                    .checked_add(block.len)
+                    .is_none_or(|x| x > index_at)
+            {
+                return Err(invalid("invalid history block"));
+            }
+            let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
+            if !(n > 0 && *intervals[n - 1].1 >= block.lo)
+                && points.range(&block.lo..=&block.hi).next().is_none()
+            {
+                continue;
+            }
+            side.seek(SeekFrom::Start(block.offset))?;
+            let mut buf = Vec::new();
+            (&mut side).take(block.len).read_to_end(&mut buf)?;
+            if buf.len() as u64 != block.len || crc32(&buf) != block.crc {
+                return Err(invalid("history block checksum"));
+            }
+            let mut data = buf.as_slice();
+            while !data.is_empty() {
+                let bad = || invalid("invalid delta length");
+                let n =
+                    usize::try_from(read_u64(data.get(..8).ok_or_else(bad)?)).map_err(|_| bad())?;
+                let (record, rest) = data[8..].split_at_checked(n).ok_or_else(bad)?;
+                data = rest;
+                let (k, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
+                let n = intervals.partition_point(|(lo, _)| *lo <= &k);
+                if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
+                    batch.entry(k).or_insert((old, None)).1 = new;
+                }
             }
         }
         for (key, (old, new)) in batch {
@@ -190,4 +305,121 @@ where
         ));
     }
     Ok(())
+}
+
+/// A policy can retain extra files, never override an active snapshot.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryGcPolicy {
+    /// Remove every eligible segment in one sweep.
+    #[default]
+    Eager,
+    /// Also retain segments based in the most recent N generations.
+    KeepRecent(u64),
+    /// Oldest first. Bounds deletions, not directory traversal or lock duration.
+    Incremental { max_files: u64 },
+}
+
+/// Result of a manual oldest-active-generation sweep.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryGc {
+    pub oldest_active: Option<u64>,
+    pub files_removed: u64,
+    pub bytes_reclaimed: u64,
+}
+
+impl<K, V, F> DurableBPlusTree<K, V, F>
+where
+    K: Clone + Ord + Serialize + DeserializeOwned,
+    V: Serialize + DeserializeOwned,
+    F: SnapshotFormat,
+{
+    /// Remove obsolete version files without rewriting tree pages. A delta
+    /// named g.delta describes edits after g, so retain g at the watermark.
+    pub fn collect_history(&self, policy: HistoryGcPolicy) -> io::Result<HistoryGc> {
+        let anchor = open_lock(&self.directory)?;
+        anchor.lock()?;
+        let current = read_state::<K, V, F>(&self.directory, self.schema)?.generation;
+        let path = self.directory.join("history");
+        let mut stats = HistoryGc::default();
+        if !path.try_exists()? {
+            return Ok(stats);
+        }
+        let mut deltas = Vec::new();
+        let mut stages = Vec::new();
+        for entry in fs::read_dir(&path)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            // The writer lock excludes any staging file still being filled.
+            if name.starts_with("stage-") && name.ends_with(".delta.tmp") {
+                stages.push(entry);
+                continue;
+            }
+            let Some((id, kind)) = name.split_once('.') else {
+                continue;
+            };
+            let Ok(g) = id.parse::<u64>() else { continue };
+            if id != g.to_string() {
+                continue;
+            }
+            match kind {
+                "pin" => {
+                    let f = OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(entry.path())?;
+                    match f.try_lock() {
+                        Ok(()) => {
+                            drop(f);
+                            fs::remove_file(entry.path())?;
+                        }
+                        Err(fs::TryLockError::WouldBlock) => {
+                            stats.oldest_active = Some(stats.oldest_active.map_or(g, |n| n.min(g)))
+                        }
+                        Err(fs::TryLockError::Error(e)) => return Err(e),
+                    }
+                }
+                "delta" => deltas.push((g, entry)),
+                _ => {}
+            }
+        }
+        let (keep, budget) = match policy {
+            HistoryGcPolicy::Eager => (0, u64::MAX),
+            HistoryGcPolicy::KeepRecent(n) => (n, u64::MAX),
+            HistoryGcPolicy::Incremental { max_files } => {
+                deltas.sort_unstable_by_key(|(g, _)| *g);
+                (0, max_files)
+            }
+        };
+        let cutoff = stats
+            .oldest_active
+            .unwrap_or(current)
+            .min(current.saturating_sub(keep));
+        for (g, entry) in deltas {
+            if stats.files_removed >= budget {
+                break;
+            }
+            // An unpublished sidecar can remain after a failed publication.
+            if g < cutoff || (stats.oldest_active.is_none() && g >= current) {
+                let size = entry.metadata()?.len();
+                fs::remove_file(entry.path())?;
+                stats.files_removed += 1;
+                stats.bytes_reclaimed += size;
+            }
+        }
+        for entry in stages {
+            if stats.files_removed >= budget {
+                break;
+            }
+            let size = entry.metadata()?.len();
+            fs::remove_file(entry.path())?;
+            stats.files_removed += 1;
+            stats.bytes_reclaimed += size;
+        }
+        sync_directory(&path)?;
+        Ok(stats)
+    }
 }

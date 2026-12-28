@@ -97,8 +97,8 @@ pub use database::{
 pub use durable_bplus_tree::{
     CachePolicy, CacheStats, CompactionStats, ConcurrencyControl, DurableBPlusTree,
     DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
-    DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, ReadSession, StoredCollectionRoot,
-    Transaction, WholeValueDurableDatabaseSystem, WriteBatch,
+    DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryGc, HistoryGcPolicy,
+    ReadSession, StoredCollectionRoot, Transaction, WholeValueDurableDatabaseSystem, WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

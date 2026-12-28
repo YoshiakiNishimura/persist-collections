@@ -188,7 +188,7 @@ where
                             .ok_or_else(|| invalid("collection length overflow"))?;
                     }
                     MapChange::Remove { key } => {
-                        journal.lookup::<K, V, F>(pages, &root, &key, None)?;
+                        journal.lookup::<V, F>(pages, &root, &key, None)?;
                         let deletion = tree_delete::<K, V, F>(pages, root, &key)?;
                         root = deletion.root;
                         len = len
@@ -231,7 +231,7 @@ where
                         "bulk keys must strictly increase",
                     ));
                 }
-                journal.record::<K, V, F>(&key, None, Some(&value))?;
+                journal.record::<V, F>(&key, None, Some(&value))?;
                 last = Some(key.clone());
                 len = len
                     .checked_add(1)
@@ -249,7 +249,7 @@ where
         build: impl FnOnce(
             &mut PageWriter<F>,
             State<K>,
-            &mut history::Journal,
+            &mut history::Journal<K>,
         ) -> io::Result<(Option<Link<K>>, u64)>,
     ) -> io::Result<u64> {
         let lock = open_lock(&self.directory)?;
@@ -267,7 +267,7 @@ where
         build: impl FnOnce(
             &mut PageWriter<F>,
             State<K>,
-            &mut history::Journal,
+            &mut history::Journal<K>,
         ) -> io::Result<(Option<Link<K>>, u64)>,
     ) -> io::Result<u64> {
         use persist_collections_proof_kernel::{GenerationError, committed_generation};
@@ -608,6 +608,7 @@ where
 }
 
 mod history;
+pub use history::{HistoryGc, HistoryGcPolicy};
 mod session;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, ReadSession, Transaction, WriteBatch,

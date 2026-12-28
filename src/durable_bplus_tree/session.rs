@@ -359,7 +359,7 @@ where
 fn apply_changes<K, V, F>(
     pages: &mut PageWriter<F>,
     state: State<K>,
-    journal: &mut history::Journal,
+    journal: &mut history::Journal<K>,
     changes: BTreeMap<K, Option<V>>,
 ) -> io::Result<(Option<Link<K>>, u64)>
 where
@@ -400,7 +400,7 @@ fn rewrite<K, V, F>(
     edits: &mut Edits<K, V>,
     upper: Option<&K>,
     len: &mut u64,
-    journal: &mut history::Journal,
+    journal: &mut history::Journal<K>,
 ) -> io::Result<Vec<Link<K>>>
 where
     K: Clone + Ord + Serialize + DeserializeOwned,
@@ -446,7 +446,7 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     edits: &mut Edits<K, V>,
     upper: Option<&K>,
     len: &mut u64,
-    journal: &mut history::Journal,
+    journal: &mut history::Journal<K>,
 ) -> io::Result<Vec<Link<K>>> {
     let mut rows = rows.into_iter().peekable();
     let mut links = Vec::new();
@@ -459,7 +459,7 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         {
             let (key, value) = edits.next().unwrap();
             let existing = rows.next_if(|(k, _)| k == &key);
-            journal.record::<K, V, F>(&key, existing.as_ref().map(|(_, v)| v), value.as_ref())?;
+            journal.record::<V, F>(&key, existing.as_ref().map(|(_, v)| v), value.as_ref())?;
             match (existing, value) {
                 (Some((k, _)), Some(v)) => (k, v),
                 (None, Some(v)) => {
@@ -506,7 +506,7 @@ pub enum ConcurrencyControl {
 pub struct Transaction<'a, K, V, F> {
     batch: WriteBatch<'a, K, V, F>,
     strategy: ConcurrencyControl,
-    _subscription: Option<File>,
+    _subscription: Option<(File, File)>,
     points: std::collections::BTreeSet<K>,
     ranges: Vec<(K, K)>,
 }
@@ -526,7 +526,7 @@ where
     ) -> io::Result<Transaction<'_, K, V, F>> {
         let active = strategy == ConcurrencyControl::VersionHistory;
         let subscription = if active {
-            Some(history::subscribe(&self.directory)?)
+            Some(history::subscribe(&self.directory, self.generation())?)
         } else {
             None
         };
