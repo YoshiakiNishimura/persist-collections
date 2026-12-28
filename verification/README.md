@@ -4395,3 +4395,14 @@ the predecessor for exact membership, including gaps. sameRemoval connects
 it to the extracted deletion rule. Assumptions are faithful append/reverse
 and room for the virtual extra binary-search slot in a u64 slice.
 A differential test compares 256 sparse sets with BTreeSet membership.
+
+HistoryGaps compresses the previously explicit mark vector to skipped
+generations. A checked link descends by one or two; gapSpec checks the
+extracted emission rule and coverage proves that a completed walk visits
+exactly [stop,current) minus those holes. compressed verifies the extracted
+trace_contains against that walk using HistoryMarked.exactMembership.
+The Rust visitor still checks each visited segment before publishing marks.
+Contiguous traces allocate no gap storage. The availability index remains
+separate. The proof assumes faithful gap append/reversal, sufficient slice
+index space and a completed validated walk. Regression tests cover all 256
+eight-link patterns at two endpoints including u64::MAX.

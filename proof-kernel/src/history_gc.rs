@@ -448,3 +448,17 @@ pub fn marked(marks: &[u64], generation: u64) -> bool {
     let end = pin_count(marks, generation);
     end != 0 && marks[end - 1] == generation
 }
+
+/// A validated predecessor is either one or two generations earlier.
+pub fn mark_gap(upper: u64, lower: u64) -> Option<u64> {
+    if lower < upper && upper - lower == 2 {
+        Some(upper - 1)
+    } else {
+        None
+    }
+}
+
+/// A completed trace covers the half-open interval except for bridge gaps.
+pub fn trace_contains(stop: u64, current: u64, gaps: &[u64], generation: u64) -> bool {
+    stop <= generation && generation < current && !marked(gaps, generation)
+}

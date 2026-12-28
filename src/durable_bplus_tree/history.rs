@@ -605,10 +605,29 @@ pub enum HistoryGcStrategy {
     MarkAndSweep,
 }
 
+// Only construct from a completed checked walk. Each link skips at most
+// one generation, so contiguous histories need no mark vector allocation.
+struct TraceMarks {
+    stop: u64,
+    current: u64,
+    gaps: Vec<u64>,
+}
+
+impl TraceMarks {
+    fn contains(&self, generation: u64) -> bool {
+        persist_collections_proof_kernel::history_gc::trace_contains(
+            self.stop,
+            self.current,
+            &self.gaps,
+            generation,
+        )
+    }
+}
+
 enum Protection<'a> {
     Boundary(Option<u64>),
     Counts(&'a [u64]),
-    Marks(Vec<u64>),
+    Marks(TraceMarks),
 }
 impl Protection<'_> {
     fn removable(&self, generation: Option<u64>, cutoff: u64, current: u64, no_pins: bool) -> bool {
@@ -616,7 +635,7 @@ impl Protection<'_> {
         let live = match self {
             Self::Counts(pins) => return kernel::pin_removable(generation, pins, cutoff, current),
             Self::Boundary(oldest) => generation.is_some_and(|g| oldest.is_some_and(|b| g >= b)),
-            Self::Marks(marks) => generation.is_some_and(|g| kernel::marked(marks, g)),
+            Self::Marks(marks) => generation.is_some_and(|g| marks.contains(g)),
         };
         kernel::removable(generation, live, cutoff, current, no_pins)
     }
@@ -650,26 +669,38 @@ impl HistoryGcStrategy {
                 Protection::Counts(pins)
             }
             Self::MarkAndSweep => {
-                let mut marks = Vec::new();
-                if let Some(stop) = oldest {
+                let stop = oldest.unwrap_or(state.generation);
+                let mut gaps = Vec::new();
+                if oldest.is_some() {
                     let available =
                         mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g));
+                    let mut upper = state.generation;
                     walk(dir, state, stop, |g, _, _| {
                         if !available.contains(&g) {
                             return Err(invalid("missing reachable history segment"));
                         }
-                        marks.push(g);
+                        if let Some(gap) =
+                            persist_collections_proof_kernel::history_gc::mark_gap(upper, g)
+                        {
+                            gaps.push(gap);
+                        }
+                        upper = g;
                         Ok(())
                     })?;
-                    // Every checked link moves to a strictly earlier generation.
-                    marks.reverse();
-                    debug_assert!(marks.windows(2).all(|w| w[0] < w[1]));
-                    if pins.iter().any(|g| {
-                        *g != state.generation
-                            && !persist_collections_proof_kernel::history_gc::marked(&marks, *g)
-                    }) {
-                        return Err(invalid("pinned generation outside published chain"));
-                    }
+                    debug_assert_eq!(upper, stop);
+                    gaps.reverse();
+                    debug_assert!(gaps.windows(2).all(|w| w[0] < w[1]));
+                }
+                let marks = TraceMarks {
+                    stop,
+                    current: state.generation,
+                    gaps,
+                };
+                if pins
+                    .iter()
+                    .any(|g| *g != state.generation && !marks.contains(*g))
+                {
+                    return Err(invalid("pinned generation outside published chain"));
                 }
                 Protection::Marks(marks)
             }
@@ -1204,6 +1235,34 @@ fn packed_marks_match_set_across_gaps_and_extremes() {
         let marks: Vec<_> = set.iter().copied().collect();
         for g in (0..=9).chain([u64::MAX - 2, u64::MAX - 1, u64::MAX]) {
             assert_eq!(marked(&marks, g), set.contains(&g));
+        }
+    }
+}
+
+#[test]
+fn compressed_trace_matches_all_short_bridge_patterns() {
+    use persist_collections_proof_kernel::history_gc::mark_gap;
+    for current in [16, u64::MAX] {
+        for mask in 0..256u64 {
+            let mut upper = current;
+            let mut visited = BTreeSet::new();
+            let mut gaps = Vec::new();
+            for i in 0..8 {
+                let lower = upper - 1 - ((mask >> i) & 1);
+                visited.insert(lower);
+                gaps.extend(mark_gap(upper, lower));
+                upper = lower;
+            }
+            gaps.reverse();
+            let marks = TraceMarks {
+                stop: upper,
+                current,
+                gaps,
+            };
+            assert_eq!(marks.gaps.len(), mask.count_ones() as usize);
+            for g in current - 16..=current {
+                assert_eq!(marks.contains(g), visited.contains(&g));
+            }
         }
     }
 }

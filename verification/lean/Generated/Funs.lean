@@ -1032,6 +1032,36 @@ def history_gc.marked
     ok (i1 = generation)
   else ok false
 
+/-- [persist_collections_proof_kernel::history_gc::mark_gap]:
+    Source: 'src/history_gc.rs', lines 453:0-459:1
+    Visibility: public -/
+def history_gc.mark_gap
+  (upper : Std.U64) (lower : Std.U64) : Result (Option Std.U64) := do
+  if lower < upper
+  then
+    let i ← upper - lower
+    if i = 2#u64
+    then let i1 ← upper - 1#u64
+         ok (some i1)
+    else ok none
+  else ok none
+
+/-- [persist_collections_proof_kernel::history_gc::trace_contains]:
+    Source: 'src/history_gc.rs', lines 462:0-464:1
+    Visibility: public -/
+def history_gc.trace_contains
+  (stop : Std.U64) (current : Std.U64) (gaps : Slice Std.U64)
+  (generation : Std.U64) :
+  Result Bool
+  := do
+  if stop <= generation
+  then
+    if generation < current
+    then let b ← history_gc.marked gaps generation
+         ok (¬ b)
+    else ok false
+  else ok false
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
