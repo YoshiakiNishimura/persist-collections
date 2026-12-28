@@ -4494,3 +4494,11 @@ from the completed counts. All outcomes retain the protected-prefix and
 budget guarantees. The counter models calls to the directory adapter,
 not OS durability or rollback of earlier filesystem changes. Feedback
 is parameterized; idle and lock-contention branches are separate.
+
+`HistoryBarrierFeedback.measured` specializes the active pass to
+`HistoryFeedback.advance`. Successful synchronization feeds the actual
+removal count into the saturating file baseline and budget feedback.
+The selected plan uses the pre-sweep sample and the cost cells use elapsed
+microseconds. A scan or sync error preserves the entire incoming runtime,
+including forecasts. The candidate next state in the theorem is hypothetical
+on error. The sweep context, directory observations and timing remain inputs.
