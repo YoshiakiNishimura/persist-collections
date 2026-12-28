@@ -3432,3 +3432,13 @@ The optimum is for the supplied one-step estimates. Clock acquisition, slot conv
 ### Cross-process history pins
 
 [HistoryPins](lean/HistoryPins.lean) verifies the extracted lock-probe fold. An exclusive acquisition identifies a stale registration, WouldBlock retains the generation, and other errors abort discovery. Stale files are removed after enumeration under the same exclusive anchor. The fold preserves exactly the busy observations and computes their minimum independently of enumeration order. `discovered_equivalent` derives membership for the sweep proof from a busy observation and permutation of the collected list. Complete directory enumeration, canonical name decoding, accurate OS locking, and sort permutation remain assumptions. The Linux process test kills a reader, then verifies that a previously protected delta becomes collectible.
+
+### History generation names
+
+`HistoryNames.lean` reuses the checked decimal fold for the unpadded ID
+before the first dot in history pin and delta filenames. It proves acceptance
+iff the 1–20 ASCII digits have no redundant leading zero and evaluate to the
+returned u64, including generation zero. `named_membership` relates busy
+pin observations to these IDs. Directory completeness, regular-file and
+suffix checks, byte iterator fidelity and OS lock semantics remain assumptions.
+The Rust regression test compares against parsing and formatting back to text.

@@ -100,6 +100,12 @@ structure folding.Extreme (C : Type _) where
   order : C
   greatest : Bool
 
+/-- [persist_collections_proof_kernel::replica::DecimalDigit]
+    Source: 'src/replica.rs', lines 932:0-932:24
+    Visibility: public -/
+@[reducible]
+def replica.DecimalDigit := Unit
+
 /-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
     Source: 'src/joining.rs', lines 5:0-10:1
     Visibility: public -/
@@ -647,12 +653,6 @@ structure replica.EditSink (Self : Type _) (B : Type _) (E : Type _) where
     Visibility: public -/
 structure replica.SeenNumbers (Self : Type _) where
   insert_number : Self → Std.U64 → Result (Bool × Self)
-
-/-- [persist_collections_proof_kernel::replica::DecimalDigit]
-    Source: 'src/replica.rs', lines 932:0-932:24
-    Visibility: public -/
-@[reducible]
-def replica.DecimalDigit := Unit
 
 /-- [persist_collections_proof_kernel::replica::Reply]
     Source: 'src/replica.rs', lines 964:0-968:1

@@ -483,10 +483,7 @@ where
             let Some((id, kind)) = name.split_once('.') else {
                 continue;
             };
-            let Ok(g) = id.parse::<u64>() else { continue };
-            if id != g.to_string() {
-                continue;
-            }
+            let Some(g) = history_id(id) else { continue };
             match kind {
                 "pin" => {
                     let f = OpenOptions::new()
@@ -594,5 +591,39 @@ where
         }
         sync_directory(&path)?;
         Ok(stats)
+    }
+}
+
+fn history_id(id: &str) -> Option<u64> {
+    persist_collections_proof_kernel::history_gc::history_number(
+        crate::folding::Input(id.bytes()),
+        id.len(),
+        id.as_bytes().first().copied().unwrap_or_default(),
+    )
+}
+
+#[test]
+fn history_id_matches_canonical_decimal() {
+    let check = |id: &str| {
+        let expected = id.parse::<u64>().ok().filter(|n| n.to_string() == id);
+        assert_eq!(history_id(id), expected, "{id:?}");
+    };
+    for id in [
+        "",
+        "+1",
+        "00",
+        "０",
+        "-1",
+        "1.delta",
+        "1 ",
+        "18446744073709551616",
+        "100000000000000000000",
+    ] {
+        check(id);
+    }
+    for n in (0..1000).chain([u64::MAX, u64::MAX - 1, 10u64.pow(19)]) {
+        check(&n.to_string());
+        check(&format!("0{n}"));
+        check(&format!("{n}x"));
     }
 }

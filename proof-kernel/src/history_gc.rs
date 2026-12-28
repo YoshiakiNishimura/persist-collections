@@ -220,3 +220,16 @@ pub fn pin_probe<E>(
         }
     }
 }
+
+/// History IDs use unpadded decimal, including zero. Supply the length and
+/// first byte of the same input (the first byte is ignored for empty input).
+pub fn history_number<S: crate::folding::Source<Item = u8>>(
+    digits: S,
+    length: usize,
+    first: u8,
+) -> Option<u64> {
+    if length == 0 || length > 20 || (length != 1 && first == b'0') {
+        return None;
+    }
+    crate::folding::fold(digits, Some(0), crate::replica::DecimalDigit)
+}
