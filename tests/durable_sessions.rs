@@ -1251,3 +1251,33 @@ fn valid_delta_from_another_generation_is_rejected() -> io::Result<()> {
     assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
     Ok(())
 }
+
+#[test]
+fn skipped_old_values_of_unobserved_neighbors_do_not_conflict() -> io::Result<()> {
+    use persist_collections::MapChange::Associate;
+    for final_value in [10, 11] {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        writer.load_sorted(0, [(1, 10), (2, 20)])?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.range(&1, &1)?;
+        writer.publish(writer.generation(), [Associate { key: 2, value: 21 }])?;
+        writer.publish(
+            writer.generation(),
+            [
+                Associate { key: 1, value: 12 },
+                Associate { key: 2, value: 22 },
+                Associate {
+                    key: 1,
+                    value: final_value,
+                },
+            ],
+        )?;
+        assert_eq!(
+            tx.commit().err().map(|e| e.kind()),
+            (final_value != 10).then_some(io::ErrorKind::WouldBlock)
+        );
+    }
+    Ok(())
+}

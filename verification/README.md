@@ -4041,3 +4041,11 @@ encoded from checked generations in newest-first order. With bounded
 record sizes it derives successful decoding in chronological order and
 existence of stream outputs from validated fences and ordered rows.
 The checked layout and its relation to edits are still inputs.
+
+`HistoryPublication` derives the stored-row relation from chronological
+checked generations. Each block must reproduce its segment's edits, and
+old values need to agree with replay only on keys touched by the trace.
+A neighboring key can have a skipped earlier change and still appear in
+a selected block. The Rust regression covers both ABA and an actual
+conflict in this case. The theorem takes selection, frame size bounds
+and physical visit success as inputs.
