@@ -154,19 +154,18 @@ impl<P: Copy + Eq> Controller<P> {
             incumbent_valid,
             payload,
         } = select(predict(w), self.active);
-        let wait = persist_collections_proof_kernel::replica::hold(
+        use persist_collections_proof_kernel::controller::{finish, prepare};
+        let previous = (self.active, self.pending, self.switches);
+        let proposal = prepare(
+            self.active,
+            best,
             incumbent_valid,
             best != self.active,
             self.pending == Some(best),
         );
-        let next = if wait { self.active } else { best };
-        migrate(next, payload)?;
-        self.pending = wait.then_some(best);
-        if next != self.active {
-            self.active = next;
-            self.switches = self.switches.saturating_add(1);
-        }
-        Ok(())
+        let outcome = migrate(proposal.0, payload);
+        (self.active, self.pending, self.switches) = finish(previous, proposal, outcome.is_ok());
+        outcome
     }
 }
 
@@ -484,5 +483,84 @@ impl AdaptiveIndex {
                 },
             )
             .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod controller_transition_tests {
+    use super::*;
+    #[test]
+    fn transition_matrix() {
+        for active in 0..3 {
+            for pending in [None, Some(0), Some(1), Some(2)] {
+                for best in 0..3 {
+                    for valid in [false, true] {
+                        for count in [0, u64::MAX - 1, u64::MAX] {
+                            for success in [true, false] {
+                                let mut c = Controller::new(active);
+                                c.pending = pending;
+                                c.switches = count;
+                                let hold = valid && best != active && pending != Some(best);
+                                let target = if hold { active } else { best };
+                                let mut calls = 0;
+                                let outcome = c.step(
+                                    || Some(()),
+                                    |_| (),
+                                    |_, _| Choice {
+                                        best,
+                                        incumbent_valid: valid,
+                                        payload: 17,
+                                    },
+                                    |chosen, payload| {
+                                        assert_eq!((chosen, payload), (target, 17));
+                                        calls += 1;
+                                        if success { Ok(()) } else { Err(42) }
+                                    },
+                                );
+                                assert_eq!(calls, 1);
+                                let expected = if success {
+                                    (
+                                        target,
+                                        hold.then_some(best),
+                                        count.saturating_add(u64::from(target != active)),
+                                    )
+                                } else {
+                                    (active, pending, count)
+                                };
+                                assert_eq!((c.active(), c.pending(), c.switches()), expected);
+                                assert_eq!(outcome, if success { Ok(()) } else { Err(42) });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn confirmed_retry_survives_failure_and_empty_window() {
+        let mut c = Controller::new(0);
+        let choose = |_, _| Choice {
+            best: 1,
+            incumbent_valid: true,
+            payload: (),
+        };
+        let mut apply = |sample, success| {
+            let mut attempted = None;
+            let outcome = c.step(
+                || sample,
+                |x| x,
+                choose,
+                |target, _| {
+                    attempted = Some(target);
+                    if success { Ok(()) } else { Err(()) }
+                },
+            );
+            (attempted, outcome, c.active(), c.pending(), c.switches())
+        };
+        assert_eq!(apply(Some(()), true), (Some(0), Ok(()), 0, Some(1), 0));
+        assert_eq!(apply(Some(()), false), (Some(1), Err(()), 0, Some(1), 0));
+        assert_eq!(apply(None, false), (None, Ok(()), 0, Some(1), 0));
+        assert_eq!(apply(Some(()), true), (Some(1), Ok(()), 1, None, 1));
     }
 }

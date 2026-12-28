@@ -22,6 +22,50 @@ set_option maxRecDepth 2048
 
 namespace PersistCollectionsProofKernel
 
+/-- [persist_collections_proof_kernel::replica::hold]:
+    Source: 'src/replica.rs', lines 8:0-10:1
+    Visibility: public -/
+def replica.hold
+  (valid : Bool) (changed : Bool) (confirmed : Bool) : Result Bool := do
+  if valid
+  then if changed
+       then ok (¬ confirmed)
+       else ok false
+  else ok false
+
+/-- [persist_collections_proof_kernel::controller::prepare]:
+    Source: 'src/controller.rs', lines 3:0-15:1
+    Visibility: public -/
+def controller.prepare
+  {P : Type _} (active : P) (best : P) (valid : Bool) (changed : Bool)
+  (confirmed : Bool) :
+  Result (P × (Option P) × Bool)
+  := do
+  let b ← replica.hold valid changed confirmed
+  if b
+  then ok (active, some best, false)
+  else ok (best, none, changed)
+
+/-- [persist_collections_proof_kernel::controller::finish]:
+    Source: 'src/controller.rs', lines 17:0-31:1
+    Visibility: public -/
+def controller.finish
+  {P : Type _} (previous : (P × (Option P) × Std.U64))
+  (proposal : (P × (Option P) × Bool)) (success : Bool) :
+  Result (P × (Option P) × Std.U64)
+  := do
+  if success
+  then
+    let (t, o, b) := proposal
+    if b
+    then
+      let (_, _, i) := previous
+      let count ← lift (core.num.U64.saturating_add i 1#u64)
+      ok (t, o, count)
+    else let (_, _, count) := previous
+         ok (t, o, count)
+  else ok previous
+
 /-- [persist_collections_proof_kernel::filesystem::{impl core::clone::Clone for persist_collections_proof_kernel::filesystem::Op}::clone]:
     Source: 'src/filesystem.rs', lines 5:9-5:14
     Visibility: public -/
@@ -3090,17 +3134,6 @@ def ranking.group_by
     Visibility: public -/
 def replica.fits (bytes : Std.U64) (budget : Std.U64) : Result Bool := do
   ok (bytes <= budget)
-
-/-- [persist_collections_proof_kernel::replica::hold]:
-    Source: 'src/replica.rs', lines 8:0-10:1
-    Visibility: public -/
-def replica.hold
-  (valid : Bool) (changed : Bool) (confirmed : Bool) : Result Bool := do
-  if valid
-  then if changed
-       then ok (¬ confirmed)
-       else ok false
-  else ok false
 
 /-- [persist_collections_proof_kernel::replica::score]:
     Source: 'src/replica.rs', lines 19:0-22:1

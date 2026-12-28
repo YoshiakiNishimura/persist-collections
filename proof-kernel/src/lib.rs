@@ -819,6 +819,7 @@ mod tests {
     }
 }
 
+pub mod controller;
 pub mod filesystem;
 pub mod folding;
 pub mod history_gc;

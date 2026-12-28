@@ -3407,10 +3407,16 @@ budgetPrefixCTL splits the original execution with its budgets intact, as sugges
 * `policy_spec`, `budget_spec`, `delay_spec` and `backoff_spec` check file-budget and timer decisions. `budget_bounds` preserves 1–256 from the initial 16. `delay_bounds` preserves 250–30000 ms from the initial 250 ms.
 * `tick_spec` checks composition of the extracted calls against the model. `tick_safe` and `tick_equivalent` extend an arbitrary prior adaptive history, using the pin and link assumptions of [DurableSessions](../lean/DurableSessions.lean).
 
-The optimum is for the supplied one-step estimates. Clock acquisition, slot conversion, Rust controller wiring, wall-clock waits, OS lock enforcement and physical deletion are outside the extraction. Retention may only preserve additional files.
+The optimum is for the supplied one-step estimates. Clock acquisition, slot conversion, installer side effects, wall-clock waits, OS lock enforcement and physical deletion are outside the extraction. Retention may only preserve additional files.
 
 ### GC forecast feedback
 
 [HistoryForecast](lean/HistoryForecast.lean) starts from the observed duration in nanoseconds (u128), prior optional strategy estimates, file counts, actual removals and the measured strategy. The clock and filesystem remain inputs. Nanoseconds for budgeting and microseconds for forecasting saturate independently. The divisor for per-file ceiling division is at least one. First observations initialize a cell. Subsequent estimates use floor(min(u64::MAX, 3 × old + unit) / 4). Unmeasured cells retain their exact prior value, including absence. Defaults are 10, 15 and 40.
 
 `forecast_spec` connects the extracted time, growth, cell and default operations to the next sample. `forecast_optimal` specializes the cost minimum to those updated estimates when all three strategies are eligible. `next_decision_spec` includes the feedback budget, gate and switch hold. `forecast_equivalent` connects successful ticks to full-scan validation for any prior adaptive history. It assumes the Rust adapter supplies the correct measured slot and fresh counts. It makes no assertion about forecast accuracy or convergence.
+
+### Shared controller transitions
+
+[ControllerStep](lean/ControllerStep.lean) proves the extracted generic [prepare and finish functions](../proof-kernel/src/controller.rs) against a transition on active strategy, pending recommendation and switch count. The pending candidate is recorded only after successful installation of the retained incumbent. Confirmation or an invalid incumbent allows immediate adoption. Failure preserves all three fields, including a previously confirmed candidate. The switch count never decreases or wraps. The adapter supplies lawful equality, passes the proposed target to the installer and reports its success flag. A missing observation skips installation.
+
+[HistoryController](lean/HistoryController.lean) feeds the forecast and selected policy through that generic step. `measured_failure` preserves the prior controller and emits no new decision. `measured_equivalent` identifies the successful strategy and policy with the earlier selection model and preserves full-scan validation. The proof covers controller state. A callback that mutates an external resource before returning an error must provide its own recovery. The GC worker stages controller changes on a clone and an I/O error may leave some eligible files already removed.
