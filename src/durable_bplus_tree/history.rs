@@ -345,6 +345,26 @@ pub enum HistoryGcPolicy {
     Incremental { max_files: u64 },
 }
 
+impl HistoryGcPolicy {
+    fn retention(self) -> persist_collections_proof_kernel::history_gc::Retention {
+        use persist_collections_proof_kernel::history_gc::Retention;
+        match self {
+            Self::Eager => Retention::Eager,
+            Self::KeepRecent(n) => Retention::KeepRecent(n),
+            Self::Incremental { max_files } => Retention::Incremental(max_files),
+        }
+    }
+
+    fn from_retention(policy: &persist_collections_proof_kernel::history_gc::Retention) -> Self {
+        use persist_collections_proof_kernel::history_gc::Retention;
+        match *policy {
+            Retention::Eager => Self::Eager,
+            Retention::KeepRecent(n) => Self::KeepRecent(n),
+            Retention::Incremental(max_files) => Self::Incremental { max_files },
+        }
+    }
+}
+
 /// How to determine which history files are live, independently of retention.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryGcStrategy {
@@ -512,8 +532,8 @@ where
         for stale in stale_pins {
             fs::remove_file(stale)?;
         }
-        let (strategy, policy) = if let Some(pair) = manual {
-            pair
+        let (strategy, retention) = if let Some((strategy, policy)) = manual {
+            (strategy, policy.retention())
         } else {
             use persist_collections_proof_kernel::history_gc as kernel;
             let oldest = stats.oldest_active.unwrap_or(current);
@@ -552,16 +572,11 @@ where
         }
         debug_assert_eq!(stats.oldest_active, pins.first().copied());
         let protected = strategy.protect(&self.directory, &state, &pins, &deltas)?;
-        let (keep, budget) = match policy {
-            HistoryGcPolicy::Eager => (0, u64::MAX),
-            HistoryGcPolicy::KeepRecent(n) => (n, u64::MAX),
-            HistoryGcPolicy::Incremental { max_files } => {
-                deltas.sort_unstable_by_key(|(g, _)| *g);
-                (0, max_files)
-            }
-        };
         use persist_collections_proof_kernel::history_gc as kernel;
-        let cutoff = kernel::difference(current, keep);
+        let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
+        if oldest_first {
+            deltas.sort_unstable_by_key(|(g, _)| *g);
+        }
         let candidates = deltas
             .into_iter()
             .map(|(g, entry)| (Some(g), entry))
@@ -683,6 +698,39 @@ fn streamed_sample_matches_directory_counts() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn typed_retention_preserves_policy_and_limits() {
+    use HistoryGcPolicy::*;
+    use persist_collections_proof_kernel::history_gc::{limits, retention};
+    for n in [0, 1, 2, 256, u64::MAX] {
+        for current in [0, 1, 9, u64::MAX] {
+            for policy in [Eager, KeepRecent(n), Incremental { max_files: n }] {
+                assert_eq!(HistoryGcPolicy::from_retention(&policy.retention()), policy);
+            }
+            assert_eq!(
+                limits(KeepRecent(n).retention(), current),
+                (current.saturating_sub(n), u64::MAX, false)
+            );
+            assert_eq!(
+                limits(Incremental { max_files: n }.retention(), current),
+                (current, n, true)
+            );
+            assert_eq!(
+                limits(retention(n, 0, n, 4, 3), current),
+                (current.saturating_sub(2), u64::MAX, false)
+            );
+            assert_eq!(
+                limits(retention(n, 0, n, 3, 3), current),
+                (current, u64::MAX, false)
+            );
+            assert_eq!(
+                limits(retention(n, 67108864, n, 4, 3), current),
+                (current, n, true)
+            );
         }
     }
 }

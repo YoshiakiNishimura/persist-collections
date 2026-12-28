@@ -3615,3 +3615,19 @@ before hysteresis. The repeated execution theorem carries the active mode,
 pending choice, schedule and cost array across completed observations and
 relates them to the feedback model. The public enum adapter, time and
 filesystem observations remain outside this computation.
+
+### Retention and applied deletion limits
+
+`HistoryRetention.lean` links the numeric policy in the controller model
+to the extracted typed retention decision and its cutoff, deletion budget
+and ordering flag. Automatic sweeps pass the kernel policy directly to
+`limits`. Manual policies and the public decision report use tested enum
+adapters. An incremental budget counts successful unlinks including staging
+files. KeepRecent protects published generations in the half-open interval
+from the saturating cutoff to the current generation. Staging files and
+abandoned generations at or beyond current are outside that interval.
+
+The prefix proof is independent of the protection strategy. For reference
+counting the selected limits are also connected to the pin-based conflict
+equivalence theorem. The ordering flag requests oldest-first processing.
+This proof does not verify the directory sort or the OS unlink operation.

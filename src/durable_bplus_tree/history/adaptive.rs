@@ -97,7 +97,7 @@ impl AdaptiveHistoryGc {
     pub(super) fn plan(
         &mut self,
         s: HistorySample,
-    ) -> io::Result<Option<(HistoryGcStrategy, HistoryGcPolicy)>> {
+    ) -> io::Result<Option<(HistoryGcStrategy, kernel::Retention)>> {
         let growth = kernel::difference(s.files, self.previous);
         self.last.sample = s;
         self.last.plan = None;
@@ -108,13 +108,7 @@ impl AdaptiveHistoryGc {
             return Ok(None);
         }
         let scores = kernel::scores(&self.costs, s.files, mode(self.control.active()));
-        let policy = match kernel::policy(s.files, s.bytes, self.budget, growth, s.eligible) {
-            0 => HistoryGcPolicy::Eager,
-            1 => HistoryGcPolicy::KeepRecent(2),
-            _ => HistoryGcPolicy::Incremental {
-                max_files: self.budget,
-            },
-        };
+        let retention = kernel::retention(s.files, s.bytes, self.budget, growth, s.eligible);
         self.control.step(
             || Some(scores),
             std::convert::identity,
@@ -128,8 +122,9 @@ impl AdaptiveHistoryGc {
             },
             |_, ()| Ok::<_, io::Error>(()),
         )?;
-        self.last.plan = Some((self.control.active(), policy));
-        Ok(self.last.plan)
+        let active = self.control.active();
+        self.last.plan = Some((active, HistoryGcPolicy::from_retention(&retention)));
+        Ok(Some((active, retention)))
     }
 
     /// One immediate observation. For automatic timing use run, or schedule
@@ -232,8 +227,9 @@ fn sustained_cost_advantage_switches_but_one_sample_does_not() {
         ..Default::default()
     };
     gc.costs = [Some(90), Some(10), Some(80)];
+    gc.plan(s).unwrap();
     assert_eq!(
-        gc.plan(s).unwrap(),
+        gc.last().plan,
         Some((Watermark, HistoryGcPolicy::KeepRecent(2)))
     );
     assert_eq!(gc.plan(s).unwrap().unwrap().0, ReferenceCounting);

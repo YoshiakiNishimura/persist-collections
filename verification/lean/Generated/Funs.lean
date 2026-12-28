@@ -970,6 +970,34 @@ def history_gc.scores
   let i5 ← history_gc.cost i4 files (incumbent = 2#u64)
   ok (Array.make 3#usize [ i1, i3, i5 ])
 
+/-- [persist_collections_proof_kernel::history_gc::retention]:
+    Source: 'src/history_gc.rs', lines 417:0-423:1
+    Visibility: public -/
+def history_gc.retention
+  (files : Std.U64) (bytes : Std.U64) (budget : Std.U64) (growth : Std.U64)
+  (eligible : Std.U64) :
+  Result history_gc.Retention
+  := do
+  let i ← history_gc.policy files bytes budget growth eligible
+  match i with
+  | 0#uscalar => ok history_gc.Retention.Eager
+  | 1#uscalar => ok (history_gc.Retention.KeepRecent 2#u64)
+  | _ => ok (history_gc.Retention.Incremental budget)
+
+/-- [persist_collections_proof_kernel::history_gc::limits]:
+    Source: 'src/history_gc.rs', lines 426:0-432:1
+    Visibility: public -/
+def history_gc.limits
+  (policy : history_gc.Retention) (current : Std.U64) :
+  Result (Std.U64 × Std.U64 × Bool)
+  := do
+  match policy with
+  | history_gc.Retention.Eager => ok (current, core.num.U64.MAX, false)
+  | history_gc.Retention.KeepRecent n =>
+    let i ← history_gc.difference current n
+    ok (i, core.num.U64.MAX, false)
+  | history_gc.Retention.Incremental n => ok (current, n, true)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

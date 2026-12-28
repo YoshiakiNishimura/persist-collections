@@ -127,6 +127,15 @@ inductive history_gc.Mode where
 | ReferenceCounting : history_gc.Mode
 | MarkAndSweep : history_gc.Mode
 
+/-- [persist_collections_proof_kernel::history_gc::Retention]
+    Source: 'src/history_gc.rs', lines 411:0-415:1
+    Visibility: public -/
+@[discriminant isize]
+inductive history_gc.Retention where
+| Eager : history_gc.Retention
+| KeepRecent : Std.U64 → history_gc.Retention
+| Incremental : Std.U64 → history_gc.Retention
+
 /-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
     Source: 'src/joining.rs', lines 5:0-10:1
     Visibility: public -/

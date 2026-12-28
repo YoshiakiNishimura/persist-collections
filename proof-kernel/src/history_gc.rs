@@ -406,3 +406,27 @@ pub fn scores(costs: &[Option<u64>; 3], files: u64, active: Mode) -> [u64; 3] {
         cost(estimate(costs[2], 2), files, incumbent == 2),
     ]
 }
+
+/// Retention is independent of the history protection strategy.
+pub enum Retention {
+    Eager,
+    KeepRecent(u64),
+    Incremental(u64),
+}
+
+pub fn retention(files: u64, bytes: u64, budget: u64, growth: u64, eligible: u64) -> Retention {
+    match policy(files, bytes, budget, growth, eligible) {
+        0 => Retention::Eager,
+        1 => Retention::KeepRecent(2),
+        _ => Retention::Incremental(budget),
+    }
+}
+
+/// Exclusive generation cutoff, successful unlink budget, oldest-first flag.
+pub fn limits(policy: Retention, current: u64) -> (u64, u64, bool) {
+    match policy {
+        Retention::Eager => (current, u64::MAX, false),
+        Retention::KeepRecent(n) => (difference(current, n), u64::MAX, false),
+        Retention::Incremental(n) => (current, n, true),
+    }
+}
