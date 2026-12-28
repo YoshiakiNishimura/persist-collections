@@ -4546,3 +4546,13 @@ A commit uses the end of the encoded footer (proved 52 bytes) and the
 existing valid-link guard. The model uses logical arena tails and only
 extends them. It does not cover overwrites, recycling, filesystem
 durability, or validation of the separate index payload.
+
+`HistoryRetrySweep.retrySweep` derives the published history path from
+`HistoryRetry.Run` starting at the scanned watermark. Failed attempts
+can replace earlier speculative tails, collect below the protected floor,
+and reset to committed lengths before successful appends. The final
+disk may still have a torn suffix. The chronological delivery chain
+yields each predecessor via the physical header parser. This removes
+the separate footer placement premise for these runs. The logical
+timeline must describe the same batches. This theorem concerns indexed
+validation, not physical sidecar decoding after the final sweep.
