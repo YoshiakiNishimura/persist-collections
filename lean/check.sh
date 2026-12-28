@@ -9,6 +9,7 @@ LEAN_PATH="$check_dir" lean -o "$check_dir/BPlusTree.olean" BPlusTree.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/BPlusUpdate.olean" BPlusUpdate.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowRecovery.olean" CowRecovery.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowHistory.olean" CowHistory.lean
+LEAN_PATH="$check_dir" lean DurableSessions.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowReclaim.olean" CowReclaim.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowReuse.olean" CowReuse.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/CowCompact.olean" CowCompact.lean

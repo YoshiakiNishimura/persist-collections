@@ -377,3 +377,7 @@ within an attempt. The proof assumes syncs persist the relevant contents
 and names and that catalog replacement is crash-atomic. It abstracts byte
 offsets, checksums, and physical disk allocation as logical slots. The Rust
 implementation does not yet have this catalog or moving compaction.
+
+### Durable sessions
+
+[DurableSessions](DurableSessions.lean) proves FIFO occupancy and page agreement, restart transparency, last-write coalescing, key fences and generation-based serial equivalence. For any live reader, append preserves the captured prefix and replacement is allowed only elsewhere. `pinned_cache` combines this induction with cached lookup. The model assumes correct pin acquisition and enforcement, immutable published bytes and valid decoded input. It does not verify OS locks, the Rust allocator, or recursive page emission.

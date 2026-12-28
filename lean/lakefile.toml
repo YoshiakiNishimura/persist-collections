@@ -10,6 +10,7 @@ roots = [
   "BPlusUpdate",
   "CowRecovery",
   "CowHistory",
+  "DurableSessions",
   "CowReclaim",
   "CowReuse",
   "CowCompact",

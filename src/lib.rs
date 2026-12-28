@@ -95,9 +95,10 @@ pub use database::{
     NoDatabaseConstraint,
 };
 pub use durable_bplus_tree::{
-    CompactionStats, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,
-    DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
-    StoredCollectionRoot, WholeValueDurableDatabaseSystem,
+    CachePolicy, CacheStats, CompactionStats, DurableBPlusTree, DurableCollectionFamily,
+    DurableCollectionReader, DurableCollectionWriter, DurableDatabaseSystem,
+    DurableHeterogeneousDatabaseSystem, ReadSession, StoredCollectionRoot,
+    WholeValueDurableDatabaseSystem, WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

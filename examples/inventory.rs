@@ -1,5 +1,5 @@
 //! Stock counts and request receipts share a single durable tree.
-use persist_collections::{DurableBPlusTree, MapChange, Postcard};
+use persist_collections::{CachePolicy, DurableBPlusTree, MapChange, Postcard, ReadSession};
 use serde::{Deserialize, Serialize};
 use std::{env, io, path::Path};
 
@@ -9,7 +9,7 @@ enum Key {
     Request(u64),
 }
 
-#[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 enum Record {
     Count(u64),
     Moved { from: u64, to: u64, qty: u64 },
@@ -31,7 +31,7 @@ fn put(id: u64, n: u64) -> MapChange<Key, Record> {
         value: Record::Count(n),
     }
 }
-fn count(db: &Stock, id: u64) -> io::Result<u64> {
+fn count(db: &mut ReadSession<Key, Record, Postcard>, id: u64) -> io::Result<u64> {
     match db.get(&Key::Location(id))? {
         Some(Record::Count(n)) => Ok(n),
         None => Ok(0),
@@ -47,25 +47,36 @@ fn transfer(db: &mut Stock, request: u64, from: u64, to: u64, qty: u64) -> io::R
         let generation = db.generation();
         let key = Key::Request(request);
         let value = Record::Moved { from, to, qty };
-        if let Some(previous) = db.get(&key)? {
+        let mut view = match db.read_session(CachePolicy::All {
+            pages: 16,
+            bytes: 65536,
+        }) {
+            Ok(view) => view,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                db.refresh()?;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        if let Some(previous) = view.get(&key)? {
             return if previous == value {
                 Ok(())
             } else {
                 Err(invalid("request ID already used for another transfer"))
             };
         }
-        let left = count(db, from)?
+        let left = count(&mut view, from)?
             .checked_sub(qty)
             .ok_or_else(|| invalid("insufficient stock"))?;
-        let right = count(db, to)?
+        let right = count(&mut view, to)?
             .checked_add(qty)
             .ok_or_else(|| invalid("stock overflow"))?;
-        let changes = [
-            put(from, left),
-            put(to, right),
-            MapChange::Associate { key, value },
-        ];
-        match db.publish(generation, changes) {
+        drop(view);
+        let mut tx = db.begin_write();
+        tx.put(Key::Location(from), Record::Count(left));
+        tx.put(Key::Location(to), Record::Count(right));
+        tx.put(key, value);
+        match tx.commit() {
             Ok(_) => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock && db.generation() != generation => {
                 db.refresh()?;
@@ -129,7 +140,8 @@ mod tests {
         transfer(&mut db, 0, 1, 2, 1)?;
         assert!(transfer(&mut db, 0, 1, 2, 2).is_err());
         assert!(transfer(&mut db, 101, 1, 2, 900).is_err());
-        assert_eq!((count(&db, 1)?, count(&db, 2)?), (899, 101));
+        let mut view = db.read_session(CachePolicy::Disabled)?;
+        assert_eq!((count(&mut view, 1)?, count(&mut view, 2)?), (899, 101));
         assert_eq!(db.generation(), 102);
         Ok(())
     }

@@ -27,6 +27,16 @@ Use a new request ID for each distinct move. Retry an uncertain move with exactl
 
 For an initial ordered import, `DurableBPlusTree::load_sorted(generation, entries)` accepts strictly increasing key/value pairs on an empty tree. It validates keys as it builds pages under the writer lock. Avoid reentering the store from the iterator. Duplicate or out-of-order keys leave the old generation visible. An empty input is a no-op. Existing stores can continue using `publish`. See the [benchmark and failure tests](tools/bench/README.md).
 
+### Single-tree sessions (0.1)
+
+Use `read_session(policy)` for a stable MVCC view across point and inclusive range reads. Other writers can publish while it lives. `locked_session(policy)` instead prevents publication until drop. Ordinary handle reads do not pin pages across compaction.
+
+Use `begin_snapshot_write(policy)` for repeatable reads plus local `put` and `remove`. Use `begin_write()` for batches that revalidate unstaged reads. Both publish once via `commit()`. Dropping or rolling back discards staged changes. Commits serialize under the anchor lock. Even disjoint writers conflict on generation change. On conflict refresh and retry **all** reads and decisions. After an uncertain I/O failure reopen and check a request receipt before retrying. See [inventory](examples/inventory.rs) and [API tests](tests/durable_sessions.rs).
+
+`CachePolicy::Disabled`, `Branches` and `All` control a per-session FIFO for point reads. The two limits count pages and encoded bytes including lengths. Decoded heap usage can be higher. Inspect `stats()` for occupancy, hits, misses and evictions.
+
+Use cooperating processes on a local filesystem supporting shared and exclusive locks. Keep both readers.*.lock files. A pinned old arena survives compaction. Reusing it or trimming a pinned orphan tail can return `WouldBlock`. Release readers and retry. No historical lookup by generation, multi-tree atomicity or mixed-version writer support is promised.
+
 ## Get started
 
 Use a recent stable Rust toolchain with Cargo. The examples were verified with Rust 1.93.1. To try the CLI, clone the repository and run:

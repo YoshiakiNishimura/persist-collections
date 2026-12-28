@@ -247,13 +247,18 @@ where
         let lock = open_lock(&self.directory)?;
         lock.lock()?;
         let durable = read_state::<K, V, F>(&self.directory, self.schema)?;
-        if durable.generation != expected_generation {
-            self.state = durable;
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "root generation changed before publication",
-            ));
-        }
+        use persist_collections_proof_kernel::{GenerationError, committed_generation};
+        let generation = match committed_generation(durable.generation, expected_generation) {
+            Ok(next) => next,
+            Err(GenerationError::RootOverflow) => return Err(invalid("root generation overflow")),
+            Err(GenerationError::StaleCandidate | GenerationError::CandidateNewerThanRoot) => {
+                self.state = durable;
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "root generation changed before publication",
+                ));
+            }
+        };
         ensure_anchor(&self.directory)?;
 
         let pages_path = page_path(&self.directory, durable.arena);
@@ -264,7 +269,10 @@ where
             .create(true)
             .truncate(false)
             .open(pages_path)?;
-        file.set_len(durable.end)?;
+        if file.metadata()?.len() > durable.end {
+            let _exclusive = reclaim_lock(&self.directory, durable.arena)?;
+            file.set_len(durable.end)?;
+        }
         let mut pages = PageWriter::<F> {
             file,
             committed_end: durable.end,
@@ -272,7 +280,6 @@ where
             format: PhantomData,
         };
         let arena = durable.arena;
-        let generation = durable.generation;
         let (root, len) = build(&mut pages, durable)?;
         let manifest = Manifest {
             root: root.clone(),
@@ -286,9 +293,6 @@ where
             sync_directory(&self.directory)?;
         }
 
-        let generation = generation
-            .checked_add(1)
-            .ok_or_else(|| invalid("root generation overflow"))?;
         let anchor = Anchor {
             arena,
             schema: self.schema,
@@ -330,6 +334,17 @@ where
         }
         ensure_anchor(&self.directory)?;
 
+        let _target = reclaim_lock(&self.directory, 1 - durable.arena)?;
+        let old = match reclaim_lock(&self.directory, durable.arena) {
+            Ok(lock) => Some(lock),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
+            Err(e) => return Err(e),
+        };
+        let retained = if old.is_none() {
+            arena_bytes(&self.directory, durable.arena)?
+        } else {
+            0
+        };
         let bytes_before = arena_bytes(&self.directory, 0)?
             .checked_add(arena_bytes(&self.directory, 1)?)
             .ok_or_else(|| invalid("page arena size overflow"))?;
@@ -389,7 +404,7 @@ where
             },
         )?;
 
-        let bytes_after = pages.tail;
+        let bytes_after = pages.tail.saturating_add(retained);
         self.state = State {
             arena: target_arena,
             generation,
@@ -397,17 +412,19 @@ where
             root,
             len: durable.len,
         };
-        let old_path = page_path(&self.directory, durable.arena);
-        match fs::remove_file(&old_path) {
-            Ok(()) => sync_directory(&self.directory)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!(
-                        "compaction was published, but the old page arena could not be removed: {error}"
-                    ),
-                ));
+        if old.is_some() {
+            let old_path = page_path(&self.directory, durable.arena);
+            match fs::remove_file(&old_path) {
+                Ok(()) => sync_directory(&self.directory)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(io::Error::new(
+                        error.kind(),
+                        format!(
+                            "compaction was published, but the old page arena could not be removed: {error}"
+                        ),
+                    ));
+                }
             }
         }
         Ok(CompactionStats {
@@ -562,6 +579,8 @@ where
     }
 }
 
+mod session;
+pub use session::{CachePolicy, CacheStats, ReadSession, WriteBatch};
 mod referenced_database;
 pub use referenced_database::{
     DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
@@ -609,7 +628,15 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<Page<K, V>> {
-        let page = self.read_record(link.address)?;
+        let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
+        Self::decode_page(link, &payload)
+    }
+
+    fn decode_page<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        link: &Link<K>,
+        payload: &[u8],
+    ) -> io::Result<Page<K, V>> {
+        let page = F::decode(payload)?;
         let valid = match &page {
             Page::Leaf(rows) => {
                 !rows.is_empty()
@@ -633,14 +660,6 @@ impl<F: SnapshotFormat> PageReader<F> {
             return Err(invalid("invalid B+ tree page"));
         }
         Ok(page)
-    }
-
-    fn read_record<T: DeserializeOwned>(&mut self, address: u64) -> io::Result<T> {
-        let (length, payload) = read_record_bytes(&mut self.file, address, self.end)?;
-        if length != payload.len() as u32 {
-            return Err(invalid("invalid record length"));
-        }
-        F::decode(payload.as_slice())
     }
 }
 
@@ -1214,6 +1233,22 @@ fn crc32(bytes: &[u8]) -> u32 {
         }
     }
     !crc
+}
+
+// Never unlink the lock files. Readers pin an arena under the anchor lock.
+// Reclamation must not wait for a reader that might itself start a write.
+fn pin_file(directory: &Path, arena: u32) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(format!("readers.{arena}.lock")))
+}
+fn reclaim_lock(directory: &Path, arena: u32) -> io::Result<File> {
+    let lock = pin_file(directory, arena)?;
+    lock.try_lock()?;
+    Ok(lock)
 }
 
 fn open_lock(directory: &Path) -> io::Result<File> {

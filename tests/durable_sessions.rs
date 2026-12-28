@@ -1,0 +1,274 @@
+#![cfg(feature = "postcard")]
+use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
+use std::{collections::BTreeMap, io};
+
+type Tree = DurableBPlusTree<u64, u64, Postcard>;
+
+#[test]
+fn cache_modes_and_bounds_preserve_results() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    assert_eq!(db.read_session(CachePolicy::Disabled)?.get(&0)?, None);
+    db.load_sorted(0, (1..4100).map(|i| (i * 2, i)))?;
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::Branches {
+            pages: 4,
+            bytes: 1024,
+        },
+        CachePolicy::All {
+            pages: 2,
+            bytes: 4096,
+        },
+        CachePolicy::All {
+            pages: 100,
+            bytes: 210,
+        },
+        CachePolicy::All {
+            pages: 0,
+            bytes: 4096,
+        },
+        CachePolicy::Branches { pages: 8, bytes: 0 },
+    ] {
+        let mut view = db.read_session(policy)?;
+        for k in (0..600).map(|i| i * 7919 % 8300) {
+            assert_eq!(view.get(&k)?, db.get(&k)?);
+            let s = view.stats();
+            match policy {
+                CachePolicy::Disabled => assert_eq!((s.hits, s.pages, s.bytes), (0, 0, 0)),
+                CachePolicy::All { pages, bytes } | CachePolicy::Branches { pages, bytes } => {
+                    assert!(s.pages <= pages && s.bytes <= bytes);
+                }
+            }
+        }
+        if matches!(policy, CachePolicy::All { pages: 2, .. }) {
+            assert!(view.stats().evictions > 0);
+        }
+        if matches!(policy, CachePolicy::Branches { pages: 4, .. }) {
+            assert!(view.stats().hits > 0);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn large_pages_bypass_small_pool() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, String, Postcard>::open(dir.path(), 1)?;
+    let large = "大".repeat(8192);
+    tree.load_sorted(0, [(1, large.clone())])?;
+    let mut view = tree.read_session(CachePolicy::All {
+        pages: 10,
+        bytes: 1024,
+    })?;
+    assert_eq!(view.get(&1)?, Some(large));
+    assert_eq!(view.stats().pages, 0);
+    Ok(())
+}
+
+#[test]
+fn grouped_changes_match_a_map_across_splits_deletes_and_compaction() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut expected = BTreeMap::new();
+    let mut seed = 91u64;
+    for round in 0..40 {
+        let mut tree = Tree::open(dir.path(), 1)?;
+        let mut tx = tree.begin_write();
+        for i in 0..350 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let k = (seed >> 32) % 3000;
+            if i % 4 == 0 {
+                tx.remove(k);
+                expected.remove(&k);
+            } else {
+                tx.put(k, seed);
+                expected.insert(k, seed);
+            }
+            if i % 23 == 0 {
+                assert_eq!(tx.get(&k)?, expected.get(&k).copied());
+            }
+        }
+        tx.commit()?;
+        if round % 9 == 8 {
+            tree.compact(tree.generation())?;
+        }
+        assert_eq!(tree.len(), expected.len() as u64);
+        assert!(
+            tree.range(&0, &u64::MAX)?
+                .into_iter()
+                .eq(expected.iter().map(|(&k, &v)| (k, v)))
+        );
+    }
+    let mut tree = Tree::open(dir.path(), 1)?;
+    let mut tx = tree.begin_write();
+    for key in expected.keys() {
+        tx.remove(*key);
+    }
+    tx.commit()?;
+    assert!(Tree::open(dir.path(), 1)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn stale_readers_and_writers_cannot_mix_generations() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    a.load_sorted(0, [(1, 3), (2, 5)])?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut ta = a.begin_write();
+    let mut tb = b.begin_write();
+    assert_eq!(ta.get(&2)?, Some(5));
+    assert_eq!(tb.get(&1)?, Some(3));
+    ta.put(1, 9);
+    tb.remove(2);
+    assert_eq!(tb.get(&2)?, None);
+    ta.commit()?;
+    assert_eq!(tb.get(&1).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(tb.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    b.refresh()?;
+    let mut tx = b.begin_write();
+    tx.put(1, 10);
+    tx.rollback();
+    assert_eq!(b.get(&1)?, Some(9));
+    assert_eq!(b.get(&2)?, Some(5));
+    a.compact(a.generation())?;
+    assert!(
+        matches!(b.read_session(CachePolicy::Disabled),Err(e) if e.kind()==io::ErrorKind::WouldBlock)
+    );
+    Ok(())
+}
+
+#[test]
+fn readers_share_lock_and_exclude_writers() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    a.load_sorted(0, [(1, 30)])?;
+    let b = Tree::open(dir.path(), 1)?;
+    let mut one = a.locked_session(CachePolicy::All {
+        pages: 1,
+        bytes: 100,
+    })?;
+    let mut two = b.locked_session(CachePolicy::Disabled)?;
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.path().join("anchor.lock"))?;
+    assert!(matches!(
+        lock.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    assert_eq!(one.get(&1)?, two.get(&1)?);
+    drop((one, two));
+    lock.try_lock()?;
+    Ok(())
+}
+
+#[test]
+fn range_tracks_local_changes_and_detects_phantoms() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    a.load_sorted(0, [(1, 1), (3, 3), (5, 5)])?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut tx = a.begin_write();
+    tx.put(5, 7);
+    tx.remove(3);
+    tx.put(2, 8);
+    tx.put(2, 9);
+    assert_eq!(tx.range(&2, &5)?, [(2, 9), (5, 7)]);
+    assert!(tx.range(&6, &5)?.is_empty());
+    let mut other = b.begin_write();
+    other.put(4, 4);
+    other.commit()?;
+    assert_eq!(
+        tx.range(&2, &5).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(b.range(&1, &5)?, [(1, 1), (3, 3), (4, 4), (5, 5)]);
+    Ok(())
+}
+
+#[test]
+fn repeated_changes_emit_one_final_leaf() -> io::Result<()> {
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    for (dir, count) in [(&a, 10000), (&b, 1)] {
+        let mut tree = Tree::open(dir.path(), 1)?;
+        let mut tx = tree.begin_write();
+        for i in 0..count {
+            tx.put(1, i);
+            tx.remove(1);
+        }
+        tx.put(1, 123);
+        tx.commit()?;
+        assert_eq!(tree.get(&1)?, Some(123));
+    }
+    assert_eq!(
+        std::fs::read(a.path().join("pages.0"))?,
+        std::fs::read(b.path().join("pages.0"))?
+    );
+    Ok(())
+}
+
+#[test]
+fn snapshot_survives_publish_and_retirement() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    a.load_sorted(0, (0..500).map(|x| (x, x)))?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut old = a.read_session(CachePolicy::All {
+        pages: 4,
+        bytes: 4096,
+    })?;
+    assert_eq!(old.get(&0)?, Some(0));
+    let mut tx = b.begin_snapshot_write(CachePolicy::Disabled)?;
+    tx.put(2, 20);
+    let mut w = a.begin_write();
+    w.put(0, 10);
+    w.remove(499);
+    w.commit()?;
+    a.compact(a.generation())?;
+    assert_eq!(old.get(&0)?, Some(0));
+    assert_eq!(old.get(&499)?, Some(499));
+    assert_eq!(tx.range(&0, &2)?, vec![(0, 0), (1, 1), (2, 20)]);
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        a.compact(a.generation()).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(old);
+    a.compact(a.generation())?;
+    assert_eq!(a.get(&0)?, Some(10));
+    assert_eq!(a.get(&499)?, None);
+    Ok(())
+}
+
+#[test]
+fn process_pin() -> io::Result<()> {
+    const VAR: &str = "PC_SESSION_WRITER_DIR";
+    if let Some(dir) = std::env::var_os(VAR) {
+        let mut writer = Tree::open(dir, 1)?;
+        let mut tx = writer.begin_write();
+        tx.put(1, 42);
+        tx.commit()?;
+        writer.compact(writer.generation())?;
+        assert_eq!(
+            writer.compact(writer.generation()).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, [(1, 9)])?;
+    let mut snapshot = db.read_session(CachePolicy::Disabled)?;
+    let child = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "process_pin"])
+        .env(VAR, dir.path())
+        .status()?;
+    assert!(child.success());
+    db.refresh()?;
+    assert_eq!(db.get(&1)?, Some(42));
+    assert_eq!(snapshot.get(&1)?, Some(9));
+    Ok(())
+}

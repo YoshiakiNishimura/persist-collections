@@ -1,0 +1,469 @@
+//! Opt-in pinned reads and generation-checked, coalesced writes.
+use super::*;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+/// Cache admission policy. Byte limits charge the encoded page including
+/// its length field. Rust allocation overhead and the current read are extra.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub enum CachePolicy {
+    #[default]
+    Disabled,
+    Branches {
+        pages: usize,
+        bytes: usize,
+    },
+    All {
+        pages: usize,
+        bytes: usize,
+    },
+}
+
+/// Counters for one read session. Byte counts refer to encoded sizes.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct CacheStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub evictions: u64,
+    pub pages: usize,
+    pub bytes: usize,
+}
+
+struct Pool<K, V> {
+    policy: CachePolicy,
+    entries: HashMap<u64, (Page<K, V>, usize)>,
+    fifo: VecDeque<u64>,
+    stats: CacheStats,
+}
+
+impl<K, V> Pool<K, V> {
+    fn admit(&mut self, address: u64, page: Page<K, V>, charge: usize) {
+        let (pages, bytes) = match self.policy {
+            CachePolicy::Disabled => return,
+            CachePolicy::Branches { .. } if matches!(page, Page::Leaf(_)) => return,
+            CachePolicy::Branches { pages, bytes } | CachePolicy::All { pages, bytes } => {
+                (pages, bytes)
+            }
+        };
+        if pages == 0 || charge > bytes {
+            return;
+        }
+        while self.entries.len() >= pages || self.stats.bytes > bytes - charge {
+            let oldest = self.fifo.pop_front().expect("nonempty FIFO");
+            let (_, size) = self.entries.remove(&oldest).expect("resident page");
+            self.stats.bytes -= size;
+            self.stats.evictions += 1;
+        }
+        self.fifo.push_back(address);
+        self.entries.insert(address, (page, charge));
+        self.stats.pages = self.entries.len();
+        self.stats.bytes += charge;
+    }
+}
+
+impl<F: SnapshotFormat> PageReader<F> {
+    // Fetch small records in one positional read. Never decode past the
+    // declared record, even if the buffer includes part of the next page.
+    fn read_sized<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        &mut self,
+        link: &Link<K>,
+    ) -> io::Result<(Page<K, V>, usize)> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            let mut buf = [0u8; 512];
+            let available = self.end.saturating_sub(link.address).min(buf.len() as u64) as usize;
+            if available >= 4 {
+                let n = self.file.read_at(&mut buf[..available], link.address)?;
+                if n >= 4 {
+                    let size = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
+                    if size > 0 && size <= n - 4 {
+                        return Ok((Self::decode_page(link, &buf[4..4 + size])?, size + 4));
+                    }
+                }
+            }
+        }
+        let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
+        Ok((Self::decode_page(link, &payload)?, payload.len() + 4))
+    }
+}
+
+/// A stable root and page prefix. Normal snapshots allow concurrent publication.
+pub struct ReadSession<K, V, F> {
+    state: State<K>,
+    pages: Option<PageReader<F>>,
+    pool: Pool<K, V>,
+    _lock: Option<File>,
+}
+
+impl<K, V, F> DurableBPlusTree<K, V, F>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    /// Pin this handle's generation. A stale handle returns WouldBlock.
+    /// Append-only publication can proceed. Compaction defers deletion and
+    /// returns WouldBlock if its destination still has a reader.
+    ///
+    /// ```no_run
+    /// # #[cfg(feature = "postcard")]
+    /// # fn example() -> std::io::Result<()> {
+    /// use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
+    /// let mut db = DurableBPlusTree::<u64,u64,Postcard>::open("stock", 1)?;
+    /// let mut before = db.read_session(CachePolicy::Disabled)?;
+    /// let mut tx = db.begin_snapshot_write(CachePolicy::All { pages: 16, bytes: 65536 })?;
+    /// let current = tx.get(&7)?.unwrap_or_default();
+    /// tx.put(7, current.saturating_add(1));
+    /// tx.commit()?;
+    /// assert_eq!(before.get(&7)?.unwrap_or_default(), current);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn read_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
+        self.capture(policy, false)
+    }
+    /// Hold the shared anchor lock until drop. Drop before any write to this tree.
+    pub fn locked_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
+        self.capture(policy, true)
+    }
+    fn capture(&self, policy: CachePolicy, blocking: bool) -> io::Result<ReadSession<K, V, F>> {
+        let lock = open_lock(&self.directory)?;
+        lock.lock_shared()?;
+        let state = read_state::<K, V, F>(&self.directory, self.schema)?;
+        if state.generation != self.generation() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "refresh stale generation",
+            ));
+        }
+        let pages = if state.root.is_some() {
+            Some(PageReader::open(&self.directory, state.arena, state.end)?)
+        } else {
+            None
+        };
+        let guard = if blocking {
+            Some(lock)
+        } else if pages.is_some() {
+            let pin = pin_file(&self.directory, state.arena)?;
+            pin.lock_shared()?;
+            drop(lock);
+            Some(pin)
+        } else {
+            None
+        };
+        Ok(ReadSession {
+            state,
+            pages,
+            pool: Pool {
+                policy,
+                entries: HashMap::new(),
+                fifo: VecDeque::new(),
+                stats: CacheStats::default(),
+            },
+            _lock: guard,
+        })
+    }
+
+    /// Read one stable version plus staged changes. Commit checks the whole generation.
+    pub fn begin_snapshot_write(
+        &mut self,
+        policy: CachePolicy,
+    ) -> io::Result<WriteBatch<'_, K, V, F>> {
+        let snapshot = Some(self.read_session(policy)?);
+        Ok(WriteBatch {
+            tree: self,
+            snapshot,
+            changes: BTreeMap::new(),
+        })
+    }
+
+    /// Stage changes against the current generation. Dropping the batch aborts it.
+    pub fn begin_write(&mut self) -> WriteBatch<'_, K, V, F> {
+        WriteBatch {
+            tree: self,
+            snapshot: None,
+            changes: BTreeMap::new(),
+        }
+    }
+}
+
+enum Route<K, V> {
+    Next(Link<K>),
+    Value(Option<V>),
+}
+
+fn route<K: Ord + Clone, V: Clone>(
+    page: &Page<K, V>,
+    link: &Link<K>,
+    key: &K,
+) -> io::Result<Route<K, V>> {
+    match page {
+        Page::Leaf(rows) if rows[0].0 == link.first => Ok(Route::Value(
+            rows.binary_search_by(|(k, _)| k.cmp(key))
+                .ok()
+                .map(|i| rows[i].1.clone()),
+        )),
+        Page::Branch(children) if children[0].first == link.first => {
+            Ok(Route::Next(children[child_index(children, key)].clone()))
+        }
+        _ => Err(invalid("inconsistent cached fence key")),
+    }
+}
+
+impl<K, V, F> ReadSession<K, V, F>
+where
+    K: Clone + Ord + DeserializeOwned,
+    V: DeserializeOwned + Clone,
+    F: SnapshotFormat,
+{
+    /// Generation captured when opening this view.
+    pub fn generation(&self) -> u64 {
+        self.state.generation
+    }
+
+    /// Occupancy and lookup counters since this session was opened.
+    pub fn stats(&self) -> CacheStats {
+        self.pool.stats
+    }
+
+    /// Scan an inclusive interval from the pinned file without displacing
+    /// point-lookup cache entries.
+    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        let mut rows = Vec::new();
+        if first <= last
+            && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
+        {
+            tree_visit(reader, root.clone(), first, last, &mut rows)?;
+        }
+        Ok(rows)
+    }
+
+    /// Look up a key without reopening the file or crossing generations.
+    pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
+        let Some(mut current) = self.state.root.clone() else {
+            return Ok(None);
+        };
+        if key < &current.first {
+            return Ok(None);
+        }
+        let reader = self.pages.as_mut().expect("nonempty root");
+        loop {
+            let address = current.address;
+            let step = if let Some((page, _)) = self.pool.entries.get(&address) {
+                self.pool.stats.hits += 1;
+                route(page, &current, key)?
+            } else {
+                self.pool.stats.misses += 1;
+                let (page, size) = reader.read_sized(&current)?;
+                let step = route(&page, &current, key)?;
+                self.pool.admit(address, page, size);
+                step
+            };
+            match step {
+                Route::Next(child) => current = child,
+                Route::Value(value) => return Ok(value),
+            }
+        }
+    }
+}
+
+/// Optimistic transaction over a single tree. Conflicts cover the entire
+/// generation. No changes are published until commit.
+#[must_use]
+pub struct WriteBatch<'a, K, V, F> {
+    tree: &'a mut DurableBPlusTree<K, V, F>,
+    snapshot: Option<ReadSession<K, V, F>>,
+    changes: BTreeMap<K, Option<V>>,
+}
+
+impl<K, V, F> WriteBatch<'_, K, V, F>
+where
+    K: Clone + Ord + DeserializeOwned + Serialize,
+    V: DeserializeOwned + Serialize,
+    F: SnapshotFormat,
+{
+    /// Stage an insertion or replacement. The last operation for a key wins.
+    pub fn put(&mut self, key: K, value: V) {
+        self.changes.insert(key, Some(value));
+    }
+    /// Stage a deletion. Removing a missing key leaves it absent.
+    pub fn remove(&mut self, key: K) {
+        self.changes.insert(key, None);
+    }
+    /// Read through the overlay. Without a snapshot, revalidate on baseline reads.
+    pub fn get(&mut self, key: &K) -> io::Result<Option<V>>
+    where
+        V: Clone,
+    {
+        if let Some(value) = self.changes.get(key) {
+            return Ok(value.clone());
+        }
+        if let Some(view) = &mut self.snapshot {
+            return view.get(key);
+        }
+        self.tree.read_session(CachePolicy::Disabled)?.get(key)
+    }
+    /// Read an inclusive range with staged replacements and deletions.
+    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>>
+    where
+        V: Clone,
+    {
+        if first > last {
+            return Ok(Vec::new());
+        }
+        let mut rows: BTreeMap<_, _> = match &mut self.snapshot {
+            Some(view) => view.range(first, last)?,
+            None => self
+                .tree
+                .read_session(CachePolicy::Disabled)?
+                .range(first, last)?,
+        }
+        .into_iter()
+        .collect();
+        for (key, change) in self.changes.range(first..=last) {
+            match change {
+                Some(v) => {
+                    rows.insert(key.clone(), v.clone());
+                }
+                None => {
+                    rows.remove(key);
+                }
+            }
+        }
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Discard all staged changes without touching the page file.
+    pub fn rollback(self) {}
+    /// Publish all changes under the exclusive lock. If the observed
+    /// generation is stale, refresh and restart the entire transaction.
+    /// Other I/O failures may leave the result unknown.
+    pub fn commit(self) -> io::Result<u64> {
+        drop(self.snapshot);
+        let generation = self.tree.generation();
+        if self.changes.is_empty() {
+            let _guard = self.tree.read_session(CachePolicy::Disabled)?;
+            return Ok(generation);
+        }
+        self.tree.publish_with(generation, |pages, state| {
+            let mut len = state.len;
+            let mut edits = self.changes.into_iter().peekable();
+            let mut level = if let Some(root) = state.root {
+                rewrite(pages, root, &mut edits, None, &mut len)?
+            } else {
+                merge_leaf(pages, Vec::new(), &mut edits, None, &mut len)?
+            };
+            if edits.peek().is_some() {
+                return Err(invalid("unconsumed edits"));
+            }
+            while level.len() > 1 {
+                level = branches::<K, V, F>(pages, level)?;
+            }
+            Ok((level.pop(), len))
+        })
+    }
+}
+
+type Edits<K, V> = std::iter::Peekable<std::collections::btree_map::IntoIter<K, Option<V>>>;
+
+fn before<K: Ord, V>(edits: &mut Edits<K, V>, upper: Option<&K>) -> bool {
+    edits
+        .peek()
+        .is_some_and(|(key, _)| upper.is_none_or(|end| key < end))
+}
+
+// Consume the sorted edits in each child's half-open interval. The first
+// child also receives keys below the previous minimum. Untouched links are
+// copied verbatim and new children are written before their parents.
+fn rewrite<K, V, F>(
+    pages: &mut PageWriter<F>,
+    link: Link<K>,
+    edits: &mut Edits<K, V>,
+    upper: Option<&K>,
+    len: &mut u64,
+) -> io::Result<Vec<Link<K>>>
+where
+    K: Clone + Ord + Serialize + DeserializeOwned,
+    V: Serialize + DeserializeOwned,
+    F: SnapshotFormat,
+{
+    match pages.read_page(&link)? {
+        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len),
+        Page::Branch(children) => {
+            let mut next = Vec::with_capacity(children.len());
+            let mut children = children.into_iter().peekable();
+            while let Some(child) = children.next() {
+                let end = children.peek().map(|p| &p.first).or(upper);
+                if before(edits, end) {
+                    next.extend(rewrite(pages, child, edits, end, len)?);
+                } else {
+                    next.push(child);
+                }
+            }
+            branches::<K, V, F>(pages, next)
+        }
+    }
+}
+
+fn branches<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    links: Vec<Link<K>>,
+) -> io::Result<Vec<Link<K>>> {
+    let mut result = Vec::new();
+    let mut iter = links.into_iter();
+    while iter.len() > 0 {
+        result.push(write_branch::<K, V, F>(
+            pages,
+            iter.by_ref().take(FANOUT).collect(),
+        )?);
+    }
+    Ok(result)
+}
+
+fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    rows: Vec<(K, V)>,
+    edits: &mut Edits<K, V>,
+    upper: Option<&K>,
+    len: &mut u64,
+) -> io::Result<Vec<Link<K>>> {
+    let mut rows = rows.into_iter().peekable();
+    let mut links = Vec::new();
+    let mut block = Vec::with_capacity(FANOUT);
+    while rows.peek().is_some() || before(edits, upper) {
+        let entry = if before(edits, upper)
+            && rows
+                .peek()
+                .is_none_or(|(k, _)| &edits.peek().unwrap().0 <= k)
+        {
+            let (key, value) = edits.next().unwrap();
+            let existing = rows.next_if(|(k, _)| k == &key);
+            match (existing, value) {
+                (Some((k, _)), Some(v)) => (k, v),
+                (None, Some(v)) => {
+                    *len = len
+                        .checked_add(1)
+                        .ok_or_else(|| invalid("length overflow"))?;
+                    (key, v)
+                }
+                (Some(_), None) => {
+                    *len = len
+                        .checked_sub(1)
+                        .ok_or_else(|| invalid("length underflow"))?;
+                    continue;
+                }
+                (None, None) => continue,
+            }
+        } else {
+            rows.next().unwrap()
+        };
+        block.push(entry);
+        if block.len() == FANOUT {
+            links.push(write_leaf(pages, std::mem::take(&mut block))?);
+        }
+    }
+    if !block.is_empty() {
+        links.push(write_leaf(pages, block)?);
+    }
+    Ok(links)
+}

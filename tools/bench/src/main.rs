@@ -1,4 +1,4 @@
-use persist_collections::{DurableBPlusTree, MapChange, Postcard};
+use persist_collections::{CachePolicy, DurableBPlusTree, MapChange, Postcard};
 use redb::{Database, ReadableDatabase, TableDefinition};
 use rusqlite::Connection;
 use std::{env, error::Error, fs, time::Instant};
@@ -40,10 +40,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     };
     match engine {
-        "pc" | "pc-row" => {
+        "pc" | "pc-row" | "pc-fast" | "pc-pin" => {
             let mut db = Tree::open(dir.path(), 1)?;
             let t = Instant::now();
-            if engine == "pc" {
+            if engine != "pc-row" {
                 db.load_sorted(0, initial)?;
             } else {
                 db.publish(
@@ -53,15 +53,38 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             load = ms(t);
             let t = Instant::now();
-            check(&mut |k| db.get(&k).unwrap().unwrap());
-            read = ms(t);
+            if matches!(engine, "pc-fast" | "pc-pin") {
+                let policy = if engine == "pc-pin" {
+                    CachePolicy::Disabled
+                } else {
+                    CachePolicy::Branches {
+                        pages: 4096,
+                        bytes: 4 * 1024 * 1024,
+                    }
+                };
+                let mut session = db.read_session(policy)?;
+                check(&mut |k| session.get(&k).unwrap().unwrap());
+                read = ms(t);
+                eprintln!("{engine} {n} {:?}", session.stats());
+            } else {
+                check(&mut |k| db.get(&k).unwrap().unwrap());
+                read = ms(t);
+            }
             let t = Instant::now();
-            db.publish(
-                1,
-                updates
-                    .clone()
-                    .map(|(key, value)| MapChange::Associate { key, value }),
-            )?;
+            if engine == "pc-fast" {
+                let mut tx = db.begin_write();
+                for (k, v) in updates.clone() {
+                    tx.put(k, v);
+                }
+                tx.commit()?;
+            } else {
+                db.publish(
+                    1,
+                    updates
+                        .clone()
+                        .map(|(key, value)| MapChange::Associate { key, value }),
+                )?;
+            }
             update = ms(t);
             drop(db);
             let t = Instant::now();
