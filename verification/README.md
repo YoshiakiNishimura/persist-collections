@@ -4520,3 +4520,12 @@ on the surviving history agrees with validation against the original
 current state. This assumes a permutation of scanned pins, a descending
 chain covering the required log segments, and the abstract protection
 function. Directory operations and synchronization are modeled outcomes.
+
+`HistoryPublishedSweep.publishedSweep` derives descending link order and
+coverage for every busy probe from one published path to the scanned
+watermark and a retained-history timeline over the same batches. Each
+segment inherits its batch base, so even a partially completed sweep
+agrees with replay of the original edits from the transaction generation.
+The path is a logical witness, not an extra disk walk for non-tracing
+strategies. Readable published links, timeline consistency, probe results
+and the pin permutation remain premises.
