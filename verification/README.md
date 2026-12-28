@@ -3464,8 +3464,17 @@ merge sort supplies both permutation and sortedness under the existing
 Sequence model. The proof assumes faithful Vec/iterator and comparison
 adapters, space for one extra index, and that successful delta unlinks use
 the observed live bit. Staging files need no count. No delta-count map
-is allocated. Merge sort uses temporary space proportional to pin count
-and may cost more than unstable sorting when pins vastly outnumber deltas.
+is allocated. Merge sort remains the specification for this proof.
+The production reference-counting path now sorts generation IDs in place.
+
+`HistoryInPlace.equivalent` identifies any ascending permutation of the
+scanned u64 roots with the extracted merge sort result. Equal generations
+carry no separate identity; their multiplicity is preserved. `sameCount`
+proves the exact count at each query generation and `sweep` transfers the
+budget, accounting and conflict guarantees below. This assumes the standard
+library sort_unstable contract, not a source-level proof of that algorithm.
+A Rust differential test compares both orders and partition counts through
+4096 pins with duplicates, zero and u64::MAX.
 
 ### Reference sweep decisions
 

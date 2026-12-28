@@ -896,7 +896,9 @@ where
             pair
         };
         if strategy == HistoryGcStrategy::ReferenceCounting {
-            pins = crate::sort(pins);
+            // Equal generations carry no identity. Preserve multiplicity
+            // without allocating merge buffers under the anchor lock.
+            pins.sort_unstable();
         }
         // Only reference counting needs binary search. The lock scan already
         // computed the minimum, and mark validation visits every live pin.
@@ -1398,4 +1400,26 @@ fn scan_growth_failure_preserves_owned_entries() {
     assert_eq!(entries, before);
     push_entry(&mut entries, String::from("retry")).unwrap();
     assert_eq!(entries.last().unwrap(), "retry");
+}
+
+#[test]
+fn in_place_pin_order_matches_stable_reference_counts() {
+    use persist_collections_proof_kernel::history_gc::pin_count;
+    for len in [0, 1, 2, 15, 16, 17, 128, 4096] {
+        let mut pins: Vec<u64> = (0..len)
+            .map(|i| match i % 11 {
+                0 => u64::MAX,
+                1 => 0,
+                _ => (len - i) % 37,
+            })
+            .collect();
+        let reference = crate::sort(pins.clone());
+        let allocation = pins.as_ptr();
+        pins.sort_unstable();
+        assert_eq!(pins.as_ptr(), allocation);
+        assert_eq!(pins, reference);
+        for g in (0..40).chain([u64::MAX - 1, u64::MAX]) {
+            assert_eq!(pin_count(&pins, g), reference.partition_point(|x| *x <= g));
+        }
+    }
 }
