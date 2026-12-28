@@ -755,3 +755,31 @@ fn stage_and_delta_share_one_budget() -> io::Result<()> {
     assert_eq!(db.get(&1)?, Some(5));
     Ok(())
 }
+
+#[test]
+fn extracted_history_guard_matches_checked_subtraction() {
+    use persist_collections_proof_kernel::history_gc::link_valid;
+    let values = [0, 1, 2, 3, 4, u64::MAX - 2, u64::MAX - 1, u64::MAX];
+    for current in values {
+        for stop in values {
+            for previous in values {
+                for arena in [0, 1] {
+                    for source in [0, 1, 2, u32::MAX] {
+                        for (address, end) in [(0, 0), (0, 1), (2, 1), (u64::MAX, u64::MAX)] {
+                            let bridge = source != arena;
+                            let gap = current.checked_sub(previous);
+                            let expected = source <= 1
+                                && previous >= stop
+                                && (gap == Some(1) || bridge && gap == Some(2))
+                                && (bridge || address < end);
+                            assert_eq!(
+                                link_valid(current, stop, previous, source, arena, address, end),
+                                expected
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

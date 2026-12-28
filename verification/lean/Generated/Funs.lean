@@ -588,6 +588,31 @@ def history_gc.account
     ok (i, i1)
   else ok (removed, bytes)
 
+/-- [persist_collections_proof_kernel::history_gc::link_valid]:
+    Source: 'src/history_gc.rs', lines 184:0-202:1
+    Visibility: public -/
+def history_gc.link_valid
+  (generation : Std.U64) (stop : Std.U64) (previous : Std.U64)
+  (source : Std.U32) (arena : Std.U32) (address : Std.U64) («end» : Std.U64)
+  :
+  Result Bool
+  := do
+  if source > 1#u32
+  then ok false
+  else
+    if previous < stop
+    then ok false
+    else
+      if previous >= generation
+      then ok false
+      else
+        let distance ← generation - previous
+        if source = arena
+        then if distance = 1#u64
+             then ok (address < «end»)
+             else ok false
+        else ok (distance <= 2#u64)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

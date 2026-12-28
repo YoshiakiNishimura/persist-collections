@@ -211,12 +211,9 @@ fn walk<K>(
         let source = read_u32(&bytes[8..12]);
         let address = read_u64(&bytes[12..20]);
         let bridge = source != arena;
-        if source > 1
-            || prev < stop
-            || generation.checked_sub(prev) != Some(1)
-                && !(bridge && generation.checked_sub(prev) == Some(2))
-            || (!bridge && address >= end)
-        {
+        if !persist_collections_proof_kernel::history_gc::link_valid(
+            generation, stop, prev, source, arena, address, end,
+        ) {
             return Err(invalid("invalid history link"));
         }
         visit(prev, bridge, &bytes)?;

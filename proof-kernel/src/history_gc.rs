@@ -178,3 +178,25 @@ pub fn account(removed: u64, bytes: u64, size: u64, success: bool) -> (u64, u64)
         (removed, bytes)
     }
 }
+
+/// Each published link is a single generation step, except that switching
+/// arenas may publish two consecutive anchors for the same manifest.
+pub fn link_valid(
+    generation: u64,
+    stop: u64,
+    previous: u64,
+    source: u32,
+    arena: u32,
+    address: u64,
+    end: u64,
+) -> bool {
+    if source > 1 || previous < stop || previous >= generation {
+        return false;
+    }
+    let distance = generation - previous;
+    if source == arena {
+        distance == 1 && address < end
+    } else {
+        distance <= 2
+    }
+}
