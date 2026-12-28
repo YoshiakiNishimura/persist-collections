@@ -4377,3 +4377,12 @@ HistoryPinOrder.streamingDecision proves equality to checking all live
 generations for each deletion, including stages and empty scans. keepPinned
 excludes deletion at or above any observed busy generation for any cutoff.
 These results start from a completed, checked lock scan.
+
+HistoryMarkWindow.sameWalk shows that restricting the mark availability
+index to [oldest, current) preserves the entire predecessor sequence or
+rejection, including missing segments and invalid links. windowConflict
+connects this to conflict equivalence under the existing chain completeness
+and sweep assumptions. The proof models set membership and collapses read
+errors to rejection. Rust still checks all pins and enumerates the directory;
+only the auxiliary availability index shrinks. An empty interval skips its
+construction without skipping validation.

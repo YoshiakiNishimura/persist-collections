@@ -621,6 +621,15 @@ impl Protection<'_> {
         kernel::removable(generation, live, cutoff, current, no_pins)
     }
 }
+// link_valid permits only predecessors in [stop, current). Do not
+// index old garbage or speculative files, or scan at all for an empty span.
+fn mark_candidates(stop: u64, current: u64, ids: impl Iterator<Item = u64>) -> BTreeSet<u64> {
+    if stop >= current {
+        return BTreeSet::new();
+    }
+    ids.filter(|g| (stop..current).contains(g)).collect()
+}
+
 impl HistoryGcStrategy {
     fn protect<'a, K>(
         self,
@@ -643,7 +652,8 @@ impl HistoryGcStrategy {
             Self::MarkAndSweep => {
                 let mut marks = BTreeSet::new();
                 if let Some(stop) = oldest {
-                    let available: BTreeSet<_> = deltas.iter().map(|(g, _)| *g).collect();
+                    let available =
+                        mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g));
                     walk(dir, state, stop, |g, _, _| {
                         if !available.contains(&g) {
                             return Err(invalid("missing reachable history segment"));
@@ -1161,4 +1171,20 @@ fn watermark_uses_scan_minimum_instead_of_directory_order() {
             }
         }
     }
+}
+
+#[test]
+fn mark_index_only_visits_the_pinned_window() {
+    let never = || std::iter::from_fn(|| panic!("empty span must not scan delta IDs"));
+    assert!(mark_candidates(7, 7, never()).is_empty());
+    assert!(mark_candidates(8, 7, never()).is_empty());
+    let ids = [u64::MAX, 1, 0, 7, 5, 6, 8, 3, 6];
+    assert_eq!(
+        mark_candidates(5, 8, ids.into_iter()),
+        BTreeSet::from([5, 6, 7])
+    );
+    assert_eq!(
+        mark_candidates(u64::MAX - 1, u64::MAX, [u64::MAX, u64::MAX - 1].into_iter()),
+        BTreeSet::from([u64::MAX - 1])
+    );
 }
