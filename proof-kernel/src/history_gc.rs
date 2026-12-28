@@ -476,3 +476,14 @@ pub fn record_gap(gaps: &mut Vec<u64>, upper: u64, lower: u64) {
         gaps.push(gap_key(gap));
     }
 }
+
+/// The caller reserves a slot only for an actual gap. Never publish a
+/// partial mark set if that reservation failed.
+#[inline]
+pub fn try_record_gap(gaps: &mut Vec<u64>, upper: u64, lower: u64, ready: bool) -> bool {
+    if !ready {
+        return false;
+    }
+    record_gap(gaps, upper, lower);
+    true
+}

@@ -1083,6 +1083,19 @@ def history_gc.record_gap
   | some gap => let i ← history_gc.gap_key gap
                 alloc.vec.Vec.push gaps i
 
+/-- [persist_collections_proof_kernel::history_gc::try_record_gap]:
+    Source: 'src/history_gc.rs', lines 483:0-489:1
+    Visibility: public -/
+def history_gc.try_record_gap
+  (gaps : alloc.vec.Vec Std.U64) (upper : Std.U64) (lower : Std.U64)
+  (ready : Bool) :
+  Result (Bool × (alloc.vec.Vec Std.U64))
+  := do
+  if ready
+  then let gaps1 ← history_gc.record_gap gaps upper lower
+       ok (true, gaps1)
+  else ok (false, gaps)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

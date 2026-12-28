@@ -4417,3 +4417,14 @@ No persistent format changes.
 Space is required only for actual gaps and a virtual search slot. The
 callback order and successful allocation remain
 assumptions; this is not an allocator failure model.
+
+HistoryGapReserve models a fallible gap-vector reservation. The production
+callback calls try_reserve(1) only for a skipped generation and returns
+OutOfMemory on failure, before the delta/staging sweep. Stale pin cleanup
+can already have run. The extracted try_record_gap leaves the vector intact
+on refusal. safe proves that an incomplete vector is never returned as a
+successful trace; protectedOrAbort connects success to exact membership.
+The model assumes a successful reservation provides space and the usual
+slice bound for binary search. It does not cover other allocations or OS
+process termination. A Rust test injects a capacity error after a valid
+prefix and checks that the prefix survives and retry succeeds.

@@ -605,6 +605,21 @@ pub enum HistoryGcStrategy {
     MarkAndSweep,
 }
 
+fn record_link(
+    gaps: &mut Vec<u64>,
+    upper: u64,
+    lower: u64,
+    reserve: impl FnOnce(&mut Vec<u64>) -> bool,
+) -> io::Result<()> {
+    use persist_collections_proof_kernel::history_gc as kernel;
+    let ready = kernel::mark_gap(upper, lower).is_none() || reserve(gaps);
+    if kernel::try_record_gap(gaps, upper, lower, ready) {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::OutOfMemory.into())
+    }
+}
+
 // Only construct from a completed checked walk. Each link skips at most
 // one generation, so contiguous histories need no mark vector allocation.
 struct TraceMarks {
@@ -680,9 +695,7 @@ impl HistoryGcStrategy {
                         if !available.contains(&g) {
                             return Err(invalid("missing reachable history segment"));
                         }
-                        persist_collections_proof_kernel::history_gc::record_gap(
-                            &mut gaps, upper, g,
-                        );
+                        record_link(&mut gaps, upper, g, |v| v.try_reserve(1).is_ok())?;
                         upper = g;
                         Ok(())
                     })?;
@@ -1283,4 +1296,27 @@ fn gap_search_keys_reverse_order_without_reordering_the_buffer() {
     for g in 0..2048 {
         assert_eq!(marks.contains(g), g % 2 == 0);
     }
+}
+
+#[test]
+fn failed_gap_reservation_aborts_without_recording_a_partial_link() {
+    let mut gaps = Vec::new();
+    record_link(&mut gaps, 9, 8, |_| {
+        panic!("contiguous links need no space")
+    })
+    .unwrap();
+    assert_eq!(gaps.capacity(), 0);
+    record_link(&mut gaps, 8, 6, |v| v.try_reserve(1).is_ok()).unwrap();
+    let before = gaps.clone();
+    let mut reached_end = false;
+    let mut run = || -> io::Result<()> {
+        record_link(&mut gaps, 6, 4, |v| v.try_reserve(usize::MAX).is_ok())?;
+        reached_end = true;
+        Ok(())
+    };
+    assert_eq!(run().unwrap_err().kind(), io::ErrorKind::OutOfMemory);
+    assert!(!reached_end);
+    assert_eq!(gaps, before);
+    record_link(&mut gaps, 6, 4, |v| v.try_reserve(1).is_ok()).unwrap();
+    assert_eq!(gaps.len(), 2);
 }
