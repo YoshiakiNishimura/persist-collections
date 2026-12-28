@@ -1133,6 +1133,74 @@ def history_gc.unlink
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       (Std.U64 × Std.U64) (core.convert.FromSame Clause0_Error) residual
 
+/-- [persist_collections_proof_kernel::history_gc::sweep]: loop body 0:
+    Source: 'src/history_gc.rs', lines 528:4-537:1
+    Visibility: public -/
+@[rust_loop_body]
+def history_gc.sweep_loop.body
+  {C : Type _} {S : Type _} {Clause0_Error : Type _} (CandidateInst :
+  history_gc.Candidate C Clause0_Error) (SweepSourceInst :
+  history_gc.SweepSource S C) (budget : Std.U64) (adaptive : Bool) (source : S)
+  (counts : (Std.U64 × Std.U64)) :
+  Result (ControlFlow (S × (Std.U64 × Std.U64)) ((core.result.Result (Std.U64
+    × Std.U64) Clause0_Error) × S))
+  := do
+  let (i, i1) := counts
+  let (o, source1) ← SweepSourceInst.next source i
+  match o with
+  | none => ok (done (core.result.Result.Ok counts, source1))
+  | some t =>
+    let (generation, entry, elapsed) := t
+    let b ← history_gc.stop i budget adaptive elapsed
+    if b
+    then ok (done (core.result.Result.Ok counts, source1))
+    else
+      let b1 ← SweepSourceInst.eligible source1 generation
+      if b1
+      then
+        let r ← history_gc.unlink CandidateInst entry i i1
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          ok (cont (source1, val))
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r1 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Std.U64 × Std.U64) (core.convert.FromSame Clause0_Error)
+              residual
+          ok (done (r1, source1))
+      else ok (cont (source1, counts))
+
+/-- [persist_collections_proof_kernel::history_gc::sweep]: loop 0:
+    Source: 'src/history_gc.rs', lines 528:4-537:1
+    Visibility: public -/
+@[rust_loop]
+def history_gc.sweep_loop
+  {C : Type _} {S : Type _} {Clause0_Error : Type _} (CandidateInst :
+  history_gc.Candidate C Clause0_Error) (SweepSourceInst :
+  history_gc.SweepSource S C) (source : S) (budget : Std.U64) (adaptive : Bool)
+  (counts : (Std.U64 × Std.U64)) :
+  Result ((core.result.Result (Std.U64 × Std.U64) Clause0_Error) × S)
+  := do
+  loop
+    (fun (source1, counts1) => history_gc.sweep_loop.body CandidateInst
+      SweepSourceInst budget adaptive source1 counts1)
+    (source, counts)
+
+/-- [persist_collections_proof_kernel::history_gc::sweep]:
+    Source: 'src/history_gc.rs', lines 522:0-537:1
+    Visibility: public -/
+@[reducible]
+def history_gc.sweep
+  {C : Type _} {S : Type _} {Clause0_Error : Type _} (CandidateInst :
+  history_gc.Candidate C Clause0_Error) (SweepSourceInst :
+  history_gc.SweepSource S C) (source : S) (budget : Std.U64) (adaptive : Bool)
+  :
+  Result ((core.result.Result (Std.U64 × Std.U64) Clause0_Error) × S)
+  := do
+  history_gc.sweep_loop CandidateInst SweepSourceInst source budget adaptive
+    (0#u64, 0#u64)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

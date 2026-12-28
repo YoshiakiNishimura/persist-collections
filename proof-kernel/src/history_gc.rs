@@ -511,3 +511,27 @@ pub fn unlink<C: Candidate>(entry: C, removed: u64, bytes: u64) -> Result<(u64, 
     entry.remove()?;
     Ok(account(removed, bytes, size, true))
 }
+
+/// The cursor supplies candidates in sweep order and observes the clock.
+/// Protection is consulted only after checking the time and file budget.
+pub trait SweepSource<C> {
+    fn next(&mut self, removed: u64) -> Option<(Option<u64>, C, u128)>;
+    fn eligible(&self, generation: Option<u64>) -> bool;
+}
+
+pub fn sweep<C: Candidate, S: SweepSource<C>>(
+    source: &mut S,
+    budget: u64,
+    adaptive: bool,
+) -> Result<(u64, u64), C::Error> {
+    let mut counts = (0, 0);
+    while let Some((generation, entry, elapsed)) = source.next(counts.0) {
+        if stop(counts.0, budget, adaptive, elapsed) {
+            break;
+        }
+        if source.eligible(generation) {
+            counts = unlink(entry, counts.0, counts.1)?;
+        }
+    }
+    Ok(counts)
+}

@@ -772,6 +772,36 @@ impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate
     }
 }
 
+struct SweepCursor<'a, I> {
+    candidates: I,
+    start: std::time::Instant,
+    adaptive: bool,
+    protected: Protection<'a>,
+    cutoff: u64,
+    current: u64,
+    no_pins: bool,
+}
+
+impl<I: Iterator<Item = (Option<u64>, fs::DirEntry)>>
+    persist_collections_proof_kernel::history_gc::SweepSource<UnlinkCandidate>
+    for SweepCursor<'_, I>
+{
+    fn next(&mut self, removed: u64) -> Option<(Option<u64>, UnlinkCandidate, u128)> {
+        let (generation, entry) = self.candidates.next()?;
+        let elapsed = if self.adaptive && removed > 0 {
+            self.start.elapsed().as_nanos()
+        } else {
+            0
+        };
+        Some((generation, UnlinkCandidate(entry), elapsed))
+    }
+
+    fn eligible(&self, generation: Option<u64>) -> bool {
+        self.protected
+            .removable(generation, self.cutoff, self.current, self.no_pins)
+    }
+}
+
 /// Result of one manual collection.
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -931,24 +961,20 @@ where
             .into_iter()
             .map(|(g, entry)| (Some(g), entry))
             .chain(stages.into_iter().map(|entry| (None, entry)));
-        for (generation, entry) in candidates {
-            let elapsed = if auto.is_some() && stats.files_removed > 0 {
-                start.elapsed().as_nanos()
-            } else {
-                0
-            };
-            if kernel::stop(stats.files_removed, budget, auto.is_some(), elapsed) {
-                break;
-            }
-            if !protected.removable(generation, cutoff, current, no_pins) {
-                continue;
-            }
-            (stats.files_removed, stats.bytes_reclaimed) = kernel::unlink(
-                UnlinkCandidate(entry),
-                stats.files_removed,
-                stats.bytes_reclaimed,
-            )?;
-        }
+        let adaptive = auto.is_some();
+        (stats.files_removed, stats.bytes_reclaimed) = kernel::sweep(
+            &mut SweepCursor {
+                candidates,
+                start,
+                adaptive,
+                protected,
+                cutoff,
+                current,
+                no_pins,
+            },
+            budget,
+            adaptive,
+        )?;
         sync_directory(&path)?;
         Ok(stats)
     }
@@ -1475,5 +1501,53 @@ fn checked_unlink_stops_at_the_first_error_and_only_counts_success() {
             expected
         );
         assert_eq!(calls.get(), count);
+    }
+}
+
+#[test]
+fn extracted_sweep_stops_before_the_next_eligibility_check() {
+    use persist_collections_proof_kernel::history_gc::{Candidate, SweepSource, sweep};
+    struct Item(u64);
+    impl Candidate for Item {
+        type Error = u64;
+        fn size(&self) -> Result<u64, u64> {
+            assert_ne!(self.0, 0);
+            Ok(5)
+        }
+        fn remove(self) -> Result<(), u64> {
+            if self.0 == 2 { Err(2) } else { Ok(()) }
+        }
+    }
+    struct Cursor {
+        index: u64,
+        elapsed: u128,
+        gates: std::cell::Cell<u64>,
+    }
+    impl SweepSource<Item> for Cursor {
+        fn next(&mut self, removed: u64) -> Option<(Option<u64>, Item, u128)> {
+            let g = self.index;
+            assert!(g <= 2);
+            assert_eq!(removed, u64::from(g == 2));
+            self.index += 1;
+            Some((Some(g), Item(g), self.elapsed))
+        }
+        fn eligible(&self, g: Option<u64>) -> bool {
+            self.gates.set(self.gates.get() + 1);
+            g != Some(0)
+        }
+    }
+    for (budget, ns, expected, gates) in [
+        (0, 0, Ok((0, 0)), 0),
+        (1, 0, Ok((1, 5)), 2),
+        (2, 10_000_000, Ok((1, 5)), 2),
+        (2, 9_999_999, Err(2), 3),
+    ] {
+        let mut cursor = Cursor {
+            index: 0,
+            elapsed: ns,
+            gates: std::cell::Cell::new(0),
+        };
+        assert_eq!(sweep(&mut cursor, budget, true), expected);
+        assert_eq!(cursor.gates.get(), gates);
     }
 }

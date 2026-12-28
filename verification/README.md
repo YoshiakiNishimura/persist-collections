@@ -4465,3 +4465,13 @@ byte totals using deletion-time observations rather than planner samples.
 The trace assumes the surrounding loop stops on error. The adapter models
 returned OS results, not atomicity between metadata and unlink, actual
 physical space freed, or uncoordinated external changes to the directory.
+
+HistorySweepLoop.verified removes the earlier assumption that the outer
+sweep stops on error. It unfolds the Aeneas translation of the production
+loop, including exhaustion, timer and file limits, skipped candidates,
+successful deletion and terminal errors. A decreasing cursor measure
+establishes termination. Every resulting prefix satisfies HistorySweep's
+budget, byte accounting and protection conditions, including on errors
+where only the error is returned to the caller. The cursor adapter must
+implement the eligibility predicate, decrease on each candidate and return
+ordinary I/O outcomes. The directory sync after the loop remains separate.
