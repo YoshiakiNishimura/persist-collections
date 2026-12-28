@@ -1,0 +1,164 @@
+import HistoryHolders
+
+namespace PersistCollectionsProofKernel.HistoryIntervals
+abbrev Range := Nat × Nat
+def valid (r : Range) := r.1 ≤ r.2
+def before (a b : Range) := a.1 ≤ b.1
+def separate (a b : Range) := b.2 < a.1
+
+-- Head is the Rust Vec's last interval. Endpoints are inclusive.
+def push (stack : List Range) (r : Range) : List Range :=
+  match stack with
+  | [] => [r]
+  | a :: rest =>
+    if r.1 ≤ a.2 then (a.1, max a.2 r.2) :: rest else r :: stack
+
+def hit (xs : List Range) (lo hi : Nat) :=
+  ∃ r ∈ xs, r.1 ≤ hi ∧ lo ≤ r.2
+
+structure Ready (stack pending : List Range) : Prop where
+  good : ∀ r ∈ stack, valid r
+  disjoint : stack.Pairwise separate
+  bounds : ∀ a ∈ stack, ∀ r ∈ pending, before a r
+
+theorem push_hit {stack : List Range} {r : Range}
+    (low : ∀ a ∈ stack, before a r) {lo hi : Nat} (ok : lo ≤ hi) :
+    hit (push stack r) lo hi ↔ hit stack lo hi ∨ (r.1 ≤ hi ∧ lo ≤ r.2) := by
+  cases stack with
+  | nil => simp [hit,push]
+  | cons a rest =>
+    have h := low a (by simp)
+    unfold before at h
+    by_cases e : r.1 ≤ a.2
+    · simp [hit,push,e]; grind
+    · simp [hit,push,e]; exact or_comm
+
+theorem advance {stack rest : List Range} {r : Range}
+    (inv : Ready stack (r::rest)) (v : valid r) (order : ∀ y ∈ rest, before r y) :
+    Ready (push stack r) rest := by
+  obtain ⟨good,dis,bounds⟩ := inv
+  have old : ∀ a ∈ stack, ∀ y ∈ rest, before a y :=
+    fun a ha y hy => bounds a ha y (List.mem_cons_of_mem _ hy)
+  cases stack with
+  | nil => exact ⟨by simpa [push] using v,by simp [push],by simpa [push] using order⟩
+  | cons a tail =>
+    obtain ⟨sep,sub⟩ := List.pairwise_cons.mp dis
+    have va := good a (by simp)
+    unfold valid at va
+    simp only [push]
+    split
+    · constructor
+      · intro x hx
+        rcases List.mem_cons.mp hx with rfl | mem
+        · exact va.trans (Nat.le_max_left _ _)
+        · exact good x (by simp [mem])
+      · exact List.pairwise_cons.mpr ⟨sep,sub⟩
+      · intro x hx
+        rcases List.mem_cons.mp hx with rfl | mem
+        · exact old a (by simp)
+        · exact old x (by simp [mem])
+    · next h =>
+      constructor
+      · simpa using And.intro v good
+      · refine List.pairwise_cons.mpr ⟨?_,dis⟩
+        intro x hx
+        rcases List.mem_cons.mp hx with rfl | mem
+        · exact Nat.lt_of_not_ge h
+        · exact Nat.lt_trans (sep x mem) (Nat.lt_of_le_of_lt va (Nat.lt_of_not_ge h))
+      · simpa using And.intro order old
+
+theorem fold {pending stack : List Range} (inv : Ready stack pending)
+    (valids : ∀ r ∈ pending, valid r) (asc : pending.Pairwise before)
+    {lo hi : Nat} (ok : lo ≤ hi) :
+    Ready (pending.foldl push stack) [] ∧
+    (hit (pending.foldl push stack) lo hi ↔ hit stack lo hi ∨ hit pending lo hi) := by
+  induction pending generalizing stack with
+  | nil => exact ⟨inv,by simp [hit]⟩
+  | cons r rest ih =>
+    obtain ⟨first,tail⟩ := List.pairwise_cons.mp asc
+    obtain ⟨ready,eq⟩ := ih (advance inv (valids r (by simp)) first)
+      (fun x hx => valids x (by simp [hx])) tail
+    refine ⟨ready,?_⟩
+    rw [List.foldl_cons,eq,push_hit (fun a ha => inv.bounds a ha r (by simp)) ok]
+    simp [hit,or_assoc]
+
+def lookup (stack : List Range) (lo hi : Nat) : Bool :=
+  (stack.find? (fun a => decide (a.1 ≤ hi))).any (fun a => decide (lo ≤ a.2))
+
+theorem predecessor {xs : List Range} (ready : Ready xs []) (lo hi : Nat) :
+    lookup xs lo hi = true ↔ hit xs lo hi := by
+  induction xs with
+  | nil => simp [lookup,hit]
+  | cons a rest ih =>
+    obtain ⟨sep,sub⟩ := List.pairwise_cons.mp ready.disjoint
+    have v := ready.good a (by simp)
+    unfold valid at v
+    by_cases h : a.1 ≤ hi
+    · simp only [lookup,List.find?_cons,decide_eq_true h,Option.any_some,decide_eq_true_eq]
+      constructor
+      · exact fun le => ⟨a,by simp,h,le⟩
+      · rintro ⟨b,hb,_,le⟩
+        rcases List.mem_cons.mp hb with rfl | mem
+        · exact le
+        · exact le.trans ((Nat.le_of_lt (sep b mem)).trans v)
+    · have tail := ih ⟨fun b hb => ready.good b (by simp [hb]),sub,by simp⟩
+      simpa [lookup,hit,h] using tail
+
+structure Plan (ranges : List Range) where
+  sorted : List Range
+  perm : sorted.Perm ranges
+  asc : sorted.Pairwise before
+  good : ∀ r ∈ ranges, valid r
+
+def search {ranges} (p : Plan ranges) (points : List Nat) (lo hi : Nat) :=
+  lookup (p.sorted.foldl push []) lo hi ||
+    points.any (fun k => decide (lo ≤ k ∧ k ≤ hi))
+
+def requests (ranges : List Range) (points : List Nat) :=
+  ranges ++ points.map (fun k => (k,k))
+
+theorem search_spec {ranges} (p : Plan ranges) (points : List Nat)
+    {lo hi : Nat} (ok : lo ≤ hi) :
+    search p points lo hi = true ↔ hit (requests ranges points) lo hi := by
+  obtain ⟨ready,eq⟩ := fold (stack := []) (pending := p.sorted)
+    ⟨by simp,by simp,by simp⟩ (fun r hr => p.good r (p.perm.mem_iff.mp hr)) p.asc ok
+  rw [search,Bool.or_eq_true,predecessor ready,eq]
+  have empty : ¬ hit [] lo hi := by simp [hit]
+  rw [or_iff_right empty,List.any_eq_true]
+  constructor
+  · rintro (⟨r,mem,h,l⟩ | ⟨k,mem,h⟩)
+    · exact ⟨r,List.mem_append_left _ (p.perm.mem_iff.mp mem),h,l⟩
+    · obtain ⟨l,u⟩ := of_decide_eq_true h
+      exact ⟨(k,k),List.mem_append_right _ (List.mem_map_of_mem mem),u,l⟩
+  · rintro ⟨r,mem,h,l⟩
+    rcases List.mem_append.mp mem with m | m
+    · exact .inl ⟨r,p.perm.mem_iff.mpr m,h,l⟩
+    · obtain ⟨k,hk,rfl⟩ := List.mem_map.mp m
+      exact .inr ⟨k,hk,decide_eq_true ⟨l,h⟩⟩
+
+open PersistCollections.BPlusTree.Cow.Sessions (Values)
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+open HistorySweep (K)
+open HistoryHolders (Probes Covered live)
+
+theorem conflict {floor retained full} (path : HistoryRounds.Timeline floor retained full)
+    {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
+    (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
+    {g : K} (held : live d g) (s : Values) (t : Trace) (q : Query t)
+    {ranges} (p : Plan ranges) (points : List Nat) (req : q.ranges = requests ranges points)
+    (validBlocks : ∀ z ∈ needed g.val retained, z.lo ≤ z.hi) :
+    HistoryValid s (((needed g.val retained).filter
+      (fun z => search p points z.lo z.hi)).map Segment.rows) t ↔
+      Valid s (current s ((needed g.val full).map Segment.rows)) t := by
+  rw [← HistoryHolders.conflict path scan ps covered eq held s t q]
+  have same : (needed g.val retained).filter (fun z => search p points z.lo z.hi) =
+      (needed g.val retained).filter (intersects q) := by
+    apply List.filter_congr
+    intro z hz
+    apply Bool.eq_iff_iff.mpr
+    rw [search_spec p points (validBlocks z hz),intersects,req]
+    simp [hit,List.any_eq_true]
+  rw [same]
+
+end PersistCollectionsProofKernel.HistoryIntervals

@@ -3766,3 +3766,16 @@ yield a duplicate-free list containing every surviving generation and
 only generations live at scan entry. This assumes enumeration includes
 the canonical file of every initially registered generation. It cannot
 detect missing or externally renamed files.
+
+### Indexed MVCC range checks
+
+`HistoryIntervals` models the Rust interval vector in reverse order, with
+the last interval at the head. Folding sorted valid ranges merges shared
+endpoints, preserves every overlap with a valid block and produces strictly
+separated intervals. The first lower endpoint at or below the block high
+key in reverse order is the predecessor used by Rust. `search_spec`
+combines it with point reads and covers record lookup by setting both
+bounds equal. `conflict` connects block filtering to surviving readers
+and full-log validation. This Nat model assumes the sort permutation and
+order, point set semantics, partition-point contract, valid block fences
+and query coverage. It does not extract the standard library or byte decoder.

@@ -994,3 +994,55 @@ fn releasing_shared_generation_during_gc_keeps_last_reader_protected() -> io::Re
     assert_eq!((gc.oldest_active, gc.files_removed), (None, 1));
     Ok(())
 }
+
+#[test]
+fn history_interval_predecessor_matches_inclusive_union() -> io::Result<()> {
+    let ranges = [
+        (20, 30),
+        (5, 8),
+        (7, 12),
+        (20, 21),
+        (12, 14),
+        (5, 8),
+        (u64::MAX - 1, u64::MAX),
+    ];
+    for k in [
+        0,
+        4,
+        5,
+        8,
+        12,
+        14,
+        15,
+        16,
+        17,
+        19,
+        20,
+        25,
+        30,
+        31,
+        u64::MAX - 2,
+        u64::MAX - 1,
+        u64::MAX,
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        for (lo, hi) in ranges {
+            tx.range(&lo, &hi)?;
+        }
+        tx.get(&16)?;
+        writer.load_sorted(0, [(k, 1)])?;
+        if k == 16 || ranges.iter().any(|&(lo, hi)| lo <= k && k <= hi) {
+            assert_eq!(
+                tx.commit().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock,
+                "key {k}"
+            );
+        } else {
+            tx.commit()?;
+        }
+    }
+    Ok(())
+}
