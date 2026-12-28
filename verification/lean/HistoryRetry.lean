@@ -117,4 +117,91 @@ theorem conflict {after : Disk} {floor retained} (bs : List Batch)
   exact HistoryDelivery.conflict bs path scan ps covered eq
     (safe.decode.trans ((HistoryAppend.preserved writes).1.trans decode)) held s t tr ds ch fit
 
+open HistoryAppend (append metadata)
+open HistoryLinks (ValidLink)
+open HistoryDelivery (buffers index)
+open HistoryPublication (allBlocks published)
+open HistoryBlocks (blocks)
+open HistoryRows (Codec)
+
+-- Logical committed extents after discarding failed tails.
+def reset (base dirty : Disk) : Disk :=
+  { dirty with arena := fun n => (dirty.arena n).take (base.arena n).length }
+
+inductive Run (wire : HistoryWire.Codec) (c : Codec) (pin : K) :
+    Disk → Values → Node → List Batch → List Directory → Disk → Node → Prop where
+  | done {disk dirty} (s x) (tries : Attempts disk pin x.generation dirty) :
+      Run wire c pin disk s x [] [] dirty x
+  | step {disk dirty s prev b final root bs ds} (x : Node) (pages : Bytes) (d : Directory)
+      (tries : Attempts disk pin prev.generation dirty)
+      (link : ValidLink pin x prev) (base : prev.generation.val = b.base)
+      (pos : x.address.val = (disk.arena x.arena.val ++ pages).length + 52)
+      (origin : ∀ k ∈ b.keys, ∃ e ∈ b.edits, e.1 = k)
+      (fit : (buffers c s b).flatten.length < 2^64)
+      (size : (index wire c s b).length < 2^64)
+      (empty : prev.arena ≠ x.arena → b.keys = [])
+      (one : allBlocks [d] = published s (blocks (build b)))
+      (tail : Run wire c pin (append (reset disk dirty) wire c s b prev x pages)
+        (run s b.edits) x bs ds final root) :
+      Run wire c pin disk s prev (b::bs) (d::ds) final root
+
+theorem interleaved {wire c pin disk s prev bs ds final root}
+    (steps : Run wire c pin disk s prev bs ds final root) :
+    Protected disk final pin.val prev.generation.val ∧ Chain final wire c pin s prev root bs ds := by
+  induction steps with
+  | done s x tries => exact ⟨protectedRange tries,.nil _ _⟩
+  | @step disk dirty s prev b final root bs ds x pages d tries link base pos origin fit size empty one tail ih =>
+    have old := protectedRange tries
+    have trimmed (n : Nat) : (reset disk dirty).arena n = disk.arena n := by
+      obtain ⟨suffix,h⟩ := old.prefixBytes n
+      simp [reset,h]
+    obtain ⟨safe,rest⟩ := ih
+    constructor
+    · refine ⟨safe.decode.trans old.decode,?_,?_⟩
+      · intro n
+        obtain ⟨more,h⟩ := safe.prefixBytes n
+        rw [h,append]
+        simp only [trimmed]
+        split
+        · simp only [List.append_assoc]; exact ⟨_,rfl⟩
+        · exact ⟨more,rfl⟩
+      · intro n lo hi
+        rw [safe.files n lo (Nat.lt_trans hi link.2.2.1)]
+        simp [append,reset,Nat.ne_of_lt (hi.trans_eq base),old.files n lo hi]
+    · have got : header final x = some (metadata prev (index wire c s b)) := by
+        apply stable _ _ (safe.prefixBytes _)
+        rw [header,pos]
+        simp only [append,ite_true,HistoryAppend.footer,trimmed]
+        simpa using HistoryWords.parse_header HistoryTable.crc (disk.arena x.arena.val ++ pages) [] (metadata prev (index wire c s b))
+      have stored : Stored final wire c s b x (metadata prev (index wire c s b)) := by
+        refine ⟨base,origin,fit,empty,?_,?_,rfl⟩
+        · have same := safe.files _ link.2.1 link.2.2.1
+          rw [base] at same
+          rw [same]
+          simp [append]
+        · change (BitVec.ofNat 64 (index wire c s b).length).toNat = _
+          rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt size]
+      exact .cons d got link stored one rest
+
+theorem interleavedConflict {floor retained} (bs : List Batch)
+    (path : HistoryRounds.Timeline floor retained (journal (bs.map build)))
+    {xs pins o a d now} (scan : HistoryPins.Scan xs pins o) (ps : Probes a xs d)
+    (covered : Covered a xs) (eq : floor.val = HistoryPins.oldest o now)
+    {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
+    {pin root : Node} (held : live d pin.generation) (s : Values) (t : Trace)
+    {ranges points} (tr : Track t.reads ranges points)
+    {c limit} (ds : List Directory)
+    (steps : Run wire c pin.generation disk s pin (recent pin.generation.val bs) ds final root)
+    (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b)) :
+    let ns := ((recent pin.generation.val bs).map Batch.base).reverse
+    let gs := ds.map (select (pick (t := t) tr))
+    Visit final (pick (t := t) tr) pin.generation root pin ns (gs.reverse.map (encoded c)) ∧
+    ∃ outputs, List.Forall₂ Blocks (gs.map decoded) outputs ∧
+    (HistoryVisit.accepted (fun k => search (plan tr) (extend points t.edits) k k)
+      pin.generation.val ns outputs ↔
+      Valid s (run s ((recent pin.generation.val bs).flatMap Batch.edits)) t) := by
+  obtain ⟨safe,ch⟩ := interleaved steps
+  exact HistoryDelivery.conflict bs path scan ps covered eq
+    (safe.decode.trans decode) held s t tr ds ch fit
+
 end PersistCollectionsProofKernel.HistoryRetry

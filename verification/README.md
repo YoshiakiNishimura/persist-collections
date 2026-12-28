@@ -4164,3 +4164,11 @@ committed bytes, uncertain root publication and invalid pin coverage.
 A Rust regression obstructs sidecar installation. A pinned reader
 blocks tail truncation until it finishes. Reopening then observes the
 prior value and retry succeeds after the reader releases the arena.
+
+`HistoryRetry.interleavedConflict` allows attempts and sweeps before
+each successful publication as well as after the last one. A successful
+retry resumes at the committed extent and replaces the current-base
+sidecar. The proof derives preservation of older required files and
+the complete final read chain by induction. It assumes that retry
+was allowed to reclaim its tail and makes no progress guarantee while
+a reader holds the arena lock.
