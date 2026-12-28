@@ -3587,3 +3587,19 @@ observations. `mixed` compares this execution with abstract replay including
 busy and failed attempts, given the same successful observations. Delays
 can differ. The mode-to-slot bijection is proved for the Lean mapping and
 tested against the Rust adapter, whose enum match is not yet extracted.
+
+### Typed GC mode selection
+
+`HistoryMode.lean` checks the extracted kernel enum, its numeric slot and
+the reverse conversion of the winner. The selector reads the fixed score
+array directly. The forced gate selects MarkAndSweep. With unrestricted
+choice it returns a mode of minimum estimated cost. The controller retains
+its hysteresis and may therefore postpone that choice. Gate zero bypasses
+selection. The integration theorem covers both successful and failed
+installation and assumes the score array agrees with the estimated costs.
+Recording a measurement cannot update another mode's slot.
+
+The public HistoryGcStrategy enum stays in the library crate. The two
+exhaustive conversions between it and the kernel enum are tested for all
+variants, outside the extracted kernel. The Rust regression compares ties
+and extreme scores with an independent minimum-by-key selection.

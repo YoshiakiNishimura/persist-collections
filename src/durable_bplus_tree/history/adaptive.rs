@@ -65,13 +65,26 @@ impl Auto {
     }
 }
 
-fn slot(s: HistoryGcStrategy) -> usize {
+fn mode(s: HistoryGcStrategy) -> kernel::Mode {
     match s {
-        Watermark => 0,
-        ReferenceCounting => 1,
-        MarkAndSweep => 2,
+        Watermark => kernel::Mode::Watermark,
+        ReferenceCounting => kernel::Mode::ReferenceCounting,
+        MarkAndSweep => kernel::Mode::MarkAndSweep,
     }
 }
+
+fn strategy(m: kernel::Mode) -> HistoryGcStrategy {
+    match m {
+        kernel::Mode::Watermark => Watermark,
+        kernel::Mode::ReferenceCounting => ReferenceCounting,
+        kernel::Mode::MarkAndSweep => MarkAndSweep,
+    }
+}
+
+fn slot(s: HistoryGcStrategy) -> usize {
+    kernel::slot(mode(s)) as usize
+}
+
 impl AdaptiveHistoryGc {
     pub fn switches(&self) -> u64 {
         self.control.switches()
@@ -111,16 +124,11 @@ impl AdaptiveHistoryGc {
         self.control.step(
             || Some(scores),
             std::convert::identity,
-            |[w, r, m], old| {
-                let best = if gate == 1 {
-                    MarkAndSweep
-                } else {
-                    [Watermark, ReferenceCounting, MarkAndSweep]
-                        [kernel::winner(active as u64, w, r, m) as usize]
-                };
+            |scores, old| {
+                let (best, incumbent_valid) = kernel::select_mode(mode(old), gate, scores);
                 Choice {
-                    best,
-                    incumbent_valid: gate == 2 || old == MarkAndSweep,
+                    best: strategy(best),
+                    incumbent_valid,
                     payload: (),
                 }
             },
@@ -176,7 +184,10 @@ impl AdaptiveHistoryGc {
         let elapsed = start.elapsed();
         let (ns, micros) = kernel::elapsed(elapsed.as_nanos());
         let s = next.last.sample;
-        let measured = next.last.plan.map(|(strategy, _)| slot(strategy) as u64);
+        let measured = next
+            .last
+            .plan
+            .map(|(strategy, _)| kernel::slot(mode(strategy)));
         next.costs = kernel::observe_all(self.costs, measured, micros, s.files);
         let (remaining, wait, budget) = kernel::feedback(
             (self.previous, self.delay.as_millis() as u64, self.budget),
@@ -428,6 +439,31 @@ fn extracted_cost_array_matches_per_slot_observations() {
                         kernel::observe_all(costs, measured, micros, files),
                         expected
                     );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn typed_modes_cover_gates_and_incumbent_ties() {
+    let modes = [Watermark, ReferenceCounting, MarkAndSweep];
+    for old in modes {
+        assert_eq!(strategy(mode(old)), old);
+        for a in [0, 1, u64::MAX] {
+            for b in [0, 1, u64::MAX] {
+                for c in [0, 1, u64::MAX] {
+                    let scores = [a, b, c];
+                    let (forced, valid) = kernel::select_mode(mode(old), 1, scores);
+                    assert_eq!(strategy(forced), MarkAndSweep);
+                    assert_eq!(valid, old == MarkAndSweep);
+                    let (best, valid) = kernel::select_mode(mode(old), 2, scores);
+                    let expected = modes
+                        .into_iter()
+                        .min_by_key(|s| (scores[slot(*s)], *s != old))
+                        .unwrap();
+                    assert_eq!(strategy(best), expected);
+                    assert!(valid);
                 }
             }
         }

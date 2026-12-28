@@ -365,3 +365,33 @@ pub fn observe_all(
     }
     costs
 }
+
+/// Typed boundary between GC policy and the optimizer's numeric cost slots.
+pub enum Mode {
+    Watermark,
+    ReferenceCounting,
+    MarkAndSweep,
+}
+
+pub fn slot(mode: Mode) -> u64 {
+    match mode {
+        Mode::Watermark => 0,
+        Mode::ReferenceCounting => 1,
+        Mode::MarkAndSweep => 2,
+    }
+}
+
+/// Called only after the zero gate has deferred the tick.
+pub fn select_mode(active: Mode, gate: u64, scores: [u64; 3]) -> (Mode, bool) {
+    let incumbent = slot(active);
+    let best = if gate == 1 {
+        Mode::MarkAndSweep
+    } else {
+        match winner(incumbent, scores[0], scores[1], scores[2]) {
+            0 => Mode::Watermark,
+            1 => Mode::ReferenceCounting,
+            _ => Mode::MarkAndSweep,
+        }
+    };
+    (best, gate == 2 || incumbent == 2)
+}

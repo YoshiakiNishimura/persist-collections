@@ -915,6 +915,41 @@ def history_gc.observe_all
       Array.update costs index o1
     else ok costs
 
+/-- [persist_collections_proof_kernel::history_gc::slot]:
+    Source: 'src/history_gc.rs', lines 376:0-382:1
+    Visibility: public -/
+def history_gc.slot (mode : history_gc.Mode) : Result Std.U64 := do
+  match mode with
+  | history_gc.Mode.Watermark => ok 0#u64
+  | history_gc.Mode.ReferenceCounting => ok 1#u64
+  | history_gc.Mode.MarkAndSweep => ok 2#u64
+
+/-- [persist_collections_proof_kernel::history_gc::select_mode]:
+    Source: 'src/history_gc.rs', lines 385:0-397:1
+    Visibility: public -/
+def history_gc.select_mode
+  (active : history_gc.Mode) (gate : Std.U64) (scores : Array Std.U64 3#usize)
+  :
+  Result (history_gc.Mode × Bool)
+  := do
+  let incumbent ← history_gc.slot active
+  let best ←
+    if gate = 1#u64
+    then ok history_gc.Mode.MarkAndSweep
+    else
+      do
+      let i ← Array.index_usize scores 0#usize
+      let i1 ← Array.index_usize scores 1#usize
+      let i2 ← Array.index_usize scores 2#usize
+      let i3 ← history_gc.winner incumbent i i1 i2
+      match i3 with
+      | 0#uscalar => ok history_gc.Mode.Watermark
+      | 1#uscalar => ok history_gc.Mode.ReferenceCounting
+      | _ => ok history_gc.Mode.MarkAndSweep
+  if gate = 2#u64
+  then ok (best, true)
+  else ok (best, incumbent = 2#u64)
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

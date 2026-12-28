@@ -118,6 +118,15 @@ structure history_gc.PinFences where
 structure Fences (Self : Type _) where
   at_or_before : Self → Std.Usize → Result Bool
 
+/-- [persist_collections_proof_kernel::history_gc::Mode]
+    Source: 'src/history_gc.rs', lines 370:0-374:1
+    Visibility: public -/
+@[discriminant isize]
+inductive history_gc.Mode where
+| Watermark : history_gc.Mode
+| ReferenceCounting : history_gc.Mode
+| MarkAndSweep : history_gc.Mode
+
 /-- Trait declaration: [persist_collections_proof_kernel::joining::Replay]
     Source: 'src/joining.rs', lines 5:0-10:1
     Visibility: public -/
