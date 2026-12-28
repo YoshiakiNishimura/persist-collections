@@ -630,7 +630,9 @@ impl HistoryGcStrategy {
         oldest: Option<u64>,
         deltas: &[(u64, fs::DirEntry)],
     ) -> io::Result<Protection<'a>> {
-        debug_assert_eq!(oldest, pins.iter().copied().min());
+        if self != Self::Watermark {
+            debug_assert_eq!(oldest, pins.iter().copied().min());
+        }
         Ok(match self {
             Self::Watermark => Protection::Boundary(oldest),
             // Borrow the sorted roots. No per-delta table is needed for early stops.
@@ -701,6 +703,9 @@ where
         let start = std::time::Instant::now();
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
         let current = state.generation;
+        // Adaptive planning needs the count and may choose a strategy
+        // requiring every root. Manual watermark only needs the minimum.
+        let retain_pins = !matches!(manual, Some((HistoryGcStrategy::Watermark, _)));
         let mut pins = Vec::new();
         let path = self.directory.join("history");
         let mut stats = HistoryGc::default();
@@ -749,10 +754,10 @@ where
                         return Err(invalid("pin newer than durable state"));
                     }
                     stats.oldest_active = oldest;
-                    if live {
-                        pins.push(g)
-                    } else {
-                        stale_pins.push(entry.path())
+                    if !live {
+                        stale_pins.push(entry.path());
+                    } else if retain_pins {
+                        pins.push(g);
                     }
                 }
                 "delta" => deltas.push((g, entry)),
@@ -764,6 +769,7 @@ where
         for stale in stale_pins {
             fs::remove_file(stale)?;
         }
+        let no_pins = stats.oldest_active.is_none();
         let (strategy, retention) = if let Some((strategy, policy)) = manual {
             (strategy, policy.retention())
         } else {
@@ -781,7 +787,7 @@ where
                     entry.metadata()?.len(),
                     oldest,
                     current,
-                    pins.is_empty(),
+                    no_pins,
                 );
             }
             let (files, bytes, eligible, covered) = totals;
@@ -808,7 +814,7 @@ where
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         if oldest_first {
             incremental_front(&mut deltas, budget, |g| {
-                protected.removable(Some(g), cutoff, current, pins.is_empty())
+                protected.removable(Some(g), cutoff, current, no_pins)
             })?;
         }
         let candidates = deltas
@@ -824,7 +830,7 @@ where
             if kernel::stop(stats.files_removed, budget, auto.is_some(), elapsed) {
                 break;
             }
-            if !protected.removable(generation, cutoff, current, pins.is_empty()) {
+            if !protected.removable(generation, cutoff, current, no_pins) {
                 continue;
             }
             let size = entry.metadata()?.len();
@@ -1143,7 +1149,7 @@ fn watermark_uses_scan_minimum_instead_of_directory_order() {
     for pins in [vec![], vec![10], vec![9, 2, 8, 2, 10], vec![10, 3, 0]] {
         let sorted = crate::sort(pins.clone());
         let boundary = HistoryGcStrategy::Watermark
-            .protect(dir.path(), &state, &pins, pins.iter().copied().min(), &[])
+            .protect(dir.path(), &state, &[], pins.iter().copied().min(), &[])
             .unwrap();
         let counts = Protection::Counts(&sorted);
         for g in (0..=11).map(Some).chain([None]) {

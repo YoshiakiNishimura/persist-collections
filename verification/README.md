@@ -4368,3 +4368,12 @@ and mark-and-sweep now reuse oldest_active. Only reference counting sorts
 for binary search. This removes a sort, not the scan or the mark traversal.
 The comparison fixes the directory observations and the walk; elapsed-time
 budgets can still change how many eligible files are removed in one run.
+
+Manual watermark collection keeps only the optional minimum for live
+pins, using constant additional live-pin storage. Directory entries for
+deltas, stages and stale pins still require memory. Adaptive planning still
+collects every root for sampling and possible strategy changes.
+HistoryPinOrder.streamingDecision proves equality to checking all live
+generations for each deletion, including stages and empty scans. keepPinned
+excludes deletion at or above any observed busy generation for any cutoff.
+These results start from a completed, checked lock scan.

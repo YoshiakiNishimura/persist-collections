@@ -67,4 +67,57 @@ theorem checkedPlan {now : K} (h : HistoryWindow.Checked now xs pins o)
   rw [scanHead (HistoryWindow.scan h) (HistoryWindow.minimum h) perm sorted]
   exact ⟨rfl,tracePerm walk now.val _ perm⟩
 
+-- Manual watermark can discard every live generation after updating o.
+variable {now : K}
+
+theorem noPins (h : HistoryWindow.Checked now xs pins o) :
+    o.isNone = pins.isEmpty := by
+  have eq := (HistoryWindow.minimum h).1
+  cases o <;> cases pins <;> simp_all
+
+def liveAt (o : Option K) (g : Option K) : Bool :=
+  g.any fun k => o.any fun b => decide (b.val ≤ k.val)
+
+def anyPin (pins : List Nat) (g : Option K) : Bool :=
+  g.any fun k => pins.any fun b => decide (b ≤ k.val)
+
+theorem liveAtSpec (h : HistoryWindow.Checked now xs pins o) (g : Option K) :
+    liveAt o g = anyPin pins g := by
+  cases g with
+  | none => rfl
+  | some k =>
+    cases o with
+    | none =>
+      have empty := (HistoryWindow.minimum h).1.mp rfl
+      subst pins
+      rfl
+    | some b =>
+      have mem := (HistoryWindow.minimum h).2 b rfl
+      apply Bool.eq_iff_iff.mpr
+      simp only [liveAt,anyPin,Option.any_some,decide_eq_true_eq,List.any_eq_true]
+      constructor
+      · exact fun le => ⟨_,mem,le⟩
+      · rintro ⟨a,inside,le⟩
+        have lb := watermark_le (b.val + 1) a pins inside
+        rw [← low (HistoryWindow.scan h)] at lb
+        simp [oldest] at lb
+        exact Nat.le_trans lb le
+
+theorem streamingDecision (h : HistoryWindow.Checked now xs pins o)
+    (g : Option K) (cut : K) :
+    history_gc.removable g (liveAt o g) cut now o.isNone =
+    history_gc.removable g (anyPin pins g) cut now pins.isEmpty := by
+  rw [liveAtSpec h,noPins h]
+
+theorem keepPinned (h : HistoryWindow.Checked now xs pins o)
+    (base g cut : K) (busy : (base,false) ∈ xs) (covered : base.val ≤ g.val) :
+    history_gc.removable (some g) (liveAt o (some g)) cut now o.isNone =
+      Aeneas.Std.Result.ok false := by
+  rw [streamingDecision h]
+  have live : anyPin pins (some g) = true := by
+    simp only [anyPin,Option.any_some,List.any_eq_true,decide_eq_true_eq]
+    exact ⟨_,(membership (HistoryWindow.scan h) base).mpr busy,covered⟩
+  rw [live]
+  rfl
+
 end PersistCollectionsProofKernel.HistoryPinOrder
