@@ -3689,3 +3689,12 @@ Every modeled interrupted sweep produces an ordered prefix of the same
 budgeted candidates. This uses permutation and length contracts of Vec
 operations and models successful branch checks. It does not prove that
 an I/O operation succeeds or that two executions stop at the same time.
+
+`HistoryDispatch.complete` strengthens prefix inclusion to exact equality
+of the deleted generation sequence (stages represented by None) when the
+loop exhausts its input or reaches the deletion budget. Its Clean relation
+excludes early timeouts and errors. `HistoryDispatch.conflict` uses the
+broader Walk relation, retaining earlier successful unlinks on failure.
+It combines canonical prefix order, count and saturating byte accounting
+with MVCC conflict equivalence under the existing reference-count pin
+scan and history assumptions. Neither theorem models directory durability.

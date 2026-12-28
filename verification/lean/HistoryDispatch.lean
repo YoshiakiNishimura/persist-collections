@@ -54,12 +54,11 @@ inductive Success (ctx : Context) (xs front : List K) : Prop
       (sel : Selection (xs.filter (eligible ctx)) ctx.budget.val front tail)
       (check : front.IsChain lt)
 
-theorem dispatch {ctx : Context} {xs front : List K} {n : Nat}
+theorem canonical {ctx : Context} {xs front : List K} (n : Nat)
     (success : Success ctx xs front)
-    {events final} (run : Walk ctx (0#u64,0#u64) (candidatesOf front n) events final) :
-    xs.Nodup ∧ events.length ≤ ctx.budget.val ∧
-    events.map Prod.fst <+: ((candidatesOf (reference xs) n).filter (accepts ctx)).take ctx.budget.val ∧
-    (events.map Prod.fst).Pairwise HistoryOrder.before := by
+    : xs.Nodup ∧ front.IsChain lt ∧
+      ((candidatesOf front n).filter (accepts ctx)).take ctx.budget.val =
+      ((candidatesOf (reference xs) n).filter (accepts ctx)).take ctx.budget.val := by
   cases success with
   | full p check =>
     let : Trans lt lt lt := ⟨fun a b => Nat.lt_trans a b⟩
@@ -69,12 +68,102 @@ theorem dispatch {ctx : Context} {xs front : List K} {n : Nat}
     have eq : front = reference xs :=
       List.Perm.eq_of_pairwise (fun _ _ _ _ x y =>
         False.elim (Nat.lt_asymm x y)) check.pairwise (strict nd) (p.symm.trans (perm xs))
-    have res := HistoryOrder.incremental check run
-    exact ⟨nd,res.1,by rw [← eq]; exact HistoryOrder.bounded_front run,res.2.2⟩
+    exact ⟨nd,check,by rw [eq]⟩
   | partialSort s tail dense fresh sel check =>
     rw [(dense_scan xs s dense).2.2.2] at fresh
     have nd : xs.Nodup := by simpa using fresh
     obtain ⟨p,size,sep⟩ := contract sel
-    exact ⟨nd,matches_full (strict nd) (perm xs) p check sep size run⟩
+    let : Trans lt lt lt := ⟨fun a b => Nat.lt_trans a b⟩
+    have same := (perm xs).filter (eligible ctx)
+    rw [same.length_eq] at size
+    exact ⟨nd,check,equivalent ctx _ _ _ n (strict nd) (p.trans same) check.pairwise sep size⟩
+
+theorem dispatch {ctx : Context} {xs front : List K} {n : Nat}
+    (success : Success ctx xs front)
+    {events final} (run : Walk ctx (0#u64,0#u64) (candidatesOf front n) events final) :
+    xs.Nodup ∧ events.length ≤ ctx.budget.val ∧
+    events.map Prod.fst <+: ((candidatesOf (reference xs) n).filter (accepts ctx)).take ctx.budget.val ∧
+    (events.map Prod.fst).Pairwise HistoryOrder.before := by
+  obtain ⟨nd,check,eq⟩ := canonical n success
+  have res := HistoryOrder.incremental check run
+  exact ⟨nd,res.1,by rw [← eq]; exact HistoryOrder.bounded_front run,res.2.2⟩
+
+open HistoryOrder (Event Candidate)
+open HistorySweep (Counts allowed remaining)
+
+-- A clean exit excludes early timeout, metadata failure and failed unlink.
+inductive Clean (ctx : Context) :
+    Counts → List Candidate → List Event → Counts → Prop where
+  | exhausted (c) : Clean ctx c [] [] c
+  | capped (c : Counts) (rest) (hit : c.1.val = ctx.budget.val) : Clean ctx c rest [] c
+  | skip {c rest events final} (g ns)
+      (go : history_gc.stop c.1 ctx.budget ctx.auto ns = ok false)
+      (reject : allowed ctx g = ok false)
+      (tail : Clean ctx c rest events final) : Clean ctx c (g::rest) events final
+  | unlink {c next rest events final} (g size ns)
+      (go : history_gc.stop c.1 ctx.budget ctx.auto ns = ok false)
+      (can : allowed ctx g = ok true)
+      (done : history_gc.account c.1 c.2 size true = ok next)
+      (tail : Clean ctx next rest events final) :
+      Clean ctx c (g::rest) ((g,size)::events) final
+
+theorem exit_cases {ctx : Context} {c cs events final} (run : Clean ctx c cs events final) :
+    Walk ctx c cs events final ∧
+    (events.map Prod.fst = cs.filter (accepts ctx) ∨ final.1.val = ctx.budget.val) := by
+  induction run with
+  | exhausted => exact ⟨.halt _ _,.inl rfl⟩
+  | capped _ _ hit => exact ⟨.halt _ _,.inr hit⟩
+  | skip g ns go reject _ ih =>
+    refine ⟨.skip g ns go reject ih.1,?_⟩
+    rw [HistoryOrder.check] at reject
+    simp at reject
+    simpa [reject] using ih.2
+  | unlink g size ns go can done _ ih =>
+    refine ⟨.unlink g size ns go can done ih.1,?_⟩
+    rw [HistoryOrder.check] at can
+    simp at can
+    simpa [can] using ih.2
+
+theorem complete {ctx : Context} {xs front : List K} {n : Nat}
+    (success : Success ctx xs front)
+    {events final} (clean : Clean ctx (0#u64,0#u64) (candidatesOf front n) events final) :
+    events.map Prod.fst =
+      ((candidatesOf (reference xs) n).filter (accepts ctx)).take ctx.budget.val := by
+  obtain ⟨run,exit⟩ := exit_cases clean
+  obtain ⟨_,bound,pre,_⟩ := dispatch success run
+  rcases exit with exhausted | hit
+  · rw [← (canonical n success).2.2,← exhausted,List.take_of_length_le (by simpa using bound)]
+  · have total := (HistorySweep.totals (HistoryOrder.sweep run) (by simp)).1
+    simp at total
+    apply pre.eq_of_length_le
+    simp only [List.length_take,List.length_map]
+    omega
+
+open HistoryDecision (Settings context)
+open HistoryCounts (roots)
+open PersistCollections.BPlusTree.Cow.Sessions (Values)
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+theorem conflict {p : Slice K} {s : Settings} {samples pins o}
+    (pinScan : HistoryPins.Scan samples pins o) {b : K} (busy : (b,false) ∈ samples)
+    (len : Std.Usize) (size : len.val = pins.length)
+    (sortRun : HistoryLazy.order pins len = ok (roots p))
+    (room : pins.length + 1 < 2 ^ UScalarTy.Usize.numBits)
+    {xs front : List K} {n : Nat} (success : Success (context p s) xs front)
+    {events final} (run : Walk (context p s) (0#u64,0#u64) (candidatesOf front n) events final)
+    (log : List Segment) (state : Values) (t : Trace) (q : Query t) :
+    final.1.val = events.length ∧ final.1.val ≤ s.budget.val ∧
+    final.2.val = min HistorySweep.limit (events.map fun e => e.2.val).sum ∧
+    events.map Prod.fst <+: ((candidatesOf (reference xs) n).filter
+      (accepts (context p s))).take s.budget.val ∧
+    (HistoryValid state (((needed b.val (remaining events log)).filter
+      (intersects q)).map Segment.rows) t ↔
+      Valid state (current state ((needed b.val log).map Segment.rows)) t) := by
+  have checked := (canonical n success).2.1
+  have valid := (HistoryOrder.conflict pinScan busy len size sortRun room checked run
+    log state t q).2.2.2
+  obtain ⟨count,bound,bytes⟩ := HistorySweep.totals (HistoryOrder.sweep run) (by simp)
+  exact ⟨by simpa using count,bound,by simpa using bytes,
+    (dispatch success run).2.2.1,valid⟩
 
 end PersistCollectionsProofKernel.HistoryDispatch
