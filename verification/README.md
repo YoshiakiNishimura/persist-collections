@@ -4172,3 +4172,14 @@ sidecar. The proof derives preservation of older required files and
 the complete final read chain by induction. It assumes that retry
 was allowed to reclaim its tail and makes no progress guarantee while
 a reader holds the arena lock.
+
+`HistoryAnchor` models decoded anchor slots after initialization. A
+single publication targets generation modulo two. If that slot is
+unchanged, rejected or fully installed, the other slot protects the
+prior generation. After compaction's first installation the second
+write cannot take recovery back to the original arena. Induction gives
+nondecreasing recovery generations. The conflict theorem requires a
+valid history run for the recovered node. The model assumes a readable
+manifest, matching schema and no undetected mixed anchor. The Rust
+regression replays 14 slot-prefix images across both writes with an
+active pin. These are file fixtures, not simulated hardware crashes.

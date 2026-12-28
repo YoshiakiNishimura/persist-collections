@@ -1466,3 +1466,45 @@ fn failed_sidecar_install_preserves_history_and_allows_retry() -> io::Result<()>
     assert_eq!(writer.generation(), 3);
     Ok(())
 }
+
+#[test]
+fn interrupted_compaction_recovers_each_published_anchor_boundary() -> io::Result<()> {
+    for first_complete in [false, true] {
+        for cut in [0, 24, 32, 48, 52, 56, 64] {
+            let dir = tempfile::tempdir()?;
+            let open = || Tree::open(dir.path(), 1);
+            let mut writer = open()?;
+            writer.load_sorted(0, [(1, 10)])?;
+            let mut reader = open()?;
+            let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            tx.range(&1, &1)?;
+            let anchor = dir.path().join("anchor");
+            let mut image = std::fs::read(&anchor)?;
+            writer.compact(1)?;
+            drop(writer);
+            let complete = std::fs::read(&anchor)?;
+            // The pin keeps the original arena alive. Replay the two slot writes in order.
+            let offset = if first_complete {
+                image[..64].copy_from_slice(&complete[..64]);
+                64
+            } else {
+                0
+            };
+            image[offset..offset + cut].copy_from_slice(&complete[offset..offset + cut]);
+            std::fs::write(&anchor, image)?;
+            let recovered = open()?;
+            let expected = 1 + u64::from(first_complete) + u64::from(cut >= 56);
+            assert_eq!(
+                recovered.generation(),
+                expected,
+                "first={first_complete}, cut={cut}"
+            );
+            assert_eq!(
+                recovered.read_session(CachePolicy::Disabled)?.get(&1)?,
+                Some(10)
+            );
+            tx.commit()?;
+        }
+    }
+    Ok(())
+}
