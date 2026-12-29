@@ -13,12 +13,47 @@ fn checks(updated: bool) -> impl Iterator<Item = (u64, u64)> {
     (0..if updated { 100000 } else { 10000 })
         .map(move |i| (key(i), key(i) * 31 + 7 + u64::from(updated && i < 1024)))
 }
+fn ranges(mut scan: impl FnMut(u64, u64, &mut Vec<(u64, u64)>) -> Result<()>) -> Result<()> {
+    let mut rows = Vec::with_capacity(1000);
+    let mut times = Vec::with_capacity(100);
+    for i in 0..200 {
+        let lo = key(i % 100) % 99001;
+        rows.clear();
+        let t = Instant::now();
+        scan(lo, lo + 999, &mut rows)?;
+        let ns = t.elapsed().as_nanos();
+        assert!(
+            rows.iter()
+                .copied()
+                .eq((lo..lo + 1000).map(|k| (k, k * 31 + 7)))
+        );
+        if i >= 100 {
+            times.push(ns);
+        }
+    }
+    times.sort_unstable();
+    println!("{},{},{}", times.iter().sum::<u128>(), times[49], times[98]);
+    Ok(())
+}
 trait Store: Sized {
     fn open(dir: &Path, create: bool) -> Result<Self>;
     fn write(&mut self, load: bool, rows: impl Iterator<Item = (u64, u64)>) -> Result<()>;
     fn check(&mut self, updated: bool) -> Result<()>;
+    fn ranges(&mut self) -> Result<()>;
 }
 impl Store for Tree {
+    fn ranges(&mut self) -> Result<()> {
+        let mut session = self.read_session(CachePolicy::Disabled)?;
+        let mut buf = persist_collections::ScanBuffers::dual(16384, 16384)?;
+        ranges(|lo, hi, out| {
+            session.try_visit_range_buffered(&lo, &hi, &mut buf, |k, v| {
+                out.push((k, v));
+                Ok(())
+            })?;
+            Ok(())
+        })
+    }
+
     fn open(dir: &Path, _: bool) -> Result<Self> {
         Ok(Tree::open(dir, 1)?)
     }
@@ -46,6 +81,18 @@ impl Store for Tree {
     }
 }
 impl Store for Connection {
+    fn ranges(&mut self) -> Result<()> {
+        let tx = self.transaction()?;
+        let mut q = tx.prepare("SELECT k,v FROM items WHERE k BETWEEN ?1 AND ?2 ORDER BY k")?;
+        ranges(|lo, hi, out| {
+            let mut r = q.query((lo as i64, hi as i64))?;
+            while let Some(row) = r.next()? {
+                out.push((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64));
+            }
+            Ok(())
+        })
+    }
+
     fn open(dir: &Path, create: bool) -> Result<Self> {
         let db = Connection::open(dir.join("data"))?;
         db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;")?;
@@ -80,6 +127,19 @@ impl Store for Connection {
     }
 }
 impl Store for Database {
+    fn ranges(&mut self) -> Result<()> {
+        use redb::ReadableTable;
+        let tx = self.begin_read()?;
+        let table = tx.open_table(TABLE)?;
+        ranges(|lo, hi, out| {
+            for pair in table.range(lo..=hi)? {
+                let (k, v) = pair?;
+                out.push((k.value(), v.value()));
+            }
+            Ok(())
+        })
+    }
+
     fn open(dir: &Path, create: bool) -> Result<Self> {
         let path = dir.join("data");
         if !create {
@@ -114,6 +174,9 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     let mut db = S::open(dir, true)?;
     let t = Instant::now();
     db.write(true, (0..100000).map(|k| (k, k * 31 + 7)))?;
+    if width == 0 {
+        return db.ranges();
+    }
     let load = t.elapsed().as_nanos();
     let t = Instant::now();
     db.check(false)?;
@@ -145,7 +208,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
     let width = args[3].parse()?;
-    assert!(matches!(width, 1 | 128));
+    assert!(matches!(width, 0 | 1 | 128));
     match args[1].as_str() {
         "pc" => run::<Tree>(dir, width),
         "sqlite" => run::<Connection>(dir, width),

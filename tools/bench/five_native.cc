@@ -14,7 +14,53 @@ using namespace std;
 static void check(int rc) { if(rc) throw runtime_error(mdb_strerror(rc)); }
 static void check(const rocksdb::Status& s) { if(!s.ok()) throw runtime_error(s.ToString()); }
 static void require(bool ok) { if(!ok) throw runtime_error("mismatched record"); }
+static U decode(const void* data,size_t size){
+    require(size==8);
+    U x;
+    memcpy(&x,data,8);
+    return be64toh(x);
+}
+template<class F> void run_ranges(F scan){
+    vector<pair<U,U>> rows;
+    rows.reserve(1000);
+    vector<U> times;
+    U total=0;
+    for(U i=0;i<200;i++){
+        U lo=((i%100*7919+17)%100000)%99001;
+        rows.clear();
+        auto start=Clock::now();
+        scan(lo,lo+999,rows);
+        U ns=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count();
+        require(rows.size()==1000);
+        for(U j=0;j<1000;j++)require(rows[j]==make_pair(lo+j,(lo+j)*31+7));
+        if(i>=100){times.push_back(ns);total+=ns;}
+    }
+    sort(times.begin(),times.end());
+    cout<<total<<","<<times[49]<<","<<times[98]<<endl;
+}
 struct Lmdb {
+    void scan(){
+        MDB_txn* tx;
+        MDB_dbi db;
+        MDB_cursor* c;
+        check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&tx));
+        check(mdb_dbi_open(tx,nullptr,0,&db));
+        check(mdb_cursor_open(tx,db,&c));
+        run_ranges([&](U lo,U hi,auto& rows){
+            U a=htobe64(lo);
+            MDB_val k{8,&a},v{};
+            int rc=mdb_cursor_get(c,&k,&v,MDB_SET_RANGE);
+            while(!rc){
+                U key=decode(k.mv_data,k.mv_size);
+                if(key>hi)break;
+                rows.emplace_back(key,decode(v.mv_data,v.mv_size));
+                rc=mdb_cursor_get(c,&k,&v,MDB_NEXT);
+            }
+            if(rc!=MDB_NOTFOUND)check(rc);
+        });
+        mdb_cursor_close(c);
+        mdb_txn_abort(tx);
+    }
     MDB_env* env{};
     explicit Lmdb(const char* path) {
         check(mdb_env_create(&env));
@@ -37,6 +83,20 @@ struct Lmdb {
     }
 };
 struct Rocks {
+    void scan(){
+        unique_ptr<rocksdb::Iterator> it(db->NewIterator(rocksdb::ReadOptions{}));
+        run_ranges([&](U lo,U hi,auto& rows){
+            U a=htobe64(lo);
+            for(it->Seek(rocksdb::Slice((char*)&a,8));it->Valid();it->Next()){
+                auto k=it->key();
+                U key=decode(k.data(),k.size());
+                if(key>hi)break;
+                auto v=it->value();
+                rows.emplace_back(key,decode(v.data(),v.size()));
+            }
+            check(it->status());
+        });
+    }
     unique_ptr<rocksdb::DB> db;
     explicit Rocks(const char* path) {
         rocksdb::Options opts;
@@ -69,6 +129,7 @@ template<class DB> void run(const char* path,U width) {
     auto elapsed=[](auto t){return chrono::duration_cast<chrono::nanoseconds>(Clock::now()-t).count();};
     auto t=Clock::now();
     db->transaction(true,[](auto op){for(U k=0;k<100000;k++) op(k,k*31+7);});
+    if(!width)return db->scan();
     auto load=elapsed(t);
     t=Clock::now();
     db->transaction(false,[&](auto op){for(U i=0;i<10000;i++) op(key(i),key(i)*31+7);});
@@ -95,7 +156,7 @@ template<class DB> void run(const char* path,U width) {
 }
 int main(int argc,char** argv){
     require(argc==4);
-    U w=stoull(argv[3]);require(w==1||w==128);
+    U w=stoull(argv[3]);require(w==0||w==1||w==128);
     if(string(argv[1])=="lmdb")run<Lmdb>(argv[2],w);
     else {require(string(argv[1])=="rocksdb");run<Rocks>(argv[2],w);}
 }
