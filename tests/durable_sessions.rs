@@ -4939,3 +4939,60 @@ fn frozen_cache_keeps_latest_puts_across_epochs() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reuse_only_transfers_a_matching_pin_and_expires_at_publication() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    let all = CachePolicy::All {
+        pages: 256,
+        bytes: 65536,
+    };
+    for (handoff, policy) in [(true, all), (false, all), (true, CachePolicy::Disabled)] {
+        let dir = tempfile::tempdir()?;
+        let mut db = PipelinedRedo::<u64, u64, Postcard>::open(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 2,
+                bytes: 4096,
+            },
+        )?
+        .with_frozen_cache(policy);
+        if handoff {
+            db = db.with_cache_handoff();
+        }
+        db.load_sorted((0..2048).map(|k| (k, k)))?;
+        db.put(1, 101)?;
+        assert_eq!(db.lookup_reused(all)?(&1)?, Some(101));
+        assert!(db.retained_stats().is_none());
+        assert_eq!(db.lookup_reused(all)?(&2)?, Some(2));
+        db.release_lookup();
+        assert!(db.retained_stats().is_none());
+        for _ in 0..3 {
+            assert_eq!(db.lookup_reused(all)?(&2)?, Some(2));
+        }
+        let before = db.retained_stats().unwrap();
+        assert!(before.hits > 0);
+        db.put(2, 102)?;
+        db.put(3, 103)?;
+        assert!(db.retained_stats().is_none());
+        let moved = db.frozen_stats().unwrap();
+        if handoff && policy == all {
+            assert_eq!(before, moved);
+        } else {
+            assert_eq!(moved.hits, 0);
+        }
+        db.release_lookup();
+        db.put(2, 202)?;
+        for (k, v) in [(1, 101), (2, 202), (3, 103), (4, 4)] {
+            assert_eq!(db.lookup_reused(all)?(&k)?, Some(v));
+        }
+        db.checkpoint()?;
+        assert!(db.frozen_stats().is_none() && db.retained_stats().is_none());
+        assert_eq!(db.lookup_reused(all)?(&2)?, Some(202));
+        assert_eq!(db.lookup_reused(CachePolicy::Disabled)?(&2)?, Some(202));
+        assert_eq!(db.retained_stats().unwrap().pages, 0);
+    }
+    Ok(())
+}

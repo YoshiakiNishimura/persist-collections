@@ -5,8 +5,11 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
+reuse = sys.argv[1:]==["reuse"]
 cache = sys.argv[1:]==["cache"]
 path = Path("measurements/points361.csv" if cache else "measurements/points360.csv")
+if reuse:
+    path = Path("measurements/points362.csv")
 groups = defaultdict(list)
 for r in csv.DictReader(path.open()):
     groups[int(r["width"]),r["engine"],int(r["round"])].append(r)
@@ -18,6 +21,8 @@ def q(xs, mil):
 data = []
 for width in (19,99):
     plans = ("plain","branch","frozen","hot","lmdb","redb") if cache else ("plain","branch","sqlite","lmdb","redb","rocksdb")
+    if reuse:
+        plans=("frozen","reuse","carry","hot","keep","move")
     for engine in plans:
         stats = []
         phases = []
@@ -28,6 +33,8 @@ for width in (19,99):
             b = [int(r["batch_ns"]) for r in rows]
             p = [int(t) for r in rows for t in r["points_ns"].split()]
             assert len(p)==width*128
+            if reuse:
+                phases.append((sum(b[:32])/32000,sum(b[32:64])/32000,sum(b[64:])/64000))
             if cache:
                 post = [int(t) for r in rows[32:] for t in r["points_ns"].split()]
                 last = rows[63::32]
@@ -39,6 +46,11 @@ for width in (19,99):
         rate,wm,wt,pm,pt,px,batch,share = map(median,zip(*stats))
         label = f"{width} / {engine}"
         data.append((label,rate,wm,batch))
+        if reuse:
+            first,second,later = map(median,zip(*phases))
+            print(f"|{label}|{rate:,.0f} ({min(stats)[0]:,.0f}–{max(stats)[0]:,.0f})|"
+                  f"{pm:.2f}/{pt:.2f}|{first:.1f}|{second:.1f}|{later:.1f}|{batch:.1f}|")
+            continue
         if cache:
             after,hits,misses,used = map(median, zip(*phases))
             counters = f"{hits:.0f}/{misses:.0f}|{used:.0f}" if engine not in ("redb","lmdb") else "—|—"

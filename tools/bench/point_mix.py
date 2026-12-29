@@ -7,11 +7,14 @@ import sys
 import tempfile
 
 rust, native, out = sys.argv[1:4]
-cache = sys.argv[4:]==["cache"]
+reuse = sys.argv[4:]==["reuse"]
+cache = reuse or sys.argv[4:]==["cache"]
 plans = ["plain", "lmdb", "redb", "branch", "sqlite", "rocksdb"]
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 if cache:
     plans = ["plain","frozen","lmdb","branch","hot","redb"]
+    if reuse:
+        plans=["frozen","keep","carry","hot","reuse","move"]
     env["PC_POINT_STATS"]="1"
 with open(out, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
@@ -35,7 +38,7 @@ with open(out, "w") as f:
                         env=env,text=True,input=payload,timeout=120,check=True,capture_output=True)
                     log = result.stdout.splitlines()
                     metrics = result.stderr.splitlines()
-                    if cache and plan in ("plain","branch","frozen","hot"):
+                    if cache and plan not in ("redb","lmdb"):
                         assert len(metrics)==96
                     else:
                         assert not metrics, metrics

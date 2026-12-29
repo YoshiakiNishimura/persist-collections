@@ -705,6 +705,7 @@ impl<
 pub struct PipelinedRedo<K, V, F> {
     owner: Arc<()>,
     active: RedoTree<K, V, F>,
+    handoff: bool,
     frozen_policy: CachePolicy,
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
@@ -807,6 +808,7 @@ impl<
         Ok(Self {
             owner: Arc::new(()),
             active,
+            handoff: false,
             frozen_policy: CachePolicy::Disabled,
             frozen: None,
             worker: None,
@@ -826,7 +828,15 @@ impl<
         self
     }
 
-    /// Current pinned base only. Counters reset at each rotation and omit
+    /// Allow rotation to move a retained base into the sealed segment's
+    /// view when its generation and policy match. Disabled by default.
+    /// A handoff carries the original page budget and probe counters.
+    pub fn with_cache_handoff(mut self) -> Self {
+        self.handoff = true;
+        self
+    }
+
+    /// Current frozen view only. Counters follow the session and omit
     /// overlay hits and independent readers. None after publication is joined.
     pub fn frozen_stats(&self) -> Option<CacheStats> {
         self.frozen.as_ref().map(|(_, view, _)| view.stats())
@@ -919,7 +929,18 @@ impl<
             .epoch
             .checked_add(1)
             .ok_or_else(|| invalid("redo epoch exhausted"))?;
-        let view = self.active.tree.read_session(self.frozen_policy)?;
+        // This exclusive pipeline never installs a mapping on its private
+        // active tree. Move only a session from that same owner's generation.
+        let view = match self.active.retained.take() {
+            Some(pin)
+                if self.handoff
+                    && pin.0 == self.frozen_policy
+                    && pin.1.generation() == self.active.tree.generation() =>
+            {
+                pin.1
+            }
+            _ => self.active.tree.read_session(self.frozen_policy)?,
+        };
         self.active.stopped = true;
         let sync = self.active.sync;
         let layout = self.active.layout;
@@ -1001,8 +1022,8 @@ impl<
     }
 
     // Never open a session on a changing root. The frozen view is pinned
-    // until finish refreshes the active tree. Rotation moves its previous
-    // retained session to the outgoing segment, never to the new epoch.
+    // until finish refreshes the active tree. Rotation may transfer the
+    // same pin into the frozen view, never across a base publication.
     pub(super) fn update_value(&mut self, policy: CachePolicy, key: &K) -> io::Result<Option<V>> {
         self.active.ready()?;
         if let Some((map, view, _)) = &mut self.frozen {
@@ -1012,6 +1033,38 @@ impl<
             return view.get(key);
         }
         self.active.lookup_reused(policy)?(key)
+    }
+
+    /// Retain the owner's base session across lookup batches until a
+    /// policy change, release, publication or rotation. While a frozen
+    /// view exists, [Self::with_frozen_cache] controls that view instead.
+    ///
+    /// ```compile_fail,E0499
+    /// use persist_collections::{CachePolicy, Postcard, PipelinedRedo};
+    /// fn exclusive(db:&mut PipelinedRedo<u64,u64,Postcard>) -> std::io::Result<()> {
+    ///     let mut get = db.lookup_reused(CachePolicy::Disabled)?;
+    ///     db.checkpoint()?;
+    ///     let _ = get(&1)?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn lookup_reused(
+        &mut self,
+        policy: CachePolicy,
+    ) -> io::Result<impl FnMut(&K) -> io::Result<Option<V>> + '_> {
+        self.active.ready()?;
+        Ok(move |key: &K| self.update_value(policy, key))
+    }
+
+    /// Drop the temporary active cache. The frozen view remains pinned
+    /// until the background publication is joined.
+    pub fn release_lookup(&mut self) {
+        self.active.release_lookup();
+    }
+
+    /// Probe counters for the retained active base, excluding frozen views.
+    pub fn retained_stats(&self) -> Option<CacheStats> {
+        self.active.retained_stats()
     }
 
     /// Capture an owned view without waiting for background publication.

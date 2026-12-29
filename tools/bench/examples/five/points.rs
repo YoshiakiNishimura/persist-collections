@@ -59,7 +59,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
         }}
     }
     match engine {
-        "plain" | "branch" | "frozen" | "hot" => {
+        "plain" | "branch" | "frozen" | "hot" | "reuse" | "carry" | "keep" | "move" => {
             let open = || {
                 PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
                     dir,
@@ -74,7 +74,16 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
             };
             let mut db = open()?;
             db.load_sorted(initial())?;
-            let policy = if engine == "plain" {
+            let reuse = matches!(engine, "reuse" | "carry" | "keep" | "move");
+            if matches!(engine, "carry" | "move") {
+                db = db.with_cache_handoff();
+            }
+            let policy = if matches!(engine, "keep" | "move") {
+                CachePolicy::All {
+                    pages: 4096,
+                    bytes: 4 << 20,
+                }
+            } else if engine == "plain" {
                 CachePolicy::Disabled
             } else {
                 CachePolicy::Branches {
@@ -83,7 +92,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 }
             };
             db = db.with_frozen_cache(match engine {
-                "frozen" => policy,
+                "frozen" | "carry" | "reuse" | "keep" | "move" => policy,
                 "hot" => CachePolicy::All {
                     pages: 4096,
                     bytes: 4 << 20,
@@ -104,8 +113,13 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                     db.put(k, v)?;
                 },
                 {
-                    let mut get = db.lookup(policy)?;
-                    points!(q, get(&q)?.unwrap());
+                    if reuse {
+                        let mut get = db.lookup_reused(policy)?;
+                        points!(q, get(&q)?.unwrap());
+                    } else {
+                        let mut get = db.lookup(policy)?;
+                        points!(q, get(&q)?.unwrap());
+                    }
                 },
                 {
                     if let Some(stats) = db.frozen_stats() {

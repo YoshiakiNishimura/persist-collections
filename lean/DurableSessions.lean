@@ -3009,3 +3009,19 @@ theorem cachedFrozenExact (pin : Bool) (a : Arenas) (ops : List Action)
   simp [run]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Carrying the pinned generation's earlier access history through a
+    rotation and starting with a fresh pool yield the same logical view. -/
+theorem handoffExact (pin : Bool) (a : Arenas) (ops : List Action)
+    (lim : Limit) (before after : List Access) (decode : PageFile → Values)
+    (sealed active : List Change) :
+    let image := (ops.foldl (advance pin) a pin).take (a pin).length
+    let view := fun reads =>
+      frozenRedo (frozenRedo (decode (cachedFile image lim reads)) sealed) active
+    view (before ++ after) = view after :=
+  (cachedFrozenExact pin a ops lim (before ++ after) decode sealed active).trans
+    (cachedFrozenExact pin a ops lim after decode sealed active).symm
+
+end PersistCollections.BPlusTree.Cow.Sessions
