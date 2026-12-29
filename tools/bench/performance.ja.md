@@ -1808,3 +1808,14 @@ WSLネイティブ release、Postcard、整数131,072行、全ページ予熱、
 |32|5.762（5.522–6.226）→5.655（5.459–6.267）|22.75→23.18|206→207|[図](measurements/final-fence-32.svg)・[CSV](measurements/final-fence-32.csv)|
 
 刻み16と32では総時間が3.5%、1.9%短縮。ばらつきが重なりp95は改善せず、連続キーは6.3%延びたので既定のget_sorted_batchは維持。追加の[4重複](measurements/final-fence-0.csv)・[刻み8](measurements/final-fence-8.csv)。試作時の別バイナリ比較は measurements 内の single-fence（分岐のみ）、warm-fence（全ページ）、pin-fence（全ページ・CPU固定）に収録。
+
+### 255. WALの単件確定後に追加の到着を待つ条件
+
+8631b29 → [試作](measurements/burst255.patch)。serve_promptで前回が1件でも今回すでに2件以上なら、前回所要時間の半分と2 msの小さい方まで追加を待つ。WSLネイティブ release、JSON、Rebuild、window_wal_latency、WAL_POLICY=prompt、WAL_WAIT_US=2000、上限16、各クライアント16件。再起動後にIDと本文を照合。交互7組の中央値（最小–最大）。
+
+|クライアント|総時間 ms|件/秒|応答p95 ms|比較|
+|---|---|---|---|---|
+|1|134.15（120–216）→136.53（104–193）|119.3→117.2|10.41→9.98|[図](measurements/burst255-16.svg)・[CSV](measurements/burst255-16.csv)|
+|8|130.76（125–205）→143.65（110–188）|978.9→891.1|11.09→14.30|[図](measurements/burst255-128.svg)・[CSV](measurements/burst255-128.csv)|
+
+単独は待機条件が変わらない対照群。8クライアントでは総時間が9.9%延びた。変更条件の成立回数は未計測で、ばらつきも大きく、改善を確認できないため不採用。[LeanのburstDrain](https://github.com/YoshiakiNishimura/persist-collections/commit/322c473172fda20e97b6573e8e193c7ced59e13b)は待機予算と受信数の条件下での順序・件数を検証。実時間の上限は保証しない。Rust関連40件合格、Aeneasカーネル再抽出一致。

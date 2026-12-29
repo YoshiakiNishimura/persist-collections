@@ -1,0 +1,15 @@
+diff --git a/src/wal/group.rs b/src/wal/group.rs
+index f7602a5..eaa8bfc 100644
+--- a/src/wal/group.rs
++++ b/src/wal/group.rs
+@@ -152,9 +152,7 @@ impl WalInbox {
+             let start = (!cap.is_zero()).then(std::time::Instant::now);
+             batch.push(first);
+             batch.extend(self.0.try_iter().take(limit.get() - 1));
+-            let window = if waiting == Waiting::Prompt
+-                && (previous.0 == 1 || (previous.0 == 0 && batch.len() == 1))
+-            {
++            let window = if waiting == Waiting::Prompt && previous.0 <= 1 && batch.len() == 1 {
+                 std::time::Duration::ZERO
+             } else if !adaptive || previous.0 == 0 {
+                 cap
