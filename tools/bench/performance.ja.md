@@ -519,3 +519,21 @@ WSL Linux 領域の release で cached_keys を4d5b7a9と変更後で7組交互�
 ![整数キー](measurements/root-slot-u64.svg)
 ![文字列キー](measurements/root-slot-string.svg)
 [整数 CSV](measurements/root-slot-u64.csv) · [文字列 CSV](measurements/root-slot-string.csv)
+
+### 177　WAL一括確定の件数上限を選択
+
+[変更 cbd2130](https://github.com/YoshiakiNishimura/persist-collections/commit/cbd2130)。WalInbox::serve_with_limit で待ち行列の容量とは独立に1回の受信件数を制限する。serve は従来通り16件。先頭の1件を受け取った後は待たずに受信可能な分だけをまとめる。16 MiBの上限による事前検査時の分割、ローカル同期後の応答、書き込み失敗時に自動再試行しない動作は維持。上限を増やすと障害時に結果不明となる要求も増え得る。複製先からの応答は待たない。
+
+Lean の boundedDrain は正の上限のもとで、受信する先頭部分の長さと残りの順序を検証した。orderedReplies と allSynced は成功した同期を前提に応答順と同期済みの範囲を確認する。OSの同期やスレッド実装は証明対象外。
+
+WSL Linux 領域、release の wal_queue / wide_wal_latency。48クライアントが各8件ずつ短い文字列を同期挿入、待ち行列容量48、JSON、再起動時に索引再構築。WAL_LIMIT を16と64で交互に7組比較。両設定とも作業用Vecを再利用し、上限の差だけを測定した。再起動後に全IDと値を照合。準備・再起動は時間外。
+
+|件数上限|総時間 ms 中央値（最小〜最大）|確定数/秒|p50 / p95 ms|最悪 ms|
+|---|---|---|---|---|
+|16|231.85（207.30〜254.24）|1656|26.81 / 30.45|55.75|
+|64|104.29（100.87〜118.26）|3682|10.37 / 18.97|23.52|
+
+総時間は55.0%短縮、確定数/秒は2.22倍。上限64でも同時に未応答の要求は最大48件。低負荷や大きな値の場合に同様の効果が出るとは限らない。
+
+![WALの一括件数上限](measurements/wal-limit.svg)
+[生データ](measurements/wal-limit.csv)
