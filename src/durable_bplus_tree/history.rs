@@ -568,6 +568,22 @@ fn mixed_ranges<'a, K: Ord>(
     })
 }
 
+// Keys arrive in nondecreasing order within a validated generation.
+// A point is a closed singleton. Nested ranges need only sorted starts.
+fn mixed_probe<'a, K: Ord>(
+    points: &'a BTreeSet<K>,
+    intervals: &'a [(&'a K, &'a K)],
+) -> impl FnMut(&K) -> bool + 'a {
+    let mut ranges = mixed_ranges(points, intervals);
+    let mut current = ranges.next();
+    move |key| {
+        while current.is_some_and(|(_, hi)| hi < key) {
+            current = ranges.next();
+        }
+        current.is_some_and(|(lo, _)| lo <= key)
+    }
+}
+
 // Dense probes share one forward pass through the validated directory.
 // Only lower bounds must be ordered: a long range can hide expired points
 // until it expires itself, but it already covers each intervening block.
@@ -717,6 +733,10 @@ where
             // fold_block rejects descending keys. Drop only points strictly
             // below the current key. Restart at each generation; for large
             // read sets against tiny deltas keep logarithmic probes.
+            let mut mixed = (!points.is_empty()
+                && !intervals.is_empty()
+                && points.len().saturating_add(intervals.len()) <= blocks.len())
+            .then(|| mixed_probe(points, &intervals));
             let mut cursor = (points.len() > 1 && points.len() <= blocks.len())
                 .then(|| points.iter().peekable());
             // Merged intervals are ordered and disjoint. Retain the first
@@ -725,22 +745,27 @@ where
                 .then_some(intervals.as_slice());
             let mut visit = |block: &Block<K>, bytes: &[u8]| -> io::Result<()> {
                 fold_block::<K, V, F>(block, bytes, |k, old, new| {
-                    let covered = if let Some(rest) = &mut remaining {
-                        while rest.first().is_some_and(|(_, hi)| *hi < &k) {
-                            *rest = &rest[1..];
-                        }
-                        rest.first().is_some_and(|(lo, _)| *lo <= &k)
+                    let selected = if let Some(probe) = &mut mixed {
+                        probe(&k)
                     } else {
-                        let n = intervals.partition_point(|(lo, _)| *lo <= &k);
-                        n > 0 && &k <= intervals[n - 1].1
+                        let covered = if let Some(rest) = &mut remaining {
+                            while rest.first().is_some_and(|(_, hi)| *hi < &k) {
+                                *rest = &rest[1..];
+                            }
+                            rest.first().is_some_and(|(lo, _)| *lo <= &k)
+                        } else {
+                            let n = intervals.partition_point(|(lo, _)| *lo <= &k);
+                            n > 0 && &k <= intervals[n - 1].1
+                        };
+                        let point = if let Some(iter) = &mut cursor {
+                            while iter.next_if(|p| *p < &k).is_some() {}
+                            iter.peek().is_some_and(|p| *p == &k)
+                        } else {
+                            points.contains(&k)
+                        };
+                        point || covered
                     };
-                    let point = if let Some(iter) = &mut cursor {
-                        while iter.next_if(|p| *p < &k).is_some() {}
-                        iter.peek().is_some_and(|p| *p == &k)
-                    } else {
-                        points.contains(&k)
-                    };
-                    if point || covered {
+                    if selected {
                         // fold_block emits each key once across disjoint blocks.
                         // At the pinned base no older change can cancel a
                         // first-seen key. Still validate all remaining bytes.
@@ -2622,6 +2647,13 @@ fn dense_directory_matches_naive_mixed_intersections() {
             .collect();
         ranges.sort_unstable();
         let refs: Vec<_> = ranges.iter().map(|(a, b)| (a, b)).collect();
+        let mut probe = mixed_probe(&points, &refs);
+        for key in (0..570).chain([u64::MAX]) {
+            let expected =
+                points.contains(&key) || ranges.iter().any(|&(lo, hi)| lo <= key && key <= hi);
+            assert_eq!(probe(&key), expected);
+            assert_eq!(probe(&key), expected);
+        }
         let want = blocks.iter().filter(|b| {
             points.iter().any(|&p| b.lo <= p && p <= b.hi)
                 || ranges.iter().any(|&(l, h)| l <= b.hi && b.lo <= h)

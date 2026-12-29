@@ -273,4 +273,23 @@ theorem gapSlice (file : List UInt8) (start span useful gap len : Nat)
   intro size
   exact ⟨by unfold size; omega, groupSlice file start size (span + gap) len (Nat.le_refl _)⟩
 
+-- Under the ordered merge contract, singleton ranges represent points.
+theorem mixedProbe (xs ranges : List (Nat × Nat)) (points : List Nat)
+    (ordered : xs.Pairwise (fun a b => a.1 ≤ b.1))
+    (merged : ∀ x, x ∈ xs ↔ x ∈ ranges ∨ (x.1 ∈ points ∧ x.1 = x.2)) (k : Nat) :
+    let rest := xs.dropWhile (fun x => x.2 < k)
+    ((∃ x, rest.head? = some x ∧ x.1 ≤ k) ↔ k ∈ points ∨ rangeHit ranges k) ∧
+      ∀ j ≥ k, (rangeHit rest j ↔ j ∈ points ∨ rangeHit ranges j) := by
+  have spec (j : Nat) : rangeHit xs j ↔ j ∈ points ∨ rangeHit ranges j := by
+    constructor
+    · rintro ⟨x, hx, lo, hi⟩
+      rcases (merged x).mp hx with h | ⟨mem, eq⟩
+      · exact Or.inr ⟨x,h,lo,hi⟩
+      · exact Or.inl ((show x.1 = j by omega) ▸ mem)
+    · rintro (h | ⟨x,h,lo,hi⟩)
+      · exact ⟨(j,j), (merged _).mpr (Or.inr ⟨h,rfl⟩), Nat.le_refl j, Nat.le_refl j⟩
+      · exact ⟨x,(merged _).mpr (Or.inl h),lo,hi⟩
+  obtain ⟨hit,keep⟩ := intervalCursor xs ordered k
+  exact ⟨hit.trans (spec k), fun j h => (keep j h).trans (spec j)⟩
+
 end PersistCollectionsProofKernel.HistoryBlocks
