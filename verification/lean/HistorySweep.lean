@@ -288,4 +288,24 @@ theorem additiveBound (floor ceiling prev n step word : Nat)
   dsimp
   split <;> first | omega | split <;> omega
 
+-- Per-call accounting for the benchmark. A burst clears when cumulative
+-- removals catch cumulative arrivals, regardless of the pacing policy.
+theorem backlogStep (created removed pending arrivals swept : Nat)
+    (balanced : created = removed + pending)
+    (available : swept ≤ pending + arrivals) :
+    let left := pending + arrivals - swept
+    created + arrivals = removed + swept + left ∧
+    (left = 0 ↔ created + arrivals = removed + swept) ∧
+    (arrivals < swept → left < pending) := by
+  dsimp
+  omega
+
+
+theorem steadyEight (n cap : K) (left : Nat) (eligible : n.val = left + 8)
+    (room : 8 ≤ cap.val) (low : 21 ≤ left) (high : left ≤ 24) :
+    ∃ out, history_gc.paced_budget n cap = ok out ∧
+      out.val = 8 ∧ n.val - out.val = left := by
+  obtain ⟨out, run, bound⟩ := paced n cap
+  exact ⟨out, run, by omega, by omega⟩
+
 end PersistCollectionsProofKernel.HistorySweep

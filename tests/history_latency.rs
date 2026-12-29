@@ -573,3 +573,80 @@ fn ramp_backlog() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "release: steady arrivals plus four bursts"]
+fn sustained_backlog() -> io::Result<()> {
+    use persist_collections::{HistoryGcStrategy::Watermark, HistoryRamp};
+    let dir = tempfile::tempdir()?;
+    let tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let path = dir.path().join("history");
+    std::fs::create_dir_all(&path)?;
+    let mode = std::env::var("GC_RAMP").unwrap_or_else(|_| "proportional".into());
+    let mut ramp = HistoryRamp::new(16, 256);
+    match mode.as_str() {
+        "fixed" | "proportional" => (),
+        "additive" => ramp = ramp.with_additive_step(16),
+        _ => panic!("unknown GC_RAMP"),
+    }
+    let mut created = 0u64;
+    let mut removed = 0u64;
+    let mut peak_left = 0;
+    let mut peak_removed = 0;
+    let mut times = Vec::new();
+    let mut residuals = Vec::new();
+    for _ in 0..4 {
+        for tick in 1..=50 {
+            let arrivals = if tick == 1 { 1032 } else { 8 };
+            for i in created..created + arrivals {
+                std::fs::File::create_new(path.join(format!("stage-{i}.delta.tmp")))?;
+            }
+            created += arrivals;
+            let start = Instant::now();
+            let stats = if mode == "fixed" {
+                tree.collect_history_paced(Watermark, 0, 256)?
+            } else {
+                ramp.collect(&tree, Watermark, 0)?
+            };
+            times.push(start.elapsed().as_nanos());
+            assert!((1..=256).contains(&stats.files_removed));
+            removed += stats.files_removed;
+            assert!(removed <= created);
+            peak_left = peak_left.max(created - removed);
+            peak_removed = peak_removed.max(stats.files_removed);
+        }
+        let pending = created - removed;
+        residuals.push(pending);
+        assert_eq!(std::fs::read_dir(&path)?.count() as u64, pending);
+    }
+    // Continuous arrivals need not leave the queue empty. Stop arrivals
+    // and include every subsequent drain call in the equal-work timing.
+    while removed < created {
+        let start = Instant::now();
+        let stats = if mode == "fixed" {
+            tree.collect_history_paced(Watermark, 0, 256)?
+        } else {
+            ramp.collect(&tree, Watermark, 0)?
+        };
+        times.push(start.elapsed().as_nanos());
+        assert!((1..=256).contains(&stats.files_removed));
+        removed += stats.files_removed;
+        peak_removed = peak_removed.max(stats.files_removed);
+    }
+    assert_eq!(std::fs::read_dir(&path)?.count(), 0);
+    assert_eq!(removed, 5696);
+    let n = times.len();
+    times.sort_unstable();
+    let total = times.iter().sum::<u128>() as f64;
+    println!(
+        "mixedgc,{mode},{removed},{:.3},{:.1},{},{},{},{},{peak_left},{peak_removed},{},{n}",
+        total / 1e6,
+        removed as f64 * 1e9 / total,
+        times[(n - 1) / 2],
+        times[(95 * n).div_ceil(100) - 1],
+        times[(99 * n).div_ceil(100) - 1],
+        times[n - 1],
+        residuals.iter().max().unwrap()
+    );
+    Ok(())
+}
