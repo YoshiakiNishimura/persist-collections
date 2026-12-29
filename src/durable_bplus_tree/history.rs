@@ -500,6 +500,12 @@ where
     Ok(())
 }
 
+// Only called after validating strict separation of block fences.
+fn range_blocks<'a, K: Ord>(blocks: &'a [Block<K>], lo: &K, hi: &K) -> &'a [Block<K>] {
+    let tail = &blocks[blocks.partition_point(|b| &b.hi < lo)..];
+    &tail[..tail.partition_point(|b| &b.lo <= hi)]
+}
+
 fn sparse_blocks<'a, K: Ord>(
     mut rest: &'a [Block<K>],
     points: &'a BTreeSet<K>,
@@ -620,6 +626,12 @@ where
             if intervals.is_empty() && (points.len() == 1 || points.len() <= blocks.len() / probes)
             {
                 for block in sparse_blocks(&blocks, points) {
+                    visit(block)?;
+                }
+            } else if points.is_empty()
+                && let [(lo, hi)] = intervals.as_slice()
+            {
+                for block in range_blocks(&blocks, *lo, *hi) {
                     visit(block)?;
                 }
             } else {
@@ -1985,5 +1997,25 @@ fn sparse_candidates_match_full_directory_without_duplicates() {
             .collect();
         let got: Vec<_> = sparse_blocks(&blocks, &points).map(|b| b.offset).collect();
         assert_eq!(got, expected);
+    }
+}
+
+#[test]
+fn range_candidates_match_full_directory() {
+    let blocks: Vec<_> = (0..8u64)
+        .map(|i| Block {
+            lo: i * 10 + 2,
+            hi: i * 10 + 8,
+            offset: i,
+            len: 8,
+            crc: 0,
+        })
+        .collect();
+    for lo in 0..82 {
+        for hi in lo..82 {
+            let expected = blocks.iter().filter(|b| b.hi >= lo && b.lo <= hi);
+            let got = range_blocks(&blocks, &lo, &hi);
+            assert!(got.iter().map(|b| b.offset).eq(expected.map(|b| b.offset)));
+        }
     }
 }

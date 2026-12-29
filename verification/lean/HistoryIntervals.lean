@@ -185,6 +185,23 @@ theorem sparseExact {ks bs result} (run : Sparse ks bs result) :
     rw [List.filter_append, skip asc low, List.nil_append,List.filter_cons,rest high,ih]
     simp [selected,inside]
 
+-- The two partition points cut off a strict prefix and a strict suffix.
+theorem rangeExact (q : Range) (left middle right : List Range)
+    (low : ∀ b ∈ left, b.2 < q.1)
+    (inside : ∀ b ∈ middle, q.1 ≤ b.2 ∧ b.1 ≤ q.2)
+    (high : ∀ b ∈ right, q.2 < b.1) :
+    (left ++ middle ++ right).filter
+      (fun b => decide (q.1 ≤ b.2 ∧ b.1 ≤ q.2)) = middle := by
+  rw [List.filter_append, List.filter_append, List.filter_eq_nil_iff.mpr,
+      List.filter_eq_self.mpr, List.filter_eq_nil_iff.mpr]
+  · simp
+  · intro b hb
+    simp [Nat.not_le.mpr (high b hb)]
+  · intro b hb
+    exact decide_eq_true (inside b hb)
+  · intro b hb
+    simp [Nat.not_le.mpr (low b hb)]
+
 def requests (ranges : List Range) (points : List Nat) :=
   ranges ++ points.map (fun k => (k,k))
 
