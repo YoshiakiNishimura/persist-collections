@@ -179,7 +179,8 @@ inductive Trace : K → HistoryHolders.Counts → List Batch → (Stem → Prop)
       (forward : g.val < next.val) (base : b.base = g.val) :
       Trace next c (bs ++ [b]) f
   | capture {g c bs f} (prior : Trace g c bs f) (n : Stem)
-      (rendered : HistoryDecimal.render 20 g = ok n.val) :
+      (i : Nat) (rendered : HistoryDecimal.fill 20 g 22 (HistoryDecimal.suffix true) =
+        ok (some (i,n.val ++ HistoryDecimal.suffix true))) :
       Trace g (HistoryHolders.add c g) bs (fun m => f m ∨ m = n)
   | release {g c bs f} (prior : Trace g c bs f) (k : K) (held : live c k) :
       Trace g (dropOne c k) bs f
@@ -192,14 +193,14 @@ theorem present {g c bs f} (trace : Trace g c bs f) :
   induction trace with
   | start g f => exact ⟨.start _,fun _ h => False.elim (Nat.lt_irrefl 0 h)⟩
   | publish _ next b forward base ih => exact ⟨.publish ih.1 next b forward base,ih.2⟩
-  | capture _ n rendered ih =>
+  | capture _ n i rendered ih =>
     refine ⟨.capture ih.1,?_⟩
     rw [HistoryHolders.acquired]
     intro k h
     rcases h with old | rfl
     · obtain ⟨m,mem,id⟩ := ih.2 k old
       exact ⟨m,.inl mem,id⟩
-    · exact ⟨n,.inr rfl,HistoryDecimal.roundtrip _ n rendered⟩
+    · exact ⟨n,.inr rfl,HistoryDecimal.parsedFile _ true n i rendered⟩
   | release _ k held ih =>
     refine ⟨.release ih.1 k held,?_⟩
     intro j h

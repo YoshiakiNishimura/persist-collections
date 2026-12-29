@@ -4584,3 +4584,11 @@ zero. The resulting ASCII bytes are canonical and the extracted history
 parser returns the original generation. The capture trace uses this renderer.
 Equivalence to Rust standard decimal formatting is tested at every power
 of ten and its neighbors and near u64::MAX, not proved for std::fmt.
+
+`HistoryFile::name` uses a 26-byte stack buffer for pin and delta names
+at creation and lookup. It avoids a temporary formatted String. Path
+joining can still allocate. `HistoryDecimal.fill_spec` models the initialized
+suffix and cursor of the right-to-left loop. `fileName` proves both suffixes
+fit for all generations, and `parsedFile` connects the initialized stem to
+the extracted parser and pin trace. The digit step is extracted. The
+slice writes, suffix split, and UTF-8 conversion are modeled or tested.

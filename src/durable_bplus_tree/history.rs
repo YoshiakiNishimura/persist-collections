@@ -10,6 +10,34 @@ const MAGIC: &[u8; 8] = b"PCDELTA1";
 const FOOTER: usize = 52;
 const BLOCK_KEYS: usize = 32;
 
+enum HistoryFile {
+    Pin,
+    Delta,
+}
+
+impl HistoryFile {
+    // At most 20 decimal digits, followed by the longer of the two suffixes.
+    fn name(self, mut generation: u64, buf: &mut [u8; 26]) -> &str {
+        let suffix: &[u8] = match self {
+            Self::Pin => b".pin",
+            Self::Delta => b".delta",
+        };
+        let mut start = buf.len() - suffix.len();
+        buf[start..].copy_from_slice(suffix);
+        loop {
+            let (q, digit) =
+                persist_collections_proof_kernel::replica::generation_digit(generation);
+            start -= 1;
+            buf[start] = digit;
+            if q == 0 {
+                break;
+            }
+            generation = q;
+        }
+        std::str::from_utf8(&buf[start..]).expect("ASCII digits and history suffix")
+    }
+}
+
 // Pin creation and pin-file removal are mutually exclusive under anchor.lock.
 // The caller holds the shared anchor from generation validation through capture.
 pub(super) fn subscribe_locked(
@@ -24,7 +52,7 @@ pub(super) fn subscribe_locked(
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path.join(format!("{generation}.pin")))?;
+        .open(path.join(HistoryFile::Pin.name(generation, &mut [0; 26])))?;
     pin.lock_shared()?;
     let f = OpenOptions::new()
         .read(true)
@@ -269,7 +297,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
             F::encode(&mut index, &(p.base, blocks))?;
             tmp.write_all(&index)?;
             tmp.as_file().sync_all()?;
-            tmp.persist(p.path.join(format!("{}.delta", p.base)))
+            tmp.persist(p.path.join(HistoryFile::Delta.name(p.base, &mut [0; 26])))
                 .map_err(|e| e.error)?;
             sync_directory(&p.path)?;
             if let Some(parent) = p.path.parent() {
@@ -494,8 +522,11 @@ where
         &tree.state,
         base.generation,
         |prev, bridge, bytes| {
-            let mut side =
-                File::open(tree.directory.join("history").join(format!("{prev}.delta")))?;
+            let mut side = File::open(
+                tree.directory
+                    .join("history")
+                    .join(HistoryFile::Delta.name(prev, &mut [0; 26])),
+            )?;
             let index_len = read_u64(&bytes[20..28]);
             let index_at = side
                 .metadata()?
@@ -1085,27 +1116,19 @@ fn history_id_matches_canonical_decimal() {
 }
 
 #[test]
-fn pin_stems_match_unpadded_generation_digits() {
-    use persist_collections_proof_kernel::replica::generation_digit;
-
+fn history_names_match_standard_decimal_at_width_boundaries() {
     let boundaries = (0..20).flat_map(|k| {
         let n = 10u64.pow(k);
         [n - 1, n, n + 1]
     });
-    for n in boundaries.chain([u64::MAX - 1, u64::MAX]) {
-        let mut digits = Vec::new();
-        let mut rest = n;
-        loop {
-            let (q, digit) = generation_digit(rest);
-            digits.push(digit);
-            if q == 0 {
-                break;
-            }
-            rest = q;
-        }
-        digits.reverse();
-        assert_eq!(digits, n.to_string().as_bytes());
-        assert_eq!(history_id(std::str::from_utf8(&digits).unwrap()), Some(n));
+    let mut buf = [0xff; 26];
+    for n in boundaries.chain([u64::MAX - 1, u64::MAX, 0]) {
+        let pin = HistoryFile::Pin.name(n, &mut buf);
+        assert_eq!(pin, format!("{n}.pin"));
+        assert_eq!(history_id(pin.strip_suffix(".pin").unwrap()), Some(n));
+        let delta = HistoryFile::Delta.name(n, &mut buf);
+        assert_eq!(delta, format!("{n}.delta"));
+        assert_eq!(history_id(delta.strip_suffix(".delta").unwrap()), Some(n));
     }
 }
 
