@@ -843,3 +843,65 @@ fn cow_group_latency() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: real MVCC pins, synchronous updates and equal-work history drains"]
+fn pin_cycles() -> io::Result<()> {
+    use persist_collections::HistoryGcStrategy::Watermark;
+    // Workload knobs: each cycle accumulates eight full reclamation batches.
+    const CAP: u64 = 16;
+    const HOLD: u64 = CAP * 8;
+    const CYCLES: u64 = 8;
+    let defer = std::env::var_os("GC_DEFER").is_some();
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    let mut writer = open()?;
+    let gc = open()?;
+    let history = dir.path().join("history");
+    let mut value = 0;
+    for cycle in 0..=CYCLES {
+        let mut reader = open()?;
+        let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let before = (value != 0).then_some(value);
+        assert_eq!(pin.get(&0)?, before);
+        let mut samples = Vec::new();
+        for _ in 0..HOLD {
+            value += 1;
+            let start = Instant::now();
+            let mut batch = writer.begin_write();
+            batch.put(0, value);
+            batch.commit()?;
+            let write = start.elapsed().as_nanos();
+            if !defer {
+                let stats = gc.collect_history_paced(Watermark, 0, CAP)?;
+                assert_eq!(stats.files_removed, 0);
+                assert_eq!(stats.oldest_active, Some(cycle * HOLD));
+            }
+            samples.push((write, start.elapsed().as_nanos()));
+        }
+        assert_eq!(pin.get(&0)?, before);
+        assert_eq!(std::fs::read_dir(&history)?.count() as u64, HOLD + 1);
+        let release = Instant::now();
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let validation = release.elapsed().as_nanos();
+        let mut removed = 0;
+        let mut bytes = 0;
+        while removed < HOLD {
+            let stats = gc.collect_history_paced(Watermark, 0, CAP)?;
+            assert!((1..=CAP).contains(&stats.files_removed));
+            removed += stats.files_removed;
+            bytes += stats.bytes_reclaimed;
+        }
+        let drain = release.elapsed().as_nanos() - validation;
+        assert_eq!(removed, HOLD);
+        assert_eq!(std::fs::read_dir(&history)?.count(), 0);
+        assert_eq!(open()?.get(&0)?, Some(value));
+        if cycle > 0 {
+            println!("cycle,{cycle},{validation},{drain},{removed},{bytes}");
+            for (write, total) in samples {
+                println!("step,{cycle},{write},{total}");
+            }
+        }
+    }
+    Ok(())
+}
