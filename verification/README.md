@@ -4794,3 +4794,9 @@ interrupted unlink prefix and protects all live generations. These are
 counts of deltas and stages, excluding stale pins. Directory enumeration,
 durability latency and eventual progress under new arrivals are outside
 the arithmetic proof.
+
+`HistorySweep.scheduledSafe` models busy attempts as no-ops and acquired
+passes as successful unlink prefixes. With a caller-enforced skip cap,
+the streak stays bounded and a generation live through all passes survives.
+The result counts completed calls and assumes faithful lock outcomes.
+It gives no wall-clock guarantee and does not prove OS fairness.

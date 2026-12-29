@@ -150,3 +150,26 @@ WSLのLinux領域で実読者を保持し、512バイトの放棄された一時
 GC_BURST=96 GC_MODE=eager cargo test --release --locked --all-features --test durable_sessions burst_gc_latency -- --ignored --nocapture
 GC_BURST=96 GC_MODE=paced cargo test --release --locked --all-features --test durable_sessions burst_gc_latency -- --ignored --nocapture
 ```
+
+## 書き込みと競合したGCを見送る場合
+
+[変更 30eb397](https://github.com/YoshiakiNishimura/persist-collections/commit/30eb397) の `try_collect_history_with` は手動GCでもアンカー取得を待たず、競合時に `Ok(None)` を返します。自動GCは以前から競合時に待機時間を延ばしています。
+
+![3回見送り後に待つ方式の書き込みp95は0.4%増加](measurements/gc-bounded.svg)
+
+| 方式 | 確定件数/秒 | 書き込みp50 | p95 | p99 | 最大 | 終了時に回収した件数 |
+|---|---:|---:|---:|---:|---:|---:|
+| 毎回待つ | 214.4 | 4.43 ms | 6.23 ms | 8.13 ms | 9.15 ms | 2 |
+| 3回連続で見送ったら次回は待つ | 222.0 | 4.33 ms | 6.25 ms | 9.03 ms | 9.73 ms | 3 |
+
+[7組の生データ](measurements/gc-bounded.csv)。各列は7回の中央値です。処理量は最後の一括回収込みで3.5%増えましたが、p95はほぼ同じでp99は悪化しました。前者のp95は5.61〜6.85 ms、後者は5.56〜7.03 msです。
+
+[見送り回数に上限を設けない別試験](measurements/gc-try.csv)では、毎回待つ場合・競合時は常に見送る場合・並行GCなしの場合の処理量はそれぞれ217.8、210.9、215.4件/秒でした。常に見送ると全7回で32回のGC要求すべてが競合し、128件が終了時まで残りました。3回の上限は試験側で設定しています。ロック取得までの時間は保証できません。
+
+WSLのLinux領域で1スレッドがVersionHistoryで128回書き込みます。4回に1回、確定直前に別スレッドへ通知し、200 µs待って回収を試みます。各回で合計128件の履歴回収を検査します。前後の実行順を入れ替えて測りました。これは競合を意図した短期試験です。
+
+```sh
+for mode in blocking bounded try off; do
+  GC_MODE=$mode cargo test --release --locked --all-features --test durable_sessions foreground_gc_latency -- --ignored --nocapture
+done
+```
