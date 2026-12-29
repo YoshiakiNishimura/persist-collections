@@ -1287,6 +1287,18 @@ fn empty_state<K>() -> State<K> {
     }
 }
 
+fn validate_record_length(address: u64, end: u64, length: u32) -> io::Result<()> {
+    if length == 0
+        || length as usize > MAX_RECORD_BYTES
+        || address
+            .checked_add(4 + u64::from(length))
+            .is_none_or(|record_end| record_end > end)
+    {
+        return Err(invalid("invalid encoded record length"));
+    }
+    Ok(())
+}
+
 fn read_record_bytes(file: &mut File, address: u64, end: u64) -> io::Result<(u32, Vec<u8>)> {
     if address
         .checked_add(4)
@@ -1300,14 +1312,7 @@ fn read_record_bytes(file: &mut File, address: u64, end: u64) -> io::Result<(u32
     let mut header = [0; 4];
     file.read_exact(&mut header)?;
     let length = u32::from_le_bytes(header);
-    if length == 0
-        || length as usize > MAX_RECORD_BYTES
-        || address
-            .checked_add(4 + u64::from(length))
-            .is_none_or(|record_end| record_end > end)
-    {
-        return Err(invalid("invalid encoded record length"));
-    }
+    validate_record_length(address, end, length)?;
     let mut payload = vec![0; length as usize];
     file.read_exact(&mut payload)?;
     Ok((length, payload))

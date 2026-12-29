@@ -64,4 +64,14 @@ theorem cacheHit {α : Type} (size : Bytes → Nat) (bytes : Bytes)
     (sized size bytes second).bind (fun p => (decode p.1).map (fun page => (page,p.2))) := by
   rw [equivalent _ _ _ small,equivalent _ _ _ again]
 
+-- A successful positional suffix read sees the same pinned bytes.
+theorem suffixRead (bytes : Bytes) (n count : Nat)
+    (header : 4 ≤ count) (partialRead : count ≤ n + 4) :
+    (bytes.take count).drop 4 ++ (bytes.drop count).take (n - (count - 4)) =
+      (bytes.drop 4).take n := by
+  rw [List.drop_take]
+  have d : bytes.drop count = (bytes.drop 4).drop (count - 4) := by
+    rw [List.drop_drop, show 4 + (count - 4) = count by omega]
+  rw [d, ← List.take_add, show count - 4 + (n - (count - 4)) = n by omega]
+
 end PersistCollectionsProofKernel.SessionRead
