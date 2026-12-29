@@ -2635,3 +2635,32 @@ fn sorted_batch_matches_get_across_fences_gaps_and_evictions() -> io::Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn local_lookup_crosses_ancestor_fences_in_both_directions() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    assert_eq!(
+        db.read_session(CachePolicy::Disabled)?.local_lookup()(&7)?,
+        None
+    );
+    db.load_sorted(0, (1..4100).map(|i| (i * 2, i)))?;
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::All {
+            pages: 1,
+            bytes: 4096,
+        },
+    ] {
+        let mut session = db.read_session(policy)?;
+        let mut lookup = session.local_lookup();
+        for k in (0..8210)
+            .chain((0..8210).rev())
+            .chain([2, 2, 8198, u64::MAX, 0, 512, 511, 510])
+        {
+            let want = (k % 2 == 0 && (2..8200).contains(&k)).then_some(k / 2);
+            assert_eq!(lookup(&k)?, want);
+        }
+    }
+    Ok(())
+}

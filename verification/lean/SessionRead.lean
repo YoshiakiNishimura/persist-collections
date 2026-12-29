@@ -130,4 +130,28 @@ theorem hintBound (address n stop : Nat) (read : address + n ≤ stop)
   dsimp
   omega
 
+-- Ancestors with no right sibling contribute no upper bound.
+def tighten (bounds : List Nat) (endKey : Nat) : Nat :=
+  bounds.foldl min endKey
+
+theorem upperFences (bounds : List Nat) (k endKey : Nat) :
+    k < tighten bounds endKey ↔ k < endKey ∧ ∀ b ∈ bounds, k < b := by
+  induction bounds generalizing endKey with
+  | nil => simp [tighten]
+  | cons b bs ih =>
+    change k < tighten bs (min endKey b) ↔ _
+    rw [ih]
+    simp [and_assoc]
+
+-- endKey may be one beyond the finite key universe for an unbounded leaf.
+theorem localResume {V : Type} (root leaf : Nat → Option V)
+    (bounds : List Nat) (lo endKey k : Nat)
+    (route : ∀ x, lo ≤ x → x < endKey → (∀ b ∈ bounds, x < b) → leaf x = root x) :
+    (if lo ≤ k ∧ k < tighten bounds endKey then leaf k else root k) = root k := by
+  split
+  · rename_i h
+    obtain ⟨h₁,h₂⟩ := (upperFences bounds k endKey).mp h.2
+    exact route k h.1 h₁ h₂
+  · rfl
+
 end PersistCollectionsProofKernel.SessionRead

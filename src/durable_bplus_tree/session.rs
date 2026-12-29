@@ -670,6 +670,44 @@ where
         self.descend::<N, _>(None, levels, |_, page| route_validated(page, key))
     }
 
+    /// Build a point lookup for clustered keys in arbitrary order. Only
+    /// probes actually made count toward cache statistics. Drop the closure
+    /// to release the exclusive session borrow. Prefer get for scattered keys.
+    pub fn local_lookup(&mut self) -> impl FnMut(&K) -> io::Result<Option<V>> + '_ {
+        let mut memo: Option<(Link<K>, Option<K>)> = None;
+        move |key| {
+            let Some(root) = self.state.root.as_ref() else {
+                return Ok(None);
+            };
+            if key < &root.first {
+                return Ok(None);
+            }
+            if let Some((link, upper)) = &memo
+                && key >= &link.first
+                && upper.as_ref().is_none_or(|end| key < end)
+            {
+                return self.descend::<512, _>(Some(link), 1, |_, page| route_validated(page, key));
+            }
+            memo = None;
+            let mut upper = None;
+            self.descend::<512, _>(None, usize::MAX, |link, page| match page {
+                Page::Branch(children) => {
+                    let i = child_index(children, key);
+                    if let Some(next) = children.get(i + 1)
+                        && upper.as_ref().is_none_or(|end| &next.first < end)
+                    {
+                        upper = Some(next.first.clone());
+                    }
+                    Route::Next(&children[i])
+                }
+                Page::Leaf(_) => {
+                    memo = Some((link.clone(), upper.take()));
+                    route_validated(page, key)
+                }
+            })
+        }
+    }
+
     /// Look up nondecreasing keys in this pinned version. Keeps duplicates
     /// and returns None for each miss. Unsorted input fails before any probe.
     /// Each run sharing a leaf uses one descent and one leaf cache probe.
