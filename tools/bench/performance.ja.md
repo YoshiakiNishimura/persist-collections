@@ -1415,3 +1415,18 @@ WSL ネイティブ release、local_keys、Postcard 16,384件、全ページ予�
 |7919・64桁文字列|140.209 (129.31–176.65)→139.860 (132.70–141.81)|3.74→3.75|328.29→354.38|[図](measurements/localroot-7919-64.svg)・[CSV](measurements/localroot-7919-64.csv)|
 
 連続検索は整数で5.8%、文字列で5.0%短縮。ただし文字列のp95は悪化した。散在時は葉の再利用が効かず差は小さい。通常のgetやディスク読み込みは変更していない。
+
+### 228. WALの各レコード本文をまとめてCRC計算
+
+a92b887 → [398fffc](https://github.com/YoshiakiNishimura/persist-collections/commit/398fffc2a2d1785c3382e01b0eb832f8832cf23f)。未公開のバッファ内で今回の本文だけを対象にする。ファイルの再オープン、長さ照合、undo、同期と応答順序は維持。Lean の batchExact は同じ直列化バイト列とヘッダ処理の下で任意数のチェックサム付き本文の連結が一致することを示す。OSやコーデックの実装は対象外。
+
+WSL ネイティブ release、JSON、順序交互7組の中央値（合計の最小–最大）。wal_body_latency は16件ずつ同じ入力を反復し出力照合。frame_io_latency は16 KiB文字列を64回確定して再起動後に全件照合。p95は確定単位。
+
+|処理・件数|合計 ms 旧→新|件/秒|p95 ms|比較|
+|---|---|---|---|---|
+|本文32 B ×65536|19.173 (18.90–19.61)→4.374 (4.34–5.68)|3418117→14982071|未計測|[図](measurements/framebody-32.svg)・[CSV](measurements/framebody-32.csv)|
+|本文16 KiB ×2048|9.182 (8.93–9.73)→9.189 (8.70–12.86)|223044→222876|未計測|[図](measurements/framebody-16384.svg)・[CSV](measurements/framebody-16384.csv)|
+|単件 ×64|461.846 (386–651)→449.943 (436–546)|138.6→142.2|8.774→9.228|[図](measurements/framecrc-1.svg)・[CSV](measurements/framecrc-1.csv)|
+|16件 ×64|524.779 (469–607)→517.995 (466–681)|1951→1977|10.404→10.860|[図](measurements/framecrc-16.svg)・[CSV](measurements/framecrc-16.csv)|
+
+32 B入力の本文生成時間は77.2%短縮。16 KiBでは本文生成はほぼ同じ。同期込みで合計中央値の差は単件2.6%、16件1.3%とばらつきに比べ小さく、両方でp95は悪化。小さい入力の確定性能は未測定。
