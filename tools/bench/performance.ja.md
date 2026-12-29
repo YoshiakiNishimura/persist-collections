@@ -408,3 +408,20 @@ WSL Linux 領域の release、tools/bench の page_tail を e2d3380 に同じ計
 ![32 B](measurements/page-tail-32.svg)
 ![256 B](measurements/page-tail-256.svg)
 [空文字 CSV](measurements/page-tail-0.csv) · [32 B CSV](measurements/page-tail-32.csv) · [256 B CSV](measurements/page-tail-256.csv)
+
+### 171　WAL書き込みバッファ
+
+[変更 f8d5489](https://github.com/YoshiakiNishimura/persist-collections/commit/f8d5489)。チェックサム付きデータをヘッダーの直後へ直接エンコードし、まとめて書く。成功後は容量512 KiB以下のバッファだけ再利用。同期、ローカル確定、失敗時の結果不明の扱いは維持。Lean の ByteWrite.groupWrite はフレーム連結が正しい前提で、書き込み途中の出力が接頭辞に限られることを示す。新しいエンコーダーとの対応はRustで検査した。
+
+WSL release、index_recovery の frame_io_latency。ecdbedf に同じテストを追加して各7回交互に測定。JSON、16 KiB値、64回同期、再起動後の全IDと値を検査。syscw はプロセス全体の書き込み呼び出し。表示は中央値。
+
+|1回の件数|総時間 ms（最小〜最大）変更前→後|件/秒|p50 / p95 ms|syscw|
+|---|---|---|---|---|
+|1|586（542〜852）→612（529〜864）|109→105|8.86 / 11.63 → 9.07 / 10.98|320→256|
+|16|685（571〜914）→657（580〜680）|1495→1559|9.92 / 15.46 → 9.86 / 12.90|256→256|
+
+単件総時間は4.5%悪化、16件は4.1%短縮。ばらつきが大きく同期時間を分離していない。
+
+![単件](measurements/frames-1.svg)
+![16件](measurements/frames-16.svg)
+[単件 CSV](measurements/frames-1.csv) · [16件 CSV](measurements/frames-16.csv)
