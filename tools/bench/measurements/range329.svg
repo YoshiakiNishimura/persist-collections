@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="674">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#143553">
+<text x="20" y="25">Initial snapshot held · four writers · median of six runs</text>
+<text x="202" y="55">Updates/s ↑</text><text x="540" y="55">p99 ms ↓</text>
+<text x="20" y="93">partition / persist</text>
+<rect x="202" y="76" width="64.0211472595966" height="22" fill="#167569"/><text x="272.0211472595966" y="93">620.0</text>
+<rect x="540" y="76" width="41.43321496361956" height="22" fill="#995321"/><text x="587.4332149636195" y="93">19.8</text>
+<text x="20" y="141">partition / grouped</text>
+<rect x="202" y="124" width="224.0" height="22" fill="#167569"/><text x="432.0" y="141">2169.3</text>
+<rect x="540" y="124" width="6.591515522535382" height="22" fill="#995321"/><text x="552.5915155225354" y="141">3.2</text>
+<text x="20" y="189">partition / sqlite-wal</text>
+<rect x="202" y="172" width="64.44266908262597" height="22" fill="#167569"/><text x="272.44266908262597" y="189">624.1</text>
+<rect x="540" y="172" width="220.64925657285207" height="22" fill="#995321"/><text x="766.6492565728521" y="189">105.7</text>
+<text x="20" y="237">partition / lmdb</text>
+<rect x="202" y="220" width="58.8251933570305" height="22" fill="#167569"/><text x="266.8251933570305" y="237">569.7</text>
+<rect x="540" y="220" width="215.36330874221534" height="22" fill="#995321"/><text x="761.3633087422154" y="237">103.2</text>
+<text x="20" y="285">partition / redb</text>
+<rect x="202" y="268" width="72.73543906889142" height="22" fill="#167569"/><text x="280.7354390688914" y="285">704.4</text>
+<rect x="540" y="268" width="116.60013281309209" height="22" fill="#995321"/><text x="662.600132813092" y="285">55.8</text>
+<text x="20" y="333">partition / rocksdb</text>
+<rect x="202" y="316" width="190.0973003858459" height="22" fill="#167569"/><text x="398.09730038584587" y="333">1841.0</text>
+<rect x="540" y="316" width="8.611571178357613" height="22" fill="#995321"/><text x="554.6115711783576" y="333">4.1</text>
+<text x="20" y="395">shared / persist</text>
+<rect x="202" y="378" width="56.97580719437499" height="22" fill="#167569"/><text x="264.97580719437497" y="395">551.8</text>
+<rect x="540" y="378" width="110.35213416794464" height="22" fill="#995321"/><text x="656.3521341679447" y="395">52.9</text>
+<text x="20" y="443">shared / grouped</text>
+<rect x="202" y="426" width="56.026448503847995" height="22" fill="#167569"/><text x="264.026448503848" y="443">542.6</text>
+<rect x="540" y="426" width="97.21332110178226" height="22" fill="#995321"/><text x="643.2133211017823" y="443">46.6</text>
+<text x="20" y="491">shared / sqlite-wal</text>
+<rect x="202" y="474" width="63.45206161179751" height="22" fill="#167569"/><text x="271.4520616117975" y="491">614.5</text>
+<rect x="540" y="474" width="166.99213432154505" height="22" fill="#995321"/><text x="712.9921343215451" y="491">80.0</text>
+<text x="20" y="539">shared / lmdb</text>
+<rect x="202" y="522" width="59.69435389815061" height="22" fill="#167569"/><text x="267.6943538981506" y="539">578.1</text>
+<rect x="540" y="522" width="223.99999999999997" height="22" fill="#995321"/><text x="770.0" y="539">107.3</text>
+<text x="20" y="587">shared / redb</text>
+<rect x="202" y="570" width="74.46004452211736" height="22" fill="#167569"/><text x="282.46004452211736" y="587">721.1</text>
+<rect x="540" y="570" width="165.21473420691052" height="22" fill="#995321"/><text x="711.2147342069105" y="587">79.1</text>
+<text x="20" y="635">shared / rocksdb</text>
+<rect x="202" y="618" width="87.21440378241522" height="22" fill="#167569"/><text x="295.2144037824152" y="635">844.6</text>
+<rect x="540" y="618" width="165.345936097821" height="22" fill="#995321"/><text x="711.345936097821" y="635">79.2</text>
+</g></svg>

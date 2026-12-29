@@ -3509,3 +3509,38 @@ Lean の batchesSerial は各組の検証条件が成立する限り、任意の
 独立区間8人では fixed の公開回数が256から32になり、p99 が45.8から2.8 msに短縮した。同じ区間を読む場合は書込先が別でも各更新が他の観測を変えるため全256回の公開が必要だった。小さな連続区間の実測であり、長い範囲や多数の区間のコストは含まない。
 
 Lean の pendingKeys、rangeHitExact、certifyIntervals は重複をまとめても削除を含むキーが残り、区間と書込の交差判定が既存の逐次実行証明の条件を満たすことを示す。Rust 標準 BTreeMap の実装自体は証明範囲外。両端、空区間への挿入、削除、独立区間、旧版からの検証を含む Rust 対象409件成功、22除外。既存 Aeneas カーネルの再抽出一致を確認。
+
+### 329. 4行読み取りと1行更新の5エンジン比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/983554f94b6415cfc8e3f9c41fb268579d93631b)。§328 の4人条件を全エンジンで実行した。WSL2 ext4、CPU 0–7、Rust release / C++20 -O3、16行を初期化し初版を保持。4人が各64回、連続4キーを読み、自分のキーを1増やして同期確定。partition は互いに独立した4区間、shared は全員が先頭4キーを読む。書込先は両方とも4人で異なる。各行を巡回順で6回、区間の順序は交互に実行。外部再試行を含む更新/秒の中央値（最小–最大）、p99 と再試行総数の中央値。
+
+Claude の指摘に沿って初版保持と各更新のスナップショットを区別した。RocksDB は OptimisticTransactionDB で毎回 SetSnapshot し、同一版の GetForUpdate を4キー全てに使う。Busy のみ再試行し TryAgain は測定失敗とする。LMDB は書込トランザクション内で4キーを取得。SQLite WAL + FULL は BEGIN IMMEDIATE と BETWEEN、redb は Immediate と range。persist は VersionHistory と履歴同居で直接確定し、grouped は同じライブラリの §328 both を表す。挿入・削除がない固定領域で、キー列挙はこの条件に限り同じ読み取り集合となる。一般のファントム検出能力は比較していない。
+
+|区間 / 実装|更新/秒|p99 ms|再試行|
+|---|---:|---:|---:|
+|partition / persist|620 (529–703)|19.8|0|
+|partition / grouped|2169 (1397–2303)|3.2|0|
+|partition / sqlite-wal|624 (414–639)|105.7|0|
+|partition / lmdb|570 (498–610)|103.2|0|
+|partition / redb|704 (662–838)|55.8|0|
+|partition / rocksdb|1841 (1598–2316)|4.1|0|
+|shared / persist|552 (388–607)|52.9|260|
+|shared / grouped|543 (358–568)|46.6|324|
+|shared / sqlite-wal|615 (479–638)|80.0|0|
+|shared / lmdb|578 (536–663)|107.3|0|
+|shared / redb|721 (446–795)|79.1|0|
+|shared / rocksdb|845 (806–891)|79.2|139.5|
+
+![5エンジン範囲更新比較](measurements/range329.svg)・[72試行](measurements/range329.csv)・[同期呼出の別試行](measurements/trace329.csv)
+
+独立区間で grouped が中央値2,169件/秒、RocksDB は1,841件/秒。試行の幅は重なる。共有区間では grouped が543件/秒、RocksDB が845件/秒。別試行の fsync と fdatasync の合計は grouped が独立262回・共有518回、RocksDB が128回・274回。初期化と再オープンを含む呼出数で、同期単価や SSD への物理書込量は示さない。共有区間では全員が同じ観測を更新するため、楽観的な一括確定だけでは改善が難しい。
+
+全確定の読取合計が shared で0〜255を各1回、partition で各人0〜63となること、旧読者の全値が0のまま、再オープン後の全値が期待通りであることを検査。合計の検査だけで一般の直列化可能性は証明できない。既存の単一点負荷も5実装で再確認。Rust 対象409件成功、22除外。Lean の範囲証明を再ビルドし既存 Aeneas カーネルの再抽出が一致。外部実装の証明は含まない。
+
+§325 のビルド手順でバイナリを作成し、tools/bench で実行する。
+
+```sh
+taskset -c 0-7 python3 range_engines.py "$rust" /tmp/contend-native measurements/range329.csv
+taskset -c 0-7 python3 pin_trace.py "$rust" /tmp/contend-native ranges > measurements/trace329.csv
+python3 plot_pin_engines.py ranges
+```
