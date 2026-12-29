@@ -1042,3 +1042,23 @@ WSL release、tools/bench の local_keys（旧版は lookup を `|key: &_| view.
 ![連続文字列](measurements/local-1-64.svg)
 ![分散数値](measurements/local-7919-0.svg)
 ![分散文字列](measurements/local-7919-64.svg)
+
+### 207. WAL の追加待ちを前回のグループ件数で切り上げる
+
+ea49f5d → [7855ae7](https://github.com/YoshiakiNishimura/persist-collections/commit/7855ae782e563262729b969ac74d4be6c9bb8991)。serve_adaptive → 任意選択の serve_demand。到着済みは従来どおり上限まで受け取り、前回が複数件ならその件数に達した時点で追加待ちだけを終了。急増時は同期回数が増え得る。ローカル同期と応答順序、失敗時の扱いは共通。分散複製は含まない。
+
+WSL release、wal_queue の window_wal_latency、WAL_POLICY=adaptive/demand、WAL_WAIT_US=200/2000。JSON、上限16、各クライアントは同期的に16件を単件投入し、再オープン後に全応答を照合。交互7組の中央値（最小–最大）。総時間にはスレッド起動と終了を含む。p99 は16件では最大値。
+
+|待ち上限 µs・人数|合計 ms 前→後|件/秒 前→後|応答 p99 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|200・1|118.786 (99.709–140.100) → 112.087 (106.159–118.983)|134.7→142.7|9.062→9.400|[CSV](measurements/demand-200-16.csv)|
+|200・8|120.259 (108.196–145.702) → 118.170 (112.623–134.118)|1064.4→1083.2|9.050→8.759|[CSV](measurements/demand-200-128.csv)|
+|2000・1|118.699 (107.169–176.573) → 124.372 (110.416–134.109)|134.8→128.6|9.231→10.002|[CSV](measurements/demand-2000-16.csv)|
+|2000・8|160.627 (149.575–173.303) → 121.742 (104.629–235.085)|796.9→1051.4|12.525→10.435|[CSV](measurements/demand-2000-128.csv)|
+
+8人・2 ms の総時間中央値は24.2%短縮したが最遅試行は悪化。200 µs の差は小さい。1人では切り上げ条件が成立せず、差を改善と解釈しない。Lean の demandDrain は追加受信数が残枠内という前提で上限と FIFO 順を証明。OS のタイミングは対象外。
+
+![200 µs 1人](measurements/demand-200-16.svg)
+![200 µs 8人](measurements/demand-200-128.svg)
+![2 ms 1人](measurements/demand-2000-16.svg)
+![2 ms 8人](measurements/demand-2000-128.svg)
