@@ -206,4 +206,21 @@ theorem pageSlice {α : Type} (observe : Bytes → α) (size : Bytes → Nat)
       (record size bytes).map (fun p => observe (p.1.map id)) := by
   simp [anyWindow]
 
+-- Rounding a full window down must leave room beyond the prefix.
+theorem alignedEnd (size : Bytes → Nat) (bytes : Bytes) (addr count kept : Nat)
+    (large : 65536 ≤ count) (room : kept < count) :
+    let cut := count - (addr + count) % 4096
+    let n := if kept < cut then cut else count
+    kept < n ∧ n ≤ count ∧ count - n < 4096 ∧
+    (n = count ∨ (addr + n) % 4096 = 0) ∧
+    sized size bytes n = sized size bytes count := by
+  intro cut n
+  rw [anyWindow, anyWindow]
+  have eq : addr + cut = 4096 * ((addr + count) / 4096) := by unfold cut; omega
+  have aligned : (addr + cut) % 4096 = 0 := by rw [eq]; simp
+  unfold n
+  split
+  · exact ⟨by assumption, by unfold cut; omega, by unfold cut; omega, Or.inr aligned, rfl⟩
+  · exact ⟨room, Nat.le_refl _, by omega, Or.inl rfl, rfl⟩
+
 end PersistCollectionsProofKernel.SessionRead
