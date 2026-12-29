@@ -1474,3 +1474,20 @@ WSL ネイティブ release、history_latency の mixed_pin_backlog。128更新�
 |4|21.884 (18.51–32.37)→17.012 (14.49–20.84)|731→941|1337→972|1654→1503|[図](measurements/selectpin-4.svg)・[CSV](measurements/selectpin-4.csv)|
 
 削除なしで38.0%、毎回4ピン削除で22.3%短縮。ただし別バイナリで既定動作を変更した[予備試験](measurements/selectpin-pilot.csv)では上限4で19.197→20.211 msと悪化した（[図](measurements/selectpin-pilot.svg)）。列挙順とI/Oの影響があり、継続負荷での効果は未確認。既定動作は維持した。
+
+### 232. 整列済み一括検索で葉内を一方向に走査
+
+4a7a4c8 → [f36cc9f](https://github.com/YoshiakiNishimura/persist-collections/commit/f36cc9f7b2a1ebfcccca3ab4c7050fc19dc13698)。get_sorted_batch は同一葉に4件以上の検索キーがあると、現在のキーより小さい行だけを飛ばす。一致した行は次の重複検索に残す。Lean の cursorExact と seekMember で自然数キーのモデルについて、各キーを先頭から独立に検索した結果との一致と、昇順の葉での所属条件を証明した。
+
+WSL ネイティブ release、sorted_get batch、Postcard、整数131,072件、予熱後4,096件×32回、全結果を照合。枝のみ1 MiBと WARM_ALL=1（全ページ32 MiB）。交互7組の中央値（合計の最小–最大）。p95は一括呼び出し単位。
+
+|キャッシュ・入力|合計 ms|百万件/秒|p95 µs|比較|
+|---|---|---|---|---|
+|枝・各4重複|1.113 (1.081–1.210)→0.891 (0.840–1.657)|117.72→147.05|36→37|[図](measurements/cursor-get-0.svg)・[CSV](measurements/cursor-get-0.csv)|
+|枝・連続|3.083 (3.026–3.298)→2.836 (2.804–2.935)|42.51→46.21|104→95|[図](measurements/cursor-get-1.svg)・[CSV](measurements/cursor-get-1.csv)|
+|枝・32刻み|47.502 (44.932–52.131)→45.896 (44.892–47.136)|2.76→2.86|1683→1556|[図](measurements/cursor-get-32.svg)・[CSV](measurements/cursor-get-32.csv)|
+|全・各4重複|0.548 (0.534–0.707)→0.506 (0.227–0.607)|239.36→259.08|25→16|[図](measurements/cursor-warm-0.svg)・[CSV](measurements/cursor-warm-0.csv)|
+|全・連続|0.764 (0.742–1.041)→0.453 (0.426–0.487)|171.62→289.34|33→15|[図](measurements/cursor-warm-1.svg)・[CSV](measurements/cursor-warm-1.csv)|
+|全・32刻み|6.162 (5.665–7.743)→5.811 (5.524–6.760)|21.27→22.56|242→225|[図](measurements/cursor-warm-32.svg)・[CSV](measurements/cursor-warm-32.csv)|
+
+連続検索は枝のみで8.0%、全ページ予熱で40.7%短縮。枝のみの重複検索でp95は36→37 µsに悪化した。32刻みでは従来の二分探索が動くため差を新方式の効果とはみなさない。4件の境界は暫定で、他のキー型での最適値は未確認。
