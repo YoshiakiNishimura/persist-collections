@@ -3459,7 +3459,7 @@ lookup fidelity, file identity and the OS probe/unlink trace remain boundaries.
 
 `HistoryLazy.endToEnd` supersedes the per-delta map assumption above.
 Reference counting sorts only after a sweep is selected, borrows the pin
-slice and calls the extracted `pin_live` after the budget check. The extracted
+slice. The original implementation called `pin_live` after the budget check. The extracted
 merge sort supplies both permutation and sortedness under the existing
 Sequence model. The proof assumes faithful Vec/iterator and comparison
 adapters, space for one extra index, and that successful delta unlinks use
@@ -4374,7 +4374,7 @@ minimum equals the head of any sorted permutation, including empty and
 repeated roots. Mark validation is permutation invariant, so an identical
 walk at the same stop yields the same protected set or failure. Watermark
 and mark-and-sweep now reuse oldest_active. Only reference counting sorts
-for binary search. This removes a sort, not the scan or the mark traversal.
+to build its reference index. The scan and mark traversal still run.
 The comparison fixes the directory observations and the walk; elapsed-time
 budgets can still change how many eligible files are removed in one run.
 
@@ -4688,3 +4688,15 @@ Median preparation time went from 916 to 167 microseconds for all eligible,
 1,632 to 178 for half eligible, and 869 to 904 for none eligible. This
 synthetic predicate measures the cost of repeated binary searches, not
 the complete protection adapter or filesystem latency.
+
+`HistoryFirst.checkedHead` proves the sorted reference index starts at
+the observed minimum. Rust checks that agreement before sweeping.
+A nonzero reference count needs only one comparison with the first pin.
+`correct` proves the modeled decision directly without an extra index
+slot, and `equivalent` compares it with extracted `pin_removable` under
+the original slice bound. Full counts still use the binary lookup.
+The first-element adapter is modeled and tested, not extracted.
+In the same WSL single-slot microbenchmark, substituting a first-element
+test for partition_point with no eligible rows reduced the median from
+766 to 144 microseconds. With all eligible the two medians were both
+about 152 microseconds. These numbers exclude sorting pins and disk I/O.

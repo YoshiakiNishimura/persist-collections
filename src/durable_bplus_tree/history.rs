@@ -641,7 +641,8 @@ impl HistoryGcPolicy {
 pub enum HistoryGcStrategy {
     #[default]
     Watermark,
-    /// Recount references from distinct pinned generations at collection time.
+    /// Index pinned generations in sorted order. Testing for a nonzero
+    /// reference count needs only the first element.
     ReferenceCounting,
     /// Follow published links backwards before sweeping unmarked files.
     MarkAndSweep,
@@ -691,7 +692,11 @@ impl Protection<'_> {
     fn removable(&self, generation: Option<u64>, cutoff: u64, current: u64, no_pins: bool) -> bool {
         use persist_collections_proof_kernel::history_gc as kernel;
         let live = match self {
-            Self::Counts(pins) => return kernel::pin_removable(generation, pins, cutoff, current),
+            Self::Counts(pins) => {
+                // The prefix count is positive iff the first pin qualifies.
+                let live = generation.is_some_and(|g| pins.first().is_some_and(|p| *p <= g));
+                return kernel::removable(generation, live, cutoff, current, pins.is_empty());
+            }
             Self::Boundary(oldest) => generation.is_some_and(|g| oldest.is_some_and(|b| g >= b)),
             Self::Marks(marks) => generation.is_some_and(|g| marks.contains(g)),
         };
@@ -760,6 +765,9 @@ impl HistoryGcStrategy {
             Self::Watermark => Protection::Boundary(oldest),
             // Borrow the sorted roots. No per-delta table is needed for early stops.
             Self::ReferenceCounting => {
+                if pins.first().copied() != oldest {
+                    return Err(invalid("reference index disagrees with oldest pin"));
+                }
                 debug_assert!(pins.is_sorted());
                 Protection::Counts(pins)
             }
@@ -996,7 +1004,7 @@ where
             // without allocating merge buffers under the anchor lock.
             pins.sort_unstable();
         }
-        // Only reference counting needs binary search. The lock scan already
+        // Only reference counting builds a sorted index. The lock scan already
         // computed the minimum, and mark validation visits every live pin.
         let protected =
             strategy.protect(&self.directory, &state, &pins, stats.oldest_active, &deltas)?;
@@ -1205,6 +1213,14 @@ fn lazy_protection_matches_eager_counts() {
                 let expected =
                     !roots.iter().any(|b| *b <= g) && (g < cut || (roots.is_empty() && g >= 8));
                 assert_eq!(live.removable(Some(g), cut, 8, roots.is_empty()), expected);
+                for generation in [Some(g), None] {
+                    assert_eq!(
+                        live.removable(generation, cut, 8, roots.is_empty()),
+                        persist_collections_proof_kernel::history_gc::pin_removable(
+                            generation, &sorted, cut, 8,
+                        )
+                    );
+                }
                 assert!(live.removable(None, cut, 8, roots.is_empty()));
             }
         }
