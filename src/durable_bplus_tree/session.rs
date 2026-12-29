@@ -109,6 +109,7 @@ impl<F: SnapshotFormat> PageReader<F> {
 
 // Scan-local window, never shared across files or generations.
 struct RangeWindow {
+    limit: usize,
     bytes: Vec<u8>,
     start: u64,
     valid: usize,
@@ -150,8 +151,13 @@ impl RangeWindow {
         let count = reader
             .end
             .saturating_sub(link.address)
-            .min(self.bytes.len() as u64) as usize;
+            .min(self.limit as u64) as usize;
         self.valid = 0;
+        // Reservation precedes callbacks, but a short scan may never refill.
+        // Initialize only the prefix passed to Read, never stale tail bytes.
+        if count > self.bytes.len() {
+            self.bytes.resize(count, 0);
+        }
         if count >= 4
             && reader.file.seek(SeekFrom::Start(link.address)).is_ok()
             && let Ok(n) = reader.file.read(&mut self.bytes[..count])
@@ -405,8 +411,8 @@ where
             bytes
                 .try_reserve_exact(window_bytes)
                 .map_err(io::Error::other)?;
-            bytes.resize(window_bytes, 0);
             let mut window = RangeWindow {
+                limit: window_bytes,
                 bytes,
                 start: 0,
                 valid: 0,
