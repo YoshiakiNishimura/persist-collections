@@ -1794,3 +1794,17 @@ eaae0d4 → [試作](measurements/ordered-ranges.patch)。端点の参照ペア�
 
 ![回収遅延](measurements/gccap253.svg)
 ![総時間](measurements/gccap253-total.svg)
+
+### 254. 疎なキー列の一括検索
+
+001211c → [実装と証明 828631bda6667fe306f1227ec0f4087f8bb286e0](https://github.com/YoshiakiNishimura/persist-collections/commit/828631bda6667fe306f1227ec0f4087f8bb286e0)。get_sparse_sorted_batch は昇順（重複可）の2番目のキーが次の子の境界以上なら、先頭1件だけを現在の子に渡す。LeanのsingletonFenceは先頭の経路が正しい前提で残り全件が境界以上であることを証明。Rustで重複、欠損、順序違反、キャッシュ退避を照合。関連180件合格、Aeneasの既存カーネル再抽出一致。
+
+WSLネイティブ release、Postcard、整数131,072行、全ページ予熱、論理CPU 2固定、sorted_get batch → sparse。4,096件×32回、交互7組の中央値（最小–最大）。p95は一括呼び出し単位。
+
+|刻み|総時間 ms|百万件/秒|p95 µs|比較|
+|---|---|---|---|---|
+|1|0.411（0.391–0.697）→0.437（0.397–0.481）|319.06→300.27|20→15|[図](measurements/final-fence-1.svg)・[CSV](measurements/final-fence-1.csv)|
+|16|5.512（5.204–5.667）→5.321（5.028–5.765）|23.78→24.63|190→192|[図](measurements/final-fence-16.svg)・[CSV](measurements/final-fence-16.csv)|
+|32|5.762（5.522–6.226）→5.655（5.459–6.267）|22.75→23.18|206→207|[図](measurements/final-fence-32.svg)・[CSV](measurements/final-fence-32.csv)|
+
+刻み16と32では総時間が3.5%、1.9%短縮。ばらつきが重なりp95は改善せず、連続キーは6.3%延びたので既定のget_sorted_batchは維持。追加の[4重複](measurements/final-fence-0.csv)・[刻み8](measurements/final-fence-8.csv)。試作時の別バイナリ比較は measurements 内の single-fence（分岐のみ）、warm-fence（全ページ）、pin-fence（全ページ・CPU固定）に収録。
