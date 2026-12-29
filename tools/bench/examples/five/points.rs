@@ -73,6 +73,9 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 )
             };
             let mut db = open()?;
+            if std::env::var_os("PC_PRIME_SPARE").is_some() {
+                db = db.with_fixed_priming();
+            }
             db.load_sorted(initial())?;
             let reuse = matches!(engine, "reuse" | "carry" | "keep" | "move");
             if matches!(engine, "carry" | "move") {

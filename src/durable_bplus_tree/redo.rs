@@ -710,6 +710,7 @@ pub struct PipelinedRedo<K, V, F> {
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
     prepare: bool,
+    prime_fixed: bool,
     spare: Option<File>,
     epoch: u64,
     dir: PathBuf,
@@ -813,6 +814,7 @@ impl<
             frozen: None,
             worker: None,
             prepare: false,
+            prime_fixed: false,
             spare: None,
             dir,
             epoch,
@@ -850,6 +852,15 @@ impl<
         self
     }
 
+    /// Request a single positioned zero write before syncing each future
+    /// freshly prepared fixed-size successor. This may move some allocation
+    /// work off the writer path. Append logs and existing spares are unchanged.
+    /// Combine with start_preparation or with_preparation.
+    pub fn with_fixed_priming(mut self) -> Self {
+        self.prime_fixed = true;
+        self
+    }
+
     /// Start preparing the first empty successor now. Call after seeding,
     /// before the first rotation. Further rotations use the same worker
     /// policy as [Self::with_preparation]. Preparation failures surface on
@@ -871,10 +882,10 @@ impl<
         let layout = self.active.layout;
         let sync = self.active.sync;
         let capacity = self.active.limits.bytes;
-        self.worker =
-            Some(std::thread::Builder::new().spawn(move || {
-                Self::prepare_file(&dir, epoch, layout, sync, capacity).map(Some)
-            })?);
+        let prime = self.prime_fixed;
+        self.worker = Some(std::thread::Builder::new().spawn(move || {
+            Self::prepare_file(&dir, epoch, layout, sync, capacity, prime).map(Some)
+        })?);
         self.prepare = true;
         Ok(())
     }
@@ -892,9 +903,16 @@ impl<
         layout: RedoLayout,
         sync: RedoSync,
         capacity: u64,
+        prime: bool,
     ) -> io::Result<File> {
         let file = sync.open_log(layout.path(dir, epoch), true, true)?;
         layout.size_empty(&file, capacity)?;
+        if prime && layout == RedoLayout::Fixed && capacity != 0 {
+            // Exclusive creation and zero extension guarantee byte zero is
+            // already zero. Do not advance the first frame's write cursor.
+            use std::os::unix::fs::FileExt;
+            file.write_all_at(&[0], 0)?;
+        }
         file.sync_all()?;
         sync_directory(dir)?;
         Ok(file)
@@ -945,6 +963,7 @@ impl<
         let sync = self.active.sync;
         let layout = self.active.layout;
         let capacity = self.active.limits.bytes;
+        let prime = self.prime_fixed;
         let newer = if let Some(log) = self.spare.take() {
             // The current tree can have advanced via an explicit checkpoint
             // since the worker prepared the file. Capture its current root.
@@ -985,7 +1004,7 @@ impl<
             // filesystem reorders unrelated directory updates.
             sync_directory(&dir)?;
             if prepare && let Some(epoch) = next.checked_add(1) {
-                return Self::prepare_file(&dir, epoch, layout, sync, capacity).map(Some);
+                return Self::prepare_file(&dir, epoch, layout, sync, capacity, prime).map(Some);
             }
             Ok(None)
         })?);

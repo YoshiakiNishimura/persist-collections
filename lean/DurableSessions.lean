@@ -3214,3 +3214,20 @@ theorem warmProductFits (touches cold hot : Nat)
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Before and after a positioned zero write, the newly extended fixed
+    segment contains exactly the same bytes. The cursor remains at zero. -/
+theorem primeFixedEmpty (n : Nat) (completed : Bool) :
+    (if completed then 0 :: List.replicate n (0 : Nat)
+     else List.replicate (n+1) 0) = List.replicate (n+1) 0 := by
+  cases completed <;> simp [List.replicate_succ]
+
+theorem primeFixedRecovery (n : Nat) (completed : Bool) :
+    fixedRead (if completed then 0 :: List.replicate n 0
+               else List.replicate (n+1) 0) = [] := by
+  rw [primeFixedEmpty]
+  simpa [fixedDigits] using fixedZeroTail [] (n+1)
+
+end PersistCollections.BPlusTree.Cow.Sessions

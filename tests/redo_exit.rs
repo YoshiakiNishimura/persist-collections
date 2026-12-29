@@ -211,6 +211,9 @@ fn early_successor_survives_exit() -> io::Result<()> {
             RedoLayout::Append
         };
         let mut db = open(std::path::Path::new(&dir), layout)?;
+        if mode.contains("primed") {
+            db = db.with_fixed_priming();
+        }
         db.put(1, 10)?;
         db.start_preparation()?;
         if mode.ends_with("race") {
@@ -231,7 +234,12 @@ fn early_successor_survives_exit() -> io::Result<()> {
         db.put_group(vec![(2, 20), (3, 30)])?;
         std::process::exit(42);
     }
-    for (name, layout) in [("fixed", RedoLayout::Fixed), ("append", RedoLayout::Append)] {
+    for (name, layout) in [
+        ("fixed", RedoLayout::Fixed),
+        ("append", RedoLayout::Append),
+        ("fixed-primed", RedoLayout::Fixed),
+        ("append-primed", RedoLayout::Append),
+    ] {
         for stage in ["race", "ready", "rotate"] {
             let dir = tempfile::tempdir()?;
             let status = std::process::Command::new(std::env::current_exe()?)
