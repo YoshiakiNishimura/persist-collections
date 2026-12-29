@@ -304,3 +304,20 @@ WSL、release の tools/bench/examples/cached_keys.rs を変更前（948e539 に
 ![文字列](measurements/borrow-string.svg)
 ![整数](measurements/borrow-u64.svg)
 [文字列 CSV](measurements/borrow-string.csv) · [整数 CSV](measurements/borrow-u64.csv)
+
+### 166　WALのキューで文字列の複製を削減
+
+[変更 a98a1a0](https://github.com/YoshiakiNishimura/persist-collections/commit/a98a1a0)。事前検査とエンコードでは要求の文字列を借用し、ローカルの永続化に成功した後で所有権を移す。検査失敗時は入力を残して分割できる。書き込み結果が不明なときは再試行しない。Lean の queued_prefix は検査時と移動後の操作が一致する前提で、完全な連番フレームと途切れた末尾から元の操作列が戻ることを示す。キューの並行動作やOSの同期は証明範囲外。
+
+WSL Linux 領域で release、wal_queue の concurrent_wal_latency、WAL_MODE=queued。ea8ab87 に同じ計測コードを加えた版と新実装を7組交互に実行。8クライアント×16件、JSON、索引再構築、毎回再起動後に全IDと値を照合。照合は時間外。WAL_BENCH_BYTES で5文字の識別子に0または131,072バイトを追加した。
+
+|負荷|総時間中央値（最小〜最大）変更前 ms|変更後 ms|確定件数/秒|p50 / p95 の中央値 ms|
+|---|---:|---:|---:|---:|
+|短文|222.72（203.09〜323.51）|228.75（199.39〜412.57）|575→560|10.02 / 19.23 → 15.87 / 17.70|
+|128 KiB追加|343.99（291.65〜349.41）|342.92（308.36〜377.55）|372→373|21.04 / 26.20 → 20.84 / 25.59|
+
+総時間は短文で2.7%悪化、大きな値で0.3%短縮。複製は減ったが速度向上は確認できない。最大遅延は短文で40.52→63.44 ms、大きな値で36.63→50.77 ms。メモリ使用量や複製先への送信は未測定。
+
+![短文](measurements/wal-transfer-short.svg)
+![128 KiB追加](measurements/wal-transfer-128k.svg)
+[短文 CSV](measurements/wal-transfer-short.csv) · [128 KiB CSV](measurements/wal-transfer-128k.csv)
