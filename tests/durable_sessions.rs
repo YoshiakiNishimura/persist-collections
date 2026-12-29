@@ -3015,3 +3015,94 @@ fn mixed_latency() -> io::Result<()> {
     }
     Ok(())
 }
+
+fn contention_rounds(rounds: usize) -> io::Result<()> {
+    use std::time::Instant;
+    for hot in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        db.load_sorted(0, (0..5).map(|k| (k, 0)))?;
+        let mut clients = (0..4)
+            .map(|_| Tree::open(dir.path(), 1))
+            .collect::<io::Result<Vec<_>>>()?;
+        let mut counts = [0u64; 5];
+        let mut times = Vec::new();
+        let start = Instant::now();
+        for round in 0..rounds {
+            let mut pending = Vec::new();
+            for (i, client) in clients.iter_mut().enumerate() {
+                client.refresh()?;
+                let key = if hot && (round + i) % 5 != 0 {
+                    0
+                } else {
+                    i as u64 + 1
+                };
+                let mut tx = client.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+                let value = tx.get(&key)?.unwrap();
+                assert_eq!(value, counts[key as usize]);
+                tx.put(key, value + 1);
+                pending.push((key, tx));
+            }
+            let gate = std::sync::Barrier::new(4);
+            let mut won = [false; 5];
+            std::thread::scope(|s| -> io::Result<()> {
+                let gate = &gate;
+                let jobs: Vec<_> = pending
+                    .into_iter()
+                    .map(|(key, tx)| {
+                        s.spawn(move || {
+                            gate.wait();
+                            let before = Instant::now();
+                            let result = tx.commit();
+                            (key as usize, result, before.elapsed().as_nanos())
+                        })
+                    })
+                    .collect();
+                for job in jobs {
+                    let (key, result, ns) = job.join().unwrap();
+                    times.push(ns);
+                    match result {
+                        Ok(_) => {
+                            assert!(!won[key]);
+                            won[key] = true;
+                            counts[key] += 1;
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock && key == 0 => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+                Ok(())
+            })?;
+            assert_eq!(won[0], hot);
+        }
+        let elapsed = start.elapsed().as_secs_f64();
+        let expected: Vec<_> = (0u64..).zip(counts).collect();
+        db.refresh()?;
+        assert_eq!(db.range(&0, &u64::MAX)?, expected);
+        drop(clients);
+        drop(db);
+        assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &u64::MAX)?, expected);
+        let wins = counts.iter().sum::<u64>();
+        times.sort_unstable();
+        println!(
+            "cont,{hot},{},{wins},{:.3},{:.1},{},{}",
+            times.len(),
+            elapsed * 1000.,
+            wins as f64 / elapsed,
+            times[times.len() / 2 - 1],
+            times[(times.len() * 99).div_ceil(100) - 1]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn contention_reopen() -> io::Result<()> {
+    contention_rounds(5)
+}
+
+#[test]
+#[ignore = "release concurrent commit benchmark"]
+fn contention_latency() -> io::Result<()> {
+    contention_rounds(50)
+}
