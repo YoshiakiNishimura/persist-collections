@@ -786,6 +786,15 @@ fn extracted_history_guard_matches_checked_subtraction() {
 
 #[test]
 fn manual_reference_scan_keeps_the_oldest_of_many_pins() -> io::Result<()> {
+    many_pins(ReferenceCounting)
+}
+
+#[test]
+fn compressed_marks_cover_every_reader_until_release() -> io::Result<()> {
+    many_pins(MarkAndSweep)
+}
+
+fn many_pins(strategy: persist_collections::HistoryGcStrategy) -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut tree = Tree::open(dir.path(), 1)?;
     let mut handles = [const { None }; 32];
@@ -799,7 +808,7 @@ fn manual_reference_scan_keeps_the_oldest_of_many_pins() -> io::Result<()> {
         tx.commit()?;
     }
     for i in 0..=32 {
-        let stats = tree.collect_history_with(ReferenceCounting, Eager)?;
+        let stats = tree.collect_history_with(strategy, Eager)?;
         assert_eq!(stats.oldest_active, (i < 32).then_some(start + i));
         assert_eq!(stats.files_removed, u64::from(i > 0));
         if !readers.is_empty() {

@@ -4735,3 +4735,13 @@ return agree with validation of the remaining slice. `extractedRoots`
 discharges lookup totality from the successful compressed walk and proves
 the exact Boolean result, including rejection. Supplying the complete pin
 slice from real directory locks remains an adapter obligation.
+
+`HistoryRootScan` connects reverse-order lock observations to the actual
+discovery order of the fallible pin vector. A successful build retains
+exactly the busy probes. A refused push aborts rather than validating a
+partial list. `survivingRoots` combines the extracted mark validator with
+directory coverage and reader releases under the exclusive anchor. Every
+remaining reader has a root at the current generation or on the walk.
+A reader that closed after its probe may still be retained. The proof
+assumes canonical registration, complete enumeration and faithful lock
+outcomes. It does not establish those properties of the operating system.
