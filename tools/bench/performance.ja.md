@@ -1778,3 +1778,19 @@ eaae0d4 → [試作](measurements/ordered-ranges.patch)。端点の参照ペア�
 |warm100万|134.58（131–145）→134.43（132–137）|118.89→119.02|8260→8286|[図](measurements/adaptive-hint-warm1000000.svg)・[CSV](measurements/adaptive-hint-warm1000000.csv)|
 
 100行は窓が上限に届かない対照群。100万行でも総時間の差は1%未満で、既定のヒントなしを維持。Rust関連180件合格、Aeneas再抽出一致。LeanのhintBoundは助言範囲の上限を証明し、OSが先読みするかどうかは対象外。
+
+### 253. 履歴GCの上限を256から64に下げる比較
+
+[測定コード 7d7616f8633dfc143cadcfb10581ef0258e9e21a](https://github.com/YoshiakiNishimura/persist-collections/commit/7d7616f8633dfc143cadcfb10581ef0258e9e21a)。第246節と同じWSLネイティブ release、ramp_backlog、GC_RAMP=new（比例、初期16）、GC_CEILING=256 と64を交互に7組。読み手なし、Watermark、保持0、空ファイル1,024個を4回投入。各回アイドルまで回収して毎回上限と残数を検査。作成時間は除外。
+
+|上限|回数|最多削除数/回|総時間 ms 中央値（範囲）|ファイル/秒|p50 / p95 / 最大 ms（各中央値）|
+|---|---:|---:|---:|---:|---:|
+|256|124|129|171.37（156–196）|23,901|1.327 / 1.925 / 3.598|
+|64|136|64|194.77（175–222）|21,030|1.457 / 2.085 / 2.509|
+
+上限64で試行ごとの最大時間の中央値は30.3%下がったが、p95は8.3%、総時間は13.7%増加。件数制限は時間上限を保証しない。短期間の滞留解消であり、長時間の並行負荷への効果は未確認。ライブラリの動作は変更せず。Rust関連140件合格。LeanのrampBound・rampPacedで回収枠の範囲を再確認し、Aeneasカーネル再抽出も一致。
+
+[生データ](measurements/gccap253.csv)
+
+![回収遅延](measurements/gccap253.svg)
+![総時間](measurements/gccap253-total.svg)
