@@ -296,4 +296,16 @@ theorem first_best (r : T → T → Prop) [DecidableRel r]
   rw [least,greatest,List.foldl_cons]
   exact ⟨best,congrArg ok h,congrArg ok h,first⟩
 
+-- Each group counts only valid lanes. No divisibility or fixed width required.
+theorem partitionCount (p : T → Bool) (groups : List (List T)) :
+    folding.count source (groups.flatten.filter p) =
+      ok (checked (groups.map (fun xs => (xs.filter p).length)).sum) := by
+  rw [count]
+  have same : (groups.flatten.filter p).length =
+      (groups.map (fun xs => (xs.filter p).length)).sum := by
+    induction groups with
+    | nil => rfl
+    | cons xs rest ih => simp only [List.flatten_cons, List.filter_append, List.length_append, List.map_cons, List.sum_cons, ih]
+  rw [same]
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Planner.Folding
