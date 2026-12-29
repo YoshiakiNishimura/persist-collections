@@ -7,6 +7,7 @@ pub use adaptive::{AdaptiveHistoryGc, HistoryDecision, HistorySample};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAGIC: &[u8; 8] = b"PCDELTA1";
+const INLINE_MAGIC: &[u8; 8] = b"PCDELTA2";
 const FOOTER: usize = 52;
 const BLOCK_KEYS: usize = 32;
 
@@ -256,6 +257,7 @@ fn history_directory_rejects_gaps_overlaps_and_bad_fences() {
 }
 
 struct Pending<K> {
+    inline: Option<std::num::NonZeroUsize>,
     header: Vec<u8>,
     rows: BTreeMap<K, Vec<u8>>,
     path: PathBuf,
@@ -281,6 +283,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
                 b.extend(base.arena.to_le_bytes());
                 b.extend(base.manifest.to_le_bytes());
                 Ok(Self(Some(Pending {
+                    inline: None,
                     header: b,
                     rows: BTreeMap::new(),
                     path: dir.join("history"),
@@ -323,8 +326,70 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
         }
         Ok(())
     }
+    pub(super) fn inline_limit(&mut self, limit: Option<std::num::NonZeroUsize>) {
+        if let Some(p) = &mut self.0 {
+            p.inline = limit;
+        }
+    }
+
+    // Keep the existing block and index codec. Only small single-block
+    // changes can share the arena barrier. Bridges always use a sidecar.
+    fn inline_bytes<F: SnapshotFormat>(p: &Pending<K>) -> io::Result<Option<Vec<u8>>> {
+        let Some(limit) = p.inline else {
+            return Ok(None);
+        };
+        let Some((lo, _)) = p.rows.first_key_value() else {
+            return Ok(None);
+        };
+        if p.rows.len() > BLOCK_KEYS {
+            return Ok(None);
+        }
+        let hi = p.rows.last_key_value().unwrap().0;
+        let mut payload = Vec::new();
+        for bytes in p.rows.values() {
+            if bytes.len() > limit.get() - payload.len() {
+                return Ok(None);
+            }
+            payload.extend_from_slice(bytes);
+        }
+        let block = Block {
+            lo,
+            hi,
+            offset: 0,
+            len: payload.len() as u64,
+            crc: crc32(&payload),
+        };
+        let mut index = Vec::new();
+        F::encode(&mut index, &(p.base, vec![block]))?;
+        if index.len() > limit.get() - payload.len() {
+            return Ok(None);
+        }
+        payload.extend_from_slice(&index);
+        let mut header = p.header.clone();
+        header.extend((index.len() as u64).to_le_bytes());
+        header.extend(crc32(&index).to_le_bytes());
+        let total = (payload.len() as u64)
+            .checked_add(FOOTER as u64)
+            .ok_or_else(|| invalid("inline size"))?;
+        header.extend(total.to_le_bytes());
+        header.extend(crc32(&header).to_le_bytes());
+        header.extend(INLINE_MAGIC);
+        payload.extend(header);
+        Ok(Some(payload))
+    }
+
     pub fn finish<F: SnapshotFormat>(self, pages: &mut PageWriter<F>) -> io::Result<()> {
         if let Some(p) = self.0 {
+            if let Some(bytes) = Self::inline_bytes::<F>(&p)? {
+                let end = pages
+                    .tail
+                    .checked_add(bytes.len() as u64)
+                    .ok_or_else(|| invalid("inline tail overflow"))?;
+                pages.file.seek(SeekFrom::Start(pages.tail))?;
+                pages.file.write_all(&bytes)?;
+                pages.tail = end;
+                return Ok(());
+            }
             let mut b = p.header;
             // This file becomes reachable only after the root is synced. An
             // unsuccessful attempt can be replaced at the same base generation.
@@ -385,19 +450,36 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
 
 // Size is fixed by PCDELTA1. Fetch the contiguous footer in one pass
 // instead of seeking back after reading the overlapping trailer.
+#[cfg(test)]
 fn read_delta(file: &mut (impl Read + Seek), end: u64) -> io::Result<[u8; 32]> {
+    read_footer(file, end).map(|(header, _)| header)
+}
+
+fn read_footer(file: &mut (impl Read + Seek), end: u64) -> io::Result<([u8; 32], Option<u64>)> {
     let err = || invalid("missing or corrupt change history");
     let start = end.checked_sub(FOOTER as u64).ok_or_else(err)?;
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = [0; FOOTER];
     file.read_exact(&mut bytes)?;
-    if &bytes[44..] != MAGIC
-        || read_u64(&bytes[32..40]) != FOOTER as u64
-        || crc32(&bytes[..40]) != read_u32(&bytes[40..44])
-    {
+    let span = read_u64(&bytes[32..40]);
+    let inline = if &bytes[44..] == INLINE_MAGIC && span > FOOTER as u64 {
+        let first = end.checked_sub(span).ok_or_else(err)?;
+        if first <= read_u64(&bytes[12..20]) || read_u64(&bytes[20..28]) >= start - first {
+            return Err(err());
+        }
+        Some(first)
+    } else if &bytes[44..] == MAGIC && span == FOOTER as u64 {
+        None
+    } else {
+        return Err(err());
+    };
+    if crc32(&bytes[..40]) != read_u32(&bytes[40..44]) {
         return Err(err());
     }
-    Ok(bytes[..32].try_into().expect("fixed-size history header"))
+    Ok((
+        bytes[..32].try_into().expect("fixed-size history header"),
+        inline,
+    ))
 }
 
 #[test]
@@ -446,7 +528,7 @@ fn walk<K>(
     dir: &Path,
     state: &State<K>,
     stop: u64,
-    mut visit: impl FnMut(u64, bool, &[u8]) -> io::Result<()>,
+    mut visit: impl FnMut(u64, bool, &[u8], Option<(&File, u64, u64)>) -> io::Result<()>,
 ) -> io::Result<(u32, u64)> {
     if stop > state.generation {
         return Err(invalid("history generation regressed"));
@@ -459,7 +541,7 @@ fn walk<K>(
     let mut generation = state.generation;
     let mut file = File::open(page_path(dir, arena))?;
     while generation > stop {
-        let bytes = read_delta(&mut file, end)?;
+        let (bytes, inline) = read_footer(&mut file, end)?;
         let prev = read_u64(&bytes[..8]);
         let source = read_u32(&bytes[8..12]);
         let address = read_u64(&bytes[12..20]);
@@ -469,7 +551,15 @@ fn walk<K>(
         ) {
             return Err(invalid("invalid history link"));
         }
-        visit(prev, bridge, &bytes)?;
+        if bridge && inline.is_some() {
+            return Err(invalid("inline history bridge"));
+        }
+        visit(
+            prev,
+            bridge,
+            &bytes,
+            inline.map(|start| (&file, start, end - FOOTER as u64)),
+        )?;
         generation = prev;
         arena = source;
         end = address;
@@ -671,27 +761,31 @@ where
         &tree.directory,
         &tree.state,
         base.generation,
-        |prev, bridge, bytes| {
-            let mut buf = [0; 26];
-            let name = HistoryFile::Delta.name(prev, &mut buf);
-            #[cfg(target_os = "linux")]
-            let mut side = if let Some(dir) = &directory {
-                use rustix::fs::{Mode, OFlags, openat};
-                File::from(openat(
-                    dir,
-                    name,
-                    OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
-                    Mode::empty(),
-                )?)
+        |prev, bridge, bytes, inline| {
+            let (mut side, offset, limit) = if let Some((file, start, end)) = inline {
+                (file.try_clone()?, start, end)
             } else {
-                File::open(history.join(name))?
+                let mut buf = [0; 26];
+                let name = HistoryFile::Delta.name(prev, &mut buf);
+                #[cfg(target_os = "linux")]
+                let side = if let Some(dir) = &directory {
+                    use rustix::fs::{Mode, OFlags, openat};
+                    File::from(openat(
+                        dir,
+                        name,
+                        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                        Mode::empty(),
+                    )?)
+                } else {
+                    File::open(history.join(name))?
+                };
+                #[cfg(not(target_os = "linux"))]
+                let side = File::open(history.join(name))?;
+                let len = side.metadata()?.len();
+                (side, 0, len)
             };
-            #[cfg(not(target_os = "linux"))]
-            let mut side = File::open(history.join(name))?;
             let index_len = read_u64(&bytes[20..28]);
-            let index_at = side
-                .metadata()?
-                .len()
+            let index_at = limit
                 .checked_sub(index_len)
                 .ok_or_else(|| invalid("short history index"))?;
             // The exclusive anchor keeps this sidecar immutable. Avoid the
@@ -710,17 +804,31 @@ where
                 }
             } else {
                 side.seek(SeekFrom::Start(index_at))?;
-                side.read_to_end(&mut index)?;
+                (&mut side).take(index_len).read_to_end(&mut index)?;
+                if index.len() as u64 != index_len {
+                    return Err(invalid("short history index"));
+                }
             }
             if crc32(&index) != read_u32(&bytes[28..32]) {
                 return Err(invalid("history index checksum"));
             }
-            let (id, blocks): (u64, Vec<Block<K>>) = F::decode_slice(index.as_slice())?;
+            let (id, mut blocks): (u64, Vec<Block<K>>) = F::decode_slice(index.as_slice())?;
             if id != prev || (bridge && !blocks.is_empty()) {
                 return Err(invalid("history index generation"));
             }
 
-            validate_directory(&blocks, index_at)?;
+            validate_directory(
+                &blocks,
+                index_at
+                    .checked_sub(offset)
+                    .ok_or_else(|| invalid("inline history bounds"))?,
+            )?;
+            if inline.is_some() {
+                if blocks.len() != 1 {
+                    return Err(invalid("inline history block count"));
+                }
+                blocks[0].offset = offset;
+            }
             let mut reader = BlockReader {
                 side,
                 position: None,
@@ -1047,10 +1155,10 @@ impl HistoryGcStrategy {
                         mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g))?;
                     let mut end = available.len();
                     let mut upper = state.generation;
-                    walk(dir, state, stop, |g, _, _| {
+                    walk(dir, state, stop, |g, _, _, inline| {
                         let (found, next) = probe_descending(&available, end, g);
                         end = next;
-                        if !found {
+                        if !found && inline.is_none() {
                             return Err(invalid("missing reachable history segment"));
                         }
                         record_link(&mut gaps, upper, g, |v| v.try_reserve(1).is_ok())?;

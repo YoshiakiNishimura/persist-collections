@@ -1150,3 +1150,53 @@ fn rolling_pins() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: compare inline and sidecar MVCC publication with the same live reader"]
+fn inline_cost() -> io::Result<()> {
+    let limit: usize = std::env::var("INLINE_LIMIT")
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    let count = 128u64;
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    let mut writer = open()?;
+    writer.load_sorted(0, [(1, 0)])?;
+    let mut reader = open()?;
+    let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(pin.get(&1)?, Some(0));
+    let mut times = Vec::new();
+    let start = Instant::now();
+    for i in 1..=count {
+        let t = Instant::now();
+        let mut batch = writer.begin_write();
+        batch.put(1, i);
+        if let Some(n) = std::num::NonZeroUsize::new(limit) {
+            batch.commit_inline_history(n)?;
+        } else {
+            batch.commit()?;
+        }
+        times.push(t.elapsed().as_nanos());
+    }
+    let elapsed = start.elapsed().as_nanos();
+    assert_eq!(pin.get(&1)?, Some(0));
+    let t = Instant::now();
+    assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    let validation = t.elapsed().as_nanos();
+    let bytes = std::fs::metadata(dir.path().join("pages.0"))?.len();
+    let t = Instant::now();
+    let stats = writer.collect_history(persist_collections::HistoryGcPolicy::Eager)?;
+    assert_eq!(stats.files_removed, if limit == 0 { count } else { 0 });
+    let gc = t.elapsed().as_nanos();
+    let t = Instant::now();
+    writer.compact(writer.generation())?;
+    let compact = t.elapsed().as_nanos();
+    assert_eq!(open()?.get(&1)?, Some(count));
+    times.sort_unstable();
+    println!(
+        "inline,{limit},{count},{elapsed},{validation},{gc},{compact},{bytes},{},{},{},{},{}",
+        stats.files_removed, stats.bytes_reclaimed, times[63], times[126], times[127]
+    );
+    Ok(())
+}

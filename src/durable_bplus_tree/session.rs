@@ -1505,17 +1505,30 @@ where
     /// generation is stale, refresh and restart the entire transaction.
     /// Other I/O failures may leave the result unknown.
     pub fn commit(self) -> io::Result<u64> {
-        self.commit_with_buffer(None)
+        self.commit_with_buffer(None, None)
     }
 
     /// Coalesce consecutive output pages up to the requested encoded bytes.
     /// Oversized pages bypass the buffer. Flush before journal finalization
     /// and the existing page sync and root publication barriers.
     pub fn commit_buffered(self, bytes: std::num::NonZeroUsize) -> io::Result<u64> {
-        self.commit_with_buffer(Some(bytes))
+        self.commit_with_buffer(Some(bytes), None)
     }
 
-    fn commit_with_buffer(self, bytes: Option<std::num::NonZeroUsize>) -> io::Result<u64> {
+    /// Opt into PCDELTA2 for a single history block whose encoded payload
+    /// and index fit the byte limit. Larger deltas retain sidecars. Inline
+    /// bytes share the page sync and are reclaimed only by arena compaction.
+    /// Older readers cannot validate transactions across PCDELTA2 entries.
+    /// Upgrade every process before use. Normal commit keeps PCDELTA1.
+    pub fn commit_inline_history(self, limit: std::num::NonZeroUsize) -> io::Result<u64> {
+        self.commit_with_buffer(None, Some(limit))
+    }
+
+    fn commit_with_buffer(
+        self,
+        bytes: Option<std::num::NonZeroUsize>,
+        inline: Option<std::num::NonZeroUsize>,
+    ) -> io::Result<u64> {
         drop(self.snapshot);
         let generation = self.tree.generation();
         if self.changes.is_empty() {
@@ -1523,6 +1536,7 @@ where
         }
         let budget = self.tree.leaf_budget;
         self.tree.publish_with(generation, |pages, state, journal| {
+            journal.inline_limit(inline);
             // Sorted rewrite visits only original links, never the staged tail.
             let build = |output: &mut PageWriter<F>| {
                 apply_changes(output, state, journal, self.changes, budget)

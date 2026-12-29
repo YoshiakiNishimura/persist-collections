@@ -1815,3 +1815,64 @@ theorem gateProgress (limit batch remaining : Nat) (signals : List Bool)
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- The footer has been validated and the index length decoded. The inline
+-- span includes the footer, whereas the external file stops after the index.
+def inlineRead (arena : List UInt8) (stop span index : Nat) :=
+  ((arena.drop (stop - span)).take (stop - 52 - index - (stop - span)),
+   (arena.drop (stop - 52 - index)).take index)
+
+theorem inlineBounds (previous start payload index : Nat) (before : previous < start)
+    (nonempty : 0 < payload) :
+    let span := payload + index + 52
+    let stop := start + span
+    previous < stop - span ∧ stop - span < stop - 52 - index ∧
+    stop - 52 - index + index = stop - 52 ∧ stop - 52 - index - (stop - span) = payload := by
+  dsimp
+  omega
+
+theorem inlineExact (prior payload index footer suffix : List UInt8)
+    (size : footer.length = 52) :
+    let span := payload.length + index.length + footer.length
+    inlineRead (prior ++ payload ++ index ++ footer ++ suffix)
+      (prior.length + span) span index.length = (payload, index) := by
+  dsimp only [inlineRead]
+  rw [size]
+  have off : prior.length + (payload.length + index.length + 52) - 52 - index.length =
+      prior.length + payload.length := by omega
+  rw [off, Nat.add_sub_cancel, Nat.add_sub_cancel_left]
+  simp only [List.append_assoc, List.drop_left, List.take_left, ← List.drop_drop]
+
+theorem inlineTail (prior appended : List UInt8) (cut : Nat) :
+    (prior ++ appended.take cut).take prior.length = prior := by simp
+
+-- A codec round-trip is required only for valid, complete entries. Layout
+-- selection can vary per entry without changing the validation trace.
+def placed (encode : Segment → List UInt8 × List UInt8)
+    (decode : List UInt8 × List UInt8 → Segment)
+    (inside : Segment → Bool) (prior footer : List UInt8) (seg : Segment) : Segment :=
+  let bytes := encode seg
+  let span := bytes.1.length + bytes.2.length + 52
+  decode (if inside seg then inlineRead (prior ++ bytes.1 ++ bytes.2 ++ footer)
+    (prior.length + span) span bytes.2.length else bytes)
+
+theorem inlineRolling (encode : Segment → List UInt8 × List UInt8)
+    (decode : List UInt8 × List UInt8 → Segment)
+    (roundtrip : ∀ x, decode (encode x) = x) (inside : Segment → Bool)
+    (prior footer : List UInt8) (size : footer.length = 52)
+    {b : Nat} {full kept : List Segment} (h : Rolling b full kept)
+    (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed b (kept.map (placed encode decode inside prior footer))).filter
+      (intersects q)).map Segment.rows) t ↔
+    Valid s (current s ((needed b full).map Segment.rows)) t := by
+  have eq : placed encode decode inside prior footer = id := by
+    funext seg
+    have read := inlineExact prior (encode seg).1 (encode seg).2 footer [] size
+    simp only [List.append_nil, size] at read
+    simp only [placed, read, ite_self, roundtrip, id]
+  rw [eq, List.map_id]
+  exact rolling_iff_scan h b (Nat.le_refl _) s t q
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

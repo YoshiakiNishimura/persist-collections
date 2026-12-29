@@ -3983,3 +3983,147 @@ fn binary_windows_preserve_missing_duplicate_and_pinned_results() -> io::Result<
     );
     Ok(())
 }
+
+#[test]
+fn inline_history_mixed_chain_preserves_conflicts_and_gc() -> io::Result<()> {
+    for strategy in [Watermark, ReferenceCounting, MarkAndSweep] {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut writer = open()?;
+        writer.load_sorted(0, [(1, 10)])?;
+        let (mut a, mut b, mut c) = (open()?, open()?, open()?);
+        let mut changed = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut phantom = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut unchanged = c.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(changed.get(&1)?, Some(10));
+        assert!(phantom.range(&40, &45)?.is_empty());
+        assert!(unchanged.range(&2, &12)?.is_empty());
+        for (key, value, budget) in [(42, 3, 4096usize), (15, 5, 1), (1, 20, 4096)] {
+            let mut w = writer.begin_write();
+            w.put(key, value);
+            w.commit_inline_history(budget.try_into().unwrap())?;
+            if key == 15 {
+                writer.compact(writer.generation())?;
+            }
+        }
+        assert_eq!(
+            writer.collect_history_with(strategy, Eager)?.files_removed,
+            0
+        );
+        assert_eq!(
+            changed.commit().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            phantom.commit().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        unchanged.commit()?;
+        assert_eq!(
+            writer.collect_history_with(strategy, Eager)?.files_removed,
+            2
+        );
+        let db = open()?;
+        assert_eq!(db.get(&1)?, Some(20));
+        assert_eq!(db.get(&42)?, Some(3));
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_history_corruption_fails_closed() -> io::Result<()> {
+    for part in 0..4 {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        writer.load_sorted(0, [(1, 10)])?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        pin.get(&1)?;
+        let mut batch = writer.begin_write();
+        batch.put(1, 11);
+        batch.commit_inline_history(4096.try_into().unwrap())?;
+        let path = dir.path().join("pages.0");
+        let mut bytes = std::fs::read(&path)?;
+        let magic = bytes.windows(8).rposition(|w| w == b"PCDELTA2").unwrap();
+        let len = u64::from_le_bytes(bytes[magic - 12..magic - 4].try_into().unwrap()) as usize;
+        let at = [magic + 8 - len, magic - 45, magic - 12, magic + 7][part];
+        bytes[at] ^= 1;
+        std::fs::write(path, bytes)?;
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_history_unpublished_tail_and_retry() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let anchor = dir.path().join("anchor");
+    let pages = dir.path().join("pages.0");
+    let mut writer = open()?;
+    writer.load_sorted(0, [(1, 10), (2, 20)])?;
+    let old = std::fs::read(&anchor)?;
+    let size = std::fs::metadata(&pages)?.len() as usize;
+    let mut reader = open()?;
+    let pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    let mut batch = writer.begin_write();
+    batch.put(1, 11);
+    batch.put(2, 21);
+    batch.commit_inline_history(4096.try_into().unwrap())?;
+    pin.rollback();
+    drop(writer);
+    drop(reader);
+    let new = std::fs::read(&anchor)?;
+    let image = std::fs::read(&pages)?;
+    assert!(image[size..].windows(8).any(|w| w == b"PCDELTA2"));
+    std::fs::write(&anchor, &old)?;
+    for cut in size..=image.len() {
+        std::fs::write(&pages, &image[..cut])?;
+        let db = open()?;
+        assert_eq!(db.generation(), 1);
+        assert_eq!((db.get(&1)?, db.get(&2)?), (Some(10), Some(20)));
+    }
+    for cut in 0..=new.len() {
+        let mut torn = old.clone();
+        torn[..cut].copy_from_slice(&new[..cut]);
+        std::fs::write(&anchor, torn)?;
+        let db = open()?;
+        let pair = (db.get(&1)?, db.get(&2)?);
+        assert!(matches!(
+            (db.generation(), pair),
+            (1, (Some(10), Some(20))) | (2, (Some(11), Some(21)))
+        ));
+    }
+    std::fs::write(&anchor, old)?;
+    std::fs::write(&pages, &image[..image.len() - 1])?;
+    let mut writer = open()?;
+    let mut batch = writer.begin_write();
+    batch.put(2, 31);
+    batch.commit()?;
+    let db = open()?;
+    assert_eq!((db.get(&1)?, db.get(&2)?), (Some(10), Some(31)));
+    Ok(())
+}
+
+#[test]
+fn inline_history_large_batch_falls_back_and_aba_is_valid() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let mut writer = open()?;
+    writer.load_sorted(0, [(1, 10)])?;
+    let mut reader = open()?;
+    let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(pin.get(&1)?, Some(10));
+    let mut batch = writer.begin_write();
+    for k in 1..=100 {
+        batch.put(k, k);
+    }
+    batch.commit_inline_history(usize::MAX.try_into().unwrap())?;
+    assert!(dir.path().join("history/1.delta").is_file());
+    let mut batch = writer.begin_write();
+    batch.put(1, 10);
+    batch.commit_inline_history(4096.try_into().unwrap())?;
+    assert!(!dir.path().join("history/2.delta").exists());
+    pin.commit()?;
+    Ok(())
+}
