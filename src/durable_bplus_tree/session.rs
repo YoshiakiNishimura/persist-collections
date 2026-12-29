@@ -1815,8 +1815,19 @@ where
     /// KeyRange validation across generations may use a second temporary
     /// cache with the same per-view limits as the transaction snapshot.
     pub fn commit(self) -> io::Result<u64> {
+        self.commit_history(None)
+    }
+
+    /// Use the same validation and conflict rules as commit. For live
+    /// history readers, use the layout of WriteBatch::commit_inline_history.
+    /// All readers must understand PCDELTA2 before enabling this option.
+    pub fn commit_inline_history(self, limit: std::num::NonZeroUsize) -> io::Result<u64> {
+        self.commit_history(Some(limit))
+    }
+
+    fn commit_history(self, inline: Option<std::num::NonZeroUsize>) -> io::Result<u64> {
         if self.strategy == ConcurrencyControl::Generation {
-            return self.batch.commit();
+            return self.batch.commit_with_buffer(None, inline);
         }
         let WriteBatch {
             tree,
@@ -1904,6 +1915,7 @@ where
         }
         let budget = tree.leaf_budget;
         tree.publish_locked(lock, state, generation, |pages, state, journal| {
+            journal.inline_limit(inline);
             apply_changes(pages, state, journal, changes, budget)
         })
     }

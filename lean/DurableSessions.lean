@@ -1876,3 +1876,17 @@ theorem inlineRolling (encode : Segment → List UInt8 × List UInt8)
   exact rolling_iff_scan h b (Nat.le_refl _) s t q
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+theorem inlineReplay (encode : Segment → List UInt8 × List UInt8)
+    (decode : List UInt8 × List UInt8 → Segment)
+    (roundtrip : ∀ x, decode (encode x) = x) (inside : Segment → Bool)
+    (prior footer : List UInt8) (size : footer.length = 52)
+    {b : Nat} {full kept : List Segment} (h : Rolling b full kept)
+    (s : Values) (p : Program) (q : Query (execute s p))
+    (ok : HistoryValid s (((needed b (kept.map (placed encode decode inside prior footer))).filter
+      (intersects q)).map Segment.rows) (execute s p)) :
+    execute s p = execute (current s ((needed b full).map Segment.rows)) p :=
+  replay _ _ _ ((inlineRolling encode decode roundtrip inside prior footer size h s _ q).mp ok)
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

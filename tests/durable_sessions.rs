@@ -4127,3 +4127,68 @@ fn inline_history_large_batch_falls_back_and_aba_is_valid() -> io::Result<()> {
     pin.commit()?;
     Ok(())
 }
+
+#[test]
+fn transaction_history_layout_preserves_conflicts() -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::{Generation, KeyRange};
+    for mode in [Generation, KeyRange, VersionHistory] {
+        for inline in [false, true] {
+            for case in 0..4 {
+                let dir = tempfile::tempdir()?;
+                let open = || Tree::open(dir.path(), 1);
+                let mut a = open()?;
+                a.load_sorted(0, [(1, 10)])?;
+                let (mut b, mut c) = (open()?, open()?);
+                let mut guard = c.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+                assert_eq!(guard.get(&2)?, None);
+                let mut tx = b.begin_transaction(mode, CachePolicy::Disabled)?;
+                match case {
+                    0 => assert_eq!(tx.get(&2)?, None),
+                    1 => assert!(tx.range(&2, &4)?.is_empty()),
+                    2 => tx.put(2, 99),
+                    _ => assert_eq!(tx.get(&1)?, Some(10)),
+                }
+                tx.put(5, 50);
+                let mut w = a.begin_transaction(mode, CachePolicy::Disabled)?;
+                w.put(2, 20);
+                let limit = 4096.try_into().unwrap();
+                if inline {
+                    w.commit_inline_history(limit)?;
+                } else {
+                    w.commit()?;
+                }
+                let r = if inline {
+                    tx.commit_inline_history(limit)
+                } else {
+                    tx.commit()
+                };
+                let conflict = case != 3 || mode == Generation;
+                if conflict {
+                    assert_eq!(r.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                } else {
+                    r?;
+                }
+                assert_eq!(
+                    guard.commit().unwrap_err().kind(),
+                    io::ErrorKind::WouldBlock
+                );
+                let db = open()?;
+                assert_eq!(db.get(&2)?, Some(20));
+                assert_eq!(db.get(&5)?, (!conflict).then_some(50));
+                let count = std::fs::read_dir(dir.path().join("history"))?
+                    .flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == "delta"))
+                    .count();
+                assert_eq!(
+                    count,
+                    if inline {
+                        0
+                    } else {
+                        1 + usize::from(!conflict)
+                    }
+                );
+            }
+        }
+    }
+    Ok(())
+}

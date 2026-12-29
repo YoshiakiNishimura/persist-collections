@@ -195,6 +195,9 @@ fn main() {
                     .unwrap()
                     .with_anchor_sync(AnchorSync::Data)
             };
+            let inline = std::env::var("PC_HISTORY_LIMIT")
+                .ok()
+                .map(|s| s.parse().unwrap());
             let latest = std::env::var("PC_CAPTURE").as_deref() == Ok("one");
             open()
                 .load_sorted(0, (0..n as u64).map(|k| (k, 0)))
@@ -213,7 +216,12 @@ fn main() {
                 };
                 let next = tx.get(&k).unwrap().unwrap() + 1;
                 tx.put(k, next);
-                match tx.commit() {
+                let outcome = if let Some(n) = inline {
+                    tx.commit_inline_history(n)
+                } else {
+                    tx.commit()
+                };
+                match outcome {
                     Ok(_) => true,
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
                     Err(e) => panic!("{e}"),
