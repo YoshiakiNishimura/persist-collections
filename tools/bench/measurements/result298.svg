@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1010 1000">
+<rect width="1010" height="1000" fill="#f6f8fc"/>
+<g font-family="sans-serif" font-size="15" fill="#162e44">
+<text x="28" y="32" font-size="20">Two readers • median M lookups/s • 32 runs • common scale</text>
+<text x="28" y="70">hot / serial</text><rect x="260" y="53" width="34.1" height="22" fill="#097965"/><text x="304.1" y="70">1.25</text>
+<text x="28" y="106">hot / direct</text><rect x="260" y="89" width="119.6" height="22" fill="#097965"/><text x="389.6" y="106">4.40</text>
+<text x="28" y="142">hot / bypass</text><rect x="260" y="125" width="115.9" height="22" fill="#097965"/><text x="385.9" y="142">4.26</text>
+<text x="28" y="178">hot / local_fifo</text><rect x="260" y="161" width="600.0" height="22" fill="#097965"/><text x="870.0" y="178">22.06</text>
+<text x="28" y="214">hot / local</text><rect x="260" y="197" width="287.0" height="22" fill="#097965"/><text x="557.0" y="214">10.55</text>
+<text x="28" y="250">hot / fifo</text><rect x="260" y="233" width="298.3" height="22" fill="#097965"/><text x="568.3" y="250">10.97</text>
+<text x="28" y="286">hot / shared</text><rect x="260" y="269" width="54.3" height="22" fill="#097965"/><text x="324.3" y="286">2.00</text>
+<text x="28" y="322">hot / auto</text><rect x="260" y="305" width="170.8" height="22" fill="#097965"/><text x="440.8" y="322">6.28</text>
+<text x="28" y="380">wide / serial</text><rect x="260" y="363" width="26.6" height="22" fill="#3868a6"/><text x="296.6" y="380">0.98</text>
+<text x="28" y="416">wide / direct</text><rect x="260" y="399" width="100.1" height="22" fill="#3868a6"/><text x="370.1" y="416">3.68</text>
+<text x="28" y="452">wide / bypass</text><rect x="260" y="435" width="92.2" height="22" fill="#3868a6"/><text x="362.2" y="452">3.39</text>
+<text x="28" y="488">wide / local_fifo</text><rect x="260" y="471" width="60.7" height="22" fill="#3868a6"/><text x="330.7" y="488">2.23</text>
+<text x="28" y="524">wide / local</text><rect x="260" y="507" width="60.6" height="22" fill="#3868a6"/><text x="330.6" y="524">2.23</text>
+<text x="28" y="560">wide / fifo</text><rect x="260" y="543" width="44.0" height="22" fill="#3868a6"/><text x="314.0" y="560">1.62</text>
+<text x="28" y="596">wide / shared</text><rect x="260" y="579" width="40.5" height="22" fill="#3868a6"/><text x="310.5" y="596">1.49</text>
+<text x="28" y="632">wide / auto</text><rect x="260" y="615" width="65.6" height="22" fill="#3868a6"/><text x="335.6" y="632">2.41</text>
+<text x="28" y="690">independent / serial</text><rect x="260" y="673" width="26.5" height="22" fill="#3868a6"/><text x="296.5" y="690">0.97</text>
+<text x="28" y="726">independent / direct</text><rect x="260" y="709" width="109.9" height="22" fill="#3868a6"/><text x="379.9" y="726">4.04</text>
+<text x="28" y="762">independent / bypass</text><rect x="260" y="745" width="101.3" height="22" fill="#3868a6"/><text x="371.3" y="762">3.73</text>
+<text x="28" y="798">independent / local_fifo</text><rect x="260" y="781" width="63.6" height="22" fill="#3868a6"/><text x="333.6" y="798">2.34</text>
+<text x="28" y="834">independent / local</text><rect x="260" y="817" width="61.8" height="22" fill="#3868a6"/><text x="331.8" y="834">2.27</text>
+<text x="28" y="870">independent / fifo</text><rect x="260" y="853" width="29.4" height="22" fill="#3868a6"/><text x="299.4" y="870">1.08</text>
+<text x="28" y="906">independent / shared</text><rect x="260" y="889" width="29.4" height="22" fill="#3868a6"/><text x="299.4" y="906">1.08</text>
+<text x="28" y="942">independent / auto</text><rect x="260" y="925" width="61.9" height="22" fill="#3868a6"/><text x="331.9" y="942">2.28</text>
+</g></svg>
