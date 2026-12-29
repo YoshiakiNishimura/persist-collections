@@ -523,7 +523,10 @@ fn ramp_backlog() -> io::Result<()> {
     std::fs::create_dir_all(&path)?;
     let mode = std::env::var("GC_RAMP").unwrap_or_default();
     let ramped = matches!(mode.as_str(), "new" | "additive");
-    let mut ramp = HistoryRamp::new(16, 256);
+    let ceiling =
+        std::env::var("GC_CEILING").map_or(256, |s| s.parse::<u64>().expect("numeric GC_CEILING"));
+    assert!(ceiling > 0);
+    let mut ramp = HistoryRamp::new(16, ceiling);
     if mode == "additive" {
         ramp = ramp.with_additive_step(16);
     }
@@ -539,9 +542,10 @@ fn ramp_backlog() -> io::Result<()> {
             let stats = if ramped {
                 ramp.collect(&tree, Watermark, 0)?
             } else {
-                tree.collect_history_paced(Watermark, 0, 256)?
+                tree.collect_history_paced(Watermark, 0, ceiling)?
             };
             times.push(start.elapsed().as_nanos());
+            assert!(stats.files_removed <= ceiling);
             if left == 0 {
                 assert_eq!(stats.files_removed, 0);
                 break;
