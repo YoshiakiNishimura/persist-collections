@@ -28,8 +28,15 @@ fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) 
     let mut replies = std::thread::scope(|scope| {
         let db = &db;
         let gate = &gate;
-        let server = (mode == "queued").then(|| {
+        let server = (mode != "mutex").then(|| {
             scope.spawn(move || {
+                if mode == "adaptive" {
+                    return inbox.serve_adaptive(
+                        &mut db.lock().unwrap(),
+                        limit,
+                        std::time::Duration::from_micros(wait),
+                    );
+                }
                 inbox.serve_with_window(
                     &mut db.lock().unwrap(),
                     limit,
@@ -46,7 +53,7 @@ fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) 
                     for i in 0..n {
                         let text = format!("{worker}-{i:03}{}", "x".repeat(payload));
                         let t = Instant::now();
-                        let id = if mode == "queued" {
+                        let id = if mode != "mutex" {
                             sender.insert(text.clone())
                         } else {
                             db.lock().unwrap().insert(text.clone())
@@ -145,7 +152,9 @@ fn custom_limits_preserve_reopened_rows() -> io::Result<()> {
 fn window_wal_latency() -> io::Result<()> {
     let wait = std::env::var("WAL_WAIT_US").unwrap().parse().unwrap();
     for clients in [1, 8] {
-        timed_clients("queued", 16, clients, 16, wait)?;
+        let policy = std::env::var("WAL_POLICY").unwrap_or_else(|_| "queued".into());
+        assert!(matches!(policy.as_str(), "queued" | "fixed" | "adaptive"));
+        timed_clients(&policy, 16, clients, 16, wait)?;
     }
     Ok(())
 }
@@ -154,4 +163,12 @@ fn window_wal_latency() -> io::Result<()> {
 fn optional_window_flushes_partial_and_full_groups() -> io::Result<()> {
     timed_clients("queued", 2, 1, 4, 200)?;
     timed_clients("queued", 2, 4, 2, 200)
+}
+
+#[test]
+fn adaptive_replies_match_reopened_rows() -> io::Result<()> {
+    for clients in [1, 8] {
+        timed_clients("adaptive", 4, clients, 4, 200)?;
+    }
+    Ok(())
 }

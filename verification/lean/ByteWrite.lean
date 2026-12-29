@@ -131,6 +131,22 @@ theorem timedDrain {α : Type} (first : α) (pending : List α) (limit received 
   simp only [Nat.add_sub_cancel] at h
   exact ⟨Nat.le_trans h.1 room, h.2⟩
 
+-- Durations are integer nanoseconds. The timer controls collection only.
+def adaptiveWait (cap elapsed previous ready : Nat) : Nat :=
+  if previous = 0 then cap else if previous > 1 ∨ ready > 1 then min cap (elapsed / 2) else 0
+
+theorem adaptiveDrain {α : Type} (first : α) (pending : List α)
+    (limit received cap elapsed previous ready : Nat) (room : received < limit) :
+    let wait := adaptiveWait cap elapsed previous ready
+    let batch := first :: pending.take received
+    wait ≤ cap ∧ (previous = 0 → wait = cap) ∧
+    (0 < previous → 2 * wait ≤ elapsed) ∧
+    (previous = 1 → ready ≤ 1 → wait = 0) ∧
+    batch.length ≤ limit ∧ 0 < batch.length ∧
+    batch ++ pending.drop received = first :: pending := by
+  refine ⟨?_, ?_, ?_, ?_, timedDrain first pending limit received room⟩ <;>
+    unfold adaptiveWait <;> split_ifs <;> omega
+
 -- One optional frame per request. None means preflight rejection.
 -- Successful local sync is an explicit premise of a durable group.
 inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where

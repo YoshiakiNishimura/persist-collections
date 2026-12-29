@@ -87,13 +87,45 @@ impl WalInbox {
         limit: std::num::NonZeroUsize,
         window: std::time::Duration,
     ) -> io::Result<()> {
+        self.serve_policy(db, limit, window, false)
+    }
+
+    /// After the first group, wait only when this drain or the preceding group shows concurrency.
+    /// Bound the shared wait by half the previous local submission time
+    /// (including replies), up to max_window.
+    /// The first group uses max_window to learn initial demand.
+    /// Collection timing never substitutes for the local durability barrier.
+    pub fn serve_adaptive<F: WalFormat>(
+        self,
+        db: &mut IndexedWal<F>,
+        limit: std::num::NonZeroUsize,
+        max_window: std::time::Duration,
+    ) -> io::Result<()> {
+        self.serve_policy(db, limit, max_window, true)
+    }
+
+    fn serve_policy<F: WalFormat>(
+        self,
+        db: &mut IndexedWal<F>,
+        limit: std::num::NonZeroUsize,
+        cap: std::time::Duration,
+        adaptive: bool,
+    ) -> io::Result<()> {
         db.records()?;
+        let mut previous = (0, std::time::Duration::ZERO);
         let mut batch = Vec::new();
         while let Ok(first) = self.0.recv() {
-            let start = (!window.is_zero()).then(std::time::Instant::now);
+            let start = (!cap.is_zero()).then(std::time::Instant::now);
             batch.push(first);
             batch.extend(self.0.try_iter().take(limit.get() - 1));
-            if let Some(start) = start {
+            let window = if !adaptive || previous.0 == 0 {
+                cap
+            } else if previous.0 > 1 || batch.len() > 1 {
+                cap.min(previous.1 / 2)
+            } else {
+                std::time::Duration::ZERO
+            };
+            if let Some(start) = start.filter(|_| !window.is_zero()) {
                 while batch.len() < limit.get() {
                     let remaining = window.saturating_sub(start.elapsed());
                     if remaining.is_zero() {
@@ -105,7 +137,11 @@ impl WalInbox {
                     }
                 }
             }
+            let timer = adaptive.then(std::time::Instant::now);
             Self::submit(db, &mut batch)?;
+            if let Some(timer) = timer {
+                previous = (batch.len(), timer.elapsed());
+            }
             batch.clear();
         }
         Ok(())
