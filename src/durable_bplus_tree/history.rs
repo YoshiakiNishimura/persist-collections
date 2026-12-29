@@ -1200,7 +1200,7 @@ impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
     }
 }
 
-/// Caller-owned, per-store ramp for paced collection. A successful sweep
+/// Caller-owned, per-store ramp for paced collection. By default a successful sweep
 /// permits growth by a quarter of the number of history files removed
 /// (at least one), with an immediate reset to the floor after an idle sweep.
 /// Stale pins have a separate allowance and do not drive the ramp.
@@ -1209,6 +1209,7 @@ impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
 pub struct HistoryRamp {
     floor: u64,
     ceiling: u64,
+    step: Option<u64>,
     next: u64,
 }
 
@@ -1220,7 +1221,26 @@ impl HistoryRamp {
             floor,
             ceiling,
             next: floor,
+            step: None,
         }
+    }
+
+    /// Grow by a fixed step after a full sweep. After a partial sweep
+    /// keep at least half the allowance and at least the observed removal
+    /// count. Idle sweeps reset to the floor. A zero step disables growth.
+    pub fn with_additive_step(mut self, step: u64) -> Self {
+        self.step = Some(step);
+        self
+    }
+
+    fn observe(&mut self, n: u64) {
+        self.next = match self.step {
+            None => n.saturating_add((n / 4).max(1)),
+            Some(_) if n == 0 => self.floor,
+            Some(step) if n == self.next => n.saturating_add(step),
+            Some(_) => n.max(self.next / 2),
+        }
+        .clamp(self.floor, self.ceiling);
     }
 
     /// Per-queue limit for the next call.
@@ -1242,10 +1262,7 @@ impl HistoryRamp {
         F: SnapshotFormat,
     {
         let stats = tree.collect_history_paced(strategy, keep_recent, self.next)?;
-        let n = stats.files_removed;
-        self.next = n
-            .saturating_add((n / 4).max(1))
-            .clamp(self.floor, self.ceiling);
+        self.observe(stats.files_removed);
         Ok(stats)
     }
 }
@@ -2719,4 +2736,19 @@ fn small_front_skips_noncontenders_after_replacement() -> io::Result<()> {
     duplicate.push((4095, ()));
     assert!(incremental_front(&mut duplicate, 2, |_| true).is_err());
     Ok(())
+}
+
+#[test]
+fn additive_ramp_bounds_and_idle_reset() {
+    let mut ramp = HistoryRamp::new(16, 256).with_additive_step(16);
+    for (removed, expected) in [(16, 32), (32, 48), (1, 24), (23, 23), (0, 16)] {
+        ramp.observe(removed);
+        assert_eq!(ramp.next_limit(), expected);
+    }
+    let mut huge = HistoryRamp::new(16, 256).with_additive_step(u64::MAX);
+    huge.observe(16);
+    assert_eq!(huge.next_limit(), 256);
+    let mut zero = HistoryRamp::new(16, 0).with_additive_step(16);
+    zero.observe(0);
+    assert_eq!(zero.next_limit(), 0);
 }

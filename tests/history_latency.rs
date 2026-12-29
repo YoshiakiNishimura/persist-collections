@@ -521,8 +521,12 @@ fn ramp_backlog() -> io::Result<()> {
     let tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
     let path = dir.path().join("history");
     std::fs::create_dir_all(&path)?;
-    let ramped = std::env::var("GC_RAMP").as_deref() == Ok("new");
+    let mode = std::env::var("GC_RAMP").unwrap_or_default();
+    let ramped = matches!(mode.as_str(), "new" | "additive");
     let mut ramp = HistoryRamp::new(16, 256);
+    if mode == "additive" {
+        ramp = ramp.with_additive_step(16);
+    }
     let mut times = Vec::new();
     let mut peak = 0;
     for _ in 0..4 {

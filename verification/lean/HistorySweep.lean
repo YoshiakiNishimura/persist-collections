@@ -277,4 +277,15 @@ theorem rampPaced (initial ceiling removed word : Nat) (fits : ceiling ≤ word)
   obtain ⟨bound,pos,_⟩ := rampBound initial ceiling removed word fits
   exact ⟨out,run,by omega,by omega⟩
 
+theorem additiveBound (floor ceiling prev n step word : Nat)
+    (base : floor ≤ prev) (bound : prev ≤ ceiling) (fits : ceiling ≤ word)
+    (removed : n ≤ prev) :
+    let raw := if n = 0 then floor else if n = prev then min (n + step) word else max n (prev / 2)
+    let next := min (max raw floor) ceiling
+    floor ≤ next ∧ next ≤ ceiling ∧ (n = 0 → next = floor) ∧
+    (0 < n ∧ n < prev → prev / 2 ≤ next ∧ next ≤ prev) ∧
+    (0 < n ∧ n = prev → next = min (prev + step) ceiling) := by
+  dsimp
+  split <;> first | omega | split <;> omega
+
 end PersistCollectionsProofKernel.HistorySweep
