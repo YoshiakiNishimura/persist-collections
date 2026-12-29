@@ -485,3 +485,20 @@ WSL Linux 領域の release で short_scan を使用。816685d 相当の実装�
 ![256 KiB 短区間](measurements/lazy-256-4.svg)
 ![256 KiB 長区間](measurements/lazy-256-4096.svg)
 [既定幅 CSV](measurements/lazy-16-4.csv) · [短区間 CSV](measurements/lazy-256-4.csv) · [長区間 CSV](measurements/lazy-256-4096.csv)
+
+### 175　不要な履歴保護ファイルのパスを再利用
+
+[変更 3ef8209](https://github.com/YoshiakiNishimura/persist-collections/commit/3ef8209)。GCが削除候補ごとに保持する情報をディレクトリエントリから世代番号に変更。パス用の領域は使い回す。Lean の cleanupNames は正規表記として受理した名前を世代番号から同じ順番で復元できることを示す。Rustでは先頭ゼロ、符号付き、上限超過などの名前が削除されないことも確認した。
+
+WSL Linux 領域、release、history_latency の abandoned_pins に PIN_PAIR=1 を指定。b0e3356 に同じ測定コードを加えた版と新実装を7組交互に実行。未使用の合成 pin 1,024個、同時読み手なし。各指標は7回の中央値。総時間はGC呼び出しの合計で、準備と残数検査は除外。
+
+|方式|総時間 ms（最小〜最大）変更前→後|最長の1回 ms|削除数/秒|
+|---|---|---|---|
+|一括|7.00（6.47〜7.51）→6.92（6.27〜7.11）|7.00→6.92|146328→147956|
+|128個ずつ8回|22.70（21.42〜28.44）→22.79（21.65〜25.16）|4.26→4.20|45118→44940|
+
+一括の総時間は1.1%短縮し、分割は0.4%悪化。どちらもばらつきが大きく、安定した高速化は確認できない。ピークメモリと長期運用時の遅延は未測定。
+
+![一括](measurements/pin-path-all.svg)
+![分割](measurements/pin-path-paced.svg)
+[一括 CSV](measurements/pin-path-all.csv) · [分割 CSV](measurements/pin-path-paced.csv)
