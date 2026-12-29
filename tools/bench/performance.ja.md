@@ -1387,3 +1387,16 @@ WSL ネイティブ領域、release、history_latency の delta_index_io、MIXED
 |16→64 warm1000000|174.568 (171.731–181.661)→192.327 (178.977–196.986)|91.655→83.192|10981.707→11911.326|[図](measurements/branch64-warm1000000.svg)・[CSV](measurements/branch64-warm1000000.csv)|
 
 4 KiBでは100万件の合計がcoldで4.9%、warmで3.5%短縮。64 KiBでは双方とも約10%悪化した。read系呼び出し中央値は各条件で変わらず、最小と最大も重なる。OSキャッシュは容量制限外。既定値は変えず、この配置では `ScanBuffers::<false>::adaptive_dual(4096, 256 * 1024, 4096)?` を候補とする。Lean の secondaryWidths は窓幅を変更してもフォールバック込みのレコード取得結果が一致することを示す。
+
+### 226. ペース制御付きGCの履歴バッファ予約
+
+d3cdc6a → [50aaf88](https://github.com/YoshiakiNishimura/persist-collections/commit/50aaf8832da38713f7c48fa8dfb0f9a20f40be57)。WSL ネイティブ release の retained_gc_latency。世代0に読者1、空の履歴ファイル、Watermark、上限16、削除0を確認。予熱1回後32回を交互7組。通常の伸長と、初回に2,048件を予約するA、129件目に同じ容量まで予約するBを別々に比較。中央値、括弧は合計の最小–最大。最大列は各組の最大値の中央値。
+
+|案・件数|合計 ms|回/秒|p95 µs|最大 µs|比較|
+|---|---|---|---|---|---|
+|A 2048|10.030 (9.82–11.37)→9.978 (9.59–11.01)|3190→3207|370→369|486→421|[図](measurements/reserve-first2048.svg)・[CSV](measurements/reserve-first2048.csv)|
+|A 8192|37.212 (36.10–38.89)→37.035 (36.58–41.02)|860→864|1384→1305|1498→1397|[図](measurements/reserve-first8192.svg)・[CSV](measurements/reserve-first8192.csv)|
+|B 2048|10.003 (9.42–11.39)→9.751 (9.10–11.03)|3199→3282|373→374|447→558|[図](measurements/reserve-csv2048.svg)・[CSV](measurements/reserve-csv2048.csv)|
+|B 8192|36.730 (35.39–37.95)→38.103 (35.69–41.54)|871→840|1290→1472|1321→1627|[図](measurements/reserve-csv8192.svg)・[CSV](measurements/reserve-csv8192.csv)|
+
+Aを採用。8192件でp95が5.7%短縮したが、総時間差は約0.5%でばらつきに埋もれる。長期運用・実削除時の改善は未確認。小規模でも最初の差分で16 KiBを要求し、失敗時は通常の確保に戻る。全件列挙とロック内のピン検査を維持。Lean の sameInventory は両方の走査が成功した場合に収集した列が一致することを示す。実メモリの確保成功は仮定しない。
