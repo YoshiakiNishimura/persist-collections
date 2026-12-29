@@ -61,9 +61,14 @@ parser.add_argument("--prefixes", action="store_true", help="default vs page-lim
 parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
 parser.add_argument("--compare-binary", action="store_true", help="balanced five-engine reads including both page-prefix decoders")
 parser.add_argument("--compare-mapped", action="store_true")
+parser.add_argument("--prefetch", action="store_true")
 parser.add_argument("--mapped", action="store_true")
 parser.add_argument("--borrow-leaf", action="store_true", help="compare owned and borrowed leaf decoders")
 args = parser.parse_args()
+if args.prefetch:
+    if any(v for k,v in vars(args).items() if k not in ("prefetch","rust","native","output")):
+        parser.error("--prefetch is standalone")
+    args.compare_layouts = True
 if args.compare_mapped:
     if any(v for k,v in vars(args).items() if k not in ("compare_mapped","rust","native","output")):
         parser.error("--compare-mapped is standalone")
@@ -80,7 +85,7 @@ if args.binary_values and any(v for k,v in vars(args).items() if k not in ("bina
     parser.error("--binary-values is standalone")
 if args.prefixes and any(v for k,v in vars(args).items() if k not in ("prefixes","rust","native","output")):
     parser.error("--prefixes is standalone")
-if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","compare_mapped","rust","native","output")):
+if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","compare_mapped","prefetch","rust","native","output")):
     parser.error("--compare-layouts is standalone")
 if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
     parser.error("--layout-matrix cannot be combined with another comparison")
@@ -137,6 +142,9 @@ if args.mapped:
 if args.compare_mapped:
     engines = ["binary","lmdb","pread","redb","normal-map","sqlite","random-map","rocksdb","lmdb-random"]
 
+if args.prefetch:
+    engines = ["normal-map","random-map","hint4","hint16","hint64"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
@@ -144,7 +152,13 @@ def invoke(engine, directory, mode):
     env.pop("PC_BINARY", None)
     env.pop("PC_BORROW", None)
     env.pop("PC_MAPPING", None)
-    if args.compare_mapped and engine in ("pread","normal-map","random-map"):
+    env.pop("PC_WINDOW", None)
+    if args.prefetch and mode != "load":
+        env["PC_WINDOW"] = engine[4:] if engine.startswith("hint") else "0"
+        engine = "normal-map" if engine=="normal-map" else "random-map"
+    elif args.prefetch:
+        engine = "random-map"
+    if (args.prefetch or args.compare_mapped) and engine in ("pread","normal-map","random-map"):
         env["PC_BORROW"] = "1"
         if engine != "pread":
             env["PC_MAPPING"] = "normal" if engine=="normal-map" else "1"
@@ -157,7 +171,7 @@ def invoke(engine, directory, mode):
         if engine == "borrowed":
             env["PC_BORROW"] = "1"
         engine = "binary"
-    if args.mapped or args.borrow_leaf or args.binary_values or ((args.compare_mapped or args.compare_binary) and engine in ("vec", "binary")):
+    if args.mapped or args.borrow_leaf or args.binary_values or ((args.prefetch or args.compare_mapped or args.compare_binary) and engine in ("vec", "binary")):
         if engine == "binary":
             env["PC_BINARY"] = "1"
         env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
@@ -187,7 +201,10 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
     host = profile(root, policy)
     Path(str(output) + ".host.json").write_text(json.dumps(host, indent=2) + "\n")
     w = csv.writer(f,lineterminator="\n")
-    w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(",") + (["update_ns","compact_ns"] if repack else []) + (["open_ns","open_bytes"] if args.compare_layouts else []))
+    fields = "engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes"
+    if args.prefetch:
+        fields = fields.replace("_ns,p", "_ns,batch_p")
+    w.writerow(fields.split(",") + (["update_ns","compact_ns"] if repack else []) + (["open_ns","open_bytes"] if args.compare_layouts else []))
     for e in engines:
         d = Path(root)/e
         d.mkdir()

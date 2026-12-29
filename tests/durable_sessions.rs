@@ -3739,3 +3739,34 @@ fn mapped_prefix_survives_append_and_switch_back() -> io::Result<()> {
     assert_eq!(db.read_session(CachePolicy::Disabled)?.get(&1)?, Some(13));
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn point_hints_keep_order_stats_and_snapshot() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 11)?;
+    let unit = std::num::NonZeroU64::new(4096).unwrap();
+    let keys = [40, 1, 3999, 1, 9999];
+    assert_eq!(
+        tree.read_session(CachePolicy::Disabled)?
+            .prefetch_keys(&keys, unit),
+        0
+    );
+    tree.load_sorted(0, (1..4000).map(|k| (k, k + 1)))?;
+    let mut old = tree.read_session(CachePolicy::Branches {
+        pages: 64,
+        bytes: 1 << 20,
+    })?;
+    let mut tx = tree.begin_write();
+    tx.put(1, 123);
+    tx.commit()?;
+    for chunk in keys.chunks(2) {
+        let stats = old.stats();
+        assert!(old.prefetch_keys(chunk, unit) <= chunk.len());
+        assert_eq!(old.stats(), stats);
+        for k in chunk {
+            assert_eq!(old.get(k)?, (*k < 4000).then_some(k + 1));
+        }
+    }
+    Ok(())
+}

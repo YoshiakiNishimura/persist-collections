@@ -422,3 +422,31 @@ theorem arbitraryTrace (events : List (Event K)) (route : Nat → Option Nat)
     | some v => exact ok i key v hx
 
 end PersistCollectionsProofKernel.SessionRead.Results
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+theorem hintExtent (address published unit : Nat) (hu : 0 < unit) :
+    let n := min (published - address) (unit - address % unit)
+    (0 < n ↔ address < published) ∧
+    (0 < n → address + n ≤ published ∧ address % unit + n ≤ unit) := by
+  have := Nat.mod_lt address hu
+  dsimp
+  omega
+
+-- Hint effects can change arbitrary OS residency state. Logical reads
+-- remain functions of the pinned snapshot. Windows may contain duplicates.
+def hinted {S K V : Type} (advise : S → List K → S) (lookup : K → Option V)
+    (state : S) : List (List K) → S × List (Option V)
+  | [] => (state, [])
+  | chunk :: rest =>
+    let tail := hinted advise lookup (advise state chunk) rest
+    (tail.1, chunk.map lookup ++ tail.2)
+
+theorem hintOrder {S K V : Type} (advise : S → List K → S) (lookup : K → Option V)
+    (state : S) (chunks : List (List K)) :
+    (hinted advise lookup state chunks).2 = chunks.flatten.map lookup := by
+  induction chunks generalizing state with
+  | nil => rfl
+  | cons chunk rest ih => simp [hinted, ih]
+
+end PersistCollectionsProofKernel.SessionRead

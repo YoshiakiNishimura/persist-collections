@@ -660,6 +660,56 @@ where
     V: DeserializeOwned + Clone,
     F: SnapshotFormat,
 {
+    /// Best-effort Linux point read hints for a caller-bounded key window.
+    /// Follow resident branches only. Issue at most one WillNeed per key,
+    /// clipped to the current unit and published end. Supply the host page
+    /// size as unit. The kernel controls actual residency and I/O scheduling.
+    /// Returns accepted hints, not completed reads. No lookup or admission.
+    #[cfg(target_os = "linux")]
+    pub fn prefetch_keys(&self, keys: &[K], unit: std::num::NonZeroU64) -> usize {
+        use rustix::fs::{Advice, fadvise};
+        let (Some(reader), Some(root)) = (&self.pages, &self.state.root) else {
+            return 0;
+        };
+        let mut accepted = 0;
+        for key in keys {
+            if key < &root.first {
+                continue;
+            }
+            let mut link = root;
+            // Bound speculative routing even for malformed cycles.
+            for _ in 0..=self.pool.stats.pages {
+                let address = link.address;
+                let entry = if address == self.pool.root_address {
+                    self.pool.root_entry.as_ref()
+                } else if let Some(i) = self.pool.resident_slot(address) {
+                    self.pool.direct[i].as_ref()
+                } else {
+                    self.pool.entries.get(&address)
+                };
+                match entry {
+                    Some((Page::Branch(children), _)) if !children.is_empty() => {
+                        link = &children[child_index(children, key)];
+                    }
+                    Some(_) => break,
+                    None => {
+                        let len = reader
+                            .end
+                            .saturating_sub(address)
+                            .min(unit.get() - address % unit);
+                        if let Some(len) = std::num::NonZeroU64::new(len) {
+                            accepted += usize::from(
+                                fadvise(&reader.file, address, Some(len), Advice::WillNeed).is_ok(),
+                            );
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        accepted
+    }
+
     /// Ask Linux to tune readahead for this session's file description.
     /// Applies to subsequent point and range reads. The kernel may ignore
     /// the hint. Empty trees have no file to advise.

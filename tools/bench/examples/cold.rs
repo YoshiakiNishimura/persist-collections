@@ -80,6 +80,46 @@ fn main() -> Result<()> {
                 // SAFETY: cold.py owns a private, quiescent database for the entire probe.
                 unsafe { view.map_committed(pattern)? };
             }
+            if let Ok(window) = std::env::var("PC_WINDOW") {
+                let window: usize = window.parse()?;
+                let (before, start) = open.unwrap();
+                println!("{},{}", start.elapsed().as_nanos(), io_bytes() - before);
+                for _ in 0..2 {
+                    let mut state = 17u64;
+                    let mut times = Vec::new();
+                    let before = io_bytes();
+                    for _ in 0..32 {
+                        let keys: [u64; 64] = std::array::from_fn(|_| {
+                            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                            state >> 46
+                        });
+                        let t = Instant::now();
+                        let mut results = Vec::with_capacity(keys.len());
+                        for chunk in keys.chunks(if window == 0 { keys.len() } else { window }) {
+                            if window != 0 {
+                                view.prefetch_keys(chunk, unit);
+                            }
+                            for k in chunk {
+                                results.push(view.get_binary(k, unit)?.unwrap().0);
+                            }
+                        }
+                        times.push(t.elapsed().as_nanos());
+                        for (k, v) in keys.into_iter().zip(results) {
+                            assert_eq!(v, value(k));
+                        }
+                    }
+                    let bytes = io_bytes() - before;
+                    times.sort_unstable();
+                    println!(
+                        "{},{},{},{},{bytes}",
+                        times.iter().sum::<u128>(),
+                        times[15],
+                        times[31],
+                        times[31]
+                    );
+                }
+                return Ok(());
+            }
             if std::env::var_os("PC_BORROW").is_some() {
                 return probe(open, |k| Ok(view.get_binary(&k, unit)?.unwrap().0));
             }
