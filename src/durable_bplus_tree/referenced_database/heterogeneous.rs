@@ -294,6 +294,7 @@ where
         let mut writer = PageWriter::<F> {
             pending: None,
             leaf_hint: None,
+            leaf_boundary: None,
             file,
             committed_end: 0,
             tail: 0,
@@ -567,6 +568,7 @@ where
         let mut pages = PageWriter::<F> {
             pending: None,
             leaf_hint: None,
+            leaf_boundary: None,
             file,
             committed_end: durable.end,
             tail: durable.end,

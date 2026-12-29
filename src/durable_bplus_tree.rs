@@ -110,6 +110,7 @@ pub struct DurableBPlusTree<K, V, F> {
     anchor_sync: AnchorSync,
     leaf_budget: Option<usize>,
     predict_leaf_size: bool,
+    leaf_boundary: Option<std::num::NonZeroU32>,
     format: PhantomData<fn() -> (V, F)>,
 }
 
@@ -139,6 +140,7 @@ where
             anchor_sync: AnchorSync::Full,
             leaf_budget: None,
             predict_leaf_size: false,
+            leaf_boundary: None,
             format: PhantomData,
         })
     }
@@ -164,6 +166,16 @@ where
     pub fn with_predicted_leaf_budget(mut self, bytes: std::num::NonZeroUsize) -> Self {
         self.leaf_budget = Some(bytes.get());
         self.predict_leaf_size = true;
+        self
+    }
+
+    /// Avoid crossing a physical byte boundary for newly written leaves
+    /// that fit in one unit, including the length prefix. Pass the measured
+    /// OS page size for sparse file-cache lookups. May increase file size.
+    /// Orthogonal to the leaf byte budget. None restores packed placement.
+    /// Reopening resets the policy; absolute links need no alignment metadata.
+    pub fn with_leaf_boundary(mut self, unit: Option<std::num::NonZeroU32>) -> Self {
+        self.leaf_boundary = unit;
         self
     }
 
@@ -446,6 +458,7 @@ where
         let mut pages = PageWriter::<F> {
             pending: None,
             leaf_hint: self.predict_leaf_size.then_some(FANOUT),
+            leaf_boundary: self.leaf_boundary,
             file,
             committed_end: durable.end,
             tail: durable.end,
@@ -549,6 +562,7 @@ where
         let mut pages = PageWriter::<F> {
             pending: None,
             leaf_hint: self.predict_leaf_size.then_some(FANOUT),
+            leaf_boundary: self.leaf_boundary,
             file,
             committed_end: 0,
             tail: 0,
@@ -685,6 +699,7 @@ where
             anchor_sync: self.tree.anchor_sync,
             leaf_budget: self.tree.leaf_budget,
             predict_leaf_size: self.tree.predict_leaf_size,
+            leaf_boundary: self.tree.leaf_boundary,
             format: PhantomData,
         }
     }
@@ -881,9 +896,22 @@ impl<F: SnapshotFormat> PageReader<F> {
     }
 }
 
+// Gaps are unreachable bytes, not logical records. A gap is strictly
+// smaller than the record, even when the requested unit is very large.
+fn leaf_gap(tail: u64, size: usize, unit: std::num::NonZeroU32) -> usize {
+    let unit = u64::from(unit.get());
+    let left = unit - tail % unit;
+    if size as u64 <= unit && left < size as u64 {
+        left as usize
+    } else {
+        0
+    }
+}
+
 struct PageWriter<F> {
     pending: Option<Vec<u8>>,
     leaf_hint: Option<usize>,
+    leaf_boundary: Option<std::num::NonZeroU32>,
     file: File,
     committed_end: u64,
     tail: u64,
@@ -939,16 +967,19 @@ impl<F: SnapshotFormat> PageWriter<F> {
     }
 
     fn write_page<K: Serialize, V: Serialize>(&mut self, page: &Page<K, V>) -> io::Result<u64> {
-        self.write_record(page).map(|record| record.0)
+        let mut payload = Vec::new();
+        F::encode(&mut payload, page)?;
+        self.write_payload(payload, matches!(page, Page::Leaf(_)))
+            .map(|record| record.0)
     }
 
     fn write_record<T: Serialize + ?Sized>(&mut self, value: &T) -> io::Result<(u64, u32)> {
         let mut payload = Vec::new();
         F::encode(&mut payload, value)?;
-        self.write_payload(payload)
+        self.write_payload(payload, false)
     }
 
-    fn write_payload(&mut self, payload: Vec<u8>) -> io::Result<(u64, u32)> {
+    fn write_payload(&mut self, payload: Vec<u8>, leaf: bool) -> io::Result<(u64, u32)> {
         if payload.is_empty() || payload.len() > MAX_RECORD_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -957,21 +988,31 @@ impl<F: SnapshotFormat> PageWriter<F> {
         }
         let length = u32::try_from(payload.len())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "record is too large"))?;
-        let address = self.tail;
+        let size = payload.len() + size_of::<u32>();
+        let gap = if leaf {
+            self.leaf_boundary
+                .map_or(0, |unit| leaf_gap(self.tail, size, unit))
+        } else {
+            0
+        };
+        let address = self
+            .tail
+            .checked_add(gap as u64)
+            .ok_or_else(|| invalid("leaf boundary offset overflow"))?;
         let next = address
             .checked_add(4 + u64::from(length))
             .ok_or_else(|| invalid("page file offset overflow"))?;
-        let size = payload.len() + 4;
         if self
             .pending
             .as_ref()
-            .is_some_and(|buf| buf.len() + size > Self::BUFFER)
+            .is_some_and(|buf| buf.len() + gap + size > Self::BUFFER)
         {
             self.flush_pending()?;
         }
         if let Some(buf) = &mut self.pending
-            && size <= Self::BUFFER
+            && gap + size <= Self::BUFFER
         {
+            buf.resize(buf.len() + gap, 0);
             buf.extend_from_slice(&length.to_le_bytes());
             buf.extend_from_slice(&payload);
         } else {
@@ -1172,7 +1213,7 @@ fn pack_fragments<K: Clone, V, F: SnapshotFormat>(
     }
     payload.extend_from_slice(data);
     let first = rows[0].0.clone();
-    let (address, _) = pages.write_payload(payload)?;
+    let (address, _) = pages.write_payload(payload, true)?;
     level.push(Link { first, address });
     Ok(())
 }
@@ -1196,7 +1237,7 @@ fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         return pack_leaf(pages, right, budget, level);
     }
     let first = rows[0].0.clone();
-    let (address, _) = pages.write_payload(payload)?;
+    let (address, _) = pages.write_payload(payload, true)?;
     level.push(Link { first, address });
     Ok(())
 }
@@ -1232,7 +1273,7 @@ fn predict_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         }
         hint = estimate.clamp(1, FANOUT);
         let first = prefix[0].0.clone();
-        let (address, _) = pages.write_payload(payload)?;
+        let (address, _) = pages.write_payload(payload, true)?;
         level.push(Link { first, address });
         remaining = rest;
     }
@@ -1941,6 +1982,49 @@ mod tests {
     use super::*;
     use crate::{Associate, Json, One, Postcard, restrict};
     use std::collections::BTreeMap;
+    #[test]
+    fn leaf_boundary_preserves_absolute_links_and_pinned_versions() -> io::Result<()> {
+        type Tree = DurableBPlusTree<u64, Vec<u8>, Postcard>;
+        const UNIT: u32 = 257; // intentionally non-power-of-two
+        fn check(tree: &Tree) -> io::Result<()> {
+            let state = &tree.state;
+            let mut reader = PageReader::<Postcard>::open(&tree.directory, state.arena, state.end)?;
+            let mut todo = vec![state.root.clone().unwrap()];
+            let mut contained = 0;
+            while let Some(link) = todo.pop() {
+                let (page, size) = reader.read_sized::<u64, Vec<u8>>(&link)?;
+                if let Page::Branch(children) = page {
+                    todo.extend(children);
+                } else if size <= UNIT as usize {
+                    assert!(link.address % u64::from(UNIT) + size as u64 <= u64::from(UNIT));
+                    contained += 1;
+                }
+            }
+            assert!(contained > 1);
+            Ok(())
+        }
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut db = open()?
+            .with_leaf_boundary(std::num::NonZeroU32::new(UNIT))
+            .with_leaf_budget(std::num::NonZeroUsize::new(UNIT as usize).unwrap());
+        let mut data: Vec<_> = (0..1024).map(|k| (k, vec![k as u8; 100])).collect();
+        db.load_sorted(0, data.clone())?;
+        check(&db)?;
+        let mut old = db.read_session(CachePolicy::Disabled)?;
+        let mut batch = db.begin_write();
+        batch.put(17, vec![3; 70000]);
+        batch.commit()?;
+        check(&db)?;
+        assert_eq!(old.range_with_read_ahead(&0, &1023)?, data);
+        data[17].1 = vec![3; 70000];
+        db.compact(db.generation())?;
+        check(&db)?;
+        assert_eq!(open()?.range(&0, &1023)?, data);
+        assert_eq!(old.get(&17)?, Some(vec![17; 100]));
+        Ok(())
+    }
+
     #[test]
     fn fragment_bisection_matches_whole_page_bytes() -> io::Result<()> {
         struct Whole;

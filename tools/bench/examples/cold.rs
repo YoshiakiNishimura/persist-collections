@@ -59,6 +59,9 @@ fn main() -> Result<()> {
     match args[1].as_str() {
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
+            if let Ok(unit) = std::env::var("PC_LEAF_BOUNDARY") {
+                tree = tree.with_leaf_boundary(Some(unit.parse()?));
+            }
             if args[3] == "repack" {
                 tree.load_sorted(0, (0..N).map(|k| (k, value(k))))?;
                 if let Ok(bytes) = std::env::var("PC_LEAF_BYTES") {

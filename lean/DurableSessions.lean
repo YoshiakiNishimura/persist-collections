@@ -1380,3 +1380,38 @@ theorem throttleSafe {b : Nat} {full kept : List Segment} {remaining n : Nat}
   | wait _ ih => exact ⟨congrArg Nat.succ ih.1, adaptive_safe (.defer prior)⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def leafGap (tail size unit : Nat) :=
+  let left := unit - tail % unit
+  if size ≤ unit ∧ left < size then left else 0
+
+theorem leafContained (tail size unit : Nat) (u : 0 < unit) (s : 0 < size) :
+    leafGap tail size unit < size ∧
+    (size ≤ unit → (tail + leafGap tail size unit) % unit + size ≤ unit) ∧
+    (unit < size → leafGap tail size unit = 0) := by
+  have bound := Nat.mod_lt tail u
+  unfold leafGap
+  dsimp
+  split
+  · have eq : (tail + (unit - tail % unit)) % unit = 0 := by
+      rw [Nat.add_mod, Nat.mod_eq_of_lt (show unit - tail % unit < unit by omega)]
+      rw [Nat.add_sub_of_le (Nat.le_of_lt bound), Nat.mod_self]
+    rw [eq]
+    omega
+  · simp only [Nat.add_zero]
+    exact ⟨s, fun _ => by omega, fun _ => trivial⟩
+
+-- Readers use absolute links. No assumptions about the contents of the gap.
+theorem gappedRecord (old gap record later : List UInt8) :
+    (old ++ gap ++ record ++ later).take old.length = old ∧
+    ((old ++ gap ++ record ++ later).drop (old.length + gap.length)).take record.length
+      = record := by
+  rw [← List.length_append]
+  constructor
+  · simp [List.append_assoc]
+  · rw [List.append_assoc (old ++ gap), List.drop_left]
+    simp
+
+end PersistCollections.BPlusTree.Cow.Sessions

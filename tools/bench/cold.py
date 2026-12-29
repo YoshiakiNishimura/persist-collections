@@ -54,7 +54,10 @@ parser.add_argument("--baseline", help="compare two Rust binaries with the same 
 parser.add_argument("--fragments", action="store_true", help="compare bisection binaries without prediction")
 parser.add_argument("--five-page", action="store_true", help="compare OS-page leaf target with four other engines")
 parser.add_argument("--advice", action="store_true", help="compare Linux normal and random readahead")
+parser.add_argument("--align", action="store_true", help="packed vs OS-page-contained leaves, both with random advice")
 args = parser.parse_args()
+if args.align and (args.advice or args.five_page or args.repack or args.baseline):
+    parser.error("--align requires ordinary point reads")
 if args.advice and (args.five_page or args.repack or args.baseline):
     parser.error("--advice requires point reads without --five-page")
 if args.five_page and (args.leaf or args.budget or args.repack or args.baseline):
@@ -63,9 +66,11 @@ if args.fragments and not args.baseline:
     parser.error("--fragments requires --baseline")
 rust, native, output = args.rust, args.native, args.output
 repack = args.repack
-leaf = args.advice or args.leaf or repack or args.budget is not None
+leaf = args.align or args.advice or args.leaf or repack or args.budget is not None
 policy = (args.budget if args.budget is not None else "os-page") if leaf else None
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
+if args.align:
+    engines = ["packed", "aligned"]
 if args.advice:
     engines = ["normal", "random"]
 if args.five_page:
@@ -82,13 +87,16 @@ def invoke(engine, directory, mode):
     env.pop("PC_LEAF_BYTES", None)
     env.pop("PC_PREDICT", None)
     env.pop("PC_RANDOM", None)
-    if engine == "random":
+    env.pop("PC_LEAF_BOUNDARY", None)
+    if engine == "aligned":
+        env["PC_LEAF_BOUNDARY"] = str(host["sysconf_page_bytes"])
+    if engine in ("random", "packed", "aligned"):
         env["PC_RANDOM"] = "1"
     if engine == "hint":
         env["PC_PREDICT"] = "1"
     if engine == "bisect":
         binary = args.baseline
-    if engine in ("budget", "bisect", "hint", "fragments", "normal", "random"):
+    if engine in ("budget", "bisect", "hint", "fragments", "normal", "random", "packed", "aligned"):
         engine = "pc"
         env["PC_LEAF_BYTES"] = str(host["leaf_bytes"])
     return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)

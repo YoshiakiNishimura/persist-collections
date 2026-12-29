@@ -1473,6 +1473,7 @@ where
                     anchor_sync: tree.anchor_sync,
                     leaf_budget: tree.leaf_budget,
                     predict_leaf_size: tree.predict_leaf_size,
+                    leaf_boundary: tree.leaf_boundary,
                     state,
                     format: PhantomData,
                 };
