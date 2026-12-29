@@ -1,0 +1,33 @@
+diff --git a/src/durable_bplus_tree/history.rs b/src/durable_bplus_tree/history.rs
+index 2faa813..f77b1d1 100644
+--- a/src/durable_bplus_tree/history.rs
++++ b/src/durable_bplus_tree/history.rs
+@@ -643,18 +643,18 @@ where
+ {
+     // Union overlapping scan intervals once. Membership then needs one
+     // predecessor lookup even for a transaction with many range reads.
+-    let mut sorted: Vec<_> = ranges.iter().collect();
+-    sorted.sort_unstable();
+-    let mut intervals: Vec<(&K, &K)> = Vec::new();
+-    for (lo, hi) in sorted {
+-        if let Some((_, last)) = intervals.last_mut()
+-            && lo <= *last
+-        {
+-            *last = (*last).max(hi);
++    let mut intervals: Vec<_> = ranges.iter().map(|(lo, hi)| (lo, hi)).collect();
++    intervals.sort_unstable();
++    // dedup_by passes the later element first. Extend the retained interval
++    // so the next comparison sees transitive overlaps.
++    intervals.dedup_by(|(lo, hi), (_, last)| {
++        if *lo <= *last {
++            *last = (*last).max(*hi);
++            true
+         } else {
+-            intervals.push((lo, hi));
++            false
+         }
+-    }
++    });
+     // Reuse storage only within one validation. Avoid the extra directory
+     // descriptor when the snapshot is at most one generation behind.
+     let mut scratch = Vec::new();

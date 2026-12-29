@@ -1754,3 +1754,14 @@ WSLネイティブ領域、release の ramp_backlog で GC_RAMP=new（比例）�
 |16|517.84（486–576）→539.08（467–568）|1977→1900|9.778→10.382|[図](measurements/retire250-16.svg)・[CSV](measurements/retire250-16.csv)|
 
 単件の差は0.4%未満で試行のばらつきが大きく、16件の総時間は4.1%延びたため不採用。試作でRust関連40件合格。既存のByteWrite証明とAeneas再抽出を再確認。OS上のファイル種別の判定は証明対象外。
+
+### 251. MVCCの範囲を同じ配列内で併合する試作
+
+eaae0d4 → [試作](measurements/ordered-ranges.patch)。端点の参照ペアを整列し、dedup_by で重なる区間を併合。第244節と同じWSLネイティブ release、Postcard、delta_index_io、131,072キー、点と範囲各2,048、4スレッドで64件検証、再試行なし。交互7組の中央値（最小–最大）。
+
+|競合|合計 ms|検証/秒|p95 ms|比較|
+|---|---|---|---|---|
+|なし|223.20（221–229）→232.41（222–240）|286.7→275.4|13.959→14.663|[図](measurements/ordered-ranges-false.svg)・[CSV](measurements/ordered-ranges-false.csv)|
+|あり|221.72（217–223）→227.64（219–251）|288.7→281.2|13.912→14.200|[図](measurements/ordered-ranges-true.svg)・[CSV](measurements/ordered-ranges-true.csv)|
+
+合計時間がそれぞれ4.1%、2.7%延びたため現行を維持。[Leanの吸収則](https://github.com/YoshiakiNishimura/persist-collections/commit/8fc40a2a0860ba9fb09845512f300841081c493f)は両方式に共通する閉区間の併合1回で所属判定が保存されることを示す。整列・併合ループ全体は対象外。Rust関連141件合格、Aeneasカーネル再抽出一致。
