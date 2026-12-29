@@ -373,13 +373,31 @@ where
         &mut self,
         first: &K,
         last: &K,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.try_visit_range_with_window(first, last, 16384, emit)
+    }
+
+    /// As try_visit_range, with a read-ahead buffer of the requested byte size.
+    /// Zero disables read-ahead. A page larger than the window uses a direct
+    /// read. Decoded pages, traversal state and callback memory are additional.
+    pub fn try_visit_range_with_window(
+        &mut self,
+        first: &K,
+        last: &K,
+        window_bytes: usize,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(window_bytes)
+                .map_err(io::Error::other)?;
+            bytes.resize(window_bytes, 0);
             let mut window = RangeWindow {
-                bytes: vec![0; 16384],
+                bytes,
                 start: 0,
                 valid: 0,
                 next_leaf: None,

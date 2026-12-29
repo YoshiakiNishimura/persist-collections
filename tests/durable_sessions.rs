@@ -2122,7 +2122,19 @@ fn read_ahead_matches_direct_on_dense_and_fragmented_snapshots() -> io::Result<(
                 Ok(())
             })?;
             assert_eq!(seen, expected);
+            for width in [0, 3, 4, 513, 65536, 1 << 20] {
+                seen.clear();
+                view.try_visit_range_with_window(&lo, &hi, width, |k, v| {
+                    seen.push((k, v));
+                    Ok(())
+                })?;
+                assert_eq!(seen, expected);
+            }
         }
+        assert!(
+            view.try_visit_range_with_window(&0, &1, usize::MAX, |_, _| panic!())
+                .is_err()
+        );
         assert_eq!(view.stats().pages, 0);
     }
     Ok(())

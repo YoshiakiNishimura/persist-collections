@@ -11,6 +11,50 @@ fn main() -> io::Result<()> {
     }
     assert_eq!(db.len(), N);
     let mut session = db.read_session(CachePolicy::Disabled)?;
+    if args[2] == "width" {
+        let kib: usize = args[3].parse().unwrap();
+        let n: u64 = args[4].parse().unwrap();
+        let ranges = if n == 100 { 256 } else { 16 };
+        let mut first = Vec::with_capacity(ranges as usize);
+        let mut lat = Vec::with_capacity(ranges as usize);
+        let reads = || -> io::Result<u64> {
+            Ok(std::fs::read_to_string("/proc/self/io")?
+                .lines()
+                .find_map(|s| s.strip_prefix("syscr: "))
+                .unwrap()
+                .parse()
+                .unwrap())
+        };
+        let before = reads()?;
+        let start = Instant::now();
+        for i in 0..ranges {
+            let lo = (i * 37 % ranges) * (N / ranges);
+            let mut next = lo;
+            let t = Instant::now();
+            session.try_visit_range_with_window(&lo, &(lo + n - 1), kib * 1024, |k, v| {
+                if next == lo {
+                    first.push(t.elapsed().as_nanos());
+                }
+                assert_eq!((k, v), (next, next * 31 + 7));
+                next += 1;
+                Ok(())
+            })?;
+            lat.push(t.elapsed().as_nanos());
+            assert_eq!(next, lo + n);
+        }
+        let elapsed = start.elapsed().as_secs_f64();
+        let calls = reads()? - before;
+        first.sort_unstable();
+        lat.sort_unstable();
+        println!(
+            "{kib},{n},{ranges},{:.3},{:.0},{},{},{calls}",
+            elapsed * 1000.,
+            (n * ranges) as f64 / elapsed,
+            lat[(lat.len() - 1) / 2],
+            first[(first.len() * 99).div_ceil(100) - 1]
+        );
+        return Ok(());
+    }
     if matches!(args[2].as_str(), "collect" | "stream" | "large") {
         let n = if args[2] == "large" {
             4_000_000

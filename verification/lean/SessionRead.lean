@@ -15,12 +15,11 @@ def record (size : Bytes → Nat) (bytes : Bytes) : Option (Bytes × Nat) :=
 def sized (size : Bytes → Nat) (bytes : Bytes) (count : Nat) :=
   let buf := bytes.take count
   let n := size (buf.take 4)
-  if 4 ≤ buf.length ∧ 0 < n ∧ n ≤ buf.length - 4 then
+  if 4 ≤ buf.length ∧ 0 < n ∧ n ≤ 16777216 ∧ n ≤ buf.length - 4 then
     some ((buf.drop 4).take n,n + 4)
   else record size bytes
 
-theorem boundedWindow (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
-    (bound : count ≤ 16384) :
+theorem anyWindow (size : Bytes → Nat) (bytes : Bytes) (count : Nat) :
     sized size bytes count = record size bytes := by
   unfold sized
   dsimp only
@@ -35,6 +34,16 @@ theorem boundedWindow (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
     dsimp only
     rw [ite_eq_left good,List.drop_take,List.take_take,Nat.min_eq_left (by omega)]
   next => rfl
+
+theorem boundedWindow (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
+    (_bound : count ≤ 16384) :
+    sized size bytes count = record size bytes := anyWindow _ _ _
+
+-- Arbitrary read-ahead capacity, including short reads and oversized records.
+theorem anyOffsetWindow (size : Bytes → Nat) (bytes : Bytes) (n offset : Nat) :
+    (bytes.take n).drop offset = (bytes.drop offset).take (n - offset) ∧
+    sized size (bytes.drop offset) (n - offset) = record size (bytes.drop offset) :=
+  ⟨List.drop_take .., anyWindow _ _ _⟩
 
 theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
     (bound : count ≤ 512) :
