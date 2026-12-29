@@ -249,6 +249,19 @@ theorem depthTrace (file : PageFile) (lim : Limit) (levels : Nat)
   intro x hx
   simp [hit_or_miss (valid x hx)]
 
+-- A new depth may be chosen at every lookup, including repeated changes.
+theorem adaptiveDepthTrace (file : PageFile) (lim : Limit)
+    (runs : List (Nat × List (Nat × Address × Pool)))
+    (valid : ∀ r ∈ runs, ∀ x ∈ r.2, Good file lim x.2.2) :
+    runs.flatMap (fun r => r.2.map (fun x =>
+      if x.1 < r.1 then readAt file x.2.2 x.2.1 else file[x.2.1]?.join)) =
+    runs.flatMap (fun r => r.2.map (fun x => file[x.2.1]?.join)) := by
+  simp only [List.flatMap_def]
+  apply congrArg List.flatten
+  apply List.map_congr_left
+  intro r hr
+  exact depthTrace file lim r.1 r.2 (valid r hr)
+
 -- Arbitrary slot selection (including collisions) for leaves and branches.
 -- Both the overflow and direct residents belong to this pinned version.
 theorem directTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}

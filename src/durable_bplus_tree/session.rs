@@ -787,6 +787,37 @@ where
         })
     }
 
+    /// Opt-in point lookup for small all-page caches with changing locality.
+    /// Sample 64 full-depth reads. If evictions outnumber reads, restrict
+    /// caching to the first two levels for 448 reads, then sample again.
+    /// Keep the closure across calls. Dropping it resets only the controller.
+    pub fn adaptive_lookup(&mut self) -> impl FnMut(&K) -> io::Result<Option<V>> + '_ {
+        let mut baseline = self.stats().evictions;
+        let mut sampled = 0usize;
+        let mut bypass = 0usize;
+        move |key| {
+            if bypass > 0 {
+                let value = self.get_with_cache_depth(key, 2)?;
+                bypass -= 1;
+                if bypass == 0 {
+                    baseline = self.stats().evictions;
+                }
+                return Ok(value);
+            }
+            let value = self.get(key)?;
+            sampled += 1;
+            if sampled == 64 {
+                let now = self.stats().evictions;
+                if now.saturating_sub(baseline) > 64 {
+                    bypass = 448;
+                }
+                baseline = now;
+                sampled = 0;
+            }
+            Ok(value)
+        }
+    }
+
     /// Consult and populate the session cache only for the first `levels`
     /// pages of this lookup, counting the root as level one. Deeper reads
     /// count as misses and leave the FIFO untouched, even on a warm path.

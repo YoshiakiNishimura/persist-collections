@@ -3158,3 +3158,36 @@ fn minimum_batch_respects_pins_caps_and_available_work() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn adaptive_lookup_preserves_pinned_values_across_locality_changes() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    tree.load_sorted(0, (0..16384).map(|i| (2 * i, i)))?;
+    let mut view = tree.read_session(CachePolicy::All {
+        pages: 32,
+        bytes: 65536,
+    })?;
+    let mut lookup = view.adaptive_lookup();
+    for round in 0..4 {
+        for i in 0..1024 {
+            let key = if round % 2 == 0 {
+                i * 7919 % 32768
+            } else {
+                i % 32
+            };
+            assert_eq!(lookup(&key)?, (key % 2 == 0).then_some(key / 2));
+        }
+        if round == 0 {
+            let mut tx = tree.begin_write();
+            tx.put(0, 99);
+            tx.commit()?;
+        }
+    }
+    assert_eq!(lookup(&0)?, Some(0));
+    assert_eq!(lookup(&u64::MAX)?, None);
+    drop(lookup);
+    assert!(view.stats().evictions > 64);
+    assert_eq!(tree.get(&0)?, Some(99));
+    Ok(())
+}
