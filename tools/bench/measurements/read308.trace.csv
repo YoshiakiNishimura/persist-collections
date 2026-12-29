@@ -1,0 +1,3 @@
+mode,fcntl,dup,dup2,dup3,close,lseek,read,pread64,write,fsync,fdatasync,read_bytes,write_bytes
+original,1443,0,0,0,1448,1450,2889,1,14,3,8,157400,232339
+positioned,0,0,0,0,5,7,3,1444,14,3,8,737376,232339
