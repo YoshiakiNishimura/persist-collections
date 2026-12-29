@@ -93,10 +93,63 @@ fn main() -> Result<()> {
                 persist_collections::AccessPattern::Random
             };
             view.advise_access(pattern)?;
-            let unit = std::env::var("PC_PAGE_PREFIX")?.parse()?;
+            let unit: std::num::NonZeroU64 = std::env::var("PC_PAGE_PREFIX")?.parse()?;
             if std::env::var_os("PC_MAPPING").is_some() {
                 // SAFETY: cold.py owns a private, quiescent database for the entire probe.
                 unsafe { view.map_committed(pattern)? };
+            }
+            if let Ok(mode) = std::env::var("PC_BATCH_PLAN") {
+                use persist_collections::{BinaryBatch, adaptive::AdaptivePrefetch};
+                let count: usize = std::env::var("PC_PROBES")?.parse()?;
+                let width: usize = std::env::var("PC_BATCH_SIZE")?.parse()?;
+                assert!(width > 0 && count >= width && count.is_multiple_of(width));
+                let keys = std::env::var("PC_HINT_WINDOW")?.parse::<std::num::NonZeroUsize>()?;
+                let bytes = unit.get().checked_mul(keys.get() as u64).unwrap();
+                let mut controller =
+                    AdaptivePrefetch::new(true, std::env::var("PC_HINT_PERIOD")?.parse()?, 0)
+                        .unwrap();
+                let (before, start) = open.unwrap();
+                println!("{},{}", start.elapsed().as_nanos(), io_bytes() - before);
+                for mut state in [17u64, std::env::var("PC_SECOND_SEED")?.parse()?] {
+                    let before = io_bytes();
+                    let mut times = Vec::new();
+                    let n = count / width;
+                    for _ in 0..n {
+                        let request: Vec<_> = (0..width)
+                            .map(|_| {
+                                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                                state >> 46
+                            })
+                            .collect();
+                        let start = Instant::now();
+                        let plan = match mode.as_str() {
+                            "direct" => BinaryBatch::Direct,
+                            "ahead" => BinaryBatch::Ahead { keys, bytes },
+                            "adaptive" => BinaryBatch::Adaptive {
+                                keys,
+                                bytes,
+                                controller: &mut controller,
+                            },
+                            _ => panic!("unknown batch plan"),
+                        };
+                        let got = view.get_binary_batch(&request, unit, plan)?;
+                        times.push(start.elapsed().as_nanos());
+                        assert_eq!(got.len(), request.len());
+                        for (row, k) in got.into_iter().zip(request) {
+                            assert_eq!(row.unwrap().0, value(k));
+                        }
+                    }
+                    let bytes = io_bytes() - before;
+                    times.sort_unstable();
+                    println!(
+                        "{},{},{},{},{bytes}",
+                        times.iter().sum::<u128>(),
+                        times[n.div_ceil(2) - 1],
+                        times[(99 * n).div_ceil(100) - 1],
+                        times[(999 * n).div_ceil(1000) - 1]
+                    );
+                }
+                return Ok(());
             }
             if let Ok(window) = std::env::var("PC_WINDOW") {
                 let window: usize = window.parse()?;

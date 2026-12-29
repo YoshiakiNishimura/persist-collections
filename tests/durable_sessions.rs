@@ -3930,3 +3930,56 @@ fn buffered_rewrite_preserves_file_pins_and_history() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn binary_windows_preserve_missing_duplicate_and_pinned_results() -> io::Result<()> {
+    use persist_collections::{BinaryBatch, BinaryValue, adaptive::AdaptivePrefetch};
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 17)?;
+    tree.load_sorted(
+        0,
+        (0u64..400).map(|n| (2 * n, BinaryValue(n.to_le_bytes().to_vec()))),
+    )?;
+    let mut reader = tree.read_session(CachePolicy::Branches {
+        pages: 64,
+        bytes: 65536,
+    })?;
+    let mut tx = tree.begin_write();
+    tx.put(2, BinaryValue(vec![0]));
+    tx.commit()?;
+    let page = std::num::NonZeroU64::new(4096).unwrap();
+    let keys = [798, 2, 3, 2, 700, 0, 1000, 540, 123];
+    let expected = keys
+        .iter()
+        .map(|k| reader.get_binary(k, page))
+        .collect::<io::Result<Vec<_>>>()?;
+    assert_eq!(expected[1], Some(BinaryValue(1u64.to_le_bytes().to_vec())));
+    assert_eq!(
+        reader.get_binary_batch(&keys, page, BinaryBatch::Direct)?,
+        expected
+    );
+    let mut controller = AdaptivePrefetch::new(true, 3, 0).unwrap();
+    for size in [1usize, 2, 4, 8, 64, usize::MAX] {
+        let keys_per_window = size.try_into().unwrap();
+        for bytes in [0, 4095, 4096, 16384, u64::MAX] {
+            let plan = BinaryBatch::Ahead {
+                keys: keys_per_window,
+                bytes,
+            };
+            assert_eq!(reader.get_binary_batch(&keys, page, plan)?, expected);
+            let plan = BinaryBatch::Adaptive {
+                keys: keys_per_window,
+                bytes,
+                controller: &mut controller,
+            };
+            assert_eq!(reader.get_binary_batch(&keys, page, plan)?, expected);
+        }
+    }
+    assert!(
+        reader
+            .get_binary_batch(&[], page, BinaryBatch::Direct)?
+            .is_empty()
+    );
+    Ok(())
+}

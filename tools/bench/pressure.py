@@ -9,10 +9,15 @@ import tempfile
 from private_cache import evict
 
 rust, native, output, mib, probes, cpu = sys.argv[1:7]
-fresh = sys.argv[7:] == ["--fresh"]
+batch = sys.argv[7:8] == ["--batch"] and len(sys.argv) == 11
+fresh = batch or sys.argv[7:] == ["--fresh"]
+if batch:
+    width, window, period = sys.argv[8:]
+    if "," in mib:
+        raise ValueError("batch comparison requires one cap")
 if sys.argv[7:] and not fresh:
     raise ValueError("unknown argument")
-if fresh and "," not in mib:
+if fresh and not batch and "," not in mib:
     raise ValueError("fresh seeds supported only for PC capacity sweeps")
 
 
@@ -46,12 +51,14 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 
 
 def command(plan, directory, mode, second=17):
-    engine = "pc" if plan in ("pread", "mapped") else plan
+    engine = "pc" if batch or plan in ("pread", "mapped") else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
     env = dict(PC_PROBES=probes)
     if engine == "pc":
         env.update(settings)
         env["PC_SECOND_SEED"] = str(second)
+        if batch:
+            env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
         if plan == "mapped":
             env["PC_MAPPING"] = "random"
     return ["/usr/bin/env", *[f"{k}={v}" for k, v in env.items()],
@@ -60,9 +67,13 @@ def command(plan, directory, mode, second=17):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys".split(","))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(","))
     paths = {}
-    if len(caps) == 1:
+    if batch:
+        from itertools import permutations
+        schedule = [[(p, caps[0]) for p in order]
+                    for order in permutations(["direct", "ahead", "adaptive"])]
+    elif len(caps) == 1:
         schedule = [[(p, caps[0]) for p in plans[i:] + plans[:i]] for i in range(len(plans))]
     else:
         schedule = [[(p, cap) for cap in caps[i:] + caps[:i]
@@ -74,7 +85,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         for plan, limit in trial:
-            name = "pread" if plan == "mapped" else plan
+            name = "pread" if batch or plan == "mapped" else plan
             if name not in paths:
                 paths[name] = Path(tmp) / name
                 paths[name].mkdir()
@@ -93,5 +104,5 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 raise RuntimeError(lines)
             for phase in (1, 2):
                 w.writerow([plan, i+1, phase, probes, limit, size, left,
-                            *lines[0].split(","), *lines[phase].split(","), *lines[3:], *summary])
+                            *lines[0].split(","), *lines[phase].split(","), *lines[3:], *summary, *([width, window, period] if batch else ["", "", ""])])
             out.flush()

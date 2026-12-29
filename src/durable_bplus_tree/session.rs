@@ -694,10 +694,26 @@ where
     #[cfg(target_os = "linux")]
     pub fn prefetch_keys(&self, keys: &[K], unit: std::num::NonZeroU64) -> usize {
         use rustix::fs::{Advice, fadvise};
-        let (Some(reader), Some(root)) = (&self.pages, &self.state.root) else {
-            return 0;
-        };
+        let Some(reader) = &self.pages else { return 0 };
         let mut accepted = 0;
+        self.visit_hints(keys, unit, |address, len| {
+            accepted +=
+                usize::from(fadvise(&reader.file, address, Some(len), Advice::WillNeed).is_ok());
+        });
+        accepted
+    }
+
+    #[cfg(target_os = "linux")]
+    fn visit_hints(
+        &self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        mut visit: impl FnMut(u64, std::num::NonZeroU64),
+    ) {
+        let (Some(reader), Some(root)) = (&self.pages, &self.state.root) else {
+            return;
+        };
+
         for key in keys {
             if key < &root.first {
                 continue;
@@ -724,16 +740,13 @@ where
                             .saturating_sub(address)
                             .min(unit.get() - address % unit);
                         if let Some(len) = std::num::NonZeroU64::new(len) {
-                            accepted += usize::from(
-                                fadvise(&reader.file, address, Some(len), Advice::WillNeed).is_ok(),
-                            );
+                            visit(address, len);
                         }
                         break;
                     }
                 }
             }
         }
-        accepted
     }
 
     /// Ask Linux to tune readahead for this session's file description.
@@ -1290,8 +1303,95 @@ where
     }
 }
 
+/// Physical plan for ordered point reads. Windows bound speculative work,
+/// not the output vector or kernel cache residency.
+#[cfg(all(target_os = "linux", feature = "postcard"))]
+pub enum BinaryBatch<'a> {
+    Direct,
+    /// Suggest reads for the first window and then one window ahead.
+    Ahead {
+        keys: std::num::NonZeroUsize,
+        bytes: u64,
+    },
+    /// Observe completed batches only. Use a controller per comparable stream.
+    Adaptive {
+        keys: std::num::NonZeroUsize,
+        bytes: u64,
+        controller: &'a mut crate::adaptive::AdaptivePrefetch,
+    },
+}
+
 #[cfg(feature = "postcard")]
 impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
+    /// One result per input, including duplicates and misses. Errors from
+    /// hints are ignored. The first real lookup error aborts the batch.
+    /// Supply the host page size as unit. Each hint window requests at most
+    /// floor(bytes/unit) pages. A smaller budget disables hints.
+    #[cfg(target_os = "linux")]
+    pub fn get_binary_batch(
+        &mut self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        plan: BinaryBatch<'_>,
+    ) -> io::Result<Vec<Option<crate::BinaryValue>>> {
+        use rustix::fs::{Advice, fadvise};
+        use std::num::NonZeroUsize;
+        let Some(count) = NonZeroUsize::new(keys.len()) else {
+            return Ok(Vec::new());
+        };
+        let (requested, controller) = match plan {
+            BinaryBatch::Direct => (0, None),
+            BinaryBatch::Ahead { keys, bytes } => (
+                keys.get()
+                    .min(usize::try_from(bytes / unit).unwrap_or(usize::MAX)),
+                None,
+            ),
+            BinaryBatch::Adaptive {
+                keys,
+                bytes,
+                controller,
+            } => (
+                keys.get()
+                    .min(usize::try_from(bytes / unit).unwrap_or(usize::MAX)),
+                Some(controller),
+            ),
+        };
+        let timing = controller
+            .filter(|_| requested > 0)
+            .map(|c| (c, std::time::Instant::now()));
+        let enabled = requested > 0 && timing.as_ref().is_none_or(|(c, _)| c.should_hint());
+        let mut results = Vec::with_capacity(keys.len());
+        let mut scratch = Vec::new();
+        let mut suggest = |view: &Self, chunk: &[K]| {
+            let Some(reader) = &view.pages else { return };
+            scratch.clear();
+            view.visit_hints(chunk, unit, |address, len| scratch.push((address, len)));
+            scratch.sort_unstable();
+            scratch.dedup_by_key(|(a, _)| *a / unit);
+            for &(address, len) in &scratch {
+                let _ = fadvise(&reader.file, address, Some(len), Advice::WillNeed);
+            }
+        };
+        let mut chunks = keys
+            .chunks(if enabled { requested } else { keys.len() })
+            .peekable();
+        if enabled && let Some(first) = chunks.peek() {
+            suggest(self, first);
+        }
+        while let Some(chunk) = chunks.next() {
+            if let Some(next) = chunks.peek() {
+                suggest(self, next);
+            }
+            for key in chunk {
+                results.push(self.get_binary(key, unit)?);
+            }
+        }
+        if let Some((controller, start)) = timing {
+            controller.observe(count, start.elapsed());
+        }
+        Ok(results)
+    }
+
     /// Borrow Postcard leaf values during a point read, copying only the hit.
     /// The page and every key are still decoded and validated. The returned
     /// bytes are owned. All-page caching uses the usual owned decoder so a

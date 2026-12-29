@@ -50,6 +50,8 @@ pub use replication::{
 mod cost;
 mod database;
 mod durable_bplus_tree;
+#[cfg(all(target_os = "linux", feature = "postcard"))]
+pub use durable_bplus_tree::BinaryBatch;
 #[cfg(target_os = "linux")]
 pub use durable_bplus_tree::{
     AccessPattern, PipelinedRedo, RedoLimits, RedoSync, RedoTree, RedoUpdateInbox, RedoUpdates,

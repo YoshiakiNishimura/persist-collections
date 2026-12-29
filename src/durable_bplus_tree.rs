@@ -816,6 +816,8 @@ pub use session::{RedoUpdateInbox, RedoUpdates};
 mod session;
 #[cfg(target_os = "linux")]
 pub use session::AccessPattern;
+#[cfg(all(target_os = "linux", feature = "postcard"))]
+pub use session::BinaryBatch;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, CowUpdateInbox, CowUpdates,
     ReadSession, ScanBuffers, Transaction, WriteBatch,

@@ -481,3 +481,50 @@ theorem checkpointSuffix (payload : Bytes) (haveBytes : Nat) :
   List.take_append_drop ..
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- Suggest the first window, then its successor before reading the current
+-- window. Advice may reorder, discard or coalesce speculative requests.
+def ahead {S K V : Type} (suggest : S → List K → S) (lookup : K → Option V)
+    (state : S) : List (List K) → S × List (Option V)
+  | [] => (state, [])
+  | chunk :: rest =>
+    let next := match rest.head? with
+      | none => state
+      | some keys => suggest state keys
+    let tail := ahead suggest lookup next rest
+    (tail.1, chunk.map lookup ++ tail.2)
+
+theorem aheadOrder {S K V : Type} (suggest : S → List K → S) (lookup : K → Option V)
+    (state : S) (chunks : List (List K)) :
+    (ahead suggest lookup state chunks).2 = chunks.flatten.map lookup := by
+  induction chunks generalizing state with
+  | nil => rfl
+  | cons chunk rest ih => simp [ahead, ih]
+
+def windows {K : Type} (w : Nat) (hw : 0 < w) (xs : List K) : List (List K) :=
+  if xs.isEmpty then [] else xs.take w :: windows w hw (xs.drop w)
+termination_by xs.length
+decreasing_by
+  simp_all
+  have : 0 < xs.length := List.length_pos_of_ne_nil (by assumption)
+  omega
+
+theorem flattenWindows {K : Type} (w : Nat) (hw : 0 < w) (xs : List K) :
+    (windows w hw xs).flatten = xs := by
+  induction xs using windows.induct w hw with
+  | case1 xs h => simp_all [windows]
+  | case2 xs h ih => rw [windows, ite_eq_right h, List.flatten_cons, ih, List.take_append_drop]
+
+theorem aheadBatch {S K V : Type} (suggest : S → List K → S) (lookup : K → Option V)
+    (state : S) (xs : List K) (w : Nat) (hw : 0 < w) :
+    let chunks := windows w hw xs
+    let initial := match chunks.head? with
+      | none => state
+      | some keys => suggest state keys
+    (ahead suggest lookup initial chunks).2 = xs.map lookup := by
+  dsimp only
+  rw [aheadOrder, flattenWindows w hw]
+
+end PersistCollectionsProofKernel.SessionRead
