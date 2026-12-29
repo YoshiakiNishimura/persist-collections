@@ -143,6 +143,20 @@ struct RangeWindow {
     next_leaf: Option<u64>,
 }
 
+// Speculative reads can be short. Only the returned prefix is valid.
+fn read_window(file: &mut std::fs::File, address: u64, buf: &mut [u8]) -> io::Result<usize> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_at(buf, address)
+    }
+    #[cfg(not(unix))]
+    {
+        file.seek(SeekFrom::Start(address))?;
+        file.read(buf)
+    }
+}
+
 impl RangeWindow {
     fn payload(&self, address: u64) -> Option<&[u8]> {
         let offset = usize::try_from(address.checked_sub(self.start)?).ok()?;
@@ -190,8 +204,7 @@ impl RangeWindow {
             self.bytes.resize(count, 0);
         }
         if count >= 4
-            && reader.file.seek(SeekFrom::Start(link.address)).is_ok()
-            && let Ok(n) = reader.file.read(&mut self.bytes[..count])
+            && let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes[..count])
         {
             self.start = link.address;
             self.valid = n;
