@@ -87,6 +87,28 @@ impl persist_collections::RangeFold<u64, u64, ()> for CounterFold {
     }
 }
 
+struct CountSummary<'a>(u64, &'a std::cell::Cell<usize>);
+impl persist_collections::IntervalSummary<u64, u64, ()> for CountSummary<'_> {
+    type Summary = (u64, u64);
+    type Reply = u64;
+    fn empty(&self) -> Self::Summary {
+        self.1.set(self.1.get() + 1);
+        (0, 0)
+    }
+    fn add(&self, s: &mut Self::Summary, _: &u64, v: &u64) {
+        s.0 += 1;
+        s.1 += v;
+    }
+    fn remove(&self, s: &mut Self::Summary, _: &u64, v: &u64) {
+        s.0 -= 1;
+        s.1 -= v;
+    }
+    fn finish(&self, _: &u64, old: Option<&u64>, s: &Self::Summary, _: ()) -> (u64, u64) {
+        assert_eq!(s.0, self.0);
+        (*old.unwrap() + 1, s.1)
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
@@ -295,7 +317,19 @@ fn main() {
             let window =
                 Duration::from_micros(std::env::var("PC_CERTIFY_US").unwrap().parse().unwrap());
             let server = thread::spawn(move || {
-                if let Some(bytes) = ahead {
+                if std::env::var_os("PC_SUMMARY").is_some() {
+                    let scans = std::cell::Cell::new(0);
+                    rx.serve_summary(
+                        &mut db,
+                        n.try_into().unwrap(),
+                        window,
+                        inline,
+                        ahead.unwrap(),
+                        CountSummary(size, &scans),
+                    )
+                    .unwrap();
+                    assert_eq!(scans.get() as u64, db.generation() - 1);
+                } else if let Some(bytes) = ahead {
                     rx.serve_fold(
                         &mut db,
                         n.try_into().unwrap(),

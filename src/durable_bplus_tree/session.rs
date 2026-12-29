@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 mod group;
 pub use group::{
     CertificationWindow, ConflictReply, CowPutInbox, CowPuts, CowRangeUpdateInbox, CowRangeUpdates,
-    CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates, RangeFold, UpdateGathering,
+    CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates, IntervalSummary, RangeFold,
+    UpdateGathering,
 };
 #[cfg(target_os = "linux")]
 pub use group::{RedoUpdateInbox, RedoUpdates};

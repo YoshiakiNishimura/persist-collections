@@ -2399,3 +2399,72 @@ theorem gatherFoldSerial (base edits : Values → List Change)
   rw [foldGroups, gatherFIFO]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+variable {A R S : Type}
+
+structure DeltaSummary (S : Type) where
+  scan : Values → S
+  replace : S → Nat → Option String → String → S
+  law : ∀ v k x, replace (scan v) k (v k) x = scan (put v (k, some x))
+
+abbrev IntervalCache (S : Type) := Option (Nat × Nat × S)
+
+def cacheExact (d : DeltaSummary S) (s : Values) (c : IntervalCache S) : Prop :=
+  ∀ lo hi v, c = some (lo, hi, v) → v = d.scan (observe s lo hi)
+
+def reuse (d : DeltaSummary S) (s : Values) (c : IntervalCache S) (lo hi : Nat) : S :=
+  match c with
+  | some (a,b,v) => if a = lo ∧ b = hi then v else d.scan (observe s lo hi)
+  | none => d.scan (observe s lo hi)
+
+def incrementalRange (d : DeltaSummary S)
+    (f : Nat → Option String → S → A → String × R) (s : Values)
+    (c : IntervalCache S) : List (RangeCommand A) → Values × List R
+  | [] => (s, [])
+  | q :: qs =>
+    let sum := reuse d s c q.lo q.hi
+    let v := f q.key (s q.key) sum q.arg
+    let next := d.replace sum q.key (s q.key) v.1
+    let tail := incrementalRange d f (put s (q.key, some v.1)) (some (q.lo,q.hi,next)) qs
+    (tail.1,v.2 :: tail.2)
+
+theorem incrementalRangeExact (d : DeltaSummary S)
+    (f : Nat → Option String → S → A → String × R) (s : Values)
+    (c : IntervalCache S) (ok : cacheExact d s c) (qs : List (RangeCommand A)) :
+    incrementalRange d f s c qs = rangeSerial (fun k v => f k (v k) (d.scan v)) s qs := by
+  induction qs generalizing s c with
+  | nil => rfl
+  | cons q qs ih =>
+    have hit : reuse d s c q.lo q.hi = d.scan (observe s q.lo q.hi) := by
+      cases c with
+      | none => rfl
+      | some e =>
+        obtain ⟨a,b,v⟩ := e
+        simp only [reuse]
+        split
+        · obtain ⟨rfl,rfl⟩ := ‹a = q.lo ∧ b = q.hi›
+          exact ok _ _ _ rfl
+        · rfl
+    have old : observe s q.lo q.hi q.key = s q.key := by simp [observe,q.inside.1,q.inside.2]
+    have next (x : String) :
+        cacheExact d (put s (q.key,some x))
+          (some (q.lo,q.hi,d.replace (d.scan (observe s q.lo q.hi)) q.key (s q.key) x)) := by
+      intro lo hi v eq
+      cases eq
+      have same : put (observe s q.lo q.hi) (q.key,some x) =
+          observe (put s (q.key,some x)) q.lo q.hi := by
+        funext k
+        by_cases h : k = q.key <;> simp [put,observe,h,q.inside.1,q.inside.2]
+      rw [← old,d.law,same]
+    simp only [incrementalRange,rangeSerial,hit,old,ih _ _ (next _)]
+
+theorem summaryGroup (d : DeltaSummary S)
+    (f : Nat → Option String → S → A → String × R) (s : Values)
+    (qs : List (RangeCommand A)) :
+    incrementalRange d f s none qs =
+    rangeBatches (fun k v => f k (v k) (d.scan v)) s [qs] := by
+  rw [rangeBatchesSerial]
+  simpa using incrementalRangeExact d f s none (by simp [cacheExact]) qs
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

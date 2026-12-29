@@ -253,6 +253,19 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         bytes: Option<NonZeroUsize>,
         stage: impl Fn(&mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
+        self.serve_state(tree, limit, window, bytes, |_: &mut (), batch, key, arg| {
+            stage(batch, key, arg)
+        })
+    }
+
+    fn serve_state<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat, S: Default>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        bytes: Option<NonZeroUsize>,
+        stage: impl Fn(&mut S, &mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
+    ) -> io::Result<()> {
         let mut replies = Vec::new();
         let mut buffered = Vec::new();
         while let Ok(first) = self.0.recv() {
@@ -267,10 +280,11 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             }
             let mut pending = buffered.drain(..);
             let mut batch = tree.begin_snapshot_write(super::CachePolicy::Disabled)?;
+            let mut state = S::default();
             let mut current = first;
             loop {
                 let (key, arg, reply) = current;
-                let (value, result) = stage(&mut batch, &key, arg)?;
+                let (value, result) = stage(&mut state, &mut batch, &key, arg)?;
                 batch.put(key, value);
                 replies.push((reply, result));
                 if replies.len() == limit.get() {
@@ -364,7 +378,69 @@ pub trait RangeFold<K, V, A> {
     fn finish(&self, target: &K, acc: Self::Acc, arg: A) -> (V, Self::Reply);
 }
 
+/// A range aggregate with an exact single-key replacement law. Starting
+/// from empty, adding all rows must be independent of their order. Removing
+/// an existing contribution and adding the replacement must equal a rescan.
+/// Contributions must respect key equality under Ord. Use RangeFold instead
+/// for order-sensitive computations or when these laws do not hold.
+pub trait IntervalSummary<K, V, A> {
+    type Summary;
+    type Reply;
+    fn empty(&self) -> Self::Summary;
+    fn add(&self, sum: &mut Self::Summary, key: &K, value: &V);
+    fn remove(&self, sum: &mut Self::Summary, key: &K, value: &V);
+    /// Return the new target value and reply from the pre-update summary.
+    /// All methods must be pure with respect to the database and caller.
+    fn finish(&self, target: &K, old: Option<&V>, sum: &Self::Summary, arg: A) -> (V, Self::Reply);
+}
+
 impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K, A, R> {
+    /// Reuse only the immediately preceding inclusive interval, within one
+    /// publication. A different interval always scans the current overlay.
+    /// The same sync and error rules as serve apply, including PCDELTA2
+    /// reader compatibility when inline history is enabled.
+    pub fn serve_summary<
+        V: Clone + Serialize + DeserializeOwned,
+        F: SnapshotFormat,
+        S: IntervalSummary<K, V, A, Reply = R>,
+    >(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        inline: Option<NonZeroUsize>,
+        read_ahead_bytes: usize,
+        summary: S,
+    ) -> io::Result<()> {
+        self.0.serve_state(
+            tree,
+            limit,
+            window,
+            inline,
+            |cached: &mut Option<(K, K, S::Summary)>, batch, key, (lo, hi, arg)| {
+                let mut sum = match cached.take() {
+                    Some((a, b, s)) if a == lo && b == hi => s,
+                    _ => {
+                        let mut s = summary.empty();
+                        batch.try_visit_range_with_window(&lo, &hi, read_ahead_bytes, |k, v| {
+                            summary.add(&mut s, &k, &v);
+                            Ok(())
+                        })?;
+                        s
+                    }
+                };
+                let old = batch.get(key)?;
+                let (value, result) = summary.finish(key, old.as_ref(), &sum, arg);
+                if let Some(v) = old.as_ref() {
+                    summary.remove(&mut sum, key, v);
+                }
+                summary.add(&mut sum, key, &value);
+                *cached = Some((lo, hi, sum));
+                Ok((value, result))
+            },
+        )
+    }
+
     /// As serve, streaming the interval through a fresh accumulator per command.
     /// Choose read-ahead bytes explicitly (zero disables read-ahead). The
     /// accumulator is discarded on scan failure. Use side-effect-free folds.
@@ -852,6 +928,111 @@ mod tests {
         }
         assert_eq!(tx.put(6, 6).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &9)?, [(9, 9)]);
+        Ok(())
+    }
+
+    #[test]
+    fn summary_hits_only_consecutive_intervals_in_this_publication() -> io::Result<()> {
+        use std::cell::Cell;
+        struct Sum<'a>(&'a Cell<usize>);
+        impl IntervalSummary<u64, u64, u64> for Sum<'_> {
+            type Summary = u64;
+            type Reply = (u64, Option<u64>);
+            fn empty(&self) -> u64 {
+                self.0.set(self.0.get() + 1);
+                0
+            }
+            fn add(&self, s: &mut u64, k: &u64, v: &u64) {
+                *s = s.wrapping_add(k.wrapping_mul(*v));
+            }
+            fn remove(&self, s: &mut u64, k: &u64, v: &u64) {
+                *s = s.wrapping_sub(k.wrapping_mul(*v));
+            }
+            fn finish(
+                &self,
+                _: &u64,
+                old: Option<&u64>,
+                sum: &u64,
+                arg: u64,
+            ) -> (u64, Self::Reply) {
+                (arg, (*sum, old.copied()))
+            }
+        }
+        for limit in [1usize, 2, 7] {
+            for policy in [
+                UpdateGathering::BeforeStaging,
+                UpdateGathering::DuringStaging,
+            ] {
+                let dir = tempfile::tempdir()?;
+                let mut db = Tree::open(dir.path(), 1)?;
+                db.load_sorted(0, [(1, 10), (5, 50)])?;
+                let mut reader = Tree::open(dir.path(), 1)?;
+                let mut pin = reader.begin_transaction(
+                    crate::ConcurrencyControl::VersionHistory,
+                    crate::CachePolicy::Disabled,
+                )?;
+                assert!(pin.range(&2, &4)?.is_empty());
+                let mut oracle = std::collections::BTreeMap::from([(1u64, 10u64), (5, 50)]);
+                let commands = [
+                    (2, 4, 2, 9),
+                    (2, 4, 2, u64::MAX),
+                    (2, 4, 4, 8),
+                    (1, 4, 1, 1),
+                    (2, 4, 2, 3),
+                    (2, 5, 5, 2),
+                    (2, 5, 3, 8),
+                ];
+                let (tx, rx) =
+                    CowRangeUpdates::<u64, u64, (u64, Option<u64>)>::channel(commands.len());
+                let mut replies = Vec::new();
+                for (lo, hi, key, arg) in commands {
+                    let sum = oracle
+                        .range(lo..=hi)
+                        .fold(0u64, |s, (k, v)| s.wrapping_add(k.wrapping_mul(*v)));
+                    let old = oracle.insert(key, arg);
+                    let (sender, r) = mpsc::channel();
+                    tx.0.0
+                        .send((
+                            key,
+                            (lo, hi, arg),
+                            Reply {
+                                tx: sender,
+                                attempted: false,
+                            },
+                        ))
+                        .unwrap();
+                    replies.push((r, (sum, old)));
+                }
+                drop(tx);
+                let scans = Cell::new(0);
+                rx.with_gathering(policy).serve_summary(
+                    &mut db,
+                    limit.try_into().unwrap(),
+                    Duration::ZERO,
+                    Some(4096.try_into().unwrap()),
+                    0,
+                    Sum(&scans),
+                )?;
+                let expected = commands
+                    .chunks(limit)
+                    .map(|chunk| {
+                        1 + chunk
+                            .windows(2)
+                            .filter(|p| p[0].0 != p[1].0 || p[0].1 != p[1].1)
+                            .count()
+                    })
+                    .sum::<usize>();
+                assert_eq!(scans.get(), expected);
+                for (i, (r, expected)) in replies.into_iter().enumerate() {
+                    assert_eq!(r.recv().unwrap()?, (2 + (i / limit) as u64, expected));
+                }
+                assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                assert_eq!(
+                    Tree::open(dir.path(), 1)?.range(&0, &6)?,
+                    oracle.into_iter().collect::<Vec<_>>()
+                );
+            }
+        }
         Ok(())
     }
 

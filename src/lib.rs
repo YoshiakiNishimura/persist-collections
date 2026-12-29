@@ -111,8 +111,8 @@ pub use durable_bplus_tree::{
     DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
     DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc,
     HistoryGcPolicy, HistoryGcStrategy, HistoryRamp, HistoryReleaseGate, HistorySample,
-    HistoryThrottle, RangeFold, ReadSession, ScanBuffers, StoredCollectionRoot, Transaction,
-    UpdateGathering, WholeValueDurableDatabaseSystem, WriteBatch,
+    HistoryThrottle, IntervalSummary, RangeFold, ReadSession, ScanBuffers, StoredCollectionRoot,
+    Transaction, UpdateGathering, WholeValueDurableDatabaseSystem, WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;
