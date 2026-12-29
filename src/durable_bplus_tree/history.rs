@@ -1008,12 +1008,7 @@ fn sample_size(
 ) -> io::Result<u64> {
     #[cfg(target_os = "linux")]
     if let Some(dir) = directory {
-        use rustix::fs::{AtFlags, FileType, statat};
-        let stat = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-            return Err(invalid("history candidate is not a regular file"));
-        }
-        return u64::try_from(stat.st_size).map_err(|_| invalid("negative history size"));
+        return relative_size(dir, name);
     }
     path.push(name);
     let result = fs::symlink_metadata(&*path);
@@ -1025,39 +1020,34 @@ fn sample_size(
     Ok(meta.len())
 }
 
-// Keep planning samples separate from deletion accounting. The anchor
-// serializes cooperating writers until both operations have finished.
+#[cfg(target_os = "linux")]
+fn relative_size(dir: &File, name: &std::ffi::OsStr) -> io::Result<u64> {
+    use rustix::fs::{AtFlags, FileType, statat};
+    let stat = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        return Err(invalid("history candidate is not a regular file"));
+    }
+    u64::try_from(stat.st_size).map_err(|_| invalid("negative history size"))
+}
+
+#[cfg(target_os = "linux")]
+type HistoryDirectory = File;
+#[cfg(not(target_os = "linux"))]
+type HistoryDirectory = Path;
+
+// Both variants carry basenames from the same locked directory. Stage
+// names are owned and need not fit the decimal generation buffer.
 enum UnlinkCandidate<'a> {
-    Delta(&'a Path, u64, #[cfg(target_os = "linux")] &'a File),
-    Stage(PathBuf),
+    Delta(&'a HistoryDirectory, u64),
+    Stage(&'a HistoryDirectory, String),
 }
 
 impl UnlinkCandidate<'_> {
-    fn path(&self) -> std::borrow::Cow<'_, Path> {
+    fn relative<'a>(&'a self, buf: &'a mut [u8; 26]) -> (&'a HistoryDirectory, &'a str) {
         match self {
-            Self::Delta(dir, g, ..) => dir.join(HistoryFile::Delta.name(*g, &mut [0; 26])).into(),
-            Self::Stage(path) => path.as_path().into(),
+            Self::Delta(dir, g) => (dir, HistoryFile::Delta.name(*g, buf)),
+            Self::Stage(dir, name) => (dir, name),
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn relative<'a>(&self, buf: &'a mut [u8; 26]) -> Option<(&File, &'a str)> {
-        let Self::Delta(_, g, dir) = self else {
-            return None;
-        };
-        Some((dir, HistoryFile::Delta.name(*g, buf)))
-    }
-
-    fn file_size(&self) -> io::Result<u64> {
-        #[cfg(target_os = "linux")]
-        if let Some((dir, name)) = self.relative(&mut [0; 26]) {
-            return sample_size(Some(dir), &mut PathBuf::new(), name.as_ref());
-        }
-        let meta = fs::symlink_metadata(self.path())?;
-        if !meta.is_file() {
-            return Err(invalid("history candidate is not a regular file"));
-        }
-        Ok(meta.len())
     }
 }
 
@@ -1065,19 +1055,29 @@ impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate
     type Error = io::Error;
 
     fn size(&self) -> io::Result<u64> {
-        self.file_size()
+        let mut buf = [0; 26];
+        let (dir, name) = self.relative(&mut buf);
+        #[cfg(target_os = "linux")]
+        {
+            relative_size(dir, name.as_ref())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            sample_size(&mut dir.to_path_buf(), name.as_ref())
+        }
     }
 
     fn remove(self) -> io::Result<()> {
+        let mut buf = [0; 26];
+        let (dir, name) = self.relative(&mut buf);
         #[cfg(target_os = "linux")]
-        if let Some((dir, name)) = self.relative(&mut [0; 26]) {
-            return Ok(rustix::fs::unlinkat(
-                dir,
-                name,
-                rustix::fs::AtFlags::empty(),
-            )?);
+        {
+            rustix::fs::unlinkat(dir, name, rustix::fs::AtFlags::empty()).map_err(Into::into)
         }
-        fs::remove_file(self.path())
+        #[cfg(not(target_os = "linux"))]
+        {
+            fs::remove_file(dir.join(name))
+        }
     }
 }
 
@@ -1216,6 +1216,10 @@ where
         }
         let mut deltas = Vec::new();
         let mut stages = Vec::new();
+        let mut stage_count = 0usize;
+        let stage_limit = pace
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(usize::MAX);
         let mut stale_pins = Vec::new();
         let mut pin_path = path.clone();
         #[cfg(target_os = "linux")]
@@ -1238,7 +1242,13 @@ where
                 && name.ends_with(b".delta.tmp")
                 && let Ok(name) = std::str::from_utf8(name)
             {
-                push_entry(&mut stages, name.to_owned())?;
+                // All stages are eligible and follow deltas. A paced sweep
+                // can consume at most cap names, but needs the full count
+                // to compute its budget. Adaptive sampling keeps all names.
+                stage_count = stage_count.saturating_add(1);
+                if stages.len() < stage_limit {
+                    push_entry(&mut stages, name.to_owned())?;
+                }
                 return Ok(());
             }
             let Some((kind, g)) = HistoryFile::parse(name) else {
@@ -1380,10 +1390,10 @@ where
                 deltas
                     .iter()
                     .filter(|(g, _)| protected.removable(Some(*g), cutoff, current, no_pins))
-                    .take(limit.saturating_sub(stages.len()))
+                    .take(limit.saturating_sub(stage_count))
                     .count()
             };
-            kernel::paced_budget((eligible as u64).saturating_add(stages.len() as u64), cap)
+            kernel::paced_budget((eligible as u64).saturating_add(stage_count as u64), cap)
         } else {
             budget
         };
@@ -1394,21 +1404,11 @@ where
         }
         let candidates = deltas
             .into_iter()
-            .map(|(g, ())| {
-                (
-                    Some(g),
-                    UnlinkCandidate::Delta(
-                        &path,
-                        g,
-                        #[cfg(target_os = "linux")]
-                        &handle,
-                    ),
-                )
-            })
+            .map(|(g, ())| (Some(g), UnlinkCandidate::Delta(source, g)))
             .chain(
                 stages
                     .into_iter()
-                    .map(|e| (None, UnlinkCandidate::Stage(path.join(e)))),
+                    .map(|name| (None, UnlinkCandidate::Stage(source, name))),
             );
         let adaptive = auto.is_some();
         let result = kernel::sweep(
@@ -2335,12 +2335,11 @@ fn reconstructed_delta_rejects_symlink_before_unlink() -> io::Result<()> {
     std::os::unix::fs::symlink(&target, &link)?;
     #[cfg(target_os = "linux")]
     let handle = File::open(dir.path())?;
-    let candidate = UnlinkCandidate::Delta(
-        dir.path(),
-        u64::MAX,
-        #[cfg(target_os = "linux")]
-        &handle,
-    );
+    #[cfg(target_os = "linux")]
+    let source = &handle;
+    #[cfg(not(target_os = "linux"))]
+    let source = dir.path();
+    let candidate = UnlinkCandidate::Delta(source, u64::MAX);
     assert_eq!(
         persist_collections_proof_kernel::history_gc::unlink(candidate, 0, 0)
             .unwrap_err()

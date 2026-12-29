@@ -414,3 +414,36 @@ fn retained_gc_latency() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: paced orphan stage cleanup"]
+fn stage_retirement() -> io::Result<()> {
+    use persist_collections::HistoryGcStrategy::Watermark;
+    for cap in [16, 256] {
+        let dir = tempfile::tempdir()?;
+        let db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+        let path = dir.path().join("history");
+        std::fs::create_dir_all(&path)?;
+        for i in 0..4096 {
+            std::fs::File::create(path.join(format!("stage-{i:06}.delta.tmp")))?;
+        }
+        let mut times = Vec::new();
+        for _ in 0..8 {
+            let start = Instant::now();
+            let gc = db.collect_history_paced(Watermark, 0, cap)?;
+            times.push(start.elapsed().as_micros());
+            assert_eq!(gc.files_removed, cap);
+            assert_eq!(gc.bytes_reclaimed, 0);
+        }
+        assert_eq!(std::fs::read_dir(&path)?.count(), 4096 - 8 * cap as usize);
+        times.sort_unstable();
+        let total = times.iter().sum::<u128>();
+        println!(
+            "stages,{cap},8,{total},{:.1},{},{}",
+            8e6 * cap as f64 / total as f64,
+            times[3],
+            times[7]
+        );
+    }
+    Ok(())
+}

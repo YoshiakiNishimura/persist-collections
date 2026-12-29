@@ -88,4 +88,13 @@ theorem accounted {ctx : Context} {c events final err}
   obtain ⟨files,budget,bytes⟩ := totals run initial
   exact ⟨files,budget,bytes,preserved run⟩
 
+-- The budget is computed from the full counts. After eligible deltas,
+-- stages are unconditionally eligible, so only their prefix can be used.
+theorem stagePrefix {α : Type} (deltas stages : List α) (cap budget : Nat)
+    (bound : budget ≤ cap) :
+    (deltas ++ stages.take cap).take budget = (deltas ++ stages).take budget := by
+  rw [List.take_append, List.take_append, List.take_take]
+  have h : budget - deltas.length ≤ cap := by omega
+  simp [Nat.min_eq_left h]
+
 end PersistCollectionsProofKernel.HistoryUnlink

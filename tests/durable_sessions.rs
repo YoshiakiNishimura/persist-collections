@@ -2790,3 +2790,24 @@ fn zero_boundary_keeps_deltas_but_counts_stages() -> io::Result<()> {
     assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
     Ok(())
 }
+
+#[test]
+fn paced_stages_use_full_count_and_preserve_long_basenames() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Tree::open(dir.path(), 1)?;
+    let history = dir.path().join("history");
+    std::fs::create_dir_all(&history)?;
+    for i in 0..17 {
+        std::fs::write(history.join(format!("stage-{i:080}.delta.tmp")), b"stage")?;
+    }
+    let other = history.join("stage-untouched.delta");
+    std::fs::write(&other, b"other")?;
+    for (cap, expected) in [(0, 0), (4, 4), (3, 3), (16, 3)] {
+        let gc = db.collect_history_paced(Watermark, 0, cap)?;
+        assert_eq!(gc.files_removed, expected);
+        assert_eq!(gc.bytes_reclaimed, 5 * expected);
+    }
+    assert_eq!(std::fs::read(other)?, b"other");
+    assert_eq!(std::fs::read_dir(history)?.count(), 8);
+    Ok(())
+}
