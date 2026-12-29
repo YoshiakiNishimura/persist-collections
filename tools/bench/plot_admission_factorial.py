@@ -1,10 +1,11 @@
 """Resample mirrored round pairs together, preserving within-round matches."""
 import csv
+import sys
 import itertools
 from pathlib import Path
 from statistics import median
 
-path = Path("measurements/factorial346.csv")
+path = Path("measurements/factorial347.csv" if sys.argv[1:] == ["public"] else "measurements/factorial346.csv")
 rows = list(csv.DictReader(path.open()))
 assert len(rows)==180
 def sample(keys,policy,scan):

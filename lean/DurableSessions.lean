@@ -2760,3 +2760,27 @@ theorem chunkedStats (key : Nat) (rows : List (Nat × Nat))
     exact ih _
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+def eligible (prior : List AccessHint) (b : AccessHint) : Prop :=
+  ∀ a ∈ prior, ¬ incompatible a b
+
+/-- Releasing or unwinding a reservation never blocks an eligible successor. -/
+theorem releaseEligible (before after : List AccessHint) (removed next : AccessHint)
+    (ready : eligible (before ++ removed :: after) next) :
+    eligible (before ++ after) next := by
+  intro a ha
+  apply ready a
+  simp only [List.mem_append, List.mem_cons] at *
+  exact ha.imp_right Or.inr
+
+/-- Even a waiting predecessor prevents a conflicting bypass. -/
+theorem noOvertake (before after : List AccessHint) (a b : AccessHint)
+    (overlap : incompatible b a) : ¬ eligible (before ++ a :: after) b := by
+  intro ready
+  apply ready a (by simp)
+  unfold incompatible at *
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

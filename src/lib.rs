@@ -23,6 +23,7 @@ mod record_store;
 #[cfg(all(feature = "json", feature = "checksum"))]
 pub use record_store::{Persistence, RecordStore, SearchMode, StatisticsMode, StoreOptions};
 pub mod adaptive;
+pub mod admission;
 mod aggregate_plan;
 mod aggregation;
 mod byte_writer;

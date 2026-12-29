@@ -1,6 +1,5 @@
 //! 256 operations shared by 1, 4 or 8 concurrent clients. See contend.cc and contention.py.
-#[path = "contend/admission.rs"]
-mod admission;
+use persist_collections::admission;
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,
 };
@@ -492,6 +491,9 @@ fn main() {
             let gate = std::env::var_os("PC_ADMISSION")
                 .map(|_| Arc::new(admission::Admission::<u64>::default()));
             let scan = std::env::var("PC_MVCC_SCAN").unwrap_or_default();
+            use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+            let probes = AtomicUsize::new(0);
+            let peak = AtomicUsize::new(0);
             let signal = gate.clone();
             let (sender, server) = if let Some(window) = window {
                 let (sender, rx) = persist_collections::CowTransactions::channel(open(), n);
@@ -518,7 +520,7 @@ fn main() {
                                     notify,
                                     inline,
                                     || {
-                                        let count = gate.stats()[1];
+                                        let count = gate.blocked();
                                         if mode == "on" { count } else { 0 }
                                     },
                                 )
@@ -541,7 +543,12 @@ fn main() {
                 let k = k * stride;
                 let _permit = gate.as_ref().map(|g| {
                     let low = if shared { 0 } else { k };
-                    g.enter(low, if ranges { low + span - 1 } else { k }, k)
+                    let permit = g
+                        .enter(low, if ranges { low + span - 1 } else { k }, k)
+                        .unwrap();
+                    probes.fetch_add(permit.comparisons(), Relaxed);
+                    peak.fetch_max(permit.depth(), Relaxed);
+                    permit
                 });
                 let attempt = if latest {
                     db.begin_latest_transaction(strategy, CachePolicy::Disabled)
@@ -641,7 +648,12 @@ fn main() {
                 assert_eq!(groups.len() as u64, open().generation() - 1);
                 eprintln!("{}", hist.map(|v| v.to_string()).join(","));
                 if let Some(g) = gate {
-                    eprintln!("{}", g.stats().map(|v| v.to_string()).join(","));
+                    eprintln!(
+                        "{}",
+                        [probes.load(Relaxed), g.blocked(), peak.load(Relaxed)]
+                            .map(|v| v.to_string())
+                            .join(",")
+                    );
                     if let Some(elapsed) = gathering {
                         eprintln!("{}", elapsed.as_nanos());
                     }
