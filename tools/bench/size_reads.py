@@ -19,16 +19,24 @@ def positive(text):
 def screen(rows, qps, p99_us, phase=2):
     groups = defaultdict(dict)
     traces = {}
+    digests = {}
     for r in rows:
         if int(r["pass"]) != phase:
             continue
         trial = int(r["round"])
-        group = (r["plan"], int(r["cap_bytes"]))
+        name = r["plan"]
+        if r.get("layout"):
+            name += "/" + r["layout"]
+        group = (name, int(r["cap_bytes"]))
         count, elapsed, tail, volume = (int(r[k]) for k in
                                        ("count", "read_ns", "p99_ns", "io_bytes"))
         if (min(count, elapsed, group[1]) <= 0 or min(tail, volume) < 0
                 or int(r["oom_kill"]) or int(r["resident_before"]) or r.get("batch_size")):
             raise ValueError("expected successful cold-start unbatched point-read profiles")
+        if r.get("layout"):
+            digest = r.get("trace_sha256")
+            if not digest or digests.setdefault((trial,r["layout"]),digest)!=digest:
+                raise ValueError("missing or inconsistent trace digest")
         trace = (count, int(r["second_seed"]))
         if traces.setdefault(trial, trace) != trace or trial in groups[group]:
             raise ValueError("unpaired traces or duplicate trials")

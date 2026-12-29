@@ -154,3 +154,24 @@ locality, file layout, cache behavior and read amplification. Ranges are
 observed extrema across trials. The timing covers lookup calls on a single
 reader. Host caching, SSD queue depth, physical IOPS, DDR generation,
 GPU use and service latency under concurrent load require separate tests.
+
+### Hot-key locality at a fixed memory budget
+
+Use the same binaries and working directory as above. To reproduce the
+64 MiB comparison, run the following commands.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+  locality.csv 64 32768 3 --locality
+python3 -B plot_ram_io.py locality.csv
+python3 -B size_reads.py locality.csv --qps 20000 --p99-us 250
+```
+
+The generator draws 90% of requests in expectation from the first tenth
+of the key ranks. It permutes all key IDs for the scattered arm, preserving
+the exact sequence of repeats. Clustered and scattered refer to numeric
+key order. Each engine controls its own physical layout. Both passes use
+one mapping per round. The CSV includes the actual hot counts, shared-key
+count and SHA-256 of the space-separated ASCII trace fed to each engine.
+The file is parsed before the timed reads. Results for one locality pattern
+should not be used to size a different pattern.

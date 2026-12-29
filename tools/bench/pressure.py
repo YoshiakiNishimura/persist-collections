@@ -1,5 +1,7 @@
 """Linux user-service cgroup cap per probe, two checked passes in one process."""
 import csv
+import hashlib
+import random
 import os
 from pathlib import Path
 import subprocess
@@ -12,14 +14,15 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-fresh = capacity or batch or sys.argv[7:] == ["--fresh"]
+locality = sys.argv[7:]==["--locality"]
+fresh = locality or capacity or batch or sys.argv[7:] == ["--fresh"]
 if batch:
     width, window, period = sys.argv[8:]
     if "," in mib:
         raise ValueError("batch comparison requires one cap")
 if sys.argv[7:] and not fresh:
     raise ValueError("unknown argument")
-if fresh and not batch and "," not in mib:
+if fresh and not batch and not locality and "," not in mib:
     raise ValueError("fresh seeds supported only for capacity sweeps")
 
 
@@ -52,10 +55,12 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 """
 
 
-def command(plan, directory, mode, second=17):
+def command(plan, directory, mode, second=17, trace=None):
     engine = "pc" if plan in ("direct","ahead","adaptive","pread","mapped") else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
     env = dict(PC_PROBES=probes, PC_SECOND_SEED=str(second))
+    if trace:
+        env["PC_POINT_TRACE"]=str(trace)
     if batch:
         env["PC_BATCH_SIZE"] = width
     if engine == "pc":
@@ -68,11 +73,42 @@ def command(plan, directory, mode, second=17):
             exe, engine, str(directory), mode]
 
 
+def hot_traces(tmp, seed, count):
+    # Exactly the same ranks and reuse distances under both key permutations.
+    n = 1 << 18
+    hot = n // 10
+    rng = random.Random(seed)
+    def ranks():
+        return [rng.randrange(hot) if rng.randrange(10) else rng.randrange(hot,n)
+                for _ in range(count)]
+    first, second = ranks(), ranks()
+    a, b = set(first), set(second)
+    result = {}
+    permutation = list(range(n))
+    for layout in ("clustered", "scattered"):
+        if layout=="scattered":
+            random.Random(seed+1).shuffle(permutation)
+        path = Path(tmp) / (layout+".txt")
+        payload = " ".join(str(permutation[k]) for k in first+second).encode()
+        path.write_bytes(payload)
+        result[layout] = path, [seed,len(a),len(b),len(a&b),"","","",layout,
+                                hashlib.sha256(payload).hexdigest(),
+                                sum(k<hot for k in first),sum(k<hot for k in second)]
+    return result
+
+
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(","))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []))
     paths = {}
-    if capacity:
+    if locality:
+        if len(caps)!=1:
+            raise ValueError("locality requires one cap")
+        variants = ["clustered","scattered"]
+        schedule = [[(p, caps[0], layout) for p in plans[i:]+plans[:i]
+                     for layout in (variants if i%2==0 else variants[::-1])]
+                    for i in range(len(plans))]
+    elif capacity:
         if len(caps)!=2:
             raise ValueError("paired capacity comparison requires two caps")
         schedule = [[(p, cap) for p in plans[i:]+plans[:i]
@@ -96,7 +132,9 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
-        for plan, limit in trial:
+        traces = hot_traces(tmp, second, int(probes)) if locality else {}
+        for plan, limit, *variant in trial:
+            trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
             name = "pread" if plan in ("direct","ahead","adaptive","mapped") else plan
             if name not in paths:
                 paths[name] = Path(tmp) / name
@@ -106,15 +144,15 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             size, pages, before, left = evict(d)
             if left:
                 raise RuntimeError((plan, left, pages))
-            print(i, plan, limit, flush=True)
+            print(i, plan, limit, *variant, flush=True)
             cmd = ["systemd-run", "--user", "--quiet", "--pipe", "--wait",
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
                    "bash", "-c", wrapper, "probe", str(limit), "taskset", "-c", cpu,
-                   *command(plan, d, "profile", second)]
+                   *command(plan, d, "profile", second, trace)]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):
                 w.writerow([plan, i+1, phase, probes, limit, size, left,
-                            *lines[0].split(","), *lines[phase].split(","), *lines[3:], *summary, *([width, window, period] if batch else ["", "", ""])])
+                            *lines[0].split(","), *lines[phase].split(","), *lines[3:], *details])
             out.flush()

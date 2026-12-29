@@ -8,7 +8,14 @@ path = Path(sys.argv[1])
 with path.open() as f:
     rows = list(csv.DictReader(f))
 plans = ["pread","mapped","lmdb-random","redb","sqlite","rocksdb"]
-caps = sorted({int(r["cap_bytes"]) for r in rows})
+locality = "layout" in rows[0]
+def arm(row):
+    return row["layout"] if locality else int(row["cap_bytes"])
+
+caps = sorted({arm(r) for r in rows})
+if locality:
+    assert caps == ["clustered", "scattered"]
+    assert len({r["cap_bytes"] for r in rows}) == 1
 assert len(caps)==2 and len(rows)==144
 assert all(int(r["count"])>0 and r["resident_before"]==r["oom_kill"]=="0" for r in rows)
 assert len({r["count"] for r in rows})==1
@@ -18,11 +25,15 @@ for i in range(1,7):
     assert len({(r["second_seed"],r["unique_first"],r["unique_second"],r["shared_keys"])
                 for r in group})==1
     assert all(int(r["shared_keys"])<int(r["unique_second"]) and r["second_seed"]!="17" for r in group)
-    assert {(r["plan"],int(r["cap_bytes"]),r["pass"]) for r in group}=={
+    if locality:
+        assert len({(r["first_hot"], r["second_hot"]) for r in group}) == 1
+        digests = [{r["trace_sha256"] for r in group if arm(r)==c} for c in caps]
+        assert all(len(d)==1 for d in digests) and digests[0]!=digests[1]
+    assert {(r["plan"],arm(r),r["pass"]) for r in group}=={
         (plan,cap,phase) for plan in plans for cap in caps for phase in ("1","2")}
 
 def samples(plan,cap):
-    group=sorted((r for r in rows if r["plan"]==plan and int(r["cap_bytes"])==cap
+    group=sorted((r for r in rows if r["plan"]==plan and arm(r)==cap
                   and r["pass"]=="2"), key=lambda r:int(r["round"]))
     return [(int(r["count"])*1e9/int(r["read_ns"]),int(r["p99_ns"])/1000,
              int(r["io_bytes"])/1024/int(r["count"]),int(r["read_ns"])/1000/int(r["count"]))
@@ -41,16 +52,20 @@ for plan in plans:
           f"{a[2]:.2f} / {b[2]:.2f}|{io:+.2f}|{delay:+.1f}|")
     data.append((plan,a,b))
 
+heading = "Random point reads · new keys on pass 2"
+if locality:
+    heading = f'90/10 hot keys · {int(rows[0]["cap_bytes"])>>20} MiB cap · pass 2'
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">',
      '<rect width="100%" height="100%" fill="#f8fafc"/>',
      '<g font-family="sans-serif" font-size="14" fill="#17344f">',
-     '<text x="18" y="29" font-weight="bold" font-size="18">Random point reads · new keys on pass 2</text>',
+     f'<text x="18" y="29" font-weight="bold" font-size="18">{heading}</text>',
      '<text x="18" y="53">WSL ext4 · 256 MiB logical values · 6 paired runs · medians</text>']
 colors=["#be5525","#087768"]
 for j,cap in enumerate(caps):
     x=650+j*160
+    caption=cap if locality else f"{cap>>20} MiB cap"
     svg.append(f'<rect x="{x}" y="18" width="15" height="15" fill="{colors[j]}"/>'
-               f'<text x="{x+22}" y="31">{cap>>20} MiB cap</text>')
+               f'<text x="{x+22}" y="31">{caption}</text>')
 for j,title in enumerate(["Lookups/s ↑","p99 µs ↓","Linux KiB/lookup ↓"]):
     x=164+j*285
     svg.append(f'<text x="{x}" y="86" font-weight="bold">{title}</text>')

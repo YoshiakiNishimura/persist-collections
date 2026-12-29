@@ -27,3 +27,11 @@ class Sizing(unittest.TestCase):
         for x in ("0", "-1", "nan", "inf"):
             with self.assertRaises(ValueError):
                 positive(x)
+
+    def test_locality_arms_are_separate_and_paired(self):
+        first = row(layout="clustered", trace_sha256="a")
+        second = row(layout="scattered", trace_sha256="b")
+        estimates = list(screen([first, second], 10000, 250))
+        self.assertEqual([s[0] for s in estimates], ["test/clustered", "test/scattered"])
+        with self.assertRaises(ValueError):
+            list(screen([first, dict(first, plan="other", trace_sha256="x")], 10000, 250))

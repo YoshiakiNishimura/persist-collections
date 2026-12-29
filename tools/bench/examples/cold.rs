@@ -74,12 +74,25 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         }
         return Ok(());
     }
+    let trace = if let Some(path) = std::env::var_os("PC_POINT_TRACE") {
+        let input = std::fs::read_to_string(path)?;
+        let keys = input
+            .split_whitespace()
+            .map(str::parse::<u64>)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        assert_eq!(keys.len(), 2 * count);
+        assert!(keys.iter().all(|k| *k < N));
+        Some(keys)
+    } else {
+        None
+    };
+    let mut keys = trace.iter().flatten();
     for mut state in [17u64, second_seed] {
         let mut times = Vec::with_capacity(count);
         let before = io_bytes();
         for _ in 0..count {
             state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let k = state >> 46;
+            let k = keys.next().copied().unwrap_or(state >> 46);
             let t = Instant::now();
             let got = get(k)?;
             times.push(t.elapsed().as_nanos());

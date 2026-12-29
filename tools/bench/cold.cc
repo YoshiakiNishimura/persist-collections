@@ -74,13 +74,22 @@ template<class Get> void probe(Get get){
     const U count=probes?stoull(probes):2048;
     if(!count || count>N)throw runtime_error("probe count out of range");
     const U second=stoull(getenv("PC_SECOND_SEED")?getenv("PC_SECOND_SEED"):"17");
+    vector<U> trace;
+    if(const char* path=getenv("PC_POINT_TRACE")){
+        ifstream input(path);
+        trace.resize(2*count);
+        for(U& k:trace)if(!(input>>k)||k>=N)throw runtime_error("invalid point trace");
+        string extra;
+        if(input>>extra)throw runtime_error("trailing point trace data");
+    }
+    size_t cursor=0;
     for(U state : {U{17},second}){
         vector<U> times;
         times.reserve(count);
         U before=io_bytes();
         for(U i=0;i<count;i++){
             state=state*6364136223846793005ULL+1;
-            U k=state>>46;
+            U k=trace.empty()?state>>46:trace[cursor++];
             auto start=Clock::now();
             auto got=get(k);
             times.push_back(chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count());
