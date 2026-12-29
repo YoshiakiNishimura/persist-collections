@@ -253,9 +253,13 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         bytes: Option<NonZeroUsize>,
         stage: impl Fn(&mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
-        self.serve_state(tree, limit, window, bytes, |_: &mut (), batch, key, arg| {
-            stage(batch, key, arg)
-        })
+        self.serve_state(
+            tree,
+            limit,
+            window,
+            bytes,
+            |_: &mut (), batch, key, arg, _| stage(batch, key, arg),
+        )
     }
 
     fn serve_state<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat, S: Default>(
@@ -264,7 +268,13 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         limit: NonZeroUsize,
         window: Duration,
         bytes: Option<NonZeroUsize>,
-        mut stage: impl FnMut(&mut S, &mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
+        mut stage: impl FnMut(
+            &mut S,
+            &mut super::WriteBatch<'_, K, V, F>,
+            &K,
+            A,
+            Option<&[Update<K, A, R>]>,
+        ) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
         let mut replies = Vec::new();
         let mut buffered = Vec::new();
@@ -284,7 +294,9 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             let mut current = first;
             loop {
                 let (key, arg, reply) = current;
-                let (value, result) = stage(&mut state, &mut batch, &key, arg)?;
+                let ready =
+                    (self.1 == UpdateGathering::BeforeStaging).then_some(pending.as_slice());
+                let (value, result) = stage(&mut state, &mut batch, &key, arg, ready)?;
                 batch.put(key, value);
                 replies.push((reply, result));
                 if replies.len() == limit.get() {
@@ -402,8 +414,8 @@ pub enum SummaryStrategy {
 }
 
 /// Local staging-time planner. A group always starts without cached data.
-/// The controller compares the last observed mean staging cost per command
-/// for each path. Timing excludes queueing, publication and acknowledgement.
+/// Adaptive planners compare group mean staging costs per command
+/// using the latest observations or rolling windows. Timing excludes queueing, publication and acknowledgement.
 pub struct SummaryPlanner {
     read_ahead: usize,
     probe: Option<NonZeroUsize>,
@@ -411,6 +423,8 @@ pub struct SummaryPlanner {
     costs: [Option<u64>; 2],
     groups: [u64; 2],
     since_probe: usize,
+    samples: Option<NonZeroUsize>,
+    history: [std::collections::VecDeque<u64>; 2],
 }
 impl SummaryPlanner {
     pub fn fixed(read_ahead: usize, strategy: SummaryStrategy) -> Self {
@@ -423,6 +437,8 @@ impl SummaryPlanner {
             costs: [None, None],
             groups: [0, 0],
             since_probe: 0,
+            samples: None,
+            history: Default::default(),
         }
     }
     /// Sample both strategies, then probe the alternative every supplied
@@ -433,6 +449,38 @@ impl SummaryPlanner {
             ..Self::fixed(read_ahead, SummaryStrategy::Rescan)
         }
     }
+    /// Sample both paths until each has a full window. Prefer the incumbent
+    /// when their empirical middle halves overlap. With BeforeStaging, skip
+    /// maintenance when no adjacent intervals match; these groups do not
+    /// train the comparison. The sample count bounds history per path.
+    pub fn stable(read_ahead: usize, probe_every: NonZeroUsize, samples: NonZeroUsize) -> Self {
+        Self {
+            samples: Some(samples),
+            ..Self::adaptive(read_ahead, probe_every)
+        }
+    }
+
+    fn observe(&mut self, plan: SummaryStrategy, cost: u64, first: bool) {
+        self.costs[plan as usize] = Some(cost);
+        if let Some(cap) = self.samples {
+            let h = &mut self.history[plan as usize];
+            if !first {
+                h.pop_back();
+            }
+            if h.len() == cap.get() {
+                h.pop_front();
+            }
+            h.push_back(cost);
+        }
+    }
+
+    fn middle_half(h: &std::collections::VecDeque<u64>) -> (u64, u64) {
+        let mut sorted: Vec<_> = h.iter().copied().collect();
+        sorted.sort_unstable();
+        let end = sorted.len() - 1;
+        (sorted[end / 4], sorted[end - end / 4])
+    }
+
     pub fn groups(&self, strategy: SummaryStrategy) -> u64 {
         self.groups[strategy as usize]
     }
@@ -450,6 +498,27 @@ impl SummaryPlanner {
             } else {
                 Rescan
             };
+        };
+        let (scan, delta) = if let Some(n) = self.samples {
+            let [a, b] = &self.history;
+            if a.len().min(b.len()) < n.get() {
+                return if a.len() <= b.len() {
+                    Rescan
+                } else {
+                    Incremental
+                };
+            }
+            let (al, ah) = Self::middle_half(a);
+            let (bl, bh) = Self::middle_half(b);
+            if ah < bl {
+                (ah, bl)
+            } else if bh < al {
+                (al, bh)
+            } else {
+                (0, 0)
+            }
+        } else {
+            (scan, delta)
         };
         let cost = |latency_units| crate::CostEstimate {
             latency_units,
@@ -476,6 +545,7 @@ struct SummaryGroup<K, S> {
     cache: Option<(K, K, S)>,
     elapsed: u128,
     commands: u128,
+    observe: bool,
 }
 
 impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K, A, R> {
@@ -526,9 +596,22 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
             limit,
             window,
             inline,
-            |group: &mut Option<SummaryGroup<K, S::Summary>>, batch, key, (lo, hi, arg)| {
+            |group: &mut Option<SummaryGroup<K, S::Summary>>, batch, key, (lo, hi, arg), ready| {
                 let state = group.get_or_insert_with(|| {
-                    let plan = planner.choose();
+                    let reusable = planner.samples.is_none()
+                        || ready.is_none_or(|rest| {
+                            let mut previous = (&lo, &hi);
+                            rest.iter().any(|(_, (a, b, _), _)| {
+                                let hit = previous == (a, b);
+                                previous = (a, b);
+                                hit
+                            })
+                        });
+                    let plan = if reusable {
+                        planner.choose()
+                    } else {
+                        SummaryStrategy::Rescan
+                    };
                     let count = &mut planner.groups[plan as usize];
                     *count = count.saturating_add(1);
                     SummaryGroup {
@@ -536,9 +619,13 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
                         cache: None,
                         elapsed: 0,
                         commands: 0,
+                        observe: reusable,
                     }
                 });
-                let started = planner.probe.map(|_| Instant::now());
+                let started = planner
+                    .probe
+                    .filter(|_| state.observe)
+                    .map(|_| Instant::now());
                 let (mut sum, old) = match state.cache.take() {
                     Some((a, b, s)) if a == lo && b == hi => (s, batch.get(key)?),
                     _ => {
@@ -570,10 +657,12 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
                 if let Some(start) = started {
                     state.elapsed += start.elapsed().as_nanos();
                     state.commands += 1;
-                    planner.costs[state.plan as usize] = Some(
+                    planner.observe(
+                        state.plan,
                         (state.elapsed / state.commands)
                             .try_into()
                             .unwrap_or(u64::MAX),
+                        state.commands == 1,
                     );
                 }
                 Ok((value, result))
@@ -1098,7 +1187,7 @@ mod tests {
                 (arg, (*sum, old.copied()))
             }
         }
-        for mode in 0..3 {
+        for mode in 0..4 {
             for limit in [1usize, 2, 7] {
                 for policy in [
                     UpdateGathering::BeforeStaging,
@@ -1161,6 +1250,8 @@ mod tests {
                     } else {
                         let mut planner = if mode == 1 {
                             SummaryPlanner::fixed(0, SummaryStrategy::Rescan)
+                        } else if mode == 3 {
+                            SummaryPlanner::stable(0, 2.try_into().unwrap(), 1.try_into().unwrap())
                         } else {
                             SummaryPlanner::adaptive(0, 2.try_into().unwrap())
                         };
@@ -1204,6 +1295,32 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn stable_summary_ignores_outliers_then_adopts_separated_costs() {
+        use SummaryStrategy::*;
+        let mut p = SummaryPlanner::stable(0, 32.try_into().unwrap(), 5.try_into().unwrap());
+        for _ in 0..5 {
+            for strategy in [Rescan, Incremental] {
+                assert_eq!(p.choose(), strategy);
+                p.observe(strategy, 999, true);
+                p.observe(strategy, 10, false);
+            }
+        }
+        p.observe(Incremental, 1, true);
+        for _ in 0..3 {
+            assert_eq!(p.choose(), Rescan);
+        }
+        assert_eq!(p.switches(), 0);
+        for _ in 0..5 {
+            p.observe(Incremental, 2, true);
+        }
+        assert_eq!(p.choose(), Rescan);
+        assert_eq!(p.choose(), Incremental);
+        assert_eq!(p.switches(), 1);
+        assert_eq!(p.history[1].len(), 5);
+        assert_eq!(SummaryPlanner::middle_half(&p.history[0]), (10, 10));
     }
 
     #[test]

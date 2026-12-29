@@ -2506,3 +2506,47 @@ theorem plannedSerial (d : DeltaSummary S)
     exact (append _ _ _).symm
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+variable {A R S : Type}
+
+def adjacentReuse : List (RangeCommand A) → Bool
+  | [] | [_] => false
+  | x :: y :: rest =>
+    (x.lo == y.lo && x.hi == y.hi) || adjacentReuse (y :: rest)
+
+def intervalMiss (c : IntervalCache S) (q : RangeCommand A) : Prop :=
+  ∀ a b v, c = some (a,b,v) → ¬ (a = q.lo ∧ b = q.hi)
+
+theorem noIntervalHits (qs : List (RangeCommand A)) (cold : adjacentReuse qs = false)
+    (c : IntervalCache S) (start : ∀ q, qs.head? = some q → intervalMiss c q)
+    (v : RangeCommand A → S) :
+    ∀ left q right, qs = left ++ q::right →
+      intervalMiss (left.getLast?.map (fun p => (p.lo,p.hi,v p)) |>.orElse
+        (fun _ => if left.isEmpty then c else none)) q := by
+  intro left q right eq
+  subst qs
+  cases left with
+  | nil => simpa using start q rfl
+  | cons x xs =>
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+    clear start
+    induction xs generalizing x with
+    | nil =>
+      simp [adjacentReuse] at cold
+      simp [intervalMiss]
+      grind
+    | cons y ys ih =>
+      change adjacentReuse (x :: y :: (ys ++ q::right)) = false at cold
+      rw [adjacentReuse, Bool.or_eq_false_iff] at cold
+      exact ih y cold.2
+
+theorem chooseByReuse (d : DeltaSummary S)
+    (f : Nat → Option String → S → A → String × R) (s : Values)
+    (plans : List (Bool × List (RangeCommand A))) :
+    plannedRanges d f s (plans.map (fun p => (p.1 && adjacentReuse p.2, p.2))) =
+    plannedRanges d f s plans := by
+  rw [plannedSerial, plannedSerial, List.map_map]
+  rfl
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

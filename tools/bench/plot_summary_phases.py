@@ -1,0 +1,38 @@
+"""Report all phases, retaining chronological order and between-run variation."""
+import csv
+from pathlib import Path
+from statistics import median
+
+path = Path("measurements/phases337.csv")
+rows = list(csv.DictReader(path.open()))
+assert len(rows)==160
+phases = ["small","wide","changing","wide_again","small_again"]
+modes = ["scan","delta","auto","stable"]
+colors = ["#536981","#8864a4","#ba5525","#087861"]
+svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="920" height="475">',
+       '<rect width="100%" height="100%" fill="white"/>',
+       '<g font-family="sans-serif" font-size="15" fill="#162c43">',
+       '<text x="20" y="28">Median durable updates/s · four writers · eight rounds</text>']
+for j,mode in enumerate(modes):
+    svg.append(f'<text x="{385+j*120}" y="28" fill="{colors[j]}">■ {mode}</text>')
+values = []
+for phase in phases:
+    rates = []
+    for mode in modes:
+        g = [r for r in rows if r["phase"]==phase and r["mode"]==mode]
+        assert [int(r["round"]) for r in g]==list(range(1,9))
+        rate = [128e9/int(r["wall_ns"]) for r in g]
+        rates.append(median(rate))
+        tail,scans,inc,switches = [median(int(r[k]) for r in g)
+                                  for k in ["p99_ns","scans","incremental","switches"]]
+        print(f"|{phase}|{mode}|{median(rate):.0f} ({min(rate):.0f}–{max(rate):.0f})|"
+              f"{tail/1e6:.2f}|{scans:g}|{inc:g}|{switches:g}|")
+    values.append(rates)
+for i,phase in enumerate(phases):
+    x=18+i*180
+    svg.append(f'<text x="{x+72}" y="451" text-anchor="middle">{phase}</text>')
+    for j,v in enumerate(values[i]):
+        h=320*v/max(map(max,values))
+        svg.append(f'<rect x="{x+j*38}" y="{420-h}" width="33" height="{h}" fill="{colors[j]}"/>'
+                   f'<text x="{x+j*38+16}" y="{413-h}" font-size="12" text-anchor="middle">{v:.0f}</text>')
+path.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
