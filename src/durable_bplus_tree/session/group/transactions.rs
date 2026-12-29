@@ -49,11 +49,12 @@ impl<K> Drop for Rejected<K> {
 struct Request<K, V> {
     base: State<K>,
     points: BTreeSet<K>,
+    ranges: Vec<(K, K)>,
     changes: BTreeMap<K, Option<V>>,
     reply: Reply<State<K>>,
 }
 
-/// Bounded local queue for point-only VersionHistory transactions.
+/// Bounded local queue for VersionHistory transactions.
 /// Share the sender by reference. Each caller waits for durable publication.
 pub struct CowTransactions<K, V, F> {
     directory: PathBuf,
@@ -99,6 +100,19 @@ impl<K: Clone + Ord, V, F> Transaction<'_, K, V, F> {
                 "point VersionHistory transactions only",
             ));
         }
+        self.commit_grouped_ranges(client)
+    }
+
+    /// Submit a VersionHistory transaction including inclusive range reads.
+    /// An earlier edit within a read interval (even a deletion or insertion
+    /// into an empty gap) rejects this request. Retry on a fresh snapshot.
+    pub fn commit_grouped_ranges(self, client: &CowTransactions<K, V, F>) -> io::Result<u64> {
+        if self.strategy != ConcurrencyControl::VersionHistory {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "VersionHistory transactions only",
+            ));
+        }
         let WriteBatch {
             tree,
             snapshot,
@@ -120,6 +134,7 @@ impl<K: Clone + Ord, V, F> Transaction<'_, K, V, F> {
             .send(Request {
                 base: snapshot.as_ref().unwrap().state.clone(),
                 points,
+                ranges: self.ranges,
                 changes,
                 reply: Reply {
                     tx,
@@ -195,6 +210,7 @@ impl<
             for Request {
                 base,
                 points,
+                ranges,
                 changes,
                 reply,
             } in group.drain(..)
@@ -203,12 +219,20 @@ impl<
                     return Err(invalid("durable generation regressed"));
                 }
                 let valid = if base.generation < generation {
-                    history::validate(tree, &base, &points, &[])
+                    history::validate(tree, &base, &points, &ranges)
                 } else {
                     Ok(())
                 };
                 let conflict = match valid {
-                    Ok(()) => points.iter().any(|k| merged.contains_key(k)),
+                    Ok(()) => {
+                        points.iter().any(|k| merged.contains_key(k))
+                            || ranges.iter().any(|(lo, hi)| {
+                                // Transaction::range omits inverted intervals. Include
+                                // both endpoints and tombstones in the pending map.
+                                debug_assert!(lo <= hi);
+                                merged.range(lo..=hi).next().is_some()
+                            })
+                    }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => true,
                     Err(e) => return Err(e),
                 };

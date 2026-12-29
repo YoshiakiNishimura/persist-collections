@@ -4366,3 +4366,107 @@ fn rejected_group_member_remains_retryable_on_publication_error() -> io::Result<
     }
     Ok(())
 }
+
+#[test]
+fn grouped_range_phantoms_include_endpoints_and_deletions() -> io::Result<()> {
+    use persist_collections::CowTransactions;
+    for deleting in [false, true] {
+        for shared in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let open = || Tree::open(dir.path(), 1);
+            let initial = if deleting {
+                vec![(1, 10), (3, 30), (5, 50)]
+            } else {
+                vec![(5, 50)]
+            };
+            open()?.load_sorted(0, initial)?;
+            let (mut a, mut b) = (open()?, open()?);
+            let mut x = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            let mut y = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            assert!(x.range(&3, &1)?.is_empty());
+            let high = if shared { 3 } else { 2 };
+            let low = if shared { 1 } else { 3 };
+            let expected = if deleting {
+                if shared { 2 } else { 1 }
+            } else {
+                0
+            };
+            assert_eq!(x.range(&1, &high)?.len(), expected);
+            assert_eq!(y.range(&low, &3)?.len(), expected);
+            if deleting {
+                x.remove(1);
+                y.remove(3);
+            } else {
+                x.put(1, 10);
+                y.put(3, 30);
+            }
+            let (tx, rx) = CowTransactions::channel(open()?, 2);
+            let worker = std::thread::spawn(move || {
+                rx.serve(
+                    2.try_into().unwrap(),
+                    std::time::Duration::from_secs(10),
+                    Some(4096.try_into().unwrap()),
+                )
+            });
+            let results = std::thread::scope(|scope| {
+                let first = scope.spawn(|| x.commit_grouped_ranges(&tx));
+                let second = y.commit_grouped_ranges(&tx);
+                [first.join().unwrap(), second]
+            });
+            drop(tx);
+            worker.join().unwrap()?;
+            let db = open()?;
+            assert_eq!(db.generation(), 2);
+            assert_eq!(
+                results.iter().filter(|r| r.is_err()).count(),
+                usize::from(shared)
+            );
+            for (key, r) in [1, 3].into_iter().zip(results) {
+                let present = deleting ^ r.is_ok();
+                match r {
+                    Ok(g) => assert_eq!(g, 2),
+                    Err(e) => assert_eq!(e.kind(), io::ErrorKind::WouldBlock),
+                }
+                assert_eq!(db.get(&key)?, present.then_some(key * 10));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn grouped_range_checks_stale_versions_in_both_layouts() -> io::Result<()> {
+    use persist_collections::CowTransactions;
+    for inline in [None, Some(4096.try_into().unwrap())] {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut writer = open()?;
+        writer.load_sorted(0, [(1, 10), (4, 40)])?;
+        let (tx, rx) = CowTransactions::channel(open()?, 2);
+        let worker = std::thread::spawn(move || {
+            rx.serve(2.try_into().unwrap(), std::time::Duration::ZERO, inline)
+        });
+        for deleting in [false, true] {
+            let mut reader = open()?;
+            let mut r = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            assert_eq!(r.range(&2, &2)?.len(), usize::from(deleting));
+            r.range(&4, &6)?;
+            r.put(5, 50);
+            let mut w = writer.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            if deleting {
+                w.remove(2);
+            } else {
+                w.put(2, 20);
+            }
+            w.commit_grouped_ranges(&tx)?;
+            assert_eq!(
+                r.commit_grouped_ranges(&tx).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+        }
+        drop(tx);
+        worker.join().unwrap()?;
+        assert_eq!(open()?.range(&0, &6)?, [(1, 10), (4, 40)]);
+    }
+    Ok(())
+}

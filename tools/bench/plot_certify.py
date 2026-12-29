@@ -8,6 +8,13 @@ policies = sys.argv[1:] == ["policies"]
 path = Path("measurements/cert327.csv" if policies else "measurements/cert326.csv")
 modes = ["fixed","defer","adaptive","both"] if policies else ["direct","0","180"]
 clients = ["4","8"] if policies else ["1","4","8"]
+ranges = sys.argv[1:] == ["ranges"]
+labels = ["split","hot"]
+if ranges:
+    path = Path("measurements/cert328.csv")
+    modes = ["direct","fixed","both"]
+    clients = ["4","8"]
+    labels = ["partition","shared"]
 colors = ["#325999","#118075","#bd642c","#704ca4"]
 rows = list(csv.DictReader(path.open()))
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="558">',
@@ -16,9 +23,11 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="558">',
        '<text x="20" y="28">Updates/s · six paired rounds · direct (blue), drain (green), wait ≤180 µs (orange)</text>']
 if policies:
     svg[-1] = '<text x="20" y="28">Updates/s · fixed (blue), defer (green), adaptive (orange), both (purple)</text>'
-for i,(keys,n) in enumerate((k,c) for k in ["split","hot"] for c in clients):
-    y = 45+i*(124 if policies else 85)
-    svg.append(f'<text x="20" y="{y+33}">{keys} × {n}</text>')
+if ranges:
+    svg[-1] = '<text x="20" y="28">Range updates/s · direct (blue), fixed (green), adaptive + defer (orange)</text>'
+for i,(keys,n) in enumerate((k,c) for k in labels for c in clients):
+    y = 45+i*(124 if policies or ranges else 85)
+    svg.append(f'<text x="5" y="{y+33}">{keys} × {n}</text>')
     for j,(mode,color) in enumerate(zip(modes, colors)):
         g = [r for r in rows if (r["keys"],r["clients"],r["window"]) == (keys,n,mode)]
         assert [int(r["round"]) for r in g] == list(range(1,9 if policies else 7))

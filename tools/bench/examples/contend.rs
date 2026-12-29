@@ -220,16 +220,19 @@ fn main() {
                 .ok()
                 .map(|s| s.parse().unwrap());
             let latest = std::env::var("PC_CAPTURE").as_deref() == Ok("one");
-            open()
-                .load_sorted(0, (0..n as u64).map(|k| (k, 0)))
-                .unwrap();
+            let ranges = matches!(args[3].as_str(), "shared" | "partition");
+            let shared = args[3] == "shared";
+            let stride = if ranges && !shared { n as u64 } else { 1 };
+            let size = if ranges { (n * n) as u64 } else { n as u64 };
+            let observations = std::sync::Mutex::new(Vec::new());
+            open().load_sorted(0, (0..size).map(|k| (k, 0))).unwrap();
             let mut observer = pinned.then(open);
             let mut pin = observer.as_mut().map(|db| {
                 db.begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)
                     .unwrap()
             });
             if let Some(t) = pin.as_mut() {
-                for k in 0..n as u64 {
+                for k in 0..size {
                     assert_eq!(t.get(&k).unwrap(), Some(0));
                 }
             }
@@ -261,7 +264,7 @@ fn main() {
             };
             let stats = std::env::var_os("PC_CERT_STATS")
                 .map(|_| std::sync::Mutex::new(std::collections::BTreeMap::new()));
-            run((0..n as u64).map(|_| open()).collect(), hot, |db, k| {
+            run((0..n).map(|_| open()).collect(), hot, |db, k| {
                 let attempt = if latest {
                     db.begin_latest_transaction(strategy, CachePolicy::Disabled)
                 } else {
@@ -273,10 +276,26 @@ fn main() {
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => return false,
                     Err(e) => panic!("{e}"),
                 };
-                let next = tx.get(&k).unwrap().unwrap() + 1;
+                let k = k * stride;
+                let (next, total) = if ranges {
+                    let start = if shared { 0 } else { k };
+                    let rows = tx.range(&start, &(start + n as u64 - 1)).unwrap();
+                    assert_eq!(rows.len(), n);
+                    (
+                        rows[(k - start) as usize].1 + 1,
+                        rows.iter().map(|(_, v)| *v).sum::<u64>(),
+                    )
+                } else {
+                    (tx.get(&k).unwrap().unwrap() + 1, 0)
+                };
+
                 tx.put(k, next);
                 let outcome = if let Some(client) = &sender {
-                    tx.commit_grouped(client)
+                    if ranges {
+                        tx.commit_grouped_ranges(client)
+                    } else {
+                        tx.commit_grouped(client)
+                    }
                 } else if let Some(n) = inline {
                     tx.commit_inline_history(n)
                 } else {
@@ -284,6 +303,9 @@ fn main() {
                 };
                 match outcome {
                     Ok(g) => {
+                        if ranges {
+                            observations.lock().unwrap().push((g, k, total));
+                        }
                         if let Some(stats) = &stats {
                             *stats.lock().unwrap().entry(g).or_insert(0usize) += 1;
                         }
@@ -294,6 +316,21 @@ fn main() {
                 }
             });
             drop(sender);
+            if ranges {
+                let mut seen = observations.into_inner().unwrap();
+                seen.sort_unstable();
+                let mut counts = vec![0u64; n];
+                for (i, (g, k, total)) in seen.into_iter().enumerate() {
+                    if shared {
+                        assert_eq!(g, i as u64 + 2);
+                        assert_eq!(total, i as u64);
+                    } else {
+                        let count = &mut counts[(k / stride) as usize];
+                        assert_eq!(total, *count);
+                        *count += 1;
+                    }
+                }
+            }
             if let Some(server) = server {
                 server.join().unwrap();
             }
@@ -307,15 +344,22 @@ fn main() {
                 eprintln!("{}", hist.map(|v| v.to_string()).join(","));
             }
             if let Some(mut t) = pin {
-                for k in 0..n as u64 {
+                for k in 0..size {
                     assert_eq!(t.get(&k).unwrap(), Some(0));
                 }
                 t.rollback();
             }
             drop(observer);
             let db = open();
-            for k in 0..n as u64 {
-                assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
+            for k in 0..size {
+                assert_eq!(
+                    db.get(&k).unwrap(),
+                    Some(if k % stride == 0 && k / stride < n as u64 {
+                        expected(k / stride)
+                    } else {
+                        0
+                    })
+                );
             }
         }
         "sqlite" | "sqlite-wal" => {

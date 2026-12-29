@@ -2022,3 +2022,51 @@ theorem confirmedOnly (accepted published : Bool) :
   cases accepted <;> cases published <;> simp [outcome]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+-- Coalescing and ordering preserve pending keys, including deletion markers.
+theorem pendingKeys (xs : List Change) (k : Nat) :
+    k ∈ (grouped xs).map Prod.fst ↔ k ∈ xs.map Prod.fst := by
+  unfold grouped
+  rw [((List.mergeSort_perm (lastWrites xs) _).map Prod.fst).mem_iff]
+  induction xs with
+  | nil => simp [lastWrites]
+  | cons x xs ih =>
+    rw [lastWrites]
+    split
+    · rename_i later
+      rw [ih, List.map_cons, List.mem_cons]
+      exact ⟨Or.inr, fun h => h.elim (fun eq => eq.symm ▸ later) id⟩
+    · simp only [List.map_cons, List.mem_cons, ih]
+
+def rangeHit (keys : List Nat) (t : Trace) : Bool :=
+  t.reads.any (fun q => keys.any (fun k => decide (q.1 ≤ k ∧ k ≤ q.2.1))) ||
+  t.edits.any (fun e => keys.contains e.1)
+
+theorem rangeHitExact (xs : List Change) (t : Trace) :
+    rangeHit ((grouped xs).map Prod.fst) t = true ↔ ∃ e ∈ xs, touches t e.1 := by
+  simp only [rangeHit, Bool.or_eq_true, List.any_eq_true, List.contains_iff_mem,
+    pendingKeys, decide_eq_true_eq]
+  constructor
+  · rintro (⟨q,hq,k,hk,bounds⟩ | ⟨w,hw,hk⟩)
+    · obtain ⟨e,he,rfl⟩ := List.mem_map.mp hk
+      exact ⟨e,he,Or.inl ⟨q,hq,bounds⟩⟩
+    · obtain ⟨e,he,eq⟩ := List.mem_map.mp hk
+      exact ⟨e,he,Or.inr ⟨w,hw,eq.symm⟩⟩
+  · rintro ⟨e,he,(⟨q,hq,bounds⟩ | ⟨w,hw,eq⟩)⟩
+    · exact Or.inl ⟨q,hq,e.1,List.mem_map.mpr ⟨e,he,rfl⟩,bounds⟩
+    · exact Or.inr ⟨w,hw,List.mem_map.mpr ⟨e,he,eq.symm⟩⟩
+
+theorem certifyIntervals {root base : Values} {prior final : List Change}
+    {p : Program} {ps : List Program}
+    (checked : Valid base root (execute base p))
+    (clear : rangeHit ((grouped prior).map Prod.fst) (execute base p) = false)
+    (tail : Certified root (prior ++ (execute base p).edits) ps final) :
+    Certified root prior (p :: ps) final := by
+  apply Certified.step base prior final p ps checked _ tail
+  intro e he hit
+  have yes := (rangeHitExact prior _).mpr ⟨e,he,hit⟩
+  simp [clear] at yes
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC
