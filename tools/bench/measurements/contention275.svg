@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="588">
+<rect width="100%" height="100%" fill="#f5f8fc"/>
+<g font-family="sans-serif" fill="#16314b">
+<text x="24" y="40" font-size="24">Durable counter increments   /   4 clients × 64 commits</text>
+<text x="24" y="70" font-size="15">Committed transactions per second   •   median of 7 runs   •   line = min to max   •   higher is better</text>
+<text x="200" y="115" font-size="18">One key per client</text>
+<text x="24" y="163" font-size="15">RocksDB optimistic</text>
+<rect x="200" y="145" width="289.6455288457147" height="26" fill="#79a6d2"/>
+<path d="M417.3052699102129 158 H520.0" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="163" font-size="15">1,950</text>
+<text x="24" y="227" font-size="15">redb</text>
+<rect x="200" y="209" width="155.64907959142678" height="26" fill="#79a6d2"/>
+<path d="M258.0488692200655 222 H462.97820698078897" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="227" font-size="15">1,048</text>
+<text x="24" y="291" font-size="15">LMDB</text>
+<rect x="200" y="273" width="138.94164905343024" height="26" fill="#79a6d2"/>
+<path d="M266.50730857637996 286 H364.8443349361869" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="291" font-size="15">936</text>
+<text x="24" y="355" font-size="15">RocksDB + mutex</text>
+<rect x="200" y="337" width="107.78801353773956" height="26" fill="#79a6d2"/>
+<path d="M275.9233999981327 350 H332.5915416210175" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="355" font-size="15">726</text>
+<text x="24" y="419" font-size="15">COW KeyRange</text>
+<rect x="200" y="401" width="70.03310342402561" height="26" fill="#008b78"/>
+<path d="M217.95791766020292 414 H284.4021662969873" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="419" font-size="15">472</text>
+<text x="24" y="483" font-size="15">SQLite</text>
+<rect x="200" y="465" width="37.55302683843262" height="26" fill="#79a6d2"/>
+<path d="M230.06129475973876 478 H247.92515033002908" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="483" font-size="15">253</text>
+<text x="24" y="547" font-size="15">COW VersionHistory</text>
+<rect x="200" y="529" width="32.86484158293874" height="26" fill="#008b78"/>
+<path d="M219.31441761563846 542 H243.29332030526362" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="547" font-size="15">221</text>
+<text x="620" y="115" font-size="18">One shared key</text>
+<rect x="620" y="145" width="123.45879399121388" height="26" fill="#79a6d2"/>
+<path d="M711.4844910146544 158 H752.9490633608614" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="163" font-size="15">831</text>
+<rect x="620" y="209" width="237.42721140039973" height="26" fill="#79a6d2"/>
+<path d="M681.6711391009017 222 H927.9682776628877" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="227" font-size="15">1,599</text>
+<rect x="620" y="273" width="135.9085969855147" height="26" fill="#79a6d2"/>
+<path d="M700.9190483856581 286 H768.9870707211029" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="291" font-size="15">915</text>
+<rect x="620" y="337" width="124.35349386126153" height="26" fill="#79a6d2"/>
+<path d="M705.5687213787763 350 H768.1568733256665" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="355" font-size="15">837</text>
+<rect x="620" y="401" width="71.38829298201057" height="26" fill="#008b78"/>
+<path d="M637.7084678752383 414 H711.5491705078847" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="419" font-size="15">481</text>
+<rect x="620" y="465" width="40.12169412107238" height="26" fill="#79a6d2"/>
+<path d="M650.6778143508313 478 H665.9147779053221" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="483" font-size="15">270</text>
+<rect x="620" y="529" width="32.70298585793385" height="26" fill="#008b78"/>
+<path d="M646.1739319200224 542 H661.0576437205636" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="547" font-size="15">220</text>
+</g></svg>
