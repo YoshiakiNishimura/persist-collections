@@ -56,6 +56,7 @@ fn contended_key_range() -> io::Result<()> {
     let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
     let mut tree = open()?;
     tree.load_sorted(0, (0..8192).map(|i| (i, 0)))?;
+    let overlap = std::env::var_os("MVCC_OVERLAP").is_some();
     for shared in [false, true] {
         let barrier = Barrier::new(4);
         let start = Instant::now();
@@ -79,8 +80,14 @@ fn contended_key_range() -> io::Result<()> {
                                     },
                                 )
                                 .unwrap();
+                            if overlap {
+                                assert_eq!(tx.range(&0, &255).unwrap().len(), 256);
+                            }
                             for i in 0..256 {
-                                assert_eq!(tx.get(&(i * 29)).unwrap(), Some(0));
+                                assert_eq!(
+                                    tx.get(&(if overlap { i } else { i * 29 })).unwrap(),
+                                    Some(0)
+                                );
                             }
                             let k = if shared { 8100 } else { 8000 + worker };
                             let old = tx.get(&k).unwrap().unwrap();

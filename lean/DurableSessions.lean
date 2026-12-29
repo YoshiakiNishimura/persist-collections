@@ -398,6 +398,27 @@ theorem valid_iff (a b : Values) (t : Trace) :
       · rfl
     · exact fun e he => same e.1 (.inr ⟨e,he,rfl⟩)
 
+-- KeyRange: one complete range, plus point reads and blind writes.
+theorem covered_valid (a b : Values) (t : Trace) (lo hi : Nat)
+    (points : List Nat)
+    (footprint : ∀ k, touches t k ↔ (lo ≤ k ∧ k ≤ hi) ∨ k ∈ points) :
+    Valid a b t ↔ observe a lo hi = observe b lo hi ∧
+      ∀ k ∈ points, ¬ (lo ≤ k ∧ k ≤ hi) → a k = b k := by
+  rw [valid_iff]
+  constructor
+  · intro h
+    refine ⟨?_, fun k hk _ => h k ((footprint k).mpr (.inr hk))⟩
+    funext k
+    unfold observe
+    split
+    · rename_i inside
+      exact h k ((footprint k).mpr (.inl inside))
+    · rfl
+  · rintro ⟨scan, outside⟩ k hk
+    by_cases inside : lo ≤ k ∧ k ≤ hi
+    · simpa [observe,inside] using congrFun scan k
+    · exact outside k (((footprint k).mp hk).resolve_left inside) inside
+
 theorem disjoint_valid (a : Values) (t : Trace) (xs : List Change)
     (free : ∀ e ∈ xs, ¬ touches t e.1) : Valid a (run a xs) t := by
   rw [valid_iff]

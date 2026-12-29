@@ -763,15 +763,34 @@ where
                     base.pool.policy,
                     None,
                 );
+                // A single complete inclusive scan also validates absent keys
+                // and blind writes. Avoid quadratic work for multiple ranges.
+                let covered = match self.ranges.as_slice() {
+                    [(lo, hi)] => Some((lo, hi)),
+                    _ => None,
+                };
+                let mut conflict = false;
                 for key in points {
+                    if covered.is_some_and(|(lo, hi)| lo <= &key && &key <= hi) {
+                        continue;
+                    }
                     if base.get(&key)? != latest.get(&key)? {
-                        return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
+                        if covered.is_none() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::WouldBlock,
+                                "point conflict",
+                            ));
+                        }
+                        conflict = true;
                     }
                 }
                 for (lo, hi) in self.ranges {
                     if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
                         return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
                     }
+                }
+                if conflict {
+                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
                 }
                 state = latest.state;
             }

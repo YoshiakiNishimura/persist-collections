@@ -2297,3 +2297,29 @@ fn foreground_gc_latency() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn key_range_covers_points_and_absent_blind_writes() -> io::Result<()> {
+    for changed in [2, 3, 5, 7, 8, 9] {
+        let dir = tempfile::tempdir()?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        reader.load_sorted(0, [(3, 30), (7, 70)])?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+        tx.range(&3, &7)?;
+        for key in [2, 3, 7] {
+            tx.get(&key)?;
+        }
+        tx.put(5, 50);
+        tx.put(8, 80);
+        let mut w = writer.begin_write();
+        w.put(changed, 99);
+        w.commit()?;
+        if changed == 9 {
+            tx.commit()?;
+        } else {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        }
+    }
+    Ok(())
+}
