@@ -284,6 +284,14 @@ where
 
     /// Look up a key without reopening the file or crossing generations.
     pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
+        self.get_with_cache_depth(key, usize::MAX)
+    }
+
+    /// Consult and populate the session cache only for the first `levels`
+    /// pages of this lookup, counting the root as level one. Deeper reads
+    /// count as misses and leave the FIFO untouched, even on a warm path.
+    /// Zero bypasses the cache. The session policy still limits admission.
+    pub fn get_with_cache_depth(&mut self, key: &K, mut levels: usize) -> io::Result<Option<V>> {
         let Some(mut current) = self.state.root.clone() else {
             return Ok(None);
         };
@@ -293,7 +301,12 @@ where
         let reader = self.pages.as_mut().expect("nonempty root");
         loop {
             let address = current.address;
-            let entry = self.pool.entries.get(&address);
+            let eligible = levels != 0;
+            let entry = if eligible {
+                self.pool.entries.get(&address)
+            } else {
+                None
+            };
             let stats = &mut self.pool.stats;
             (stats.hits, stats.misses) = cache_probe(stats.hits, stats.misses, entry.is_some());
             let step = if let Some((page, _)) = entry {
@@ -301,11 +314,16 @@ where
             } else {
                 let (page, size) = reader.read_sized(&current)?;
                 let step = route_validated(&page, key);
-                self.pool.admit(address, page, size);
+                if eligible {
+                    self.pool.admit(address, page, size);
+                }
                 step
             };
             match step {
-                Route::Next(child) => current = child,
+                Route::Next(child) => {
+                    levels = levels.saturating_sub(1);
+                    current = child;
+                }
                 Route::Value(value) => return Ok(value),
             }
         }

@@ -2016,3 +2016,37 @@ fn pinned_cache_matches_uncached_after_eviction_and_arena_switch() -> io::Result
     assert_eq!(cold.get(&4099)?, Some(4099));
     Ok(())
 }
+
+#[test]
+fn depth_limit_bypasses_warm_pages_without_fifo_changes() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    db.load_sorted(0, (1..4100).map(|i| (2 * i, i)))?;
+    let mut view = db.read_session(CachePolicy::All {
+        pages: 100,
+        bytes: 1 << 20,
+    })?;
+    assert_eq!(view.get(&1024)?, Some(512));
+    let warm = view.stats();
+    let depth = warm.hits + warm.misses;
+    assert!(depth > 1);
+    for levels in [0, 1, 2, 4, usize::MAX] {
+        let before = view.stats();
+        assert_eq!(view.get_with_cache_depth(&1024, levels)?, Some(512));
+        let now = view.stats();
+        let hits = depth.min(levels as u64);
+        assert_eq!(
+            (now.hits - before.hits, now.misses - before.misses),
+            (hits, depth - hits)
+        );
+        assert_eq!(
+            (now.pages, now.bytes, now.evictions),
+            (warm.pages, warm.bytes, 0)
+        );
+    }
+    for k in [0, 3, 8198, 8199] {
+        assert_eq!(view.get_with_cache_depth(&k, 0)?, db.get(&k)?);
+    }
+    assert_eq!(view.stats().pages, warm.pages);
+    Ok(())
+}

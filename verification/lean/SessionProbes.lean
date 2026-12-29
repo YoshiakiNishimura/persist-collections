@@ -72,4 +72,25 @@ theorem exactTotal (ps : List Probe) (h m : Std.U64)
   have := partition (attempted ps)
   exact ⟨a,b,e,by omega⟩
 
+-- Mask only the visibility of a cached page, leaving failed probes terminal.
+def limitDepth : Nat → List Probe → List Probe
+  | _, [] => []
+  | 0, p::ps => ⟨p.address,[],fun _ => none,by simp [aligned],p.failed⟩ :: limitDepth 0 ps
+  | n+1, p::ps => p :: limitDepth n ps
+
+theorem depthSpec (ps : List Probe) (n : Nat) :
+    attempted (limitDepth n ps) =
+      (attempted ps).take n ++ List.replicate ((attempted ps).length - n) false := by
+  induction ps generalizing n with
+  | nil => simp [attempted,limitDepth]
+  | cons p ps ih =>
+    cases n with
+    | zero => cases f : p.failed <;> simp [limitDepth,attempted,f,ih,List.replicate_succ]
+    | succ n => cases f : p.failed <;> simp [limitDepth,attempted,f,ih]
+
+theorem depthBudget (p b : Nat) (xs : List Nat) (charges : List (Option Nat))
+    (n : Nat) (h : bounded p b xs) :
+    bounded p b (((charges.take n).filterMap id).foldl (admit p b) xs) :=
+  boundedSteps _ _ _ _ h
+
 end PersistCollectionsProofKernel.SessionCache

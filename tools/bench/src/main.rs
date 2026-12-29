@@ -39,7 +39,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             assert_eq!(get(k), v);
         }
     };
-    match engine {
+    let depth = engine
+        .strip_prefix("pc-top")
+        .map(str::parse::<usize>)
+        .transpose()?;
+    let mode = if depth.is_some() { "pc-fast" } else { engine };
+    match mode {
         "pc" | "pc-row" | "pc-fast" | "pc-pin" => {
             let mut db = Tree::open(dir.path(), 1)?;
             let t = Instant::now();
@@ -53,7 +58,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             load = ms(t);
             let t = Instant::now();
-            if matches!(engine, "pc-fast" | "pc-pin") {
+            if matches!(mode, "pc-fast" | "pc-pin") {
                 let policy = if engine == "pc-pin" {
                     CachePolicy::Disabled
                 } else {
@@ -63,7 +68,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                 };
                 let mut session = db.read_session(policy)?;
-                check(&mut |k| session.get(&k).unwrap().unwrap());
+                if let Some(levels) = depth {
+                    check(&mut |k| session.get_with_cache_depth(&k, levels).unwrap().unwrap());
+                } else {
+                    check(&mut |k| session.get(&k).unwrap().unwrap());
+                }
                 read = ms(t);
                 eprintln!("{engine} {n} {:?}", session.stats());
             } else {
@@ -71,7 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 read = ms(t);
             }
             let t = Instant::now();
-            if engine == "pc-fast" {
+            if mode == "pc-fast" {
                 let mut tx = db.begin_write();
                 for (k, v) in updates.clone() {
                     tx.put(k, v);

@@ -4765,3 +4765,8 @@ index. Its remaining list is the reversal of the retained prefix.
 model. `walkProbes` uses checked link descent to show that its answers
 match the extracted binary searches, including misses. The outer callback
 and sorting remain adapter obligations.
+
+`SessionProbes.lean` models a per-lookup cache depth. `depthSpec` preserves
+the attempted prefix, including a failed read, and counts deeper probes
+as misses. `depthBudget` applies the FIFO bounds to eligible admissions.
+These are trace properties. The depth adapter is not extracted.
