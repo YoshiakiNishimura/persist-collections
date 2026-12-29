@@ -5,7 +5,7 @@ fn main() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
     tree.load_sorted(0, (0..131072).map(|i| (i, i + 1)))?;
-    for stride in [0, 1, 32] {
+    for stride in [0, 1, 8, 16, 32] {
         let mut view = tree.read_session(if std::env::var_os("WARM_ALL").is_some() {
             CachePolicy::All {
                 pages: 16384,
