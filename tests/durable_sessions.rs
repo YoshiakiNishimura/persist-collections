@@ -2909,3 +2909,109 @@ fn ramp_obeys_caps_preserves_pins_and_resets_after_idle() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn mixed_batches_match_reference_after_rollback_and_reopen() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    let mut model: BTreeMap<u64, u64> = (0..2048).map(|k| (2 * k, k)).collect();
+    db.load_sorted(0, model.clone())?;
+    let mut seed = 17u64;
+    for round in 0..16 {
+        let mut expected = model.clone();
+        let mut batch = db.begin_write();
+        for i in 0..32 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let key = match i {
+                0 => 0,
+                1 => u64::MAX,
+                _ => (seed >> 32) % 4096,
+            };
+            if seed >> 63 == 0 {
+                batch.remove(key);
+                expected.remove(&key);
+            } else {
+                batch.put(key, seed);
+                expected.insert(key, seed);
+            }
+            assert_eq!(batch.get(&key)?, expected.get(&key).copied());
+        }
+        assert_eq!(
+            batch.range(&100, &500)?,
+            expected
+                .range(100..=500)
+                .map(|(&k, &v)| (k, v))
+                .collect::<Vec<_>>()
+        );
+        if round % 4 == 3 {
+            batch.rollback();
+        } else {
+            batch.commit()?;
+            model = expected;
+        }
+        drop(db);
+        db = Tree::open(dir.path(), 11)?;
+        assert_eq!(
+            db.range(&0, &u64::MAX)?,
+            model.iter().map(|(&k, &v)| (k, v)).collect::<Vec<_>>()
+        );
+        let keys: Vec<_> = (0..4096).step_by(13).chain([u64::MAX, u64::MAX]).collect();
+        let mut view = db.read_session(CachePolicy::All {
+            pages: 2,
+            bytes: 8192,
+        })?;
+        assert_eq!(
+            view.get_sorted_batch(&keys)?,
+            keys.iter()
+                .map(|k| model.get(k).copied())
+                .collect::<Vec<_>>()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "release mixed workload with durable single-key commits"]
+fn mixed_latency() -> io::Result<()> {
+    use std::time::Instant;
+    for writes in [0, 5, 50] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 11)?;
+        db.load_sorted(0, (0..16384).map(|k| (k, k)))?;
+        let mut seed = 17u64;
+        let mut times = Vec::with_capacity(2000);
+        let mut expected: Vec<u64> = (0..16384).collect();
+        for i in 0..2200 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let k = (seed >> 32) % 16384;
+            let start = Instant::now();
+            if (i * 37) % 100 < writes {
+                let mut batch = db.begin_write();
+                batch.put(k, seed);
+                batch.commit()?;
+                expected[k as usize] = seed;
+            } else {
+                assert_eq!(db.get(&k)?, Some(expected[k as usize]));
+            }
+            if i >= 200 {
+                times.push(start.elapsed().as_nanos());
+            }
+        }
+        drop(db);
+        assert_eq!(
+            Tree::open(dir.path(), 11)?.range(&0, &u64::MAX)?,
+            (0u64..).zip(expected).collect::<Vec<_>>()
+        );
+        times.sort_unstable();
+        let ms = times.iter().sum::<u128>() as f64 / 1e6;
+        println!(
+            "mix,{writes},{ms:.3},{:.1},{},{},{},{}",
+            2000000.0 / ms,
+            times[999],
+            times[1899],
+            times[1979],
+            times[1997]
+        );
+    }
+    Ok(())
+}
