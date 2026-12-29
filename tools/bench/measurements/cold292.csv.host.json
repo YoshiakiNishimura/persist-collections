@@ -1,0 +1,17 @@
+{
+  "os": "Linux",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "arch": "x86_64",
+  "affinity": [
+    3
+  ],
+  "sysfs_line_bytes": {
+    "3": [
+      64
+    ]
+  },
+  "sysconf_page_bytes": 4096,
+  "statvfs_block_bytes": 4096,
+  "leaf_policy": "os-page",
+  "leaf_bytes": 4096
+}
