@@ -60,9 +60,14 @@ parser.add_argument("--compare-layouts", action="store_true", help="balanced fiv
 parser.add_argument("--prefixes", action="store_true", help="default vs page-limited prefixes on predicted aligned leaves")
 parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
 parser.add_argument("--compare-binary", action="store_true", help="balanced five-engine reads including both page-prefix decoders")
+parser.add_argument("--compare-mapped", action="store_true")
 parser.add_argument("--mapped", action="store_true")
 parser.add_argument("--borrow-leaf", action="store_true", help="compare owned and borrowed leaf decoders")
 args = parser.parse_args()
+if args.compare_mapped:
+    if any(v for k,v in vars(args).items() if k not in ("compare_mapped","rust","native","output")):
+        parser.error("--compare-mapped is standalone")
+    args.compare_layouts = True
 if args.mapped and any(v for k,v in vars(args).items() if k not in ("mapped","rust","native","output")):
     parser.error("--mapped is standalone")
 if args.borrow_leaf and any(v for k,v in vars(args).items() if k not in ("borrow_leaf","rust","native","output")):
@@ -75,7 +80,7 @@ if args.binary_values and any(v for k,v in vars(args).items() if k not in ("bina
     parser.error("--binary-values is standalone")
 if args.prefixes and any(v for k,v in vars(args).items() if k not in ("prefixes","rust","native","output")):
     parser.error("--prefixes is standalone")
-if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","rust","native","output")):
+if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","compare_mapped","rust","native","output")):
     parser.error("--compare-layouts is standalone")
 if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
     parser.error("--layout-matrix cannot be combined with another comparison")
@@ -129,6 +134,9 @@ if args.mapped:
     policy = "os-page"
     engines = ["pread","mapped"]
 
+if args.compare_mapped:
+    engines = ["binary","lmdb","pread","redb","normal-map","sqlite","random-map","rocksdb","lmdb-random"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
@@ -136,6 +144,11 @@ def invoke(engine, directory, mode):
     env.pop("PC_BINARY", None)
     env.pop("PC_BORROW", None)
     env.pop("PC_MAPPING", None)
+    if args.compare_mapped and engine in ("pread","normal-map","random-map"):
+        env["PC_BORROW"] = "1"
+        if engine != "pread":
+            env["PC_MAPPING"] = "normal" if engine=="normal-map" else "1"
+        engine = "binary"
     if args.mapped:
         if engine == "mapped": env["PC_MAPPING"] = "1"
         env["PC_BORROW"] = "1"
@@ -144,7 +157,7 @@ def invoke(engine, directory, mode):
         if engine == "borrowed":
             env["PC_BORROW"] = "1"
         engine = "binary"
-    if args.mapped or args.borrow_leaf or args.binary_values or (args.compare_binary and engine in ("vec", "binary")):
+    if args.mapped or args.borrow_leaf or args.binary_values or ((args.compare_mapped or args.compare_binary) and engine in ("vec", "binary")):
         if engine == "binary":
             env["PC_BINARY"] = "1"
         env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])

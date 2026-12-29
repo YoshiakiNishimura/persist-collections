@@ -69,11 +69,16 @@ fn main() -> Result<()> {
                 pages: 4096,
                 bytes: 4 << 20,
             })?;
-            view.advise_access(persist_collections::AccessPattern::Random)?;
+            let pattern = if std::env::var("PC_MAPPING").as_deref() == Ok("normal") {
+                persist_collections::AccessPattern::Normal
+            } else {
+                persist_collections::AccessPattern::Random
+            };
+            view.advise_access(pattern)?;
             let unit = std::env::var("PC_PAGE_PREFIX")?.parse()?;
             if std::env::var_os("PC_MAPPING").is_some() {
                 // SAFETY: cold.py owns a private, quiescent database for the entire probe.
-                unsafe { view.map_committed(persist_collections::AccessPattern::Random)? };
+                unsafe { view.map_committed(pattern)? };
             }
             if std::env::var_os("PC_BORROW").is_some() {
                 return probe(open, |k| Ok(view.get_binary(&k, unit)?.unwrap().0));

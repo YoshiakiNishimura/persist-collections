@@ -15,6 +15,12 @@ binary = any(r["engine"]=="binary" for r in rows)
 if binary:
     del names["packed"], names["aligned"]
     names.update(vec="COW page Vec",binary="COW page binary")
+mapped = any(r["engine"]=="normal-map" for r in rows)
+if mapped:
+    del names["pc"], names["vec"], names["both"]
+    names.update({"binary":"COW pread owned","pread":"COW pread borrowed",
+                  "normal-map":"COW mmap normal","random-map":"COW mmap random"})
+ref = "random-map" if mapped else "binary"
 n = len(names)
 assert len(rows) == 2*n*n*2
 for e in names:
@@ -49,7 +55,7 @@ for i,e in enumerate(sorted(names,key=lambda k:median(speeds[k]),reverse=True)):
     values=[median(sample(e,"open_ns",1e6)),median(sample(e,"read_bytes",2**20)),
             median(sample(e,"p99_ns",1e3)),median(sample(e,"total_ns",1e6,"repeat"))]
     text(30,y+5,names[e])
-    color = "#108272" if e in ("pc","packed","aligned","both","vec","binary") else "#6596cc"
+    color = "#108272" if e in ("pc","packed","aligned","both","vec","binary","normal-map","random-map","pread") else "#6596cc"
     svg.append(f'<rect x="250" y="{y-12}" width="{scale*m}" height="24" rx="3" fill="{color}"/>')
     svg.append(f'<path d="M{250+lo*scale} {y}H{250+hi*scale}" stroke="#142d41" stroke-width="3"/>')
     text(640,y+5,f"{m:,.0f}")
@@ -57,7 +63,7 @@ for i,e in enumerate(sorted(names,key=lambda k:median(speeds[k]),reverse=True)):
         text(x,y+5,f"{v:.2f}")
     print(e, *[round(v,2) for v in (lo,m,hi,*values,median(sample(e,"open_bytes",2**20)),median(sample(e,"bytes",2**20)))])
 text(30,615,"Open includes reader setup and is excluded from first pass. Read MiB is process I/O during first pass only.")
-text(30,644,"COW count uses normal advice. Other COW variants use random advice. Host caches are not controlled.")
+text(30,644,"COW pread uses random advice. Host caches are not controlled." if mapped else "COW count uses normal advice. Other COW variants use random advice. Host caches are not controlled.")
 src.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
 
 if binary:
@@ -71,9 +77,9 @@ if binary:
     print("median interval", rank, runs+1-rank, coverage(rank))
     with src.with_suffix(".ratios.csv").open("w") as f:
         w = csv.writer(f,lineterminator="\n")
-        w.writerow(["pass","engine","median_ops_s","median_p99_us","binary_wins","binary_ratio","lo","hi"])
+        w.writerow(["pass","engine","median_ops_s","median_p99_us",ref+"_wins",ref+"_ratio","lo","hi"])
         for phase in ["cold","repeat"]:
-            reference = sample("binary","total_ns",phase=phase)
+            reference = sample(ref,"total_ns",phase=phase)
             for e in names:
                 times = sample(e,"total_ns",phase=phase)
                 ratios = sorted(t/b for t,b in zip(times,reference,strict=True))
@@ -93,13 +99,13 @@ if binary:
         y=155+51*i
         lo,m,hi=quantiles(warm[e],n=4,method="inclusive")
         text(30,y+5,names[e])
-        color = "#108272" if e in ("pc","both","vec","binary") else "#6596cc"
+        color = "#108272" if e in ("pc","both","vec","binary","normal-map","random-map","pread") else "#6596cc"
         svg.append(f'<rect x="250" y="{y-12}" width="{scale*m}" height="24" rx="3" fill="{color}"/>')
         svg.append(f'<path d="M{250+lo*scale} {y}H{250+hi*scale}" stroke="#142d41" stroke-width="3"/>')
         text(600,y+5,f"{m:,.0f}")
         for x,field,d in [(720,"p50_ns",1e3),(820,"p99_ns",1e3),(925,"total_ns",1e6),(1030,"bytes",2**20)]:
             value = median(sample(e,field,d,"repeat"))
             text(x,y+5,f"{value:.2f}")
-    text(30,615,"COW page variants share the same aligned layout, page-limited reads and Linux random advice.")
+    text(30,615,"COW variants share the aligned layout. Mapped reads use the same borrowed decoder as pread borrowed." if mapped else "COW page variants share the same aligned layout, page-limited reads and Linux random advice.")
     text(30,644,"File MiB measures logical file lengths. All lookups return owned values checked outside the timed region.")
     src.with_suffix(".repeat.svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
