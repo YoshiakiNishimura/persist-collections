@@ -17,6 +17,8 @@ if auto:
 change = "decisions" in rows[0]
 if change:
     plans = ["pread","bypass","fifo32","medium","repeat16","repeat32"]
+    if any(r["plan"]=="sqlite" for r in rows):
+        plans = ["pread","repeat32","lmdb-random","redb","sqlite","rocksdb"]
     for r in rows:
         assert len(r["decisions"]) == {"medium":2,"repeat16":8,"repeat32":4}.get(r["plan"],0)
         assert set(r["decisions"]) <= {"B","F"}
@@ -64,7 +66,7 @@ for plan in plans:
     suffix = f"{io:+.2f}|{delay:+.1f}"
     if values:
         pair = [r for r in rows if r["plan"]==plan and r["pass"]=="2"]
-        if plan == "pread":
+        if not pair[0]["hits_both"]:
             suffix = "—|—"
         else:
             assert all(sum(int(r[k]) for k in ("hits_both","misses_both","bypasses_both"))

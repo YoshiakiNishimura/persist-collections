@@ -14,7 +14,8 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-phase_change = sys.argv[7:]==["--phase-cache"]
+five_phase = sys.argv[7:]==["--five-phase"]
+phase_change = five_phase or sys.argv[7:]==["--phase-cache"]
 auto = phase_change or sys.argv[7:]==["--auto-cache"]
 values = auto or sys.argv[7:]==["--value-cache"]
 locality = values or sys.argv[7:]==["--locality"]
@@ -55,6 +56,12 @@ if phase_change:
     windows = dict.fromkeys(["medium",*periods],2048)
     budgets.update({name: ("bypass",32) for name in windows})
     plans = ["pread","repeat16","fifo32","medium","bypass","repeat32"]
+if five_phase:
+    plans = ["pread","lmdb-random","repeat32","redb","sqlite","rocksdb"]
+
+def uses_pc(plan):
+    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped")
+
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
 # Keep the shell in the cgroup until after engine exit to read counters.
@@ -72,7 +79,7 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 
 
 def command(plan, directory, mode, second=17, trace=None):
-    engine = "pc" if values or plan in ("direct","ahead","adaptive","pread","mapped") else plan
+    engine = "pc" if uses_pc(plan) else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
     env = dict(PC_PROBES=probes, PC_SECOND_SEED=str(second))
     if values and plan in budgets:
@@ -170,7 +177,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
-            name = "pread" if values or plan in ("direct","ahead","adaptive","mapped") else plan
+            name = "pread" if uses_pc(plan) else plan
             if name not in paths:
                 paths[name] = Path(tmp) / name
                 paths[name].mkdir()

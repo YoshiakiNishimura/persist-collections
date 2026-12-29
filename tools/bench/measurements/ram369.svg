@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">
+<rect width="100%" height="100%" fill="#f8fafc"/>
+<g font-family="sans-serif" font-size="14" fill="#17344f">
+<text x="18" y="29" font-weight="bold" font-size="18">Locality change · 64 MiB cap · pass 2</text>
+<text x="18" y="53">WSL ext4 · 256 MiB logical values · 6 paired runs · medians</text>
+<rect x="650" y="18" width="15" height="15" fill="#be5525"/><text x="672" y="31">dense → sparse</text>
+<rect x="810" y="18" width="15" height="15" fill="#087768"/><text x="832" y="31">sparse → dense</text>
+<text x="164" y="86" font-weight="bold">Lookups/s ↑</text>
+<text x="18" y="127">pread</text>
+<rect x="164" y="101" width="54.6" height="18" fill="#be5525"/><text x="224.6" y="115">10,320</text>
+<rect x="164" y="123" width="122.1" height="18" fill="#087768"/><text x="292.1" y="137">23,099</text>
+<text x="18" y="190">repeat32</text>
+<rect x="164" y="164" width="65.1" height="18" fill="#be5525"/><text x="235.1" y="178">12,316</text>
+<rect x="164" y="186" width="96.1" height="18" fill="#087768"/><text x="266.1" y="200">18,182</text>
+<text x="18" y="253">lmdb-random</text>
+<rect x="164" y="227" width="65.7" height="18" fill="#be5525"/><text x="235.7" y="241">12,425</text>
+<rect x="164" y="249" width="131.9" height="18" fill="#087768"/><text x="301.9" y="263">24,945</text>
+<text x="18" y="316">redb</text>
+<rect x="164" y="290" width="62.5" height="18" fill="#be5525"/><text x="232.5" y="304">11,817</text>
+<rect x="164" y="312" width="168.5" height="18" fill="#087768"/><text x="338.5" y="326">31,864</text>
+<text x="18" y="379">sqlite</text>
+<rect x="164" y="353" width="62.1" height="18" fill="#be5525"/><text x="232.1" y="367">11,737</text>
+<rect x="164" y="375" width="168.7" height="18" fill="#087768"/><text x="338.7" y="389">31,909</text>
+<text x="18" y="442">rocksdb</text>
+<rect x="164" y="416" width="47.5" height="18" fill="#be5525"/><text x="217.5" y="430">8,980</text>
+<rect x="164" y="438" width="192.0" height="18" fill="#087768"/><text x="362.0" y="452">36,311</text>
+<text x="449" y="86" font-weight="bold">p99 µs ↓</text>
+<rect x="449" y="101" width="177.7" height="18" fill="#be5525"/><text x="632.7" y="115">360</text>
+<rect x="449" y="123" width="143.1" height="18" fill="#087768"/><text x="598.1" y="137">290</text>
+<rect x="449" y="164" width="135.3" height="18" fill="#be5525"/><text x="590.3" y="178">274</text>
+<rect x="449" y="186" width="154.7" height="18" fill="#087768"/><text x="609.7" y="200">314</text>
+<rect x="449" y="227" width="176.2" height="18" fill="#be5525"/><text x="631.2" y="241">357</text>
+<rect x="449" y="249" width="127.0" height="18" fill="#087768"/><text x="582.0" y="263">258</text>
+<rect x="449" y="290" width="140.9" height="18" fill="#be5525"/><text x="595.9" y="304">286</text>
+<rect x="449" y="312" width="143.1" height="18" fill="#087768"/><text x="598.1" y="326">290</text>
+<rect x="449" y="353" width="152.5" height="18" fill="#be5525"/><text x="607.5" y="367">309</text>
+<rect x="449" y="375" width="139.9" height="18" fill="#087768"/><text x="594.9" y="389">284</text>
+<rect x="449" y="416" width="192.0" height="18" fill="#be5525"/><text x="647.0" y="430">389</text>
+<rect x="449" y="438" width="124.2" height="18" fill="#087768"/><text x="579.2" y="452">252</text>
+<text x="734" y="86" font-weight="bold">Linux KiB/lookup ↓</text>
+<rect x="734" y="101" width="88.6" height="18" fill="#be5525"/><text x="828.6" y="115">2.32</text>
+<rect x="734" y="123" width="43.0" height="18" fill="#087768"/><text x="783.0" y="137">1.12</text>
+<rect x="734" y="164" width="87.7" height="18" fill="#be5525"/><text x="827.7" y="178">2.29</text>
+<rect x="734" y="186" width="54.5" height="18" fill="#087768"/><text x="794.5" y="200">1.42</text>
+<rect x="734" y="227" width="86.8" height="18" fill="#be5525"/><text x="826.8" y="241">2.27</text>
+<rect x="734" y="249" width="39.5" height="18" fill="#087768"/><text x="779.5" y="263">1.03</text>
+<rect x="734" y="290" width="102.0" height="18" fill="#be5525"/><text x="842.0" y="304">2.66</text>
+<rect x="734" y="312" width="102.6" height="18" fill="#087768"/><text x="842.6" y="326">2.68</text>
+<rect x="734" y="353" width="100.7" height="18" fill="#be5525"/><text x="840.7" y="367">2.63</text>
+<rect x="734" y="375" width="94.2" height="18" fill="#087768"/><text x="834.2" y="389">2.46</text>
+<rect x="734" y="416" width="192.0" height="18" fill="#be5525"/><text x="932.0" y="430">5.02</text>
+<rect x="734" y="438" width="36.6" height="18" fill="#087768"/><text x="776.6" y="452">0.96</text>
+<text x="18" y="486">Linux read_bytes measures guest I/O. Host cache and physical SSD traffic are not measured.</text>
+</g></svg>
