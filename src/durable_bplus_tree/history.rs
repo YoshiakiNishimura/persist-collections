@@ -1197,7 +1197,7 @@ where
     ) -> io::Result<HistoryGc> {
         let anchor = open_lock(&self.directory)?;
         anchor.lock()?;
-        self.sweep_locked(anchor, Some((strategy, policy)), None, None)
+        self.sweep_locked::<false>(anchor, Some((strategy, policy)), None, None)
     }
 
     /// Attempt manual collection without queuing behind an anchor holder.
@@ -1212,7 +1212,7 @@ where
         let anchor = open_lock(&self.directory)?;
         match anchor.try_lock() {
             Ok(()) => self
-                .sweep_locked(anchor, Some((strategy, policy)), None, None)
+                .sweep_locked::<false>(anchor, Some((strategy, policy)), None, None)
                 .map(Some),
             Err(fs::TryLockError::WouldBlock) => Ok(None),
             Err(fs::TryLockError::Error(e)) => Err(e),
@@ -1233,14 +1233,36 @@ where
     ) -> io::Result<HistoryGc> {
         let anchor = open_lock(&self.directory)?;
         anchor.lock()?;
-        self.sweep_locked(
+        self.sweep_locked::<false>(
             anchor,
             Some((strategy, HistoryGcPolicy::KeepRecent(keep_recent))),
             None,
             Some(max_files),
         )
     }
-    fn sweep_locked(
+    /// Paced watermark collection with selective pin probing. After the
+    /// stale-pin allowance fills, skip pins that cannot lower the observed
+    /// watermark. Future generations are always checked. I/O errors on
+    /// skipped pins are not observed. Use collect_history_paced for a full audit.
+    pub fn collect_watermark_selective(
+        &self,
+        keep_recent: u64,
+        max_files: u64,
+    ) -> io::Result<HistoryGc> {
+        let anchor = open_lock(&self.directory)?;
+        anchor.lock()?;
+        self.sweep_locked::<true>(
+            anchor,
+            Some((
+                HistoryGcStrategy::Watermark,
+                HistoryGcPolicy::KeepRecent(keep_recent),
+            )),
+            None,
+            Some(max_files),
+        )
+    }
+
+    fn sweep_locked<const SELECTIVE: bool>(
         &self,
         _anchor: File,
         manual: Option<(HistoryGcStrategy, HistoryGcPolicy)>,
@@ -1304,6 +1326,17 @@ where
             };
             match kind {
                 HistoryFile::Pin => {
+                    // A full cleanup queue cannot admit another stale pin.
+                    // A live one here cannot lower the watermark. Always
+                    // probe future generations to detect invalid live pins.
+                    if SELECTIVE
+                        && matches!(manual, Some((HistoryGcStrategy::Watermark, _)))
+                        && pace.is_some_and(|cap| stale_pins.len() as u64 >= cap)
+                        && g <= current
+                        && stats.oldest_active.is_some_and(|oldest| oldest <= g)
+                    {
+                        return Ok(());
+                    }
                     let name =
                         std::str::from_utf8(name).map_err(|_| invalid("invalid pin name"))?;
                     #[cfg(target_os = "linux")]

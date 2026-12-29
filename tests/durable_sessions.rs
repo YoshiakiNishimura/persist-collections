@@ -2835,3 +2835,39 @@ fn full_leaf_search_preserves_hits_gaps_and_snapshot() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn selective_watermark_checks_future_and_revisits_deferred_pins() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    let mut observer = Tree::open(dir.path(), 1)?;
+    let pin = observer.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    for k in 0..8 {
+        let mut tx = tree.begin_write();
+        tx.put(k, k);
+        tx.commit()?;
+    }
+    let path = dir.path().join("history");
+    for k in 1..=8 {
+        std::fs::write(path.join(format!("{k}.pin")), [])?;
+    }
+    let future = std::fs::File::create_new(path.join("9.pin"))?;
+    future.lock_shared()?;
+    assert_eq!(
+        tree.collect_watermark_selective(0, 0).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    drop(future);
+    for _ in 0..9 {
+        let stats = tree.collect_watermark_selective(0, 1)?;
+        assert_eq!(stats.oldest_active, Some(0));
+        assert_eq!(stats.files_removed, 0);
+    }
+    assert!(path.join("0.pin").exists());
+    for k in 1..=9 {
+        assert!(!path.join(format!("{k}.pin")).exists());
+    }
+    drop(pin);
+    assert_eq!(tree.collect_watermark_selective(0, 1)?.oldest_active, None);
+    Ok(())
+}

@@ -447,3 +447,68 @@ fn stage_retirement() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "manual release-mode paced pin measurement"]
+fn mixed_pin_backlog() -> io::Result<()> {
+    use persist_collections::HistoryGcStrategy::Watermark;
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let mut reader = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    for i in 0..128 {
+        let mut tx = tree.begin_write();
+        tx.put(i, i);
+        tx.commit()?;
+    }
+    let path = dir.path().join("history");
+    let mut locks = Vec::new();
+    for i in 1..=128 {
+        let f = std::fs::File::create(path.join(format!("{i}.pin")))?;
+        if i % 8 == 0 {
+            f.lock_shared()?;
+            locks.push(f);
+        }
+    }
+    let mut times = Vec::new();
+    let selective = std::env::var("PIN_PROBE").as_deref() == Ok("new");
+    let cap = if std::env::var("PIN_CAP").as_deref() == Ok("0") {
+        0
+    } else {
+        4
+    };
+    for _ in 0..16 {
+        let start = Instant::now();
+        let gc = if selective {
+            tree.collect_watermark_selective(0, cap)?
+        } else {
+            tree.collect_history_paced(Watermark, 0, cap)?
+        };
+        times.push(start.elapsed().as_nanos());
+        assert_eq!(gc.oldest_active, Some(0));
+        assert_eq!(gc.files_removed, 0);
+    }
+    assert_eq!(
+        std::fs::read_dir(&path)?
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|s| s == "pin"))
+            .count(),
+        129 - 16 * cap as usize
+    );
+    for i in (0..=128).step_by(8) {
+        assert!(path.join(format!("{i}.pin")).exists());
+    }
+    drop(locks);
+    drop(pin);
+    times.sort_unstable();
+    let total = times.iter().sum::<u128>();
+    println!(
+        "mixed,16,{:.3},{:.1},{},{},{}",
+        total as f64 / 1e6,
+        16e9 / total as f64,
+        times[7],
+        times[14],
+        times[15]
+    );
+    Ok(())
+}

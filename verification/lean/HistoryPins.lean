@@ -126,4 +126,21 @@ theorem relativeCleanup (ids : List K) (relative full : K → Bool)
   rw [eq]
   exact ⟨rfl, (paced_cleanup scan stable cap 0).2.2⟩
 
+-- Once the paced stale queue is full, either successful lock outcome
+-- for a dominated, non-future generation has the same observable state.
+theorem skipDominated (lo g current : K) (exclusive active : Bool) (z : Option K)
+    (prior : lo.val ≤ g.val) (valid : g.val ≤ current.val)
+    (pending : List K) (cap : Nat) (full : pending.length = cap)
+    (probe : history_gc.pin_probe (E := Unit) (some lo) g (.Ok exclusive) =
+      ok (.Ok (active,z))) :
+    (active = true → g.val ≤ current.val) ∧
+    (∀ n, oldest z n = oldest (some lo) n) ∧
+    (pending ++ (if active then [] else [g])).take cap = pending := by
+  refine ⟨fun _ => valid, ?_, ?_⟩
+  · intro n
+    rw [(probe_spec _ _ _ _ _ probe).2 n]
+    simp [oldest]
+    exact fun _ => Or.inl prior
+  · rw [← full, List.take_left]
+
 end PersistCollectionsProofKernel.HistoryPins
