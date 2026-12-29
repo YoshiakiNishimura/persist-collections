@@ -59,11 +59,20 @@ static string key(U k){
 int main(int argc,char** argv){
     if(argc!=4)return 1;
     bool load=string(argv[3])=="load";
-    if(string(argv[1])=="lmdb"){
+    const bool profile=string(argv[3])=="profile";
+    const U before=profile?io_bytes():0;
+    auto start=Clock::now();
+    auto opened=[&](){
+        if(profile){
+            auto ns=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count();
+            cout<<ns<<","<<(io_bytes()-before)<<endl;
+        }
+    };
+    if(string(argv[1])=="lmdb" || string(argv[1])=="lmdb-random"){
         MDB_env* env;
         check(mdb_env_create(&env));
         check(mdb_env_set_mapsize(env,2ULL<<30));
-        check(mdb_env_open(env,argv[2],0,0600));
+        check(mdb_env_open(env,argv[2],string(argv[1])=="lmdb-random"?MDB_NORDAHEAD:0,0600));
         MDB_txn* tx;
         MDB_dbi db;
         check(mdb_txn_begin(env,nullptr,load?0:MDB_RDONLY,&tx));
@@ -76,6 +85,7 @@ int main(int argc,char** argv){
             }
             check(mdb_txn_commit(tx));
         }else{
+            opened();
             probe([&](U i){
                 auto k=key(i);
                 MDB_val a{k.size(),k.data()},b{};
@@ -107,6 +117,7 @@ int main(int argc,char** argv){
             check(db->CompactRange(rocksdb::CompactRangeOptions{},nullptr,nullptr));
         }else{
             rocksdb::ReadOptions ro;
+            opened();
             probe([&](U i){string v;check(db->Get(ro,key(i),&v));return v;});
         }
         check(db->Close());

@@ -56,7 +56,10 @@ parser.add_argument("--five-page", action="store_true", help="compare OS-page le
 parser.add_argument("--advice", action="store_true", help="compare Linux normal and random readahead")
 parser.add_argument("--align", action="store_true", help="packed vs OS-page-contained leaves, both with random advice")
 parser.add_argument("--layout-matrix", action="store_true", help="cross bisection/prediction with packed/page-contained placement")
+parser.add_argument("--compare-layouts", action="store_true", help="balanced five-engine reads with reopen and layout variants")
 args = parser.parse_args()
+if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","rust","native","output")):
+    parser.error("--compare-layouts is standalone")
 if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
     parser.error("--layout-matrix cannot be combined with another comparison")
 if args.align and (args.advice or args.five_page or args.repack or args.baseline):
@@ -86,8 +89,12 @@ if args.baseline:
         parser.error("--baseline requires --repack")
     engines = ["bisect", "fragments" if args.fragments else "hint"]
 
+if args.compare_layouts:
+    policy = "os-page"
+    engines = ["pc","lmdb","packed","redb","aligned","sqlite","both","rocksdb","lmdb-random"]
+
 def invoke(engine, directory, mode):
-    binary = native if engine in ("lmdb","rocksdb") else rust
+    binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
     env.pop("PC_LEAF_BYTES", None)
     env.pop("PC_PREDICT", None)
@@ -110,7 +117,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
     host = profile(root, policy)
     Path(str(output) + ".host.json").write_text(json.dumps(host, indent=2) + "\n")
     w = csv.writer(f,lineterminator="\n")
-    w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(",") + (["update_ns","compact_ns"] if repack else []))
+    w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(",") + (["update_ns","compact_ns"] if repack else []) + (["open_ns","open_bytes"] if args.compare_layouts else []))
     for e in engines:
         d = Path(root)/e
         d.mkdir()
@@ -121,8 +128,13 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
     if args.layout_matrix:
         # Every layout occupies every position once per block.
         rounds = len(engines) * (1 if repack else 3)
+    if args.compare_layouts:
+        rounds = len(engines) * 2
     for i in range(rounds):
-        for e in engines[i%len(engines):]+engines[:i%len(engines)]:
+        order = engines[i%len(engines):]+engines[:i%len(engines)]
+        if args.compare_layouts and i >= len(engines):
+            order.reverse()
+        for e in order:
             d = Path(root)/e
             extra = []
             if repack:
@@ -131,7 +143,12 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
                 extra = invoke(e,d,"repack").strip().split(",")
             stats = evict(d)
             print(i,e,stats)
-            results = invoke(e,d,"updated" if repack else "read").splitlines()
+            results = invoke(e,d,"profile" if args.compare_layouts else "updated" if repack else "read").splitlines()
+            if args.compare_layouts:
+                if stats[-1]:
+                    raise RuntimeError("file pages still resident")
+                extra = results.pop(0).split(",")
+                assert len(extra) == 2
             for phase,line in zip(["cold","repeat"],results,strict=True):
                 w.writerow([e,i+1,phase,*stats,*line.split(","),*extra])
             f.flush()

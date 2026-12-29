@@ -22,7 +22,11 @@ fn io_bytes() -> u64 {
         .parse()
         .unwrap()
 }
-fn probe(mut get: impl FnMut(u64) -> Result<Vec<u8>>) -> Result<()> {
+fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8>>) -> Result<()> {
+    if let Some((before, start)) = open {
+        let ns = start.elapsed().as_nanos();
+        println!("{ns},{}", io_bytes() - before);
+    }
     let changed = std::env::args().nth(3).as_deref() == Some("updated");
     for _ in 0..2 {
         let mut state = 17u64;
@@ -56,6 +60,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
     let load = args[3] == "load";
+    let open = (args[3] == "profile").then(|| (io_bytes(), Instant::now()));
     match args[1].as_str() {
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
@@ -116,7 +121,7 @@ fn main() -> Result<()> {
                 if std::env::var_os("PC_RANDOM").is_some() {
                     view.advise_access(persist_collections::AccessPattern::Random)?;
                 }
-                probe(|k| Ok(view.get(&k)?.unwrap()))?;
+                probe(open, |k| Ok(view.get(&k)?.unwrap()))?;
             }
         }
         "sqlite" => {
@@ -136,7 +141,7 @@ fn main() -> Result<()> {
                 tx.commit()?;
             } else {
                 let mut stmt = tx.prepare("SELECT v FROM items WHERE k=?1")?;
-                probe(|k| Ok(stmt.query_row([k as i64], |r| r.get(0))?))?;
+                probe(open, |k| Ok(stmt.query_row([k as i64], |r| r.get(0))?))?;
             }
         }
         "redb" => {
@@ -157,7 +162,7 @@ fn main() -> Result<()> {
                 let db = builder.open(path)?;
                 let tx = db.begin_read()?;
                 let tab = tx.open_table(TABLE)?;
-                probe(|k| Ok(tab.get_owned(k)?.unwrap().value().to_vec()))?;
+                probe(open, |k| Ok(tab.get_owned(k)?.unwrap().value().to_vec()))?;
             }
         }
         _ => panic!("unknown engine"),
