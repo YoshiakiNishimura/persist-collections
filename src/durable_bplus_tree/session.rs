@@ -1379,6 +1379,17 @@ where
     /// generation is stale, refresh and restart the entire transaction.
     /// Other I/O failures may leave the result unknown.
     pub fn commit(self) -> io::Result<u64> {
+        self.commit_with_buffer(None)
+    }
+
+    /// Coalesce consecutive output pages up to the requested encoded bytes.
+    /// Oversized pages bypass the buffer. Flush before journal finalization
+    /// and the existing page sync and root publication barriers.
+    pub fn commit_buffered(self, bytes: std::num::NonZeroUsize) -> io::Result<u64> {
+        self.commit_with_buffer(Some(bytes))
+    }
+
+    fn commit_with_buffer(self, bytes: Option<std::num::NonZeroUsize>) -> io::Result<u64> {
         drop(self.snapshot);
         let generation = self.tree.generation();
         if self.changes.is_empty() {
@@ -1386,7 +1397,14 @@ where
         }
         let budget = self.tree.leaf_budget;
         self.tree.publish_with(generation, |pages, state, journal| {
-            apply_changes(pages, state, journal, self.changes, budget)
+            // Sorted rewrite visits only original links, never the staged tail.
+            let build = |output: &mut PageWriter<F>| {
+                apply_changes(output, state, journal, self.changes, budget)
+            };
+            match bytes {
+                Some(n) => pages.buffered_limit(n.get(), build),
+                None => build(pages),
+            }
         })
     }
 }

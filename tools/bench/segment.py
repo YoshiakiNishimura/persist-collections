@@ -17,7 +17,10 @@ p.add_argument("--barriers", action="store_true", help="alternate two local redo
 p.add_argument("--width",type=int,choices=(1,128),default=1)
 p.add_argument("--pipeline",action="store_true",help="compare inline, background and prepared redo publication")
 p.add_argument("--sweep",action="store_true",help="vary redo capacity between 1, 2, 4 and 8 groups")
+p.add_argument("--checkpoint-buffer",type=int)
 args = p.parse_args()
+if args.checkpoint_buffer is not None and (args.checkpoint_buffer<1 or args.barriers or args.pipeline or args.sweep):
+    p.error("choose a positive buffer size without another comparison")
 if args.sweep and (args.keys!=1024 or args.width!=128 or args.pipeline or args.barriers or args.redo_keys is not None):
     p.error("sweep requires 1024 keys, width 128 and no other mode")
 if args.pipeline and (args.width!=128 or args.barriers):
@@ -37,6 +40,8 @@ if args.pipeline:
     engines=["redo","pipeline","prepared"]
 if args.sweep:
     engines=["redo128","pc","redo256","lmdb","redo512","redb","redo1024","sqlite","rocksdb"]
+if args.checkpoint_buffer:
+    engines=["direct","buffered"]
 with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     w, trace = (csv.writer(file, lineterminator="\n") for file in (f,g))
     capacity = [] if args.redo_keys is None else [args.redo_keys]
@@ -45,7 +50,7 @@ with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     for run in range(len(engines) * args.blocks):
         block, shift = divmod(run, len(engines))
         order = engines[shift:] + engines[:shift]
-        if not args.barriers and block % 2:
+        if not args.barriers and not args.checkpoint_buffer and block % 2:
             order.reverse()
         for position, engine in enumerate(order):
             env.pop("PC_SYNC_WRITE", None)
@@ -62,6 +67,11 @@ with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
                     env["PC_REDO_KEYS"]=str(capacity[0])
                 else:
                     env.pop("PC_REDO_KEYS",None)
+            if args.checkpoint_buffer:
+                target="redo"
+                env.pop("PC_CHECKPOINT_BUFFER",None)
+                if engine=="buffered":
+                    env["PC_CHECKPOINT_BUFFER"]=str(args.checkpoint_buffer)
             binary = args.native if engine in ("lmdb", "rocksdb") else args.rust
             with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
                 log = subprocess.check_output([binary,target,d,str(args.width),"insert"],

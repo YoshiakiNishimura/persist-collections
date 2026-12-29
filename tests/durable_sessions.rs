@@ -3926,3 +3926,42 @@ fn pipeline_group_exit_and_order() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn buffered_rewrite_preserves_file_pins_and_history() -> io::Result<()> {
+    fn image(limit: Option<std::num::NonZeroUsize>) -> io::Result<Vec<u8>> {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?.with_leaf_boundary(std::num::NonZeroU32::new(512));
+        db.load_sorted(0, (0..4096).map(|k| (2 * k, k)))?;
+        let mut old = db.read_session(CachePolicy::Disabled)?;
+        let mut observer = Tree::open(dir.path(), 1)?;
+        let mut tx = observer.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(tx.get(&2)?, Some(1));
+        tx.put(99999, 1);
+        let mut changes = db.begin_write();
+        for i in 0..4096 {
+            if i % 3 == 0 {
+                changes.remove(i * 2);
+            }
+            changes.put(i * 2 + 1, i);
+        }
+        changes.put(2, 99);
+        match limit {
+            Some(n) => changes.commit_buffered(n)?,
+            None => changes.commit()?,
+        };
+        assert_eq!(old.get(&2)?, Some(1));
+        assert!(tx.commit().is_err());
+        let reopened = Tree::open(dir.path(), 1)?;
+        let mut view = reopened.read_session(CachePolicy::Disabled)?;
+        assert_eq!(view.get(&2)?, Some(99));
+        assert_eq!(view.get(&0)?, None);
+        assert_eq!(view.get(&8191)?, Some(4095));
+        std::fs::read(dir.path().join("pages.0"))
+    }
+    let expected = image(None)?;
+    for n in [1, 100, 512, 4096, 65536] {
+        assert_eq!(image(std::num::NonZeroUsize::new(n))?, expected);
+    }
+    Ok(())
+}

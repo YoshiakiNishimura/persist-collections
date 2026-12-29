@@ -49,7 +49,7 @@ trait Store: Sized {
 impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
     fn open(dir: &Path, _: bool) -> Result<Self> {
         if let Ok(keys) = std::env::var("PC_REDO_KEYS") {
-            return Ok(Self::open_with_sync(
+            let db = Self::open_with_sync(
                 dir,
                 1,
                 persist_collections::RedoLimits {
@@ -61,7 +61,12 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
                 } else {
                     persist_collections::RedoSync::Data
                 },
-            )?);
+            )?;
+            return Ok(if let Ok(n) = std::env::var("PC_CHECKPOINT_BUFFER") {
+                db.with_checkpoint_buffer(n.parse()?)
+            } else {
+                db
+            });
         }
         Ok(Self::open(dir, 1)?)
     }

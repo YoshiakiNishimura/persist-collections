@@ -916,7 +916,7 @@ fn leaf_gap(tail: u64, size: usize, unit: std::num::NonZeroU32) -> usize {
 }
 
 struct PageWriter<F> {
-    pending: Option<Vec<u8>>,
+    pending: Option<(Vec<u8>, usize)>,
     leaf_hint: Option<usize>,
     leaf_boundary: Option<std::num::NonZeroU32>,
     file: File,
@@ -931,8 +931,16 @@ impl<F: SnapshotFormat> PageWriter<F> {
     // Only builders that read exclusively from the old tree may opt in.
     // Errors abort publication; never retry a partially written prefix on drop.
     fn buffered<T>(&mut self, build: impl FnOnce(&mut Self) -> io::Result<T>) -> io::Result<T> {
+        self.buffered_limit(Self::BUFFER, build)
+    }
+
+    fn buffered_limit<T>(
+        &mut self,
+        limit: usize,
+        build: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
         debug_assert!(self.pending.is_none());
-        self.pending = Some(Vec::new());
+        self.pending = Some((Vec::new(), limit));
         let result = build(self).and_then(|value| {
             self.flush_pending()?;
             Ok(value)
@@ -942,7 +950,7 @@ impl<F: SnapshotFormat> PageWriter<F> {
     }
 
     fn flush_pending(&mut self) -> io::Result<()> {
-        if let Some(buf) = &mut self.pending
+        if let Some((buf, _)) = &mut self.pending
             && !buf.is_empty()
         {
             // Readers may share this file description and change its offset.
@@ -1014,12 +1022,12 @@ impl<F: SnapshotFormat> PageWriter<F> {
         if self
             .pending
             .as_ref()
-            .is_some_and(|buf| buf.len() + gap + size > Self::BUFFER)
+            .is_some_and(|(buf, limit)| gap + size > *limit - buf.len())
         {
             self.flush_pending()?;
         }
-        if let Some(buf) = &mut self.pending
-            && gap + size <= Self::BUFFER
+        if let Some((buf, limit)) = &mut self.pending
+            && gap + size <= *limit
         {
             buf.resize(buf.len() + gap, 0);
             buf.extend_from_slice(&length.to_le_bytes());

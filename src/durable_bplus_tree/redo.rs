@@ -35,6 +35,7 @@ pub struct RedoTree<K, V, F> {
     tree: DurableBPlusTree<K, V, F>,
     log: File,
     sync: RedoSync,
+    checkpoint_buffer: Option<std::num::NonZeroUsize>,
     pending: BTreeMap<K, V>,
     stopped: bool,
     limits: RedoLimits,
@@ -176,6 +177,7 @@ impl<
             tree,
             log,
             pending,
+            checkpoint_buffer: None,
             sync,
             stopped: false,
             limits,
@@ -344,6 +346,13 @@ impl<
         })
     }
 
+    /// Coalesce checkpoint page writes within this encoded-byte budget.
+    /// This does not change the redo segment limits or acknowledgement policy.
+    pub fn with_checkpoint_buffer(mut self, bytes: std::num::NonZeroUsize) -> Self {
+        self.checkpoint_buffer = Some(bytes);
+        self
+    }
+
     // A sealed segment is unlinked after publication. Do not truncate and
     // sync it first: until unlink is durable it can safely replay in full.
     fn publish_pending(&mut self) -> io::Result<()> {
@@ -356,7 +365,10 @@ impl<
         for (k, v) in std::mem::take(&mut self.pending) {
             batch.put(k, v);
         }
-        batch.commit()?;
+        match self.checkpoint_buffer {
+            Some(bytes) => batch.commit_buffered(bytes)?,
+            None => batch.commit()?,
+        };
         Ok(())
     }
 
@@ -514,6 +526,7 @@ impl<
                 tree: DurableBPlusTree::open(self.dir.join("base"), self.active.tree.schema)?,
                 log,
                 sync: RedoSync::Data,
+                checkpoint_buffer: None,
                 pending: BTreeMap::new(),
                 stopped: false,
                 limits: self.active.limits,

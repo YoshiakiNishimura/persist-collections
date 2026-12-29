@@ -1519,3 +1519,36 @@ theorem pipelineGroupPrefix (s : Values) (sealed active batch later : List Chang
   simpa only [List.append_assoc, run, List.foldl_append] using h
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- A record includes any alignment gap. A large record bypasses the
+-- staging buffer after draining it. The empty suffix triggers final flush.
+def stageRecords (limit : Nat) (written pending : List UInt8) :
+    List (List UInt8) → List UInt8
+  | [] => written ++ pending
+  | row :: rest =>
+    if row.length > limit then
+      stageRecords limit (written ++ pending ++ row) [] rest
+    else if row.length > limit - pending.length then
+      stageRecords limit (written ++ pending) row rest
+    else stageRecords limit written (pending ++ row) rest
+
+theorem stagedBytes (limit : Nat) (written pending : List UInt8)
+    (rows : List (List UInt8)) :
+    stageRecords limit written pending rows = written ++ pending ++ rows.flatten := by
+  induction rows generalizing written pending with
+  | nil => simp [stageRecords]
+  | cons row rest ih =>
+    rw [stageRecords]
+    split
+    · simp [ih,List.append_assoc]
+    · split <;> simp [ih,List.append_assoc]
+
+theorem stageBound (limit used next : Nat) (h : used ≤ limit) :
+    (if next > limit then 0 else if next > limit - used then next else used + next) ≤ limit := by
+  split
+  · omega
+  · split <;> omega
+
+end PersistCollections.BPlusTree.Cow.Sessions
