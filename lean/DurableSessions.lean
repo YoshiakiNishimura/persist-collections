@@ -170,6 +170,22 @@ theorem hit_or_miss {file : PageFile} {lim : Limit} {p : Pool}
     rw [← same]
     exact (h.2.2 f (List.mem_of_find?_eq_some found)).symm
 
+-- Arbitrary slot selection (including collisions) for leaves and branches.
+-- Both the overflow and direct residents belong to this pinned version.
+theorem directTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}
+    (slots : Address → Option Frame) (sound : ∀ a f, slots a = some f →
+      file[f.addr]?.join = some f.page)
+    (valid : Good file lim overflow) (addr : Address) :
+    (match slots addr with
+      | some f => if f.addr = addr then some f.page else readAt file overflow addr
+      | none => readAt file overflow addr) = file[addr]?.join := by
+  cases h : slots addr with
+  | none => exact hit_or_miss valid addr
+  | some f =>
+    by_cases eq : f.addr = addr
+    · simpa [eq] using (sound addr f h).symm
+    · simp [eq, hit_or_miss valid]
+
 def cachedFile (file : PageFile) (lim : Limit) (reads : List Access) : PageFile :=
   List.ofFn fun i : Fin file.length => readAt file (warm file lim reads) i.val
 
