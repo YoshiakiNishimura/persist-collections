@@ -150,7 +150,27 @@ fn main() -> Result<()> {
             if let Ok(width) = std::env::var("PC_WARM_SCRATCH") {
                 let started = Instant::now();
                 let mut scratch = vec![0; width.parse()?];
-                let bytes = view.warm_prefix(u64::MAX, &mut scratch)?;
+                let bytes = if let Ok(costs) = std::env::var("PC_WARM_COSTS") {
+                    let field = |i: usize| -> Result<u64> {
+                        Ok(costs
+                            .split(',')
+                            .nth(i)
+                            .ok_or("missing calibration")?
+                            .parse()?)
+                    };
+                    view.warm_if_beneficial(
+                        persist_collections::WarmPolicy {
+                            available_bytes: field(0)?,
+                            cold_touches: field(1)?,
+                            cold_ns: field(2)?,
+                            hot_ns: field(3)?,
+                            setup_ns: field(4)?,
+                        },
+                        &mut scratch,
+                    )?
+                } else {
+                    view.warm_prefix(u64::MAX, &mut scratch)?
+                };
                 drop(scratch);
                 println!("{bytes},{}", started.elapsed().as_nanos());
             }

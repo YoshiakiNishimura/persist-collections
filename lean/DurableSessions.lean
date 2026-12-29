@@ -3196,3 +3196,21 @@ theorem warmBound (capacity : Nat) (positive : 0 < capacity) (requested publishe
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Strict cost improvement under the caller's forecast, not a wall-clock guarantee. -/
+theorem warmCheaper (size budget touches cold hot setup : Nat) :
+    (size ≠ 0 ∧ size ≤ budget ∧ touches * (cold - hot) > setup) ↔
+    (0 < size ∧ size ≤ budget ∧ setup + touches * hot < touches * cold) := by
+  rw [Nat.mul_sub]
+  omega
+
+theorem warmProductFits (touches cold hot : Nat)
+    (a : touches < 2^64) (b : cold < 2^64) :
+    touches * (cold - hot) < 2^128 := by
+  have h := Nat.mul_le_mul (show touches ≤ 2^64-1 by omega)
+    (show cold-hot ≤ 2^64-1 by omega)
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions

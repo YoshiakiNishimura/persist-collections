@@ -14,7 +14,18 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-prefix = sys.argv[7:]==["--prefix"]
+calibrated = sys.argv[7:]==["--calibrated"]
+if calibrated:
+    from statistics import median
+    with Path(__file__).with_name("measurements").joinpath("ram376-128.csv").open() as f:
+        pilot = list(csv.DictReader(f))
+    def costs(plan, limit):
+        group = [r for r in pilot if r["plan"]==plan]
+        times = [round(median(int(r["read_ns"])/int(r["count"]) for r in group
+                              if r["warmed"]==w)) for w in "01"]
+        setup = round(median(int(r["prefix_ns"]) for r in group if r["warmed"]=="1"))
+        return ",".join(map(str,[limit,2*int(probes),*times,setup]))
+prefix = calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
 mapped_phase = startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
@@ -164,7 +175,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []))
     paths = {}
     if locality:
         if len(caps)!=1:
@@ -196,6 +207,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
+        if calibrated: second ^= 0x377
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
@@ -238,6 +250,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                     details += [lines.pop(3) if plan in budgets else ""]
             if startup: details += [variant[1],warm_ns,process_ns,total_ns]
             if prefix: details += [read_size,read_time]
+            if calibrated: details += [costs(plan,limit)]
             if handoff: details += [lines.pop(3)]
             if warm:
                 if int(lines[4]) or int(lines[3]) >= limit:

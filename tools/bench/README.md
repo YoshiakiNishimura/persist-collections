@@ -305,3 +305,23 @@ On Unix, call `session.warm_prefix(byte_budget, &mut scratch)?` before the
 lookup loop. The return value counts bytes read through the pinned end,
 including obsolete pages. No mapped access is required. The kernel may
 read additional pages or evict them; do not use this to enforce a RAM cap.
+
+### Calibrated, optional prefix warming
+
+On Unix call `session.warm_if_beneficial(policy, &mut scratch)?` with a
+`WarmPolicy` for this particular file, host, access mode and workload.
+It returns zero for an empty prefix, insufficient budget or a tie/loss.
+Supply estimated cold touches, per-touch cold and hot nanoseconds, setup
+nanoseconds and the remaining byte allowance. This is an estimate; callers
+may handle warmup I/O errors separately from ordinary lookup failures.
+
+Use --calibrated instead of --prefix with 512, 128 and 2048 probes per
+pass. Seeds differ from the training series. The second arm invokes the
+policy even when it skips. The warmed CSV flag identifies that arm;
+prefix_bytes records actual work. prefix_ns includes the decision and
+scratch management. Calibration uses each access mode's median per-pass
+mean lookup time with and without warming and median setup in ram376-128.
+The benchmark approximates every lookup as cold and allows the full cgroup
+limit for the prefix, justified here only by the large headroom. Repeated
+keys and pages can make this overpredict benefits. Do not copy these
+parameters as production defaults.

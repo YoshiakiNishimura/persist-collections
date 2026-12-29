@@ -264,3 +264,40 @@ fn warm_prefix_stays_inside_pinned_version() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn calibrated_warming_requires_space_and_strict_savings() -> io::Result<()> {
+    use persist_collections::WarmPolicy;
+    let mut p = WarmPolicy {
+        available_bytes: 23,
+        cold_ns: 7,
+        hot_ns: 3,
+        cold_touches: 5,
+        setup_ns: 20,
+    };
+    assert!(!p.should_warm(23));
+    p.setup_ns = 19;
+    assert!(p.should_warm(23));
+    assert!(!p.should_warm(24));
+    assert!(!p.should_warm(0));
+    p.cold_ns = 1;
+    assert!(!p.should_warm(1));
+    p.cold_ns = u64::MAX;
+    p.setup_ns = u64::MAX;
+    p.cold_touches = u64::MAX;
+    assert!(p.should_warm(1));
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 17)?;
+    tree.load_sorted(0, (0..32).map(|k| (k, k + 1)))?;
+    let mut view = tree.read_session(CachePolicy::Disabled)?;
+    assert_eq!(view.warm_if_beneficial(p, &mut [])?, 0);
+    p.available_bytes = u64::MAX;
+    let mut buf = [0; 31];
+    assert_eq!(
+        view.warm_if_beneficial(p, &mut buf)?,
+        view.warm_prefix(u64::MAX, &mut buf)?
+    );
+    assert_eq!(view.get(&12)?, Some(13));
+    Ok(())
+}

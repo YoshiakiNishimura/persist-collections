@@ -13,9 +13,15 @@ prefix = "prefix_ns" in rows[0]
 if prefix:
     plans = ["pread", "mapped"]
     sizes = {int(r["prefix_bytes"]) for r in rows if r["warmed"]=="1"}
-    assert len(sizes)==1 and min(sizes)>0
+    if "calibration" in rows[0]:
+        for r in rows:
+            budget, touches, cold, hot, setup = map(int,r["calibration"].split(","))
+            assert budget >= int(r["db_bytes"])
+            assert bool(int(r["prefix_bytes"])) == (r["warmed"]=="1" and touches*(cold-hot)>setup)
+    else:
+        assert len(sizes)==1 and min(sizes)>0
     assert all(int(r["prefix_ns"]) <= int(r["open_ns"]) and
-               (int(r["prefix_bytes"])>0)==bool(int(r["warmed"])) for r in rows)
+               ("calibration" in r or (int(r["prefix_bytes"])>0)==bool(int(r["warmed"]))) for r in rows)
 layouts = ["clustered", "scattered"]
 cases = list(product(plans, range(1, 7), layouts, range(2)))
 runs = {(r["plan"], int(r["round"]), r["layout"], int(r["warmed"]), int(r["pass"])): r
@@ -62,4 +68,6 @@ for i,plan in enumerate(plans):
 svg.append('<text x="24" y="467">Both phase directions pooled. Includes launch, open, trace parsing, verification and exit. Excludes cgroup setup.</text></g></svg>')
 if prefix:
     svg = [line.replace('height="492"', 'height="252"').replace('y="467"', 'y="227"').replace('Preload + process', 'Process including prefix read') for line in svg]
+if "calibration" in rows[0]:
+    svg = [line.replace("Process including prefix read","Calibrated policy") for line in svg]
 path.with_suffix(".svg").write_text("\n".join(svg)+"\n")

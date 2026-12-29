@@ -2839,3 +2839,39 @@ impl<K, V, F> ReadSession<K, V, F> {
         Ok(offset)
     }
 }
+
+/// Opt-in, calibrated prediction for one pinned prefix and access mode.
+/// Count only expected cold touches, not all requests. Budget is the
+/// allowance after reserving memory for other users, not a residency guarantee.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WarmPolicy {
+    pub available_bytes: u64,
+    pub cold_touches: u64,
+    pub cold_ns: u64,
+    pub hot_ns: u64,
+    pub setup_ns: u64,
+}
+impl WarmPolicy {
+    /// Ties stay on demand. Both multiplicands fit in u64.
+    pub fn should_warm(self, prefix_bytes: u64) -> bool {
+        prefix_bytes != 0
+            && prefix_bytes <= self.available_bytes
+            && u128::from(self.cold_touches) * u128::from(self.cold_ns.saturating_sub(self.hot_ns))
+                > u128::from(self.setup_ns)
+    }
+}
+
+#[cfg(unix)]
+impl<K, V, F> ReadSession<K, V, F> {
+    /// Warm the whole published prefix if it fits and predicted savings
+    /// exceed setup. A skipped warmup returns zero without touching scratch.
+    /// An I/O failure is reported; no query or retry is performed here.
+    pub fn warm_if_beneficial(&self, policy: WarmPolicy, scratch: &mut [u8]) -> io::Result<u64> {
+        let end = self.pages.as_ref().map_or(0, |reader| reader.end);
+        if policy.should_warm(end) {
+            self.warm_prefix(end, scratch)
+        } else {
+            Ok(0)
+        }
+    }
+}
