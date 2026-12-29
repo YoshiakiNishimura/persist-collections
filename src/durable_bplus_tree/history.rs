@@ -973,6 +973,7 @@ where
         let mut deltas = Vec::new();
         let mut stages = Vec::new();
         let mut stale_pins = Vec::new();
+        let mut pin_path = path.clone();
         for entry in fs::read_dir(&path)? {
             let entry = entry?;
             if !entry.file_type()?.is_file() {
@@ -990,10 +991,9 @@ where
             };
             match kind {
                 HistoryFile::Pin => {
-                    let f = OpenOptions::new()
-                        .read(true)
-                        .write(true)
-                        .open(entry.path())?;
+                    pin_path.push(name);
+                    let f = OpenOptions::new().read(true).write(true).open(&pin_path)?;
+                    pin_path.pop();
                     let exclusive = match f.try_lock() {
                         Ok(()) => Ok(true),
                         Err(fs::TryLockError::WouldBlock) => Ok(false),
@@ -1012,7 +1012,9 @@ where
                         // Re-probe deferred files next time: a new reader can
                         // subscribe to the same generation between passes.
                         if pace.is_none_or(|cap| (stale_pins.len() as u64) < cap) {
-                            push_entry(&mut stale_pins, entry)?;
+                            // Only canonical decimal names pass HistoryFile::parse.
+                            // Keep the generation rather than a directory entry.
+                            push_entry(&mut stale_pins, g)?;
                         }
                     } else {
                         match manual {
@@ -1032,7 +1034,9 @@ where
         // Keep the directory stable during enumeration. The exclusive anchor
         // still prevents any new subscription while stale files are unlinked.
         for stale in stale_pins {
-            fs::remove_file(stale.path())?;
+            pin_path.push(HistoryFile::Pin.name(stale, &mut [0; 26]));
+            fs::remove_file(&pin_path)?;
+            pin_path.pop();
         }
         let no_pins = stats.oldest_active.is_none();
         let (strategy, retention) = if let Some((strategy, policy)) = manual {

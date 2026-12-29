@@ -149,7 +149,12 @@ fn contended_key_range() -> io::Result<()> {
 #[ignore = "release: synthetic abandoned pins, no deltas"]
 fn abandoned_pins() -> io::Result<()> {
     use persist_collections::{HistoryGcPolicy::KeepRecent, HistoryGcStrategy::Watermark};
-    for round in 0..7 {
+    let rounds = if std::env::var_os("PIN_PAIR").is_some() {
+        1
+    } else {
+        7
+    };
+    for round in 0..rounds {
         for paced in [round % 2 != 0, round % 2 == 0] {
             let dir = tempfile::tempdir()?;
             let tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;

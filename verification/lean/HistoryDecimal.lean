@@ -202,4 +202,20 @@ theorem unambiguous {bytes p q a b g h}
     unfold canonical at *
     grind
 
+-- Storing only generation IDs preserves every selected pin name in order.
+theorem cleanupNames (xs : List (K × List Std.U8)) (renderPin : K → List Std.U8)
+    (parsed : ∀ x ∈ xs, ∃ stem, parseName x.2 true stem = ok (some x.1))
+    (formatted : ∀ g, ∃ i, fill 20 g (26 - (suffix true).length) (suffix true) =
+      ok (some (i, renderPin g))) :
+    (xs.map Prod.fst).map renderPin = xs.map Prod.snd := by
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro x hx
+  obtain ⟨stem, h⟩ := parsed x hx
+  obtain ⟨i, hi⟩ := ((exactName _ _ _ _).mp h).2
+  obtain ⟨j, hj⟩ := formatted x.1
+  rw [hi] at hj
+  simp at hj
+  exact hj.2.symm
+
 end PersistCollectionsProofKernel.HistoryDecimal

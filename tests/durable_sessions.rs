@@ -2498,3 +2498,26 @@ fn damaged_sidecar_index_blocks_even_disjoint_writes() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn reconstructed_pin_paths_delete_only_canonical_names() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let tree = Tree::open(dir.path(), 1)?;
+    let history = dir.path().join("history");
+    std::fs::create_dir_all(&history)?;
+    let keep = ["00.pin", "+1.pin", "18446744073709551616.pin", "0.pin.bak"];
+    let stale = ["0.pin", "1.pin", "18446744073709551615.pin"];
+    for name in keep.into_iter().chain(stale) {
+        std::fs::write(history.join(name), b"test")?;
+    }
+    tree.collect_history_paced(Watermark, 0, 1)?;
+    assert_eq!(std::fs::read_dir(&history)?.count(), keep.len() + 2);
+    tree.collect_history(Eager)?;
+    for name in stale {
+        assert!(!history.join(name).exists());
+    }
+    for name in keep {
+        assert_eq!(std::fs::read(history.join(name))?, b"test");
+    }
+    Ok(())
+}
