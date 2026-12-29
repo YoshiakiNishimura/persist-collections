@@ -297,4 +297,15 @@ theorem absorbOverlap (a b c d k : Nat) (ordered : a ≤ c) (overlap : c ≤ b) 
     (a ≤ k ∧ k ≤ max b d) ↔ ((a ≤ k ∧ k ≤ b) ∨ (c ≤ k ∧ k ≤ d)) := by
   omega
 
+-- Fixed snapshots give each inclusive scan a fixed comparison result.
+-- One Vec::dedup step preserves even the first conflicting range.
+theorem duplicateScan {α : Type} (conflict : α → Bool) (before after : List α) (r : α) :
+    (before ++ r :: r :: after).find? conflict =
+      (before ++ r :: after).find? conflict := by
+  induction before with
+  | nil =>
+    cases h : conflict r <;> simp [List.find?, h]
+  | cons a xs ih =>
+    cases h : conflict a <;> simp [List.find?, h, ih]
+
 end PersistCollectionsProofKernel.HistoryBlocks

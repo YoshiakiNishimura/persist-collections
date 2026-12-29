@@ -1364,7 +1364,11 @@ where
                         conflict = true;
                     }
                 }
-                for (lo, hi) in self.ranges {
+                // Preserve point-conflict precedence above. Both raw views are
+                // pinned, so consecutive identical scans have the same result.
+                let mut ranges = self.ranges;
+                ranges.dedup();
+                for (lo, hi) in ranges {
                     if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
                         return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
                     }

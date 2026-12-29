@@ -57,6 +57,8 @@ fn contended_key_range() -> io::Result<()> {
     let mut tree = open()?;
     tree.load_sorted(0, (0..8192).map(|i| (i, 0)))?;
     let overlap = std::env::var_os("MVCC_OVERLAP").is_some();
+    let repeats = std::env::var("MVCC_REPEAT").map_or(1, |s| s.parse::<usize>().unwrap());
+    assert!(repeats > 0);
     let width: u64 = std::env::var("TRACK_WIDTH")
         .ok()
         .and_then(|x| x.parse().ok())
@@ -88,10 +90,12 @@ fn contended_key_range() -> io::Result<()> {
                                 )
                                 .unwrap();
                             if overlap {
-                                assert_eq!(
-                                    tx.range(&0, &(width - 1)).unwrap().len(),
-                                    width as usize
-                                );
+                                for _ in 0..repeats {
+                                    assert_eq!(
+                                        tx.range(&0, &(width - 1)).unwrap().len(),
+                                        width as usize
+                                    );
+                                }
                             }
                             for i in 0..width {
                                 assert_eq!(

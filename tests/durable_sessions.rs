@@ -3112,3 +3112,23 @@ fn contention_reopen() -> io::Result<()> {
 fn contention_latency() -> io::Result<()> {
     contention_rounds(50)
 }
+
+#[test]
+fn repeated_ranges_keep_overlay_and_detect_phantoms() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut a = Tree::open(dir.path(), 1)?;
+    a.load_sorted(0, [(1, 1)])?;
+    let mut b = Tree::open(dir.path(), 1)?;
+    let mut tx = a.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+    assert!(tx.range(&2, &8)?.is_empty());
+    tx.put(5, 42);
+    assert_eq!(tx.range(&2, &8)?, [(5, 42)]);
+    tx.remove(5);
+    assert!(tx.range(&2, &8)?.is_empty());
+    let mut writer = b.begin_write();
+    writer.put(8, 9);
+    writer.commit()?;
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(b.range(&2, &8)?, [(8, 9)]);
+    Ok(())
+}
