@@ -1,0 +1,29 @@
+diff --git a/src/sector.rs b/src/sector.rs
+index a9b1201..4b698d2 100644
+--- a/src/sector.rs
++++ b/src/sector.rs
+@@ -95,6 +95,11 @@ pub(super) fn begin_using(
+     Ok(meta.len())
+ }
+
++// Only for a fresh replicated journal published in this locked append.
++pub(super) fn finish_replicated(dir: &Path, target: &str) -> io::Result<()> {
++    replicas::retire(dir, &dir.join(name(target)))
++}
++
+ pub(super) fn finish(dir: &Path, target: &str) -> io::Result<()> {
+     let active = dir.join(name(target));
+     if fs::symlink_metadata(&active)?.is_dir() {
+diff --git a/src/wal.rs b/src/wal.rs
+index dac39ee..64dcfe1 100644
+--- a/src/wal.rs
++++ b/src/wal.rs
+@@ -203,7 +203,7 @@ impl<F: SnapshotFormat> Wal<F> {
+             // undo. Only file contents changed since then. Retirement still
+             // syncs the directory after its rename, before acknowledgement.
+             #[cfg(unix)]
+-            crate::sector::finish(&self.directory, LOG)?;
++            crate::sector::finish_replicated(&self.directory, LOG)?;
+             Ok::<_, io::Error>(())
+         })();
+         result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
