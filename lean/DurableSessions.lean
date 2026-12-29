@@ -1329,3 +1329,23 @@ theorem hintedExact {α : Type} {fits : List α → Bool} {xs : List α}
       · exact ih.2 l h
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- An additive sequence codec contributes no per-element framing beyond enc.
+-- The offset for each prefix is the length of that prefix's byte stream.
+theorem fragmentSlice {α : Type} (enc : α → List UInt8) (left mid right : List α) :
+    (((left ++ mid ++ right).flatMap enc).drop (left.flatMap enc).length).take
+      (mid.flatMap enc).length = mid.flatMap enc := by
+  simp [List.flatMap_append, List.append_assoc]
+
+theorem fragmentPacking {α : Type} (enc : α → List UInt8) (header : Nat → List UInt8)
+    (whole : List α → List UInt8)
+    (codec : ∀ ys, whole ys = header ys.length ++ ys.flatMap enc)
+    (limit : Nat) (rows : List α) :
+    packRows (fun ys => decide ((header ys.length).length + (ys.flatMap enc).length ≤ limit))
+      rows.length rows =
+    packRows (fun ys => decide ((whole ys).length ≤ limit)) rows.length rows := by
+  simp only [codec, List.length_append]
+
+end PersistCollections.BPlusTree.Cow.Sessions

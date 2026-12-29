@@ -157,6 +157,14 @@ struct ValueSnapshot<F>(FileSnapshot<F>);
 
 /// Encodes and decodes snapshot values. Decoding must consume one complete snapshot.
 pub trait SnapshotFormat {
+    /// Optional concatenative encoding. On true, append exactly the bytes
+    /// this value contributes inside a sequence (independent of context).
+    /// Unit values and tuple framing must contribute zero bytes. Other
+    /// formats keep the default and serialize whole pages.
+    fn append_element<T: Serialize>(_out: &mut Vec<u8>, _value: &T) -> io::Result<bool> {
+        Ok(false)
+    }
+
     /// Decode an already materialized record. Implementations must accept
     /// the same bytes and enforce the same validation as `decode(bytes)`.
     fn decode_slice<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
@@ -263,6 +271,11 @@ impl Postcard {
 
 #[cfg(feature = "postcard")]
 impl SnapshotFormat for Postcard {
+    fn append_element<T: Serialize>(out: &mut Vec<u8>, value: &T) -> io::Result<bool> {
+        postcard::to_io(value, out).map_err(io::Error::other)?;
+        Ok(true)
+    }
+
     fn decode_slice<T: DeserializeOwned>(mut bytes: &[u8]) -> io::Result<T> {
         Self::read_header(&mut bytes)?;
         Self::body(bytes)

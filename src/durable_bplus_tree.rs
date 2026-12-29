@@ -1127,12 +1127,52 @@ fn emit_leaves<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         if let Some(hint) = pages.leaf_hint {
             predict_leaf(pages, rows, bytes, level, hint)
         } else {
-            pack_leaf(pages, rows, bytes, level)
+            let mut body = Vec::new();
+            let mut offsets = Vec::with_capacity(rows.len() + 1);
+            offsets.push(0);
+            for row in &rows {
+                if !F::append_element(&mut body, row)? {
+                    return pack_leaf(pages, rows, bytes, level);
+                }
+                offsets.push(body.len());
+            }
+            pack_fragments(pages, &rows, &body, &offsets, bytes, level)
         }
     } else {
         level.push(write_leaf(pages, rows)?);
         Ok(())
     }
+}
+
+// Offsets are absolute in the shared encoded block. Both children
+// retain the split offset; no record bytes are shared across leaves.
+fn pack_fragments<K: Clone, V, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    rows: &[(K, V)],
+    body: &[u8],
+    offsets: &[usize],
+    budget: usize,
+    level: &mut Vec<Link<K>>,
+) -> io::Result<()> {
+    debug_assert_eq!(offsets.len(), rows.len() + 1);
+    let data = &body[offsets[0]..offsets[rows.len()]];
+    // Serialize the real discriminant and count, including format headers.
+    // Unit pairs occupy no bytes for concatenative formats.
+    let mut payload = Vec::new();
+    F::encode(&mut payload, &Page::Leaf(vec![((), ()); rows.len()]))?;
+    let limit = budget
+        .saturating_sub(size_of::<u32>())
+        .min(MAX_RECORD_BYTES);
+    if rows.len() > 1 && payload.len().saturating_add(data.len()) > limit {
+        let mid = rows.len() / 2;
+        pack_fragments(pages, &rows[..mid], body, &offsets[..=mid], budget, level)?;
+        return pack_fragments(pages, &rows[mid..], body, &offsets[mid..], budget, level);
+    }
+    payload.extend_from_slice(data);
+    let first = rows[0].0.clone();
+    let (address, _) = pages.write_payload(payload)?;
+    level.push(Link { first, address });
+    Ok(())
 }
 
 fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
@@ -1899,6 +1939,34 @@ mod tests {
     use super::*;
     use crate::{Associate, Json, One, Postcard, restrict};
     use std::collections::BTreeMap;
+    #[test]
+    fn fragment_bisection_matches_whole_page_bytes() -> io::Result<()> {
+        struct Whole;
+        impl SnapshotFormat for Whole {
+            fn decode<T: DeserializeOwned>(reader: impl Read) -> io::Result<T> {
+                Postcard::decode(reader)
+            }
+            fn encode<T: Serialize + ?Sized>(writer: impl Write, value: &T) -> io::Result<()> {
+                Postcard::encode(writer, value)
+            }
+        }
+        fn image<F: SnapshotFormat>(bytes: usize) -> io::Result<Vec<u8>> {
+            let dir = tempfile::tempdir()?;
+            let mut db = DurableBPlusTree::<u64, Vec<u8>, F>::open(dir.path(), 1)?;
+            let entries = (120..151).map(|k| (k, vec![k as u8; (k as usize * 37) % 257]));
+            db.load_sorted_with_leaf_budget(
+                0,
+                entries,
+                std::num::NonZeroUsize::new(bytes).unwrap(),
+            )?;
+            fs::read(page_path(dir.path(), db.state.arena))
+        }
+        for limit in [1, 127, 128, 255, 512, 1024, usize::MAX] {
+            assert_eq!(image::<Postcard>(limit)?, image::<Whole>(limit)?);
+        }
+        Ok(())
+    }
+
     #[test]
     fn byte_layout_rewrites_touched_leaves_and_compacts_mixed_versions() -> io::Result<()> {
         type Tree = DurableBPlusTree<u64, Vec<u8>, Postcard>;

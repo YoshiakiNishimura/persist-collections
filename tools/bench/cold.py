@@ -51,7 +51,10 @@ parser.add_argument("--leaf", action="store_true")
 parser.add_argument("--repack", action="store_true")
 parser.add_argument("--budget", help="os-page (default for --leaf/--repack), fs-block or positive bytes")
 parser.add_argument("--baseline", help="compare two Rust binaries with the same --repack budget")
+parser.add_argument("--fragments", action="store_true", help="compare bisection binaries without prediction")
 args = parser.parse_args()
+if args.fragments and not args.baseline:
+    parser.error("--fragments requires --baseline")
 rust, native, output = args.rust, args.native, args.output
 repack = args.repack
 leaf = args.leaf or repack or args.budget is not None
@@ -60,7 +63,7 @@ engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
 if args.baseline:
     if not repack:
         parser.error("--baseline requires --repack")
-    engines = ["bisect", "hint"]
+    engines = ["bisect", "fragments" if args.fragments else "hint"]
 
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb") else rust
@@ -71,7 +74,7 @@ def invoke(engine, directory, mode):
         env["PC_PREDICT"] = "1"
     if engine == "bisect":
         binary = args.baseline
-    if engine in ("budget", "bisect", "hint"):
+    if engine in ("budget", "bisect", "hint", "fragments"):
         engine = "pc"
         env["PC_LEAF_BYTES"] = str(host["leaf_bytes"])
     return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)
