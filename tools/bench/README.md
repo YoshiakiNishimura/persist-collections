@@ -605,3 +605,11 @@ python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   advice.csv 256,272 4096 3 --advice
 python3 -B plot_preload_sweep.py advice.csv advice.svg --advice
 ```
+
+### Cross file and mapping advice
+
+Same setup as the dense five-engine experiment. Use --crossed instead
+of --advice, with a single cap of 256 MiB. The native executable is
+unused. Pass --crossed to the plot script as well. File-normal only
+changes the file descriptor hint. Map-normal only changes the mapping
+hint. Both settings are issued before the first lookup.

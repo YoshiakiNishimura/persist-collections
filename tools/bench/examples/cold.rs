@@ -237,9 +237,18 @@ fn main() -> Result<()> {
             } else {
                 persist_collections::AccessPattern::Random
             };
-            view.advise_access(pattern)?;
+            view.advise_access(if std::env::var_os("PC_FILE_NORMAL").is_some() {
+                persist_collections::AccessPattern::Normal
+            } else {
+                pattern
+            })?;
             let unit: std::num::NonZeroU64 = std::env::var("PC_PAGE_PREFIX")?.parse()?;
             if std::env::var_os("PC_MAPPING").is_some() {
+                let pattern = if std::env::var_os("PC_MAP_NORMAL").is_some() {
+                    persist_collections::AccessPattern::Normal
+                } else {
+                    pattern
+                };
                 // SAFETY: cold.py owns a private, quiescent database for the entire probe.
                 unsafe { view.map_committed(pattern)? };
             }

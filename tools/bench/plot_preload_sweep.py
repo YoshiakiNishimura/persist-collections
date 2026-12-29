@@ -10,9 +10,12 @@ if sys.argv[3:] == ["--packing"]:
     plans = ["mapped", "dense"]
 if sys.argv[3:] == ["--placement"]:
     plans = ["mapped", "dense", "auto-placement"]
-advice = sys.argv[3:] == ["--advice"]
+crossed = sys.argv[3:] == ["--crossed"]
+advice = crossed or sys.argv[3:] == ["--advice"]
 if advice:
     plans = ["dense","normal","positioned","no-branch","lmdb-random","redb","sqlite","rocksdb"]
+if crossed:
+    plans = ["dense","file-normal","map-normal","normal"]
 trials = defaultdict(dict)
 traces = {}
 caps = set()
@@ -27,7 +30,7 @@ with open(sys.argv[1]) as stream:
         pair = trials[r["plan"], cap, key]
         assert r["pass"] not in pair
         pair[r["pass"]] = r
-pairs = 16 if advice else 12
+pairs = 24 if crossed else 16 if advice else 12
 assert len(traces) == pairs and len(trials) == len(plans)*len(caps)*pairs
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="850" height="430" font-family="sans-serif" fill="#17384c">',
        '<rect width="100%" height="100%" fill="white"/>',

@@ -32,7 +32,8 @@ startup = prefix or sys.argv[7:]==["--startup"]
 sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
 packing = placement or sys.argv[7:]==["--packing"]
-advice = sys.argv[7:]==["--advice"]
+crossed = sys.argv[7:]==["--crossed"]
+advice = crossed or sys.argv[7:]==["--advice"]
 sweep = advice or packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sweep or sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
@@ -84,6 +85,8 @@ if five_phase:
 
 if advice:
     plans = ["dense","lmdb-random","normal","redb","positioned","sqlite","no-branch","rocksdb"]
+if crossed:
+    plans = ["dense","file-normal","normal","map-normal"]
 if packing:
     plans = ["mapped","dense"]
 if placement:
@@ -109,7 +112,7 @@ if handoff:
     budgets.update({name: ("bypass",32) for name in plans})
 
 def uses_pc(plan):
-    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch")
+    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch","file-normal","map-normal")
 
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
@@ -170,6 +173,10 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
             env["PC_MAPPING"] = "random"
         if advice and plan != "positioned":
             env["PC_MAPPING"] = "normal" if plan=="normal" else "random"
+        if plan=="map-normal":
+            env["PC_MAP_NORMAL"]="1"
+        if plan=="file-normal":
+            env["PC_FILE_NORMAL"]="1"
         if plan=="no-branch":
             env["PC_NO_BRANCH"]="1"
     return ["/usr/bin/env", *[f"{k}={v}" for k, v in env.items()],
@@ -221,7 +228,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         variants = ["clustered","scattered"]
         schedule = [[(p, caps[0], layout) for p in plans[i%len(plans):]+plans[:i%len(plans)]
                      for layout in (variants if i%2==0 else variants[::-1])]
-                    for i in range(6 if prefix or packing else len(plans))]
+                    for i in range(12 if crossed else 6 if prefix or packing else len(plans))]
         if sweep:
             # Cycle the first cap and reverse order for each second layout.
             schedule = [[(p, limit, layout)
@@ -251,6 +258,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
+        if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
         first_keys, second_keys = keys(17), keys(second)
