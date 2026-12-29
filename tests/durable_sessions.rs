@@ -2761,6 +2761,9 @@ fn scratch_reuse_after_callback_error_never_reads_another_file() -> io::Result<(
     }
     check(ScanBuffers::dual(65536, 16384)?)?;
     check(ScanBuffers::streaming(65536, 16384)?)?;
+    check(ScanBuffers::<false>::adaptive_dual(513, 65536, 16384)?)?;
+    check(ScanBuffers::<true>::adaptive_dual(usize::MAX, 513, 0)?)?;
+    check(ScanBuffers::<false>::adaptive_dual(0, 3, 0)?)?;
     check(ScanBuffers::dual(0, 0)?)
 }
 

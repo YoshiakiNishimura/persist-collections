@@ -180,4 +180,17 @@ theorem reusePrefix (size : Bytes → Nat) (old fresh : Bytes) (n : Nat) :
   dsimp only
   exact ⟨by simp, anyWindow size fresh _⟩
 
+-- Custom starts saturate at the reservation. The choice of width
+-- affects the speculative read only, never the fallback record.
+theorem customWidth (size : Bytes → Nat) (bytes : Bytes)
+    (start cap prior m : Nat) (tail : Bool) (fits : cap ≤ m) :
+    let initial := min (max start 4) cap
+    let width := if tail then min cap (max initial (min m (2 * prior))) else initial
+    min 4 cap ≤ width ∧ width ≤ cap ∧
+      width = (if tail then min cap (max initial (2 * prior)) else initial) ∧
+      sized size bytes width = record size bytes := by
+  intro initial width
+  refine ⟨?_, ?_, ?_, anyWindow size bytes width⟩ <;>
+    unfold width initial <;> split <;> omega
+
 end PersistCollectionsProofKernel.SessionRead

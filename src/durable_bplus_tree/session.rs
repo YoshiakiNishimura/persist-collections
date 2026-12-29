@@ -198,11 +198,25 @@ impl ScanBuffers<false> {
 impl ScanBuffers<true> {
     /// Growing windows and Linux hints as in ReadSession::try_visit_range_streaming.
     pub fn streaming(leaf_bytes: usize, secondary_bytes: usize) -> io::Result<Self> {
-        Self::allocate(leaf_bytes.min(4096), leaf_bytes, secondary_bytes)
+        Self::adaptive_dual(4096, leaf_bytes, secondary_bytes)
     }
 }
 
 impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
+    /// Grow the primary window on contiguous refills, restarting at the
+    /// chosen width on each scan. The initial size is clamped to the leaf
+    /// budget with a minimum of four bytes when possible. A smaller budget
+    /// falls back to ordinary page reads. Zero secondary bytes disables it.
+    /// Select ScanBuffers::<false> for no hints, or <true> for best-effort
+    /// Linux WILLNEED at the full leaf width. Budgets are additive.
+    pub fn adaptive_dual(
+        initial: usize,
+        leaf_bytes: usize,
+        secondary_bytes: usize,
+    ) -> io::Result<Self> {
+        Self::allocate(initial.max(4).min(leaf_bytes), leaf_bytes, secondary_bytes)
+    }
+
     fn allocate(initial: usize, limit: usize, secondary: usize) -> io::Result<Self> {
         Ok(Self {
             primary: RangeWindow::new(initial, limit)?,
@@ -1739,4 +1753,16 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
     assert_eq!(pool.stats.evictions, 2);
     assert_eq!(pool.stats.bytes, 1 << 20);
     assert!(pool.fifo.iter().eq(&keys[2..]));
+}
+
+#[test]
+fn adaptive_start_is_bounded_even_at_extremes() -> io::Result<()> {
+    for cap in [0, 1, 3, 4, 511, 8192] {
+        for start in [0, 1, 3, 4, 513, usize::MAX] {
+            let b = ScanBuffers::<false>::adaptive_dual(start, cap, 0)?;
+            assert_eq!(b.primary.initial, start.clamp(cap.min(4), cap));
+            assert!(b.secondary.is_none());
+        }
+    }
+    Ok(())
 }
