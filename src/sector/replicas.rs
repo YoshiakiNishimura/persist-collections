@@ -29,6 +29,15 @@ impl UndoStrategy {
 }
 
 pub(super) fn publish(dir: &Path, active: &Path, undo: &Undo) -> io::Result<()> {
+    publish_with(dir, active, undo, File::sync_all)
+}
+
+fn publish_with(
+    dir: &Path,
+    active: &Path,
+    undo: &Undo,
+    sync: impl Fn(&File) -> io::Result<()> + Sync,
+) -> io::Result<()> {
     match fs::symlink_metadata(active) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         Err(e) => return Err(e),
@@ -42,11 +51,34 @@ pub(super) fn publish(dir: &Path, active: &Path, undo: &Undo) -> io::Result<()> 
     fs::create_dir(&group)?;
     let mut bytes = Vec::new();
     Checked::<Json>::encode(&mut bytes, undo)?;
+    // Queue the entire private set before waiting for durability. Keep
+    // every descriptor through its own sync; publish only after all succeed.
+    let mut pending = Vec::with_capacity(n);
     for slot in 0..n {
         let mut file = File::create_new(group.join(slot.to_string()))?;
         file.write_all(&bytes)?;
-        file.sync_all()?;
+        pending.push(file);
     }
+    // Majority3 and Majority5 require two or four helpers respectively.
+    // The scope joins all of them even on error.
+    let sync = &sync;
+    std::thread::scope(|scope| -> io::Result<()> {
+        let mut workers = Vec::new();
+        for file in &pending[1..] {
+            match std::thread::Builder::new().spawn_scoped(scope, move || sync(file)) {
+                Ok(worker) => workers.push(worker),
+                Err(_) => sync(file)?,
+            }
+        }
+        sync(&pending[0])?;
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("undo sync worker failed"))??;
+        }
+        Ok(())
+    })?;
+    drop(pending);
     File::open(&group)?.sync_all()?;
     File::open(staging.path())?.sync_all()?;
     fs::rename(staging.path(), active)?;
@@ -121,4 +153,34 @@ mod tests {
             }
         }
     }
+}
+
+#[test]
+fn failed_private_sync_never_publishes_or_leaves_workers() -> io::Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for policy in [UndoStrategy::Majority3, UndoStrategy::Majority5] {
+        let dir = tempfile::tempdir()?;
+        policy.configure(dir.path())?;
+        let active = dir.path().join("test.sector-undo");
+        let undo = Undo {
+            version: 1,
+            target: "test".into(),
+            inode: 1,
+            len: 0,
+            sectors: Vec::new(),
+        };
+        for fail in 0..policy.width() {
+            let calls = AtomicUsize::new(0);
+            let err = publish_with(dir.path(), &active, &undo, |file| {
+                if calls.fetch_add(1, Ordering::SeqCst) == fail {
+                    return Err(io::Error::other("sync fault"));
+                }
+                file.sync_all()
+            })
+            .unwrap_err();
+            assert_eq!(err.to_string(), "sync fault");
+            assert!(!active.try_exists()?);
+        }
+    }
+    Ok(())
 }

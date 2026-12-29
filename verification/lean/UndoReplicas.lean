@@ -76,6 +76,20 @@ def restart (r : Replicas old noGaps) (p : Stage) (kept : Bool)
     (fresh : Physical.Bytes) (d : Nat → UInt8) :=
   if hasUndo p kept then recover r d else some (if durable p then fresh else old)
 
+-- Private file syncs can complete in any order. A missing completion
+-- is not a permutation; a failure blocks the directory publication gate.
+theorem syncOrder (slots completed : List Nat) (success : Nat → Bool)
+    (joined : completed.Perm slots) :
+    completed.all success = true ↔ ∀ i ∈ slots, success i = true := by
+  rw [List.all_eq_true]
+  exact ⟨fun h i hi => h i (joined.mem_iff.mpr hi),
+    fun h i hi => h i (joined.mem_iff.mp hi)⟩
+
+theorem privateStage (r : Replicas old noGaps) (kept : Bool)
+    (fresh : Physical.Bytes) (d : Nat → UInt8) :
+    restart r .preparing kept fresh d = some old := by
+  simp [restart, hasUndo, durable]
+
 theorem refinement (r : Replicas old noGaps) (p : Stage) (kept : Bool)
     (fresh : Physical.Bytes) (d : Nat → UInt8) :
     restart r p kept fresh d = some (SectorRecovery.reopen p kept old fresh d) := by
