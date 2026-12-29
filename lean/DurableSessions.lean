@@ -3355,3 +3355,23 @@ theorem placementGap (budget dense padded tail size unit : Nat)
   · simp [s]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def sampleScale (bytes total count reserve : Nat) :=
+  (bytes * total + (count - 1)) / count + reserve
+
+theorem samplePlacementOrder (dense padded total count reserve : Nat)
+    (h : dense ≤ padded) :
+    sampleScale dense total count reserve ≤ sampleScale padded total count reserve :=
+  Nat.add_le_add_right (Nat.div_le_div_right (Nat.add_le_add_right (Nat.mul_le_mul_right total h) _)) _
+
+theorem sampleScaleBudget (bytes total count reserve budget : Nat)
+    (h : 0 < count) (r : reserve ≤ budget) :
+    sampleScale bytes total count reserve ≤ budget ↔
+    bytes * total ≤ (budget - reserve) * count := by
+  unfold sampleScale
+  rw [← Nat.le_sub_iff_add_le r, ← Nat.lt_succ_iff, Nat.div_lt_iff_lt_mul h, Nat.succ_mul]
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions

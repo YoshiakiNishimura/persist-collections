@@ -29,7 +29,8 @@ ranges = sys.argv[7:]==["--reverse-range"]
 bounded = ranges or sys.argv[7:]==["--bounded-prefix"]
 prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
-placement = sys.argv[7:]==["--placement"]
+sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
+placement = sampled or sys.argv[7:]==["--placement"]
 packing = placement or sys.argv[7:]==["--packing"]
 sweep = packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
@@ -84,8 +85,17 @@ if packing:
     plans = ["mapped","dense"]
 if placement:
     plans.append("auto-placement")
-    with Path(__file__).with_name("measurements").joinpath("ram392.csv").open() as f:
-        estimates = {r["plan"]:int(r["db_bytes"]) for r in csv.DictReader(f)}
+    if sampled:
+        count, reserve = sys.argv[8:]
+        line = subprocess.check_output(["taskset", "-c", cpu, rust, "pc", "-", "estimate",
+                                        count, page, reserve], text=True)
+        dense, padded, ns = map(int,line.split(","))
+        estimates = {"dense":dense,"mapped":padded}
+        sample_info = [count,reserve,dense,padded,ns]
+        observed = {}
+    else:
+        with Path(__file__).with_name("measurements").joinpath("ram392.csv").open() as f:
+            estimates = {r["plan"]:int(r["db_bytes"]) for r in csv.DictReader(f)}
 
 if prefix:
     plans = ["pread","mapped"]
@@ -195,7 +205,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []))
     paths = {}
     if locality:
         if not sweep and len(caps)!=1:
@@ -233,7 +243,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if placement: second ^= 0x393
+        if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
@@ -259,7 +269,10 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 expected = plan
                 if plan == "auto-placement":
                     expected = "mapped" if estimates["mapped"] <= limit else "dense"
-                if size != estimates[expected]:
+                if sampled:
+                    if size != observed.setdefault(expected,size):
+                        raise RuntimeError((plan,size,expected,observed))
+                elif size != estimates[expected]:
                     raise RuntimeError((plan, size, expected, estimates))
             if left:
                 raise RuntimeError((plan, left, pages))
@@ -301,6 +314,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 if not sweep and (int(lines[4]) or int(lines[3]) >= limit):
                     raise RuntimeError("insufficient headroom for full-file warmup")
                 details += [size]
+            if sampled: details += sample_info
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):

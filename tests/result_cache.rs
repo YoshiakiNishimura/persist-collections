@@ -334,3 +334,38 @@ fn adaptive_leaf_budget_edges() {
     assert_eq!(choose(0, 1, u64::MAX), None);
     assert_eq!(choose(u64::MAX, 0, u64::MAX), Some(unit));
 }
+
+#[test]
+fn sample_placement_uses_encoder_and_rejects_overflow() -> io::Result<()> {
+    use persist_collections::LeafPlacement;
+    let estimate = |n, total, reserve| {
+        LeafPlacement::estimate_predicted::<u64, u64, Postcard>(
+            (0..n).map(|k| (k, k)),
+            total,
+            32.try_into().unwrap(),
+            32.try_into().unwrap(),
+            512,
+            reserve,
+        )
+    };
+    assert!(estimate(0, 1, 0).is_err());
+    assert!(estimate(2, 1, 0).is_err());
+    assert!(estimate(1, u64::MAX, 0).is_err());
+    assert!(estimate(1, 1, u64::MAX).is_err());
+    assert_eq!(estimate(0, 0, 0)?.boundary().unwrap().get(), 32);
+    let sizes = |p| match p {
+        LeafPlacement::Adaptive {
+            dense_bytes,
+            boundary_bytes,
+            ..
+        } => (dense_bytes, boundary_bytes),
+        _ => unreachable!(),
+    };
+    let (d, b) = sizes(estimate(127, 127, 0)?);
+    assert!(b >= d && d > 0);
+    assert_eq!(
+        sizes(estimate(127, 128, 1)?),
+        ((d * 128).div_ceil(127) + 1, (b * 128).div_ceil(127) + 1)
+    );
+    Ok(())
+}

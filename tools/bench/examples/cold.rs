@@ -137,6 +137,39 @@ fn faults() -> (u64, u64) {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
+    if args[3] == "estimate" {
+        let count: u64 = args[4].parse()?;
+        let unit: std::num::NonZeroU32 = args[5].parse()?;
+        let allowance: u64 = args[6].parse()?;
+        if !(1..=N).contains(&count) {
+            return Err("invalid sample count".into());
+        }
+        let start = Instant::now();
+        let sample = (0..count).map(|i| {
+            let k = i * N / count;
+            (k, value(k))
+        });
+        let policy =
+            persist_collections::LeafPlacement::estimate_predicted::<u64, Vec<u8>, Postcard>(
+                sample,
+                N,
+                (unit.get() as usize).try_into()?,
+                unit,
+                0,
+                allowance,
+            )?;
+        let ns = start.elapsed().as_nanos();
+        let persist_collections::LeafPlacement::Adaptive {
+            dense_bytes,
+            boundary_bytes,
+            ..
+        } = policy
+        else {
+            unreachable!()
+        };
+        println!("{dense_bytes},{boundary_bytes},{ns}");
+        return Ok(());
+    }
     let load = args[3] == "load";
     let open = (args[3] == "profile").then(|| (io_bytes(), Instant::now()));
     match args[1].as_str() {

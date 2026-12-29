@@ -48,6 +48,73 @@ impl LeafPlacement {
     }
 }
 
+impl LeafPlacement {
+    /// Estimate an empty sorted load using the same encoder and grouping as
+    /// [DurableBPlusTree::with_predicted_leaf_budget]. No database is opened.
+    /// Supply a representative ordered sample and the total row count.
+    /// Replay leaf gaps from offset zero and scale both byte counts upward
+    /// by the row ratio. Add an explicit allowance for branches, metadata and
+    /// uncertainty. Estimates can miss skew, partial leaves and layout changes.
+    pub fn estimate_predicted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+        sample: impl IntoIterator<Item = (K, V)>,
+        total: u64,
+        leaf_budget: std::num::NonZeroUsize,
+        unit: std::num::NonZeroU32,
+        budget: u64,
+        allowance: u64,
+    ) -> io::Result<Self> {
+        let mut sample = sample.into_iter();
+        let (mut dense, mut padded, mut count) = (0u64, 0u64, 0u64);
+        let mut hint = FANOUT;
+        loop {
+            let rows: Vec<_> = sample.by_ref().take(hint).collect();
+            if rows.is_empty() {
+                break;
+            }
+            count = count
+                .checked_add(rows.len() as u64)
+                .filter(|n| *n <= total)
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "sample exceeds population")
+                })?;
+            hint = predict_leaf::<K, V, F>(rows, leaf_budget.get(), hint, |_, payload| {
+                if payload.is_empty() || payload.len() > MAX_RECORD_BYTES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "invalid sample leaf length",
+                    ));
+                }
+                let size = payload.len() + size_of::<u32>();
+                let gap = leaf_gap(padded, size, unit);
+                padded = padded
+                    .checked_add((gap + size) as u64)
+                    .ok_or_else(|| invalid("sample byte overflow"))?;
+                dense += size as u64; // bounded by the checked padded total
+                Ok(())
+            })?;
+        }
+        if count == 0 && total != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "missing sample",
+            ));
+        }
+        let scale = |bytes: u64| {
+            let scaled = (u128::from(bytes) * u128::from(total)).div_ceil(u128::from(count.max(1)));
+            u64::try_from(scaled)
+                .ok()
+                .and_then(|n| n.checked_add(allowance))
+                .ok_or_else(|| invalid("estimated layout exceeds u64"))
+        };
+        Ok(Self::Adaptive {
+            unit,
+            budget,
+            dense_bytes: scale(dense)?,
+            boundary_bytes: scale(padded)?,
+        })
+    }
+}
+
 const ANCHOR_MAGIC: &[u8; 8] = b"PCRANCH1";
 const ANCHOR_VERSION: u32 = 2;
 const ANCHOR_SLOT_BYTES: usize = 64;
@@ -1249,7 +1316,13 @@ fn emit_leaves<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
 ) -> io::Result<()> {
     if let Some(bytes) = budget {
         if let Some(hint) = pages.leaf_hint {
-            predict_leaf(pages, rows, bytes, level, hint)
+            let next = predict_leaf::<K, V, F>(rows, bytes, hint, |first, payload| {
+                let (address, _) = pages.write_payload(payload, true)?;
+                level.push(Link { first, address });
+                Ok(())
+            })?;
+            pages.leaf_hint = Some(next);
+            Ok(())
         } else {
             let mut body = Vec::new();
             let mut offsets = Vec::with_capacity(rows.len() + 1);
@@ -1324,12 +1397,11 @@ fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
 }
 
 fn predict_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
-    pages: &mut PageWriter<F>,
     rows: Vec<(K, V)>,
     budget: usize,
-    level: &mut Vec<Link<K>>,
     mut hint: usize,
-) -> io::Result<()> {
+    mut emit: impl FnMut(K, Vec<u8>) -> io::Result<()>,
+) -> io::Result<usize> {
     // The hint only sizes a probe. Even non-monotone codecs must pass
     // the actual byte check before publication (except indivisible rows).
     let limit = budget
@@ -1354,12 +1426,10 @@ fn predict_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         }
         hint = estimate.clamp(1, FANOUT);
         let first = prefix[0].0.clone();
-        let (address, _) = pages.write_payload(payload, true)?;
-        level.push(Link { first, address });
+        emit(first, payload)?;
         remaining = rest;
     }
-    pages.leaf_hint = Some(hint);
-    Ok(())
+    Ok(hint)
 }
 
 fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(

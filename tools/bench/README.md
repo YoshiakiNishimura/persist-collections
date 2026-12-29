@@ -521,3 +521,33 @@ let tree = tree.with_leaf_placement(policy);
 
 Dense and Boundary(unit) are explicit alternatives. The estimate
 does not enforce a memory cap or guarantee cache residency.
+
+### Estimate leaf placement before creating a database
+
+Build the cold binary as above. The standalone estimate command accepts
+sample rows, measured physical unit and extra bytes. It prints dense
+bytes, boundary-aware bytes and elapsed nanoseconds, including sample
+generation. No database is opened. Use the same format and predicted
+leaf budget as the intended load. The example reserves the benchmark's
+4 MiB branch budget. Choose your own allowance for non-leaf costs and
+sample uncertainty.
+
+```sh
+cold="$TMPDIR/build/release/examples/cold"
+"$cold" pc - estimate 4096 "$(getconf PAGESIZE)" 4194304
+python3 -B pressure.py "$cold" - sample.csv 256,288,384 4096 3 --sampled 4096 4194304
+python3 -B plot_preload_sweep.py sample.csv sample.svg --placement
+```
+
+The runner samples every 64th row of the 262144 sorted records before
+loading. The five estimate columns repeat a single observation. Actual
+file lengths are checked against explicit layouts only after selection.
+A periodic workload may alias with systematic sampling. The library
+accepts any ordered sample, including stratified samples.
+
+```rust
+let policy = LeafPlacement::estimate_predicted::<u64, Vec<u8>, Postcard>(
+    sample, total_rows, leaf_budget, os_page_size, available_bytes, reserve_bytes,
+)?;
+let tree = tree.with_predicted_leaf_budget(leaf_budget).with_leaf_placement(policy);
+```
