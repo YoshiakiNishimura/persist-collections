@@ -14,7 +14,10 @@ p.add_argument("--keys", type=int, required=True, help="individual commits per t
 p.add_argument("--redo-keys", type=int, help="redo segment capacity (defaults to trial length)")
 p.add_argument("--blocks", type=int, default=5)
 p.add_argument("--barriers", action="store_true", help="alternate two local redo sync policies")
+p.add_argument("--width",type=int,choices=(1,128),default=1)
 args = p.parse_args()
+if args.keys % args.width or (args.redo_keys or args.keys) % args.width:
+    p.error("trial and segment must contain whole groups")
 if not 1 <= args.keys <= 1024 or args.blocks < 1:
     p.error("invalid keys or blocks")
 if args.redo_keys is not None and not 1 <= args.redo_keys <= 1024:
@@ -27,7 +30,7 @@ if args.barriers:
 with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     w, trace = (csv.writer(file, lineterminator="\n") for file in (f,g))
     capacity = [] if args.redo_keys is None else [args.redo_keys]
-    w.writerow("engine,run,position,keys,elapsed_ns,drain_ns,open_ns,p50_ns,max_ns,bytes".split(",") + (["redo_keys"] if capacity else []))
+    w.writerow("engine,run,position,keys,elapsed_ns,drain_ns,open_ns,p50_ns,max_ns,bytes".split(",") + (["redo_keys"] if capacity else []) + (["width"] if args.width>1 else []))
     trace.writerow(["engine","run","index","ns"])
     for run in range(len(engines) * args.blocks):
         block, shift = divmod(run, len(engines))
@@ -40,16 +43,16 @@ with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
                 env["PC_SYNC_WRITE"]="1"
             binary = args.native if engine in ("lmdb", "rocksdb") else args.rust
             with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
-                log = subprocess.check_output([binary,"redo" if args.barriers else engine,d,"1","insert"],
+                log = subprocess.check_output([binary,"redo" if args.barriers else engine,d,str(args.width),"insert"],
                                               env=env,text=True,timeout=180).splitlines()
                 wall, drain, reopen = map(int, log[0].split(","))
                 times = list(map(int, log[1:]))
-                assert len(times) == args.keys and wall >= sum(times) + drain
+                assert len(times) == args.keys//args.width and wall >= sum(times) + drain
                 for j, ns in enumerate(times):
                     trace.writerow([engine,run+1,j,ns])
                 size = sum(x.stat().st_size for x in Path(d).rglob("*") if x.is_file())
                 w.writerow([engine,run+1,position+1,args.keys,wall,drain,reopen,
-                            sorted(times)[(args.keys-1)//2],max(times),size,*capacity])
+                            sorted(times)[(len(times)-1)//2],max(times),size,*capacity,*([args.width] if args.width>1 else [])])
                 f.flush()
                 g.flush()
         print("round", run+1)

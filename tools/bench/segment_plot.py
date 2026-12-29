@@ -12,8 +12,10 @@ with source.with_suffix(".puts.csv").open() as f:
 labels = {"pc":"COW", "redo":"RedoTree", "redb":"redb", "lmdb":"LMDB",
           "rocksdb":"RocksDB", "sqlite":"SQLite"}
 count = int(rows[0]["keys"])
+width=int(rows[0].get("width",1))
+assert all(int(r.get("width",1))==width for r in rows)
 n = len(rows)//len(labels)
-assert len(puts) == len(rows)*count and n % len(labels) == 0
+assert len(puts) == len(rows)*count//width and n % len(labels) == 0
 assert all(int(r["keys"]) == count for r in rows)
 assert len({(r["engine"],r["run"],r["index"]) for r in puts}) == len(puts)
 data = {}
@@ -30,7 +32,7 @@ def label(x,y,value,size=16):
     svg.append(f'<text x="{x}" y="{y}" font-size="{size}">{value}</text>')
 
 label(30,42,"Durable new keys per second",26)
-label(30,73,f"{n} runs per configuration · {count} individual commits · bar = median · line = middle 50%")
+label(30,73,f"{n} runs · {count//width} groups of {width} keys · median and middle 50%" if width>1 else f"{n} runs per configuration · {count} individual commits · bar = median · line = middle 50%")
 label(730,108,"puts/s")
 label(825,108,"p99 ms")
 scale = 530/max(quantiles(v,n=4,method="inclusive")[2] for v in data.values())
@@ -39,7 +41,7 @@ for i,e in enumerate(sorted(labels,key=lambda k: median(data[k]),reverse=True)):
     m = median(data[e])
     lo,_,hi = quantiles(data[e],n=4,method="inclusive")
     times = sorted(int(r["ns"]) for r in puts if r["engine"] == e)
-    assert len(times) == n*count
+    assert len(times) == n*count//width
     tail = times[(99*len(times)-1)//100]/1e6
     ratios = [r/t for r,t in zip(data["redo"],data[e],strict=True)]
     print(e, *(round(x,3) for x in [min(data[e]),lo,m,hi,max(data[e]),tail,median(ratios)]),
@@ -50,7 +52,7 @@ for i,e in enumerate(sorted(labels,key=lambda k: median(data[k]),reverse=True)):
     svg.append(f'<path d="M{150+lo*scale} {y}H{150+hi*scale}" stroke="#142d41" stroke-width="3"/>')
     label(730,y+5,f"{m:.0f}")
     label(825,y+5,f"{tail:.2f}")
-label(30,455,"RedoTree final checkpoint included in throughput. p99 pools individual responses only.",15)
+label(30,455,"Throughput includes final redo drain. p99 is per group. Redo groups do not provide atomicity." if width>1 else "RedoTree final checkpoint included in throughput. p99 pools individual responses only.",15)
 label(30,478,"WSL2 · ext4 · one client · 100,000 existing keys · warm-up reads before writes",15)
 source.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
 
@@ -62,7 +64,7 @@ if "redo_keys" in rows[0]:
     groups = {"ordinary":[],"boundary":[],"drain":[]}
     for r in puts:
         if r["engine"]=="redo":
-            index=int(r["index"])
+            index=int(r["index"])*width
             assert 0 <= index < count
             phase="boundary" if index and index%capacity==0 else "ordinary"
             groups[phase].append(int(r["ns"]))

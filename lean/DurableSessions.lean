@@ -1485,3 +1485,18 @@ theorem redoBarrier (stable frame : List UInt8) (parts : List (List UInt8))
   exact ⟨by rw [syncedPrefix, complete], redoCheckpoint s log [putFrame] published retired order⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- One barrier for independent puts. Recovery may expose any completely
+-- decoded prefix. Duplicates are interpreted in submission order.
+theorem redoGroupPrefix (s : Values) (prior batch : List Change) (n : Nat)
+    (published retired : Bool) (order : retired = true → published = true) :
+    let base := if published then run s (grouped prior) else s
+    let surviving := if retired then [] else prior
+    run base (surviving ++ batch.take n) = run (run s prior) (batch.take n) := by
+  dsimp only
+  rw [redoCheckpoint s prior (batch.take n) published retired order]
+  exact List.foldl_append
+
+end PersistCollections.BPlusTree.Cow.Sessions

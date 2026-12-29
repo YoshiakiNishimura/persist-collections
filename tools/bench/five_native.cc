@@ -205,7 +205,7 @@ int main(int argc,char** argv){
     require(argc==4||argc==5);
     U w=stoull(argv[3]);require(w==9||w==0||w==1||w==128);
     string mode=argc==5?argv[4]:"";
-    require(argc==4 || (w==1 && (mode=="insert" || mode=="overwrite")));
+    require(argc==4 || ((w==1 || w==128) && mode=="insert") || (w==1 && mode=="overwrite"));
     U stride=argc==5?2:1, offset=mode=="insert";
     if(string(argv[1])=="lmdb")run<Lmdb>(argv[2],w,stride,offset);
     else {require(string(argv[1])=="rocksdb");run<Rocks>(argv[2],w,stride,offset);}

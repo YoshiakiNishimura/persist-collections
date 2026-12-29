@@ -77,6 +77,9 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
         if load {
             self.load_sorted(rows)?;
         } else {
+            if rows.size_hint().0 > 1 {
+                return Ok(self.put_group(rows.collect())?);
+            }
             let (k, v) = rows.next().unwrap();
             assert!(rows.next().is_none());
             self.put(k, v)?;
@@ -299,7 +302,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     let mode = std::env::args().nth(4);
     let (stride, offset) = match mode.as_deref() {
         None => (1, 0),
-        Some("insert") if width == 1 => (2, 1),
+        Some("insert") if matches!(width, 1 | 128) => (2, 1),
         Some("overwrite") if width == 1 => (2, 0),
         _ => panic!("invalid point workload"),
     };
@@ -434,7 +437,7 @@ fn main() -> Result<()> {
             run::<persist_collections::PipelinedRedo<u64, u64, Postcard>>(dir, width)
         }
         #[cfg(target_os = "linux")]
-        "redo" if matches!(width, 1 | 9) => {
+        "redo" if matches!(width, 1 | 9 | 128) => {
             run::<persist_collections::RedoTree<u64, u64, Postcard>>(dir, width)
         }
         "pc" => run::<Tree>(dir, width),

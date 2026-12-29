@@ -3396,6 +3396,79 @@ mod redo {
     }
 
     #[test]
+    fn grouped_prefix_matches_individual_frames() -> io::Result<()> {
+        let serial = tempfile::tempdir()?;
+        let batch = tempfile::tempdir()?;
+        let mut one = Store::open(serial.path(), 17)?;
+        let mut many = Store::open(batch.path(), 17)?;
+        let rows = vec![(2, 20), (1, 12), (2, 21)];
+        one.put(1, 11)?;
+        many.put(1, 11)?;
+        let mut ends = vec![one.pending_usage()?.1 as usize];
+        for &(k, v) in &rows {
+            one.put(k, v)?;
+            ends.push(one.pending_usage()?.1 as usize);
+        }
+        many.put_group(rows)?;
+        assert_eq!(read(&many, 2)?, Some(21));
+        drop(one);
+        drop(many);
+        let file = batch.path().join("puts.redo");
+        let bytes = std::fs::read(&file)?;
+        assert_eq!(bytes, std::fs::read(serial.path().join("puts.redo"))?);
+        for cut in ends[0]..=bytes.len() {
+            std::fs::write(&file, &bytes[..cut])?;
+            let db = Store::open(batch.path(), 17)?;
+            assert_eq!(read(&db, 1)?, Some(if cut >= ends[2] { 12 } else { 11 }));
+            assert_eq!(
+                read(&db, 2)?,
+                if cut < ends[1] {
+                    None
+                } else if cut < ends[3] {
+                    Some(20)
+                } else {
+                    Some(21)
+                }
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn group_preflight_before_rotation() -> io::Result<()> {
+        use persist_collections::{RedoLimits, RedoSync};
+        for sync in [RedoSync::Data, RedoSync::FileOnWrite] {
+            let dir = tempfile::tempdir()?;
+            let mut db = Store::open_with_sync(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 2,
+                    bytes: 128,
+                },
+                sync,
+            )?;
+            db.put_group(vec![])?;
+            db.put(1, 10)?;
+            let before = db.pending_usage()?;
+            for rows in [vec![(1, 2), (2, 3), (3, 4)], vec![(2, 2); 5]] {
+                assert_eq!(
+                    db.put_group(rows).unwrap_err().kind(),
+                    io::ErrorKind::InvalidInput
+                );
+                assert_eq!(db.pending_usage()?, before);
+            }
+            db.put_group(vec![(2, 20), (3, 30)])?;
+            drop(db);
+            let recovered = Store::open(dir.path(), 17)?;
+            for i in 1..=3 {
+                assert_eq!(read(&recovered, i)?, Some(i * 10));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn recover_every_partial_append_and_reject_corruption() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("puts.redo");

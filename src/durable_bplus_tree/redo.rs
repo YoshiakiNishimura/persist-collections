@@ -240,27 +240,82 @@ impl<
             || (self.pending.len() == self.limits.keys && !self.pending.contains_key(key))
     }
 
+    /// Share a local barrier across ordered, independent blind puts.
+    /// This is NOT an atomic transaction. After an interrupted call recovery
+    /// can expose any complete prefix. An uncertain write stops the handle;
+    /// reopen before resolving the group. Duplicate keys retain input order.
+    /// Reject a group larger than one fresh segment before any checkpoint.
+    pub fn put_group(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+        self.ready()?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let too_large = || io::Error::new(io::ErrorKind::InvalidInput, "group exceeds redo limits");
+        let mut frames = Vec::new();
+        let mut distinct = std::collections::BTreeSet::new();
+        let mut bytes = 0usize;
+        for (k, v) in &rows {
+            distinct.insert(k);
+            if distinct.len() > self.limits.keys {
+                return Err(too_large());
+            }
+            let frame = self.encode(k, v)?;
+            bytes = bytes.checked_add(frame.len() + 4).ok_or_else(too_large)?;
+            if bytes as u64 > self.limits.bytes {
+                return Err(too_large());
+            }
+            frames.push(frame);
+        }
+        let new_keys = distinct
+            .into_iter()
+            .filter(|k| !self.pending.contains_key(*k))
+            .count();
+        let mut buffer = Vec::new();
+        buffer.try_reserve_exact(bytes).map_err(io::Error::other)?;
+        if new_keys > self.limits.keys - self.pending.len()
+            || bytes as u64 > self.limits.bytes - self.end
+        {
+            self.checkpoint()?;
+        }
+        for mut frame in frames {
+            self.seal(&mut frame, self.end + buffer.len() as u64);
+            buffer.extend_from_slice(&frame);
+        }
+        self.commit_bytes(&buffer)?;
+        for (k, v) in rows {
+            self.pending.insert(k, v);
+        }
+        self.stopped = false;
+        Ok(())
+    }
+
     fn append(&mut self, key: K, value: V, mut frame: Vec<u8>) -> io::Result<()> {
+        self.seal(&mut frame, self.end);
+        self.commit_bytes(&frame)?;
+        self.pending.insert(key, value);
+        self.stopped = false;
+        Ok(())
+    }
+    fn seal(&self, frame: &mut Vec<u8>, offset: u64) {
         let n = frame.len() - HEADER;
-        let size = (frame.len() + 4) as u64;
         frame[..4].copy_from_slice(b"PCR1");
         frame[4..12].copy_from_slice(&self.tree.schema.to_le_bytes());
-        frame[12..20].copy_from_slice(&self.end.to_le_bytes());
+        frame[12..20].copy_from_slice(&offset.to_le_bytes());
         frame[20..24].copy_from_slice(&(n as u32).to_le_bytes());
         let header_crc = crc32(&frame[..24]);
         frame[24..28].copy_from_slice(&header_crc.to_le_bytes());
         frame.extend_from_slice(&crc32(&frame[HEADER..]).to_le_bytes());
+    }
+    fn commit_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.stopped = true;
         self.log
-            .write_all(&frame)
+            .write_all(bytes)
             .and_then(|_| match self.sync {
                 RedoSync::Data => self.log.sync_data(),
                 RedoSync::FileOnWrite => Ok(()),
             })
             .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
-        self.end += size;
-        self.pending.insert(key, value);
-        self.stopped = false;
+        self.end += bytes.len() as u64;
         Ok(())
     }
 
