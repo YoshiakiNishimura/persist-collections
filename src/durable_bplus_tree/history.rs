@@ -1583,13 +1583,34 @@ fn incremental_front<T>(
             }
             return Ok(());
         }
-        deltas.retain(|(g, _)| eligible(*g));
-        if limit < deltas.len() {
-            let (front, pivot, tail) = deltas.select_nth_unstable_by_key(limit, |e| e.0);
-            if front.iter().any(|e| e.0 >= pivot.0) || tail.iter().any(|e| e.0 <= pivot.0) {
-                return Err(invalid("unordered history partition"));
+        let mut best = std::collections::BinaryHeap::<(u64, usize)>::new();
+        if limit <= 32 && best.try_reserve_exact(limit).is_ok() {
+            for (i, &(g, _)) in deltas.iter().enumerate() {
+                if best.len() < limit {
+                    if eligible(g) {
+                        best.push((g, i));
+                    }
+                } else if g < best.peek().unwrap().0 && eligible(g) {
+                    *best.peek_mut().unwrap() = (g, i);
+                }
             }
-            deltas.truncate(limit);
+            // Increasing source indices ensure earlier swaps cannot
+            // disturb any remaining source. Sort by generation below.
+            let mut selected = best.into_vec();
+            selected.sort_unstable_by_key(|e| e.1);
+            for (dst, &(_, src)) in selected.iter().enumerate() {
+                deltas.swap(dst, src);
+            }
+            deltas.truncate(selected.len());
+        } else {
+            deltas.retain(|(g, _)| eligible(*g));
+            if limit < deltas.len() {
+                let (front, pivot, tail) = deltas.select_nth_unstable_by_key(limit, |e| e.0);
+                if front.iter().any(|e| e.0 >= pivot.0) || tail.iter().any(|e| e.0 <= pivot.0) {
+                    return Err(invalid("unordered history partition"));
+                }
+                deltas.truncate(limit);
+            }
         }
     }
     deltas.sort_unstable_by_key(|e| e.0);
@@ -1781,7 +1802,7 @@ fn typed_retention_preserves_policy_and_limits() {
 #[test]
 fn incremental_front_matches_full_sort_and_filter() {
     for n in [0, 1, 4095, 4096, 4097, 8192] {
-        for budget in [0, 1, 16, 128, 1024, 1025, u64::MAX] {
+        for budget in [0, 1, 2, 16, 32, 33, 128, 1024, 1025, u64::MAX] {
             for stride in [1, 3, 777, 4096] {
                 let eligible = |g| g % stride == 0;
                 let mut entries: Vec<_> = (0..n).rev().map(|i| (i, i + 3)).collect();
@@ -2591,4 +2612,21 @@ fn grouped_validates_each_selected_block() {
             assert_eq!(r.position, None);
         }
     }
+}
+
+#[test]
+fn small_front_skips_noncontenders_after_replacement() -> io::Result<()> {
+    let mut rows: Vec<_> = (0..4096u64).map(|k| (k, k + 9)).collect();
+    rows.swap(0, 2);
+    let calls = std::cell::Cell::new(0);
+    incremental_front(&mut rows, 2, |_| {
+        calls.set(calls.get() + 1);
+        true
+    })?;
+    assert_eq!(calls.get(), 3);
+    assert_eq!(rows, [(0, 9), (1, 10)]);
+    let mut duplicate: Vec<_> = (0..4096u64).map(|k| (k, ())).collect();
+    duplicate.push((4095, ()));
+    assert!(incremental_front(&mut duplicate, 2, |_| true).is_err());
+    Ok(())
 }

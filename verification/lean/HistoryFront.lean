@@ -96,4 +96,28 @@ theorem matches_full {ctx : Context} {input ds front tail : List K} {n : Nat}
   have result := HistoryOrder.incremental checked run
   exact ⟨result.1,by rw [← eq]; exact HistoryOrder.bounded_front run,result.2.2⟩
 
+-- A full heap can reject a later generation before evaluating
+-- eligibility. Even if eligible, it stays behind the selected prefix.
+theorem heapReject {front tail : List K} {top g : K}
+    (upper : ∀ x ∈ front, x.val ≤ top.val) (later : lt top g)
+    (sep : ∀ a ∈ front, ∀ b ∈ tail, lt a b) :
+    ∀ a ∈ front, ∀ b ∈ g :: tail, lt a b := by
+  intro a ha b hb
+  rcases List.mem_cons.mp hb with rfl | h
+  · exact Nat.lt_of_le_of_lt (upper _ ha) later
+  · exact sep a ha b h
+
+theorem heapReplace {rest tail : List K} {top g : K}
+    (upper : ∀ x ∈ rest, lt x top) (earlier : lt g top)
+    (sep : ∀ a ∈ top :: rest, ∀ b ∈ tail, lt a b) :
+    ∀ a ∈ g :: rest, ∀ b ∈ top :: tail, lt a b := by
+  intro a ha b hb
+  have below : lt a top := by
+    rcases List.mem_cons.mp ha with rfl | h
+    · exact earlier
+    · exact upper _ h
+  rcases List.mem_cons.mp hb with rfl | h
+  · exact below
+  · exact Nat.lt_trans below (sep top (by simp) b h)
+
 end PersistCollectionsProofKernel.HistoryFront
