@@ -11,7 +11,7 @@ fn main() -> io::Result<()> {
     }
     assert_eq!(db.len(), N);
     let mut session = db.read_session(CachePolicy::Disabled)?;
-    if matches!(args[2].as_str(), "width" | "hint") {
+    if matches!(args[2].as_str(), "width" | "hint" | "dual") {
         let kib: usize = args[3].parse().unwrap();
         let n: u64 = args[4].parse().unwrap();
         let ranges = if n == 100 { 256 } else { 16 };
@@ -39,7 +39,9 @@ fn main() -> io::Result<()> {
                 next += 1;
                 Ok(())
             };
-            if args[2] == "hint" {
+            if args[2] == "dual" {
+                session.try_visit_range_dual(&lo, &(lo + n - 1), kib * 1024, 16384, check)?;
+            } else if args[2] == "hint" {
                 session.try_visit_range_prefetched(&lo, &(lo + n - 1), kib * 1024, check)?;
             } else {
                 session.try_visit_range_with_window(&lo, &(lo + n - 1), kib * 1024, check)?;

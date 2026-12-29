@@ -45,6 +45,15 @@ theorem anyOffsetWindow (size : Bytes → Nat) (bytes : Bytes) (n offset : Nat) 
     sized size (bytes.drop offset) (n - offset) = record size (bytes.drop offset) :=
   ⟨List.drop_take .., anyWindow _ _ _⟩
 
+-- Both buffers are slices of the same pinned file. Their origins
+-- and short-read lengths can differ even at the same requested address.
+theorem dualWindow (size : Bytes → Nat) (file : Bytes)
+    (address a b n m : Nat) (ha : a ≤ address) (hb : b ≤ address) :
+    sized size ((file.drop a).drop (address - a)) (n - (address - a)) =
+    sized size ((file.drop b).drop (address - b)) (m - (address - b)) := by
+  rw [anyWindow, anyWindow, List.drop_drop, List.drop_drop,
+      Nat.add_sub_of_le ha, Nat.add_sub_of_le hb]
+
 theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
     (bound : count ≤ 512) :
     sized size bytes count = record size bytes :=

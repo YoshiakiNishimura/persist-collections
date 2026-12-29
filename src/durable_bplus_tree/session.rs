@@ -198,6 +198,19 @@ fn read_window(file: &mut std::fs::File, address: u64, buf: &mut [u8]) -> io::Re
 }
 
 impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
+    fn new(initial: usize, limit: usize) -> io::Result<Self> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(limit).map_err(io::Error::other)?;
+        Ok(Self {
+            initial,
+            limit,
+            bytes,
+            start: 0,
+            valid: 0,
+            next_leaf: None,
+        })
+    }
+
     fn payload(&self, address: u64) -> Option<&[u8]> {
         let offset = usize::try_from(address.checked_sub(self.start)?).ok()?;
         let tail = self.bytes[..self.valid].get(offset..)?;
@@ -206,10 +219,43 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         tail.get(4..4 + n)
     }
 
+    fn secondary<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
+        &mut self,
+        reader: &mut PageReader<F>,
+        link: &Link<K>,
+    ) -> io::Result<(Page<K, V>, usize)> {
+        if let Some(payload) = self.payload(link.address) {
+            return Ok((
+                PageReader::<F>::decode_page(link, payload)?,
+                payload.len() + 4,
+            ));
+        }
+        let count = reader
+            .end
+            .saturating_sub(link.address)
+            .min(self.limit as u64) as usize;
+        if count >= 4 {
+            self.valid = 0;
+            self.bytes.resize(count, 0);
+            if let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes) {
+                self.start = link.address;
+                self.valid = n;
+                if let Some(payload) = self.payload(link.address) {
+                    return Ok((
+                        PageReader::<F>::decode_page(link, payload)?,
+                        payload.len() + 4,
+                    ));
+                }
+            }
+        }
+        reader.read_sized(link)
+    }
+
     fn read<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
         &mut self,
         reader: &mut PageReader<F>,
         link: &Link<K>,
+        secondary: Option<&mut RangeWindow<false>>,
     ) -> io::Result<Page<K, V>> {
         if let Some(payload) = self.payload(link.address) {
             return PageReader::<F>::decode_page(link, payload);
@@ -222,7 +268,10 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             .checked_sub(self.start)
             .is_some_and(|offset| self.valid > 0 && offset <= self.valid as u64);
         if !adjacent && !at_tail {
-            let (page, size) = reader.read_sized(link)?;
+            let (page, size) = match secondary {
+                Some(other) => other.secondary(reader, link)?,
+                None => reader.read_sized(link)?,
+            };
             if matches!(page, Page::Leaf(_)) {
                 self.next_leaf = link.address.checked_add(size as u64);
             }
@@ -513,7 +562,7 @@ where
         window_bytes: usize,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.visit_window::<false>(first, last, window_bytes, window_bytes, emit)
+        self.visit_window::<false>(first, last, window_bytes, window_bytes, 0, emit)
     }
 
     /// Like try_visit_range_with_window, reserving the full cap before
@@ -527,7 +576,7 @@ where
         max_bytes: usize,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.visit_window::<false>(first, last, max_bytes.min(4096), max_bytes, emit)
+        self.visit_window::<false>(first, last, max_bytes.min(4096), max_bytes, 0, emit)
     }
 
     /// Like try_visit_range_with_window, also asking Linux to prefetch
@@ -541,7 +590,21 @@ where
         window_bytes: usize,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.visit_window::<true>(first, last, window_bytes, window_bytes, emit)
+        self.visit_window::<true>(first, last, window_bytes, window_bytes, 0, emit)
+    }
+
+    /// Use separate windows for contiguous leaves and interleaved reads
+    /// (typically branches). The byte budgets add. Zero secondary bytes
+    /// restores single-window behavior. Best suited to long sorted scans.
+    pub fn try_visit_range_dual(
+        &mut self,
+        first: &K,
+        last: &K,
+        leaf_bytes: usize,
+        secondary_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.visit_window::<false>(first, last, leaf_bytes, leaf_bytes, secondary_bytes, emit)
     }
 
     fn visit_window<const PREFETCH: bool>(
@@ -550,25 +613,18 @@ where
         last: &K,
         initial: usize,
         window_bytes: usize,
+        secondary_bytes: usize,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
-            let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(window_bytes)
-                .map_err(io::Error::other)?;
-            let mut window = RangeWindow::<PREFETCH> {
-                initial,
-                limit: window_bytes,
-                bytes,
-                start: 0,
-                valid: 0,
-                next_leaf: None,
-            };
+            let mut window = RangeWindow::<PREFETCH>::new(initial, window_bytes)?;
+            let mut secondary = (secondary_bytes != 0)
+                .then(|| RangeWindow::<false>::new(secondary_bytes, secondary_bytes))
+                .transpose()?;
             visit_with(
-                &mut |link| window.read(reader, link),
+                &mut |link| window.read(reader, link, secondary.as_mut()),
                 root.clone(),
                 first,
                 last,
@@ -1459,7 +1515,7 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
             valid,
             next_leaf: None,
         };
-        let page = window.read::<u64, u64, _>(&mut reader, &link)?;
+        let page = window.read::<u64, u64, _>(&mut reader, &link, None)?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
         assert_eq!(&window.bytes[..window.valid], &bytes[7..]);
     }

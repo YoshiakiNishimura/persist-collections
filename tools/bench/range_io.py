@@ -18,12 +18,13 @@ with tempfile.TemporaryDirectory() as directory:
     files = list(Path(directory).iterdir())
     size = sum(p.stat().st_size for p in files if p.is_file())
     assert size > 128 * 1024**2
-    if "--hint" in sys.argv:
+    if "--hint" in sys.argv or "--dual" in sys.argv:
+        variant = "dual" if "--dual" in sys.argv else "hint"
         for regime in ("cold", "warm"):
             if regime == "warm":
                 subprocess.run(command + ["width", "256", "1000000"], check=True, stdout=subprocess.DEVNULL)
             for i in range(7):
-                for mode in ["width", "hint"][::1 if i % 2 == 0 else -1]:
+                for mode in ["width", variant][::1 if i % 2 == 0 else -1]:
                     if regime == "cold":
                         for path in files:
                             if path.is_file():
