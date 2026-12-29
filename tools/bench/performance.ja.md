@@ -124,3 +124,29 @@ cargo build --locked --release --example range_io
 python3 range_io.py "${CARGO_TARGET_DIR:-target}/release/examples/range_io" > measurements/range-io.csv
 python3 plot_pairs.py measurements/range-io.csv total_ms direct window '16M rows / 64 range scans / 32 MiB address limit' ms
 ```
+
+## GCの削除数を抑えても待ち時間は改善しなかった
+
+[実装 f4c535c](https://github.com/YoshiakiNishimura/persist-collections/commit/f4c535c) の `collect_history_paced` は回収対象の4分の1を切り上げ、指定上限まで削除します。次回以降の再走査と同期が必要です。**今回の負荷で遅延を優先するなら従来の一括回収を推奨します。** 既定動作は変更していません。
+
+| 1回の流入と方式 | GC時間のp95 | 最大時間 | GC累計 | 直後の最大残数 |
+|---|---:|---:|---:|---:|
+| 96・一括 | 1.73 ms | 3.80 ms | 49.7 ms | 0 |
+| 96・上限16の比例回収 | 3.18 ms | 7.16 ms | 306.3 ms | 80 |
+| 512・一括 | 1.51 ms | 5.39 ms | 72.4 ms | 0 |
+| 512・上限64の比例回収 | 2.22 ms | 8.00 ms | 384.5 ms | 448 |
+| 512・一括（別試行） | 1.87 ms | 7.25 ms | 76.5 ms | 0 |
+| 512・固定上限128 | 2.61 ms | 7.19 ms | 148.3 ms | 384 |
+
+![96ファイルの最大時間は比例回収で悪化](measurements/gc-96.svg)
+![512ファイルの最大時間は比例回収で悪化](measurements/gc-512.svg)
+![固定上限でも最大時間には大きなばらつきがある](measurements/gc-fixed.svg)
+
+生データ [96件](measurements/gc-96.csv)・[512件](measurements/gc-512.csv)・[固定上限](measurements/gc-fixed.csv)。図は各プロセスの最大GC時間（µs）です。表は各指標の7組の中央値です。
+
+WSLのLinux領域で実読者を保持し、512バイトの放棄された一時ファイルを12回に分けて投入しました。各投入後に96件では16回、512件では24回、世代境界方式でGCを実行し、次の投入までの全件回収と最後の読者の競合を確認しました。書き込みと同時の長時間運用を再現する試験ではありません。下記の設定で実行順を交互に変えて比較しました。固定上限の比較では512件で `GC_MODE=fixed` を使います。
+
+```sh
+GC_BURST=96 GC_MODE=eager cargo test --release --locked --all-features --test durable_sessions burst_gc_latency -- --ignored --nocapture
+GC_BURST=96 GC_MODE=paced cargo test --release --locked --all-features --test durable_sessions burst_gc_latency -- --ignored --nocapture
+```
