@@ -2881,3 +2881,23 @@ Rust対象384件成功、20件ignore。Clippy通過。既存Aeneasカーネル�
 ![単件確定](measurements/segment302.svg)
 
 [72試行](measurements/segment302.csv)・[全応答](measurements/segment302.puts.csv)。再現は `taskset -c 3 python3 segment.py RUST NATIVE OUT.csv --keys 512 --redo-keys 64 --blocks 2`、`python3 segment_plot.py OUT.csv`、`taskset -c 3 python3 segment_trace.py RUST NATIVE --keys 512 --redo-keys 64`。NATIVEは第288節と同じバイナリ。Rust測定例のClippy通過。今回は比較ツールだけを変更し、Rustの確定経路・Leanモデル・抽出対象に変更なし。
+
+### 303. RedoTree のローカル同期方法を選択する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/2b677c1d1eb34587e95ad06b3d756e6db5d2d36d)。Claudeと短い書き込み、ログ末尾、チェックポイントの順序を検討した。Linuxの単一所有者向け `RedoTree::open_with_sync(dir, schema, limits, policy)` を追加。既定の `RedoSync::Data` は1フレームをwrite_allした後にsync_data、`RedoSync::FileOnWrite` はO_SYNCを指定し実フラグを確認してから使用する。後者は各writeの完了時にファイルのメタデータも含む同期を要求する。短い書き込みでは複数の同期が発生し得る。成功応答は全フレーム完了後。I/O失敗は結果不明で停止し、自動再試行しない。公開後の切り詰めと同期、起動時検査、ファイル形式、PipelinedRedoの設定は従来通り。ローカル確定のみを扱う。
+
+第302節と同じWSL2 ext4、CPU 3、release。10万件から未使用キーを1件ずつ128件同期挿入、上限64件、最終チェックポイント込み。16組交互実行、毎回再オープンし100128件の値を照合。応答遅延は方式ごとの2048件をプール、最終処理を除く。
+
+|方式|件/秒 中央値 (最小–最大)|応答p50 / p99 ms|最終処理中央値 ms|
+|---|---:|---:|---:|
+|Data|179 (139–961)|3.99 / 20.80|13.78|
+|FileOnWrite|186 (166–943)|3.68 / 16.89|13.43|
+
+FileOnWriteの組内速度比中央値は1.071倍、16組中10組で短縮。両方式とも後半に大幅な変動があり、安定した優位は未確認。既定はDataを維持する。別実行のstraceで両方式とも1394書き込み・45191バイト・6回のfsyncを観測。明示的なfdatasyncは128回から0回。O_SYNCで同期自体はwrite内に残る。
+
+![同期方法の比較](measurements/sync303.svg)
+
+[試行](measurements/sync303.csv)・[応答](measurements/sync303.puts.csv)・[別実行のシステムコール](measurements/sync303.trace.csv)。再現は `taskset -c 3 python3 segment.py RUST NATIVE OUT.csv --keys 128 --redo-keys 64 --blocks 8 --barriers`。segment_trace.pyにも同じキー数と --barriers を指定する。
+
+Lean 4 の syncedPrefix と redoBarrier は、成功した同期書き込みが永続バイト列を延長するという前提で、分割書き込みの連結と既存のチェックポイント再生結果を検証した。Rustでは両方式で63・64・65・128件目の成功直後にデストラクタを経ず子プロセスを終了し、既定方式で復旧した。実電源断、OSや装置の同期実装、Rust新規経路そのものの抽出証明は含まない。
+Rust対象384件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
