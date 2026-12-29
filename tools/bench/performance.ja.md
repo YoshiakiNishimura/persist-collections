@@ -1630,3 +1630,20 @@ p95は24.5%短縮したが、再走査が増え、同量の回収にかかる合
 
 ![1回のp95](measurements/gcramp.svg)
 ![同量の回収時間](measurements/gcramp-total.svg)
+
+### 242. B+木のキャッシュでアドレスとページを別の配列にする
+
+3a82871 → [5aff61d](https://github.com/YoshiakiNishimura/persist-collections/commit/5aff61da0d214e844691ded556ab4d4e19adc922)。隣接する候補のアドレスを連続したu64配列に配置。タグが一致しても同じ位置にページがなければミスとして扱う。Lean の splitSlot_eq は空き枠に古いタグが残っても取得結果が変わらないことを示す。FIFO退避と衝突はRustで確認した。
+
+第237節と同じWSLネイティブ release、cached_keys、Postcard、16,384キー、全ページ予熱、刻み7,919で32周524,288回のget、ミス0。各試行は交互7組の中央値（合計の最小–最大）。p95は周ごとの1件平均から算出。最初の2試行で方向が揃わなかったため、追加試行では両バイナリをtasksetでWSLの論理CPU 2に固定した。
+
+|試行・キー|合計 ms|百万件/秒|p95 ns|比較|
+|---|---|---|---|---|
+|1・整数|24.249 (22.594–29.146)→24.413 (21.589–28.241)|21.62→21.48|63.46→59.27|[図](measurements/tags-csv-0.svg)・[CSV](measurements/tags-csv-0.csv)|
+|1・64桁文字列|143.336 (107.046–218.600)→138.948 (116.303–151.896)|3.66→3.77|380.94→438.35|[図](measurements/tags-csv-64.svg)・[CSV](measurements/tags-csv-64.csv)|
+|2・整数|26.369 (22.981–28.546)→23.659 (21.653–24.929)|19.88→22.16|82.50→64.56|[図](measurements/tags-second-0.svg)・[CSV](measurements/tags-second-0.csv)|
+|2・64桁文字列|123.913 (115.240–147.585)→128.848 (108.868–143.750)|4.23→4.07|311.86→299.54|[図](measurements/tags-second-64.svg)・[CSV](measurements/tags-second-64.csv)|
+|CPU固定・整数|22.953 (22.476–30.292)→22.144 (21.571–26.426)|22.84→23.68|52.73→46.21|[図](measurements/tags-pinned-0.svg)・[CSV](measurements/tags-pinned-0.csv)|
+|CPU固定・64桁文字列|112.000 (109.535–125.168)→108.760 (106.956–112.752)|4.68→4.82|274.10→232.45|[図](measurements/tags-pinned-64.svg)・[CSV](measurements/tags-pinned-64.csv)|
+
+CPU固定では整数3.5%、文字列2.9%短縮。固定なしでは整数が0.7%悪化と10.3%短縮、文字列が3.1%短縮と4.0%悪化だった。一般的な性能向上は未確認。タグ配列の確保が1回増え、初回読み込みやキャッシュ不足時のコストは未測定。
