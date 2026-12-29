@@ -521,7 +521,7 @@ where
     while !data.is_empty() {
         let (record, rest) = split_record(data)?;
         data = rest;
-        let (key, old, new): (K, Option<V>, Option<V>) = F::decode(record)?;
+        let (key, old, new): (K, Option<V>, Option<V>) = F::decode_slice(record)?;
         if let Some((prior, first, last)) = pending.take() {
             match key.cmp(&prior) {
                 std::cmp::Ordering::Less => return Err(invalid("unordered history records")),

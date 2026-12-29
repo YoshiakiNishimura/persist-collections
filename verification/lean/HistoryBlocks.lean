@@ -235,4 +235,21 @@ theorem groupSlice (file : List UInt8) (start size off len : Nat)
       (file.drop (start + off)).take len := by
   rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega), List.drop_drop]
 
+-- Compare a borrowed record within a grouped read to a fresh buffer
+-- populated in arbitrary chunks. The observer includes all codec checks.
+theorem sliceDecode {α : Type} (decode : List UInt8 → α)
+    (file : List UInt8) (start size off len skip n : Nat)
+    (inside : off + len ≤ size) (chunks : List (List UInt8))
+    (read : chunks.flatten =
+      (((file.drop (start + off)).take len).drop skip).take n) :
+    decode ((((((file.drop start).take size).drop off).take len).drop skip).take n) =
+      decode (chunks.foldl (· ++ ·) []) := by
+  have copy : ∀ (xs : List (List UInt8)) (acc : List UInt8),
+      xs.foldl (· ++ ·) acc = acc ++ xs.flatten := by
+    intro xs
+    induction xs with
+    | nil => simp
+    | cons x xs ih => intro acc; simp [ih]
+  rw [groupSlice file start size off len inside, copy, List.nil_append, read]
+
 end PersistCollectionsProofKernel.HistoryBlocks

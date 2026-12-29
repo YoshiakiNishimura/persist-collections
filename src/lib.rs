@@ -154,6 +154,12 @@ struct ValueSnapshot<F>(FileSnapshot<F>);
 
 /// Encodes and decodes snapshot values. Decoding must consume one complete snapshot.
 pub trait SnapshotFormat {
+    /// Decode an already materialized record. Implementations must accept
+    /// the same bytes and enforce the same validation as `decode(bytes)`.
+    fn decode_slice<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+        Self::decode(bytes)
+    }
+
     fn decode<T: DeserializeOwned>(reader: impl Read) -> io::Result<T>;
     fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()>;
 }
@@ -225,8 +231,8 @@ pub struct Postcard;
 pub type PostcardSnapshot = FileSnapshot<Postcard>;
 
 #[cfg(feature = "postcard")]
-impl SnapshotFormat for Postcard {
-    fn decode<T: DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
+impl Postcard {
+    fn read_header(mut reader: impl Read) -> io::Result<()> {
         let mut header = [0; POSTCARD_HEADER.len()];
         reader.read_exact(&mut header)?;
         if &header != POSTCARD_HEADER {
@@ -236,9 +242,11 @@ impl SnapshotFormat for Postcard {
             ));
         }
 
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes)?;
-        let (value, remaining) = postcard::take_from_bytes(&bytes)
+        Ok(())
+    }
+
+    fn body<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+        let (value, remaining) = postcard::take_from_bytes(bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if !remaining.is_empty() {
             return Err(io::Error::new(
@@ -247,6 +255,21 @@ impl SnapshotFormat for Postcard {
             ));
         }
         Ok(value)
+    }
+}
+
+#[cfg(feature = "postcard")]
+impl SnapshotFormat for Postcard {
+    fn decode_slice<T: DeserializeOwned>(mut bytes: &[u8]) -> io::Result<T> {
+        Self::read_header(&mut bytes)?;
+        Self::body(bytes)
+    }
+
+    fn decode<T: DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
+        Self::read_header(&mut reader)?;
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes)?;
+        Self::body(&bytes)
     }
 
     fn encode<T: Serialize + ?Sized>(mut writer: impl Write, data: &T) -> io::Result<()> {
@@ -507,4 +530,31 @@ impl<T: Serialize, F: SnapshotFormat> Save<T> for ValueSnapshot<F> {
     fn save(&self, data: &T) -> io::Result<()> {
         self.0.write(data)
     }
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn postcard_slice_matches_stream() -> io::Result<()> {
+    type Row = (u64, Option<String>, Option<String>);
+    let row: Row = (999, Some("日本語".into()), None);
+    let mut bytes = Vec::new();
+    Postcard::encode(&mut bytes, &row)?;
+    let check = |data: &[u8]| {
+        assert_eq!(
+            Postcard::decode_slice::<Row>(data).map_err(|e| e.kind()),
+            Postcard::decode::<Row>(data).map_err(|e| e.kind())
+        );
+    };
+    for n in 0..=bytes.len() {
+        check(&bytes[..n]);
+    }
+    assert_eq!(Postcard::decode_slice::<Row>(&bytes)?, row);
+    bytes.push(0);
+    check(&bytes);
+    assert!(Postcard::decode_slice::<Row>(&bytes).is_err());
+    bytes.pop();
+    bytes[0] ^= 1;
+    check(&bytes);
+    assert!(Postcard::decode_slice::<Row>(&bytes).is_err());
+    Ok(())
 }
