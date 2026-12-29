@@ -707,6 +707,8 @@ pub struct PipelinedRedo<K, V, F> {
     active: RedoTree<K, V, F>,
     handoff: bool,
     inherit_pages: bool,
+    #[cfg(feature = "mmap")]
+    frozen_mapping: Option<AccessPattern>,
     frozen_policy: CachePolicy,
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
@@ -812,6 +814,8 @@ impl<
             active,
             handoff: false,
             inherit_pages: false,
+            #[cfg(feature = "mmap")]
+            frozen_mapping: None,
             frozen_policy: CachePolicy::Disabled,
             frozen: None,
             worker: None,
@@ -846,6 +850,21 @@ impl<
     /// pages age out under the existing FIFO budget. Off by default.
     pub fn with_pinned_page_reuse(mut self) -> Self {
         self.inherit_pages = true;
+        self
+    }
+
+    /// Map the owner's next and subsequent frozen base prefixes during
+    /// rotation. Initial active reads and independent snapshots still use
+    /// positioned reads. Mapping errors abort rotation before the new put.
+    /// Storage faults on access can terminate the process (SIGBUS).
+    ///
+    /// # Safety
+    /// Until this pipeline drops, exclude external changes to its files
+    /// (including writes through aliases, replacement, truncation and hole
+    /// punching). Use a coherent local filesystem. Never bypass arena pins.
+    #[cfg(feature = "mmap")]
+    pub unsafe fn with_frozen_mapping(mut self, pattern: AccessPattern) -> Self {
+        self.frozen_mapping = Some(pattern);
         self
     }
 
@@ -975,6 +994,16 @@ impl<
             && self.inherit_pages
         {
             view.inherit_pinned_pages(old);
+        }
+        #[cfg(feature = "mmap")]
+        if let Some(pattern) = self.frozen_mapping {
+            // SAFETY: builder contract excludes outside changes. This view
+            // owns the shared arena pin through unmap. Only this pipeline
+            // publishes, appending beyond the committed page prefix; anchor
+            // and redo writes target separate files. No mapping is copied.
+            unsafe {
+                view.map_committed(pattern)?;
+            }
         }
         self.active.stopped = true;
         let sync = self.active.sync;

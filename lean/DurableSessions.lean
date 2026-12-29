@@ -3284,3 +3284,17 @@ theorem transferredRootRead {file : PageFile} {lim : Limit} (front back : Pool)
   hit_or_miss (fetch_good (inheritedPool (retireRoot front back root valid).1 suffix) newRoot) addr
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A mapped view ends at the pinned prefix, even if the publisher has
+    already appended a suffix. No upper-bound premise on requests is needed. -/
+theorem frozenMappingExact {α : Type} (file suffix : PageFile) (lim : Limit)
+    (path : List (Address × Pool)) (valid : ∀ x ∈ path, Good file lim x.2)
+    (resume : List (Option DiskPage) → α) :
+    resume (path.map (fun x => readAt ((file ++ suffix).take file.length) x.2 x.1)) =
+      resume (path.map (fun x => file[x.1]?.join)) := by
+  rw [List.take_left]
+  exact scanDescentExact file lim path valid resume
+
+end PersistCollections.BPlusTree.Cow.Sessions

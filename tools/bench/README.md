@@ -408,3 +408,15 @@ The temporary source copy times miss stages. Its timing overhead and thread
 scheduling make the numbers diagnostic. The plot checks every miss against
 the class labels from the separate replay and includes only lookup points
 that needed at least one uncached page.
+
+### Mapped frozen redo views
+
+Use mapping as the final argument to point_mix.py and plot_points.py,
+writing measurements/points387.csv. Both Rust arms reuse decoded pages
+and prime fixed spares. Only mapping uses unsafe with_frozen_mapping with
+random advice. The harness exclusively owns the private DB directory.
+The mapping is installed at rotation, before starting the publication
+worker. Its cost is part of the rotating write. The first active epoch
+still uses positioned reads. Do not use this mode if another process can
+write, truncate, replace or punch holes in a mapped file. Mapping faults
+can terminate a process. Use the default positioned reads in that case.

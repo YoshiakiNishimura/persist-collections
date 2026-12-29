@@ -14,7 +14,7 @@ def quantile(times,q):
     return sorted(times)[(q*len(times)-1)//1000]/1000
 
 for width in (19,99):
-    for engine in ("inherit" if ("inherit",width,1) in samples else "move","prime","redb"):
+    for engine in ("inherit" if ("inherit",width,1) in samples else "move","mapping" if ("mapping",width,1) in samples else "prime","redb"):
         groups=defaultdict(list)
         for seed in range(12):
             trace=list(mixed_keys(seed,width))

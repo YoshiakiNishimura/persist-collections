@@ -5001,7 +5001,10 @@ fn reuse_only_transfers_a_matching_pin_and_expires_at_publication() -> io::Resul
 #[test]
 fn reused_pages_follow_the_new_root_through_rotations() -> io::Result<()> {
     use persist_collections::{PipelinedRedo, RedoLimits};
-    for pages in [1, 256] {
+    for (pages, mapped) in [(1, false), (256, false), (1, true), (256, true)] {
+        if mapped && !cfg!(feature = "mmap") {
+            continue;
+        }
         let dir = tempfile::tempdir()?;
         let policy = CachePolicy::All {
             pages,
@@ -5021,6 +5024,11 @@ fn reused_pages_follow_the_new_root_through_rotations() -> io::Result<()> {
             .with_frozen_cache(policy)
             .with_cache_handoff()
             .with_pinned_page_reuse();
+        #[cfg(feature = "mmap")]
+        if mapped {
+            // SAFETY: this temporary store has no external writers.
+            db = unsafe { db.with_frozen_mapping(persist_collections::AccessPattern::Random) };
+        }
         let mut expected: Vec<u64> = (0..512).collect();
         db.load_sorted((0..512).map(|k| (k, k)))?;
         for i in 0..17 {

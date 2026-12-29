@@ -7,7 +7,8 @@ import sys
 import tempfile
 
 rust, native, out = sys.argv[1:4]
-inherit = sys.argv[4:]==["inherit"]
+mapping = sys.argv[4:]==["mapping"]
+inherit = mapping or sys.argv[4:]==["inherit"]
 prime = inherit or sys.argv[4:]==["prime"]
 skew = prime or sys.argv[4:]==["skew"]
 
@@ -22,6 +23,8 @@ if skew:
         plans[0] = "prime"
         if inherit:
             plans[3] = "inherit"
+            if mapping:
+                plans[0] = "mapping"
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 if cache:
     plans = ["plain","frozen","lmdb","branch","hot","redb"]
@@ -49,8 +52,15 @@ with open(out, "w") as f:
             for plan in order:
                 binary = native if plan in ("lmdb","rocksdb") else rust
                 with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
-                    result = subprocess.run([binary,"move" if plan in ("prime","inherit") else plan,tmp,str(width),"points"],
-                        env=env|({"PC_PRIME_SPARE":"1"} if plan in ("prime","inherit") else {})|({"PC_INHERIT":"1"} if plan=="inherit" else {}),text=True,input=payload,timeout=120,check=True,capture_output=True)
+                    flags = {}
+                    if plan in ("prime","inherit","mapping"):
+                        flags["PC_PRIME_SPARE"]="1"
+                    if plan in ("inherit","mapping"):
+                        flags["PC_INHERIT"]="1"
+                    if plan=="mapping":
+                        flags["PC_FROZEN_MAP"]="1"
+                    result = subprocess.run([binary,"move" if flags else plan,tmp,str(width),"points"],
+                        env=env|flags,text=True,input=payload,timeout=120,check=True,capture_output=True)
                     log = result.stdout.splitlines()
                     metrics = result.stderr.splitlines()
                     if cache and plan not in ("redb","lmdb"):
