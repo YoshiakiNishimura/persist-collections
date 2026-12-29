@@ -1328,3 +1328,29 @@ WSL ネイティブ release、同一バイナリの cached_keys、FULL_LEAF=old 
 
 ![数値](measurements/full-leaf-0.svg)
 ![文字列](measurements/full-leaf-64.svg)
+
+### 223. Undo の JSON 本体をまとめてチェックサム計算する
+
+1907390 → [3b33fbd](https://github.com/YoshiakiNishimura/persist-collections/commit/3b33fbd135d65841b9ee8ba030630e7c7a56c231)。複製前にメモリ上で組み立てる Undo の初期容量を制限付きで確保し、JSON の断片ごとの CRC 更新を本体全体の一括計算に変更。ヘッダー、末尾、複製と同期の順序は維持。WSL ネイティブ release、前後交互7組の中央値（最小–最大）。
+
+**符号化のみ**。undo_encode_latency で0～255を繰り返す境界バイト列を含む Undo を1,024回生成。遅延は32回ずつの平均の中央値。
+
+|退避量|合計 ms 前→後|回/秒 前→後|ns/回 前→後|生データ|
+|---|---:|---:|---:|---|
+|512 B|4.791 (4.696–4.836) → 1.763 (1.684–1.819)|213753→580887|4649→1657|[CSV](measurements/undo-body-512.csv)|
+|4095 B|34.234 (33.300–36.322) → 12.191 (11.331–12.544)|29912→83999|32902→11629|[CSV](measurements/undo-body-4095.csv)|
+
+![512 B](measurements/undo-body-512.svg)
+![4095 B](measurements/undo-body-4095.svg)
+
+**同期を含む WAL**。frame_io_latency、16 KiB 文字列、JSON、既定の同期方式、暖機後に64回。再オープンして全 ID と値を照合。
+
+|件数/回|合計 ms 前→後|件/秒 前→後|グループ p95 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|1|464.379 (424.986–484.012) → 474.696 (400.528–549.484)|137.8→134.8|8.764→10.491|[CSV](measurements/undo-body-1.csv)|
+|16|536.740 (489.677–707.233) → 528.766 (475.754–560.063)|1908→1937|9.648→9.760|[CSV](measurements/undo-body-16.csv)|
+
+![単件](measurements/undo-body-1.svg)
+![16件](measurements/undo-body-16.svg)
+
+符号化単体は63.2%、64.4%短縮。同期込みは単件で2.2%増加、16件で1.5%短縮し、どちらも p95 が増加。WAL 全体の安定した高速化は確認できなかった。Lean の bufferedExact は同一の本体バイト列を前提に分割の違いで抽出済みの出力が変わらないことを示す。Rust では空・境界・複数セクターの出力バイト一致と符号化エラーを検査した。
