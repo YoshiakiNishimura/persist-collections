@@ -47,8 +47,7 @@ fn failed_or_stale_import_cannot_publish_a_partial_tree() -> io::Result<()> {
     Ok(())
 }
 
-// Block the child while serializing the second leaf, after the first has been
-// appended. The parent can kill it deterministically without timing sleeps.
+// Stop during serialization after an unpublished page prefix reaches disk.
 struct Interrupted;
 impl persist_collections::SnapshotFormat for Interrupted {
     fn decode<T: serde::de::DeserializeOwned>(reader: impl io::Read) -> io::Result<T> {
@@ -57,7 +56,14 @@ impl persist_collections::SnapshotFormat for Interrupted {
     fn encode<T: serde::Serialize + ?Sized>(writer: impl io::Write, data: &T) -> io::Result<()> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static CALLS: AtomicUsize = AtomicUsize::new(0);
-        if CALLS.fetch_add(1, Ordering::SeqCst) == 1 {
+        // Buffered bulk imports must cross a full 64 KiB block before the
+        // parent kills the process. Direct transfers still stop at page two.
+        let stop = if std::env::var_os("PC_TEST_BULK").is_some() {
+            1024
+        } else {
+            1
+        };
+        if CALLS.fetch_add(1, Ordering::SeqCst) == stop {
             if let Some(marker) = std::env::var_os("PC_TEST_MARKER") {
                 std::fs::write(marker, b"ready")?;
                 std::thread::sleep(std::time::Duration::from_secs(30));
@@ -82,7 +88,7 @@ fn interrupted_import() {
         db.publish(1, transfer()).unwrap();
         panic!("unexpected publication");
     }
-    let err = db.load_sorted(0, (0..100).map(|k| (k, k))).unwrap_err();
+    let err = db.load_sorted(0, (0..32768).map(|k| (k, k))).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::StorageFull);
     let mut clean = Tree::open(dir, 1).unwrap();
     assert!(clean.is_empty());
@@ -93,7 +99,7 @@ fn interrupted_import() {
 #[test]
 fn killed_import_recovers_then_retries() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
-    kill_after_first_leaf(dir.path())?;
+    kill_during_write(dir.path(), true)?;
     assert!(dir.path().join("pages.0").metadata()?.len() > 0);
     let mut clean = Tree::open(dir.path(), 1)?;
     assert_eq!(clean.generation(), 0);
@@ -115,7 +121,7 @@ fn killed_transfer_never_debits_only_one_location() -> io::Result<()> {
     Tree::open(dir.path(), 1)?.load_sorted(0, [(1, 100), (2, 0)])?;
     let pages = dir.path().join("pages.0");
     let before = pages.metadata()?.len();
-    kill_after_first_leaf(dir.path())?;
+    kill_during_write(dir.path(), false)?;
     assert!(pages.metadata()?.len() > before);
     let mut reopened = Tree::open(dir.path(), 1)?;
     assert_eq!(reopened.generation(), 1);
@@ -128,25 +134,29 @@ fn killed_transfer_never_debits_only_one_location() -> io::Result<()> {
     Ok(())
 }
 
-fn kill_after_first_leaf(dir: &std::path::Path) -> io::Result<()> {
+fn kill_during_write(dir: &std::path::Path, bulk: bool) -> io::Result<()> {
     use std::{
         process::Command,
         time::{Duration, Instant},
     };
     let marker = dir.join("ready");
-    let mut child = Command::new(std::env::current_exe()?)
+    let mut command = Command::new(std::env::current_exe()?);
+    if bulk {
+        command.env("PC_TEST_BULK", "1");
+    }
+    let mut child = command
         .args(["--exact", "interrupted_import"])
         .env("PC_TEST_MARKER", &marker)
         .spawn()?;
     let start = Instant::now();
     while !marker.exists() {
         if child.try_wait()?.is_some() {
-            panic!("writer exited before second leaf");
+            panic!("writer exited before interruption point");
         }
         if start.elapsed() > Duration::from_secs(15) {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("writer did not reach second leaf");
+            panic!("writer did not reach interruption point");
         }
         std::thread::sleep(Duration::from_millis(5));
     }

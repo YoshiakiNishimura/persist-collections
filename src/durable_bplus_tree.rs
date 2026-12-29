@@ -284,7 +284,7 @@ where
                     .ok_or_else(|| invalid("collection length overflow"))?;
                 Ok((key, value))
             });
-            let root = build_sorted(pages, checked)?;
+            let root = pages.buffered(|pages| build_sorted(pages, checked))?;
             Ok((root, len))
         })
     }
@@ -359,6 +359,7 @@ where
             file.set_len(durable.end)?;
         }
         let mut pages = PageWriter::<F> {
+            pending: None,
             file,
             committed_end: durable.end,
             tail: durable.end,
@@ -460,6 +461,7 @@ where
             .truncate(true)
             .open(&target_path)?;
         let mut pages = PageWriter::<F> {
+            pending: None,
             file,
             committed_end: 0,
             tail: 0,
@@ -779,6 +781,7 @@ impl<F: SnapshotFormat> PageReader<F> {
 }
 
 struct PageWriter<F> {
+    pending: Option<Vec<u8>>,
     file: File,
     committed_end: u64,
     tail: u64,
@@ -786,10 +789,42 @@ struct PageWriter<F> {
 }
 
 impl<F: SnapshotFormat> PageWriter<F> {
+    const BUFFER: usize = 64 * 1024;
+
+    // Only builders that read exclusively from the old tree may opt in.
+    // Errors abort publication; never retry a partially written prefix on drop.
+    fn buffered<T>(&mut self, build: impl FnOnce(&mut Self) -> io::Result<T>) -> io::Result<T> {
+        debug_assert!(self.pending.is_none());
+        self.pending = Some(Vec::new());
+        let result = build(self).and_then(|value| {
+            self.flush_pending()?;
+            Ok(value)
+        });
+        self.pending = None;
+        result
+    }
+
+    fn flush_pending(&mut self) -> io::Result<()> {
+        if let Some(buf) = &mut self.pending
+            && !buf.is_empty()
+        {
+            // Readers may share this file description and change its offset.
+            self.file
+                .seek(SeekFrom::Start(self.tail - buf.len() as u64))?;
+            crate::byte_writer::exact(&mut self.file, buf)?;
+            buf.clear();
+        }
+        Ok(())
+    }
+
     fn reader(&self) -> io::Result<PageReader<F>> {
         Ok(PageReader {
             file: self.file.try_clone()?,
-            end: self.committed_end.max(self.tail),
+            end: if self.pending.is_some() {
+                self.committed_end
+            } else {
+                self.committed_end.max(self.tail)
+            },
             format: PhantomData,
         })
     }
@@ -817,13 +852,28 @@ impl<F: SnapshotFormat> PageWriter<F> {
         let length = u32::try_from(payload.len())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "record is too large"))?;
         let address = self.tail;
-        self.file.seek(SeekFrom::Start(address))?;
-        self.file.write_all(&length.to_le_bytes())?;
-        self.file.write_all(&payload)?;
-        self.tail = self
-            .tail
+        let next = address
             .checked_add(4 + u64::from(length))
             .ok_or_else(|| invalid("page file offset overflow"))?;
+        let size = payload.len() + 4;
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|buf| buf.len() + size > Self::BUFFER)
+        {
+            self.flush_pending()?;
+        }
+        if let Some(buf) = &mut self.pending
+            && size <= Self::BUFFER
+        {
+            buf.extend_from_slice(&length.to_le_bytes());
+            buf.extend_from_slice(&payload);
+        } else {
+            self.file.seek(SeekFrom::Start(address))?;
+            self.file.write_all(&length.to_le_bytes())?;
+            self.file.write_all(&payload)?;
+        }
+        self.tail = next;
         Ok((address, length))
     }
 }

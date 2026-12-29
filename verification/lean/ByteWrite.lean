@@ -79,6 +79,25 @@ theorem blocks (flush : Bool) (es : Events) (pre : Bytes) (bs : List Buffer) :
       subst out
       simpa [drain,writing.complete,run,payload] using ih rest (pre ++ b.val)
 
+-- A batch consists of consecutive runs of already framed page records.
+-- A large record can form its own run. The output is a prefix of the intended file
+-- even if a block stops partway through a record or the final sync fails.
+theorem cowPageDrain (flush : Bool) (es : Events) (old : Bytes)
+    (groups : List (List Bytes)) (buffers : List Buffer)
+    (packed : buffers.map (fun b => b.val) = groups.map List.flatten) :
+    ∃ success rest out, drain flush es old buffers = ok (success,rest,out) ∧
+      (if success then flush = true ∧ out = old ++ groups.flatten.flatten
+       else ∃ tail, out ++ tail = old ++ groups.flatten.flatten) := by
+  obtain ⟨success,rest,out,run,h⟩ := blocks flush es old buffers
+  have eq : payload buffers = groups.flatten.flatten := by
+    rw [payload, List.flatMap_def, packed]
+    clear packed
+    induction groups with
+    | nil => rfl
+    | cons g gs ih => simp [List.flatten_append, ih]
+  rw [eq] at h
+  exact ⟨success,rest,out,run,h⟩
+
 -- A torn group contains complete frames in request order and at most
 -- one proper prefix of the next frame.
 inductive FramePrefix : List Bytes → Bytes → Prop where

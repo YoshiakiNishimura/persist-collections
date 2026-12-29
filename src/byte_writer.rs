@@ -210,3 +210,41 @@ fn restart_after_partial_writes() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn cow_buffer_failure_keeps_old_root_and_retry_replaces_tail() -> io::Result<()> {
+    use crate::{DurableBPlusTree, Postcard};
+    for cut in [0, 1, 3, 4, 17, 65536, 65539] {
+        let dir = tempfile::tempdir()?;
+        let open = || DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir.path(), 1);
+        let mut db = open()?;
+        let rows = || (0..1024).map(|i| (i, vec![42; 128]));
+        LIMIT.set(Some(cut));
+        let result = db.load_sorted(0, rows());
+        assert_eq!(LIMIT.replace(None), Some(0));
+        assert!(result.is_err());
+        drop(db);
+        let mut db = open()?;
+        assert_eq!(db.generation(), 0);
+        assert!(db.is_empty());
+        db.load_sorted(0, rows())?;
+        drop(db);
+        assert_eq!(open()?.range(&0, &1024)?, rows().collect::<Vec<_>>());
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn cow_buffer_preserves_order_across_large_record_bypass() -> io::Result<()> {
+    use crate::{DurableBPlusTree, Postcard};
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir.path(), 1);
+    let rows: Vec<_> = (0..64)
+        .map(|i| (i, vec![i as u8; if i == 20 { 70000 } else { 8 }]))
+        .collect();
+    open()?.load_sorted(0, rows.clone())?;
+    assert_eq!(open()?.range(&0, &63)?, rows);
+    Ok(())
+}
