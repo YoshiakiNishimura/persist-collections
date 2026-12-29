@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="945" height="560">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#143553">
+<text x="18" y="26">32 sealed keys + 2 active keys · 32 live views · median of six runs</text>
+<text x="18" y="65" font-weight="bold">128 B / value</text>
+<text x="18" y="106">Capture per view (µs)</text>
+<text x="18" y="133">copy</text><rect x="74" y="118" width="153.0" height="20" fill="#536981"/><text x="234.0" y="133">824.7</text>
+<text x="18" y="165">shared</text><rect x="74" y="150" width="119.02987587845601" height="20" fill="#087861"/><text x="200.029875878456" y="165">641.6</text>
+<text x="18" y="240">Point + range per view (µs)</text>
+<text x="18" y="267">copy</text><rect x="74" y="252" width="153.0" height="20" fill="#536981"/><text x="234.0" y="267">5.0</text>
+<text x="18" y="299">shared</text><rect x="74" y="284" width="134.81277224182693" height="20" fill="#087861"/><text x="215.81277224182693" y="299">4.4</text>
+<text x="18" y="374">Process RSS (MiB)</text>
+<text x="18" y="401">copy</text><rect x="74" y="386" width="153.0" height="20" fill="#536981"/><text x="234.0" y="401">3.1</text>
+<text x="18" y="433">shared</text><rect x="74" y="418" width="142.25973197192087" height="20" fill="#087861"/><text x="223.25973197192087" y="433">2.8</text>
+<text x="328" y="65" font-weight="bold">4096 B / value</text>
+<text x="328" y="106">Capture per view (µs)</text>
+<text x="328" y="133">copy</text><rect x="384" y="118" width="153.0" height="20" fill="#536981"/><text x="544.0" y="133">682.7</text>
+<text x="328" y="165">shared</text><rect x="384" y="150" width="95.66232465154606" height="20" fill="#087861"/><text x="486.66232465154604" y="165">426.8</text>
+<text x="328" y="240">Point + range per view (µs)</text>
+<text x="328" y="267">copy</text><rect x="384" y="252" width="151.54305354403309" height="20" fill="#536981"/><text x="542.5430535440331" y="267">18.0</text>
+<text x="328" y="299">shared</text><rect x="384" y="284" width="153.0" height="20" fill="#087861"/><text x="544.0" y="299">18.2</text>
+<text x="328" y="374">Process RSS (MiB)</text>
+<text x="328" y="401">copy</text><rect x="384" y="386" width="153.0" height="20" fill="#536981"/><text x="544.0" y="401">7.2</text>
+<text x="328" y="433">shared</text><rect x="384" y="418" width="72.3107634205557" height="20" fill="#087861"/><text x="463.3107634205557" y="433">3.4</text>
+<text x="638" y="65" font-weight="bold">65536 B / value</text>
+<text x="638" y="106">Capture per view (µs)</text>
+<text x="638" y="133">copy</text><rect x="694" y="118" width="153.0" height="20" fill="#536981"/><text x="854.0" y="133">780.8</text>
+<text x="638" y="165">shared</text><rect x="694" y="150" width="130.47700586150174" height="20" fill="#087861"/><text x="831.4770058615018" y="165">665.9</text>
+<text x="638" y="240">Point + range per view (µs)</text>
+<text x="638" y="267">copy</text><rect x="694" y="252" width="153.0" height="20" fill="#536981"/><text x="854.0" y="267">210.1</text>
+<text x="638" y="299">shared</text><rect x="694" y="284" width="122.41287465470397" height="20" fill="#087861"/><text x="823.412874654704" y="299">168.1</text>
+<text x="638" y="374">Process RSS (MiB)</text>
+<text x="638" y="401">copy</text><rect x="694" y="386" width="153.0" height="20" fill="#536981"/><text x="854.0" y="401">72.2</text>
+<text x="638" y="433">shared</text><rect x="694" y="418" width="25.447570609241424" height="20" fill="#087861"/><text x="726.4475706092414" y="433">12.0</text>
+<text x="18" y="527">Independent scales per pair. Capture includes the first cache fill. RSS includes the writer and worker.</text>
+</g></svg>
