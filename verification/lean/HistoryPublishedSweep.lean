@@ -65,7 +65,7 @@ theorem walkedSweep (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     root.generation scan ps perm _ (HistoryLinks.walk_spec _ _ _ _ _ done).2.1
   refine ⟨_,i,s,done,choice,call,?_⟩
   intro xs syncErr
-  obtain ⟨events,final,err,next,prior,b,result,m,v,_,check⟩ := execute xs syncErr
+  obtain ⟨events,final,err,next,prior,_,b,result,m,v,_,check⟩ := execute xs syncErr
   refine ⟨events,final,err,next,prior,b,result,m,v,?_⟩
   intro g busy state t q
   have le : pin.generation.val ≤ g.val := by

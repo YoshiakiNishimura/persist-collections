@@ -27,6 +27,7 @@ theorem plannedSweep (old : Runtime) (valid : Valid old.schedule) (o : Observati
       ∀ live empty (xs : List (Directory.Entry Unit)) syncErr,
       ∃ events final, ∃ err : Option Unit, ∃ next : Runtime,
         Prefix (context s live empty) (0#u64,0#u64) events final ∧
+        (events.map Prod.fst).Sublist (Directory.ids xs) ∧
         events.length ≤ budget (selected (planned old o)) ∧
         (∀ g, live g = true → deleted events g = false) ∧
         (∀ g, now.val - keep (selected (planned old o)) ≤ g → g < now.val →
@@ -44,12 +45,12 @@ theorem plannedSweep (old : Runtime) (valid : Valid old.schedule) (o : Observati
   obtain ⟨s,call,h,auto,cut,b⟩ := configured (planned old o) now
   refine ⟨s,call,h,auto,b,?_⟩
   intro live empty xs syncErr
-  obtain ⟨events,final,err,next,plan,prior,_,_,safe,run,v,base,choice,ctrl,_,_⟩ :=
+  obtain ⟨events,final,err,next,plan,prior,sub,_,safe,run,v,base,choice,ctrl,_,_⟩ :=
     measured (context s live empty) xs old valid o syncErr
   obtain ⟨eq,_,_⟩ := totals prior (Nat.zero_le _)
   change final.1.val = 0 + events.length at eq
   rw [eq,Nat.zero_add] at base
-  refine ⟨events,final,err,next,prior,(bounded prior).trans_eq b,safe,?_,run,v,base,?_⟩
+  refine ⟨events,final,err,next,prior,sub,(bounded prior).trans_eq b,safe,?_,run,v,base,?_⟩
   · intro g lo hi
     exact recent prior g (cut.trans_le lo) (by change g < s.current.val; rw [h]; exact hi)
   · obtain ⟨i,yes⟩ := policyOf _ old.control.1 old.control.2.1 go

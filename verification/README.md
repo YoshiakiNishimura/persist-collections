@@ -4609,3 +4609,11 @@ reported delta generations. Staging names cannot collide with decimal
 names. The delta/staging sweep leaves every canonical pin path unchanged.
 This excludes separate stale-pin cleanup and assumes byte-exact path
 identity, without aliases or replacement between listing and unlink.
+
+`Paths.liftNames` carries the extracted sweep's ordered subsequence
+through planning, strategy selection and physical validation. Classifying
+the input entries suffices to obtain an ordered witness for all successful
+removals. Its length matches the event count and distinct input names
+stay distinct. All such witnesses agree on pin and delta effects via
+`Paths.consistent`. The exact staging path is not determined by an event
+with no generation ID.

@@ -25,6 +25,7 @@ theorem conflicts (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
       let cfg := context s (protect (mode i) now.val ps chain) ps.isEmpty
       ∃ events final, ∃ err : Option Unit, ∃ next : Runtime,
         Prefix cfg (0#u64,0#u64) events final ∧
+        (events.map Prod.fst).Sublist (Directory.ids xs) ∧
         events.length ≤ budget (selected (planned old o)) ∧
         tick cfg xs old o syncErr = ok
           (match err with
@@ -45,10 +46,10 @@ theorem conflicts (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
   obtain ⟨s,call,h,_,_,execute⟩ := plannedSweep old valid o go now
   refine ⟨i,s,choice,call,h,?_⟩
   intro xs syncErr
-  obtain ⟨events,final,err,next,prior,b,_,_,run,v,base,selectedMode⟩ :=
+  obtain ⟨events,final,err,next,prior,sub,b,_,_,run,v,base,selectedMode⟩ :=
     execute (protect (mode i) now.val ps chain) ps.isEmpty xs syncErr
   rw [choice] at selectedMode
-  refine ⟨events,final,err,next,prior,b,run,
+  refine ⟨events,final,err,next,prior,sub,b,run,
     (Prod.mk.inj (Option.some.inj selectedMode)).1.symm,v,base,?_⟩
   intro g busy log complete state t q
   exact HistoryPins.discovered_equivalent scan ps perm g busy prior (mode i) chain

@@ -36,6 +36,33 @@ def classified (nameBytes : Name) (event : Option K × K) : Prop :=
   | some g => ∃ stem, parseName nameBytes false stem = ok (some g)
   | none => nameBytes.headD 0#u8 = 115#u8
 
+-- A directory witness is required only for the inputs. Successful
+-- removals inherit classification in order, without reusing an entry.
+def candidate (n : Name) (id : Option K) := classified n (id,0#u64)
+
+theorem liftNames {names ids} {events : List (Option K × K)}
+    (input : List.Forall₂ candidate names ids)
+    (sub : (events.map Prod.fst).Sublist ids) :
+    ∃ removed, removed.Sublist names ∧ List.Forall₂ classified removed events := by
+  induction input generalizing events with
+  | nil =>
+    have h := List.sublist_nil.mp sub
+    simp at h
+    subst events
+    exact ⟨[],.slnil,.nil⟩
+  | @cons n id names ids matched rest ih =>
+    cases events with
+    | nil => exact ⟨[],List.nil_sublist _,.nil⟩
+    | cons e es =>
+      rw [List.map_cons] at sub
+      rcases List.sublist_cons_iff.mp sub with skip | take
+      · obtain ⟨removed,inside,okNames⟩ := ih (events := e :: es) skip
+        exact ⟨removed,inside.cons _,okNames⟩
+      · obtain ⟨tail,eq,inside⟩ := take
+        obtain ⟨rfl,rfl⟩ := List.cons.inj eq
+        obtain ⟨removed,inc,okNames⟩ := ih inside
+        exact ⟨n::removed,inc.cons_cons _,.cons matched okNames⟩
+
 theorem same {a b p h u v}
     (x : parseName a p u = ok (some h))
     (y : parseName b p v = ok (some h)) : a = b := by
@@ -380,6 +407,9 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
              | some _ => (old,1)
              | none => (next,1)) ∧
         Paths.Consistent final events ∧
+        (∀ input, List.Forall₂ Paths.candidate input (HistorySweepLoop.Directory.ids entries) →
+          ∃ removed, removed.Sublist input ∧ List.Forall₂ Paths.classified removed events ∧
+            (input.Nodup → removed.Nodup) ∧ removed.length = events.length) ∧
         ∀ g : K, live d g →
         ∃ y : Node, ∃ dirs : List Directory, y.generation = g ∧
         ∀ (t : Trace) {ranges points} (tr : Track t.reads ranges points),
@@ -411,7 +441,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     root.generation scan orderedPins perm ns sorted
   refine ⟨i,settings,walk,choice,call,?_⟩
   intro entries syncErr
-  obtain ⟨events,counts,err,next,prior,_,result,_⟩ := execute entries syncErr
+  obtain ⟨events,counts,err,next,prior,sub,_,result,_⟩ := execute entries syncErr
   have kept := survives (events := events) ch (by
     intro b hb
     have mem : b.base ∈ ns := List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩)
@@ -424,7 +454,11 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     exact preserved prior _ (protected_live (mode i) root.generation.val pin.generation.val
       b.base orderedPins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
       livePin (of_decide_eq_true (List.mem_filter.mp hb).2)))
-  refine ⟨events,counts,err,next,prior,result,Paths.consistent _ _,?_⟩
+  refine ⟨events,counts,err,next,prior,result,Paths.consistent _ _,
+    ?_,?_⟩
+  · intro input linked
+    obtain ⟨removed,inc,paired⟩ := Paths.liftNames linked sub
+    exact ⟨removed,inc,paired,fun nd => nd.sublist inc,paired.length_eq⟩
   intro g active
   have lowG : pin.generation.val ≤ g.val := by
     rw [eq,HistoryPins.low scan]
