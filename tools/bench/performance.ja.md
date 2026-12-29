@@ -1504,3 +1504,18 @@ WSLネイティブ release、index_recovery の frame_io_latency、JSON、16 KiB
 |16件×64|513.619 (438–626)→476.579 (455–557)|1993.7→2148.6|9.976→9.043|[図](measurements/framehint-16.svg)・[CSV](measurements/framehint-16.csv)|
 
 16件一括の合計は7.2%、p95は9.4%短縮。予約処理を通らない単件でも合計が3.6%悪化しており、同期時間の変動を含む。両条件とも書き込み呼び出し中央値は256回で変化なし。先頭だけ長い場合は余分に予約することがある。
+
+### 234. MVCCの履歴索引を直接デコード
+
+f24206c → [81f4a95](https://github.com/YoshiakiNishimura/persist-collections/commit/81f4a95138cb6637470794622435497af55bcad1)。第229節のdecode_sliceを索引にも適用。CRC・ヘッダ・末尾・世代・境界の確認順を維持。Lean の directorySlice は同じバイト列とデコーダに対して後続の検査結果がエラーを含めて一致することを示す。Postcard内部は対象外。
+
+WSL ネイティブ release、delta_index_io、WIDE_DELTA=1、Postcard、偶数131,072キー、履歴4,096ブロック、4スレッド計64件の読み取り専用検証。16点は SPARSE_DELTA=1。交互7組の中央値（最小–最大）。競合は再試行なしで拒否まで。
+
+|点・競合|合計 ms|検証/秒|p95 ms|比較|
+|---|---|---|---|---|
+|16・なし|19.512 (18.22–20.99)→18.710 (18.25–21.64)|3280→3421|1.226→1.177|[図](measurements/dir-slice-false.svg)・[CSV](measurements/dir-slice-false.csv)|
+|16・あり|19.704 (18.11–20.76)→17.740 (17.36–20.42)|3248→3608|1.261→1.069|[図](measurements/dir-slice-true.svg)・[CSV](measurements/dir-slice-true.csv)|
+|1・なし|18.056 (16.61–18.58)→17.713 (16.43–19.04)|3545→3613|1.136→1.105|[図](measurements/dir-one-false.svg)・[CSV](measurements/dir-one-false.csv)|
+|1・あり|17.516 (17.03–17.94)→18.215 (16.46–18.76)|3654→3514|1.088→1.152|[図](measurements/dir-one-true.svg)・[CSV](measurements/dir-one-true.csv)|
+
+16点の合計は4.1%・10.0%短縮。1点で競合すると4.0%悪化。測定範囲が重なり、単一キーで安定した改善は確認できなかった。索引の展開先Vecと検証コストは残る。
