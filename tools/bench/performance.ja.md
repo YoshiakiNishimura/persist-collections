@@ -2345,3 +2345,25 @@ Rust 関連200テスト成功。ファイル内の葉のサイズ、異なる設
 ![反復](measurements/leaf281-repeat.svg)
 
 [初回CSV](measurements/leaf281-cold.csv)・[反復CSV](measurements/leaf281-repeat.csv)。更新・再配置列は同一試行の再掲。Rust対象200件成功、16件ignore、Clippy通過。Leanの hintedExact は受理された分割の順序・重複度・件数と予算条件、retryProgress は再試行の減少を示す。既存Aeneasカーネル再抽出一致。予測器とコーデック自体のRust抽出は含まない。
+
+### 282. 葉の分割位置を保ったまま符号化を一度にする
+
+[実装 6636813](https://github.com/YoshiakiNishimura/persist-collections/commit/663681349e0d706fe6a184227d676ad09e95e123)。281節の予測方式で増えた読み込み量を避けるため、Claudeの提案した行単位の符号化を二分割に適用。Postcard では行を一つのバッファに連続して書き、境界位置を記録する。各分割候補では実際のヘッダーと行区間の長さで判定する。単位型が空で要素の符号化が文脈に依存しない形式だけが SnapshotFormat::append_element を提供できる。未対応形式は従来の全体符号化を使う。予測方式は独立に選択できる。
+
+[環境](measurements/leaf282-host.json) はWSL2 ext4、CPU 3、OSページ4096 B。281節のreleaseバイナリを保存し、今回のものと `cold.py NEW NATIVE OUT --repack --budget os-page --fragments --baseline OLD` で交互に3組実行。どちらも二分割。262144件×1 KiB、4096件一括更新、再配置、全件照合。中央値と最小–最大は以下の通り。
+
+|処理 ms|従来|行バイト再利用|
+|---|---:|---:|
+|更新|317.28 (306–319)|201.10 (184–206)|
+|再配置|1191.23 (1158–1266)|763.05 (716–772)|
+|初回2048件|406.62 (327–481)|373.88 (350–458)|
+|反復2048件|6.51 (6.30–7.34)|6.82 (5.87–7.17)|
+
+更新時間36.6%、再配置時間35.9%短縮。全試行でファイル合計272246628 B、対象の残留ページ0、初回読み込み22.72 MiB。初回5037→5478件/秒、p50/p99 は176/597→141/451 µs。反復314607→300205件/秒。分散が大きく、ホスト側キャッシュも未制御なので検索速度の優劣は判断しない。
+
+![更新](measurements/leaf282-update.svg)
+![再配置](measurements/leaf282-compact.svg)
+![初回](measurements/leaf282-cold.svg)
+![反復](measurements/leaf282-repeat.svg)
+
+[初回CSV](measurements/leaf282-cold.csv)・[反復CSV](measurements/leaf282-repeat.csv)。更新・再配置は同一測定の再掲。Rust対象201件成功、16件ignore。可変長・奇数件を含む7予算でページファイルのバイト一致を検査。Clippy通過。Lean fragmentSlice は行区間の復元、fragmentPacking は連結可能な符号化を仮定した分割一致を示す。既存Aeneasカーネル再抽出一致。Postcard自体とRustのオフセット構築は抽出対象外。
