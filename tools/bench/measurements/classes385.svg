@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="934" height="444">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="18" y="28">Reads / age / policy</text><text x="225" y="28">Miss share · all points</text><text x="570" y="28">Miss share · slowest 1% (ties included)</text>
+<text x="18" y="67">19 / first4 / fresh</text>
+<rect x="225" y="51" width="198.28125" height="20" fill="#087768"/><text x="429.28125" y="67">73.4%</text>
+<rect x="570" y="51" width="270.0" height="20" fill="#087768"/><text x="846.0" y="67">100.0%</text>
+<text x="18" y="114">19 / first4 / retag</text>
+<rect x="225" y="98" width="90.78125" height="20" fill="#087768"/><text x="321.78125" y="114">33.6%</text>
+<rect x="570" y="98" width="270.0" height="20" fill="#087768"/><text x="846.0" y="114">100.0%</text>
+<text x="18" y="161">19 / later / fresh</text>
+<rect x="225" y="145" width="55.291479820627806" height="20" fill="#087768"/><text x="286.2914798206278" y="161">20.5%</text>
+<rect x="570" y="145" width="258.8429752066116" height="20" fill="#087768"/><text x="834.8429752066115" y="161">95.9%</text>
+<text x="18" y="208">19 / later / retag</text>
+<rect x="225" y="192" width="28.85650224215247" height="20" fill="#087768"/><text x="259.8565022421525" y="208">10.7%</text>
+<rect x="570" y="192" width="256.61157024793386" height="20" fill="#087768"/><text x="832.6115702479339" y="208">95.0%</text>
+<text x="18" y="255">99 / first4 / fresh</text>
+<rect x="225" y="239" width="94.27614795918367" height="20" fill="#087768"/><text x="325.2761479591837" y="255">34.9%</text>
+<rect x="570" y="239" width="261.4736842105263" height="20" fill="#087768"/><text x="837.4736842105262" y="255">96.8%</text>
+<text x="18" y="302">99 / first4 / retag</text>
+<rect x="225" y="286" width="33.95089285714286" height="20" fill="#087768"/><text x="264.9508928571429" y="302">12.6%</text>
+<rect x="570" y="286" width="267.1875" height="20" fill="#087768"/><text x="843.1875" y="302">99.0%</text>
+<text x="18" y="349">99 / later / fresh</text>
+<rect x="225" y="333" width="20.77651688478082" height="20" fill="#087768"/><text x="251.77651688478082" y="349">7.7%</text>
+<rect x="570" y="333" width="257.2408536585366" height="20" fill="#087768"/><text x="833.2408536585366" y="349">95.3%</text>
+<text x="18" y="396">99 / later / retag</text>
+<rect x="225" y="380" width="9.813764070650683" height="20" fill="#087768"/><text x="240.81376407065068" y="396">3.6%</text>
+<rect x="570" y="380" width="250.24390243902442" height="20" fill="#087768"/><text x="826.2439024390244" y="396">92.7%</text>
+</g></svg>

@@ -388,3 +388,16 @@ fresh disables cross-generation reuse, inherit uses the previous root slot,
 retag removes that entry and assigns the slot to the new root. The recorded
 epochs are the second and third rotations. The point list excludes the
 immediate readback, but the batch timer and counter deltas include it.
+
+### Classify the recorded point-read tails
+
+Run point_classes.py with the absolute release five binary and
+measurements/classes385.csv, then plot_classes.py. Set TMPDIR to native
+Linux and pin the runner to CPUs 0–7. This replays fresh and retag traces
+on separate private databases. No timing from the replay is used. The
+class strings join to measurements/cache384.csv by plan, round, width,
+epoch and batch age, one character per retained point. O means a redo
+overlay lookup, H a base lookup with all pages cached, M at least one
+decoded-page cache miss. This assumes deterministic cache routing. Each
+batch's hit/miss totals must match the original run and every overlay
+answer must match the independently replayed current or sealed keys.

@@ -16,6 +16,8 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
     let mut expected = vec![0u64; N];
     let mut answers = vec![0; STEPS * width];
     let mut times = vec![0; answers.len()];
+    let classify = std::env::var_os("PC_POINT_CLASSES").is_some();
+    let mut labels = Vec::new();
     let mut probes = Vec::with_capacity(STEPS);
     let mut batch = Vec::with_capacity(STEPS);
     macro_rules! measure {
@@ -119,7 +121,17 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                     db.put(k, v)?;
                 },
                 {
-                    if reuse {
+                    if classify && reuse && db.frozen_stats().is_some() {
+                        // Diagnostic replay only. Reacquire the borrowed closure
+                        // per point so stats can be read without timing hooks.
+                        points!(q, {
+                            let before = db.frozen_stats().unwrap();
+                            let result = db.lookup_reused(policy)?(&q)?.unwrap();
+                            let after = db.frozen_stats().unwrap();
+                            labels.push((after.hits - before.hits, after.misses - before.misses));
+                            result
+                        });
+                    } else if reuse {
                         let mut get = db.lookup_reused(policy)?;
                         points!(q, get(&q)?.unwrap());
                     } else {
@@ -187,6 +199,11 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
             );
         }
         _ => panic!(),
+    }
+    if classify {
+        for (hits, misses) in labels {
+            eprintln!("{hits},{misses}");
+        }
     }
     if std::env::var_os("PC_POINT_STATS").is_some() {
         for p in probes {
