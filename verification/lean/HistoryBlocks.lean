@@ -252,4 +252,13 @@ theorem sliceDecode {α : Type} (decode : List UInt8 → α)
     | cons x xs ih => intro acc; simp [ih]
   rw [groupSlice file start size off len inside, copy, List.nil_append, read]
 
+-- Specialize to the entire index, including downstream generation,
+-- directory validation and lookup, with errors in the result type.
+theorem directorySlice {α β : Type} (decode : List UInt8 → α) (check : α → β)
+    (index : List UInt8) (chunks : List (List UInt8))
+    (read : chunks.flatten = index) :
+    check (decode index) = check (decode (chunks.foldl (· ++ ·) [])) := by
+  simpa using sliceDecode (fun bytes => check (decode bytes)) index 0 index.length
+    0 index.length 0 index.length (by omega) chunks (by simpa using read)
+
 end PersistCollectionsProofKernel.HistoryBlocks

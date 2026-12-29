@@ -693,7 +693,7 @@ where
             if crc32(&index) != read_u32(&bytes[28..32]) {
                 return Err(invalid("history index checksum"));
             }
-            let (id, blocks): (u64, Vec<Block<K>>) = F::decode(index.as_slice())?;
+            let (id, blocks): (u64, Vec<Block<K>>) = F::decode_slice(index.as_slice())?;
             if id != prev || (bridge && !blocks.is_empty()) {
                 return Err(invalid("history index generation"));
             }
