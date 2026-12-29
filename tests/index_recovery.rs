@@ -316,3 +316,38 @@ fn frame_io_latency() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: dense locally synced WAL groups"]
+fn dense_group_latency() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    db.insert("warm".into())?;
+    let mut times = Vec::new();
+    const WIDTH: u64 = 65536;
+    for i in 0..8 {
+        let start = std::time::Instant::now();
+        let ids = db.insert_group((0..WIDTH).map(|_| String::new()))?;
+        times.push(start.elapsed().as_nanos() as u64);
+        let first = 2 + i * WIDTH;
+        assert!(ids.into_iter().eq(first..first + WIDTH));
+    }
+    times.sort_unstable();
+    let total = times.iter().sum::<u64>() as f64;
+    println!(
+        "dense,{},{:.3},{:.1},{},{}",
+        WIDTH * 8,
+        total / 1e6,
+        (WIDTH * 8) as f64 * 1e9 / total,
+        times[3] / 1000,
+        times[7] / 1000
+    );
+    drop(db);
+    let db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    let rows = db.records()?.source().restrict(..);
+    assert_eq!(rows.len() as u64, 1 + WIDTH * 8);
+    for (i, row) in rows[1..].iter().enumerate() {
+        assert_eq!((row.id(), row.text()), (i as u64 + 2, ""));
+    }
+    Ok(())
+}

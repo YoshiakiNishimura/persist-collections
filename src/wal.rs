@@ -517,21 +517,24 @@ impl<F: WalFormat> IndexedWal<F> {
         &mut self,
         texts: impl IntoIterator<Item = String>,
     ) -> io::Result<Vec<u64>> {
-        self.insert_group_with(texts, std::convert::identity)
+        self.insert_group_with(texts, std::convert::identity, Iterator::collect)
     }
 
     // Borrow for encoding and take ownership only after persistence.
     // Both callers transfer exactly the string inspected in preflight.
-    fn insert_group_with<T: AsRef<str>>(
+    fn insert_group_with<T: AsRef<str>, R>(
         &mut self,
         texts: impl IntoIterator<Item = T>,
         take: impl Fn(T) -> String,
-    ) -> io::Result<Vec<u64>> {
+        replies: impl FnOnce(std::ops::Range<u64>) -> R,
+    ) -> io::Result<R> {
         let mut id = self.records()?.source().next_id();
         let mut sequence = self.wal.sequence;
         let mut frames = std::mem::take(&mut self.wal.scratch);
-        let mut ops = Vec::new();
-        let mut ids = Vec::new();
+        let first = id;
+        let texts = texts.into_iter();
+        // Bound speculative reservation even for an unbounded input.
+        let mut pending = Vec::with_capacity(texts.size_hint().0.min(4096));
         for text in texts {
             let next_id = id
                 .checked_add(1)
@@ -554,16 +557,20 @@ impl<F: WalFormat> IndexedWal<F> {
                     "WAL group exceeds 16 MiB",
                 ));
             }
-            ids.push(id);
-            ops.push((id, text, next_id));
+            pending.push(text);
             id = next_id;
         }
-        if ids.is_empty() {
+        // Materialize public IDs before I/O. Queue callers keep the range.
+        let ids = replies(first..id);
+        if pending.is_empty() {
+            self.wal.scratch = frames;
             return Ok(ids);
         }
         self.failed = true;
         self.wal.persist_frames(sequence, frames)?;
-        for (id, text, next_id) in ops {
+        // Preflight checked every successor, including the last one.
+        for (id, text) in (first..id).zip(pending) {
+            let next_id = id + 1;
             self.rows
                 .apply(Change::Insert {
                     id,

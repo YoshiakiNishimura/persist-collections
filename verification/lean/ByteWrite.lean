@@ -161,6 +161,19 @@ inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes
       (second : Replies synced right ro rr (start + (left.filterMap id).length)) :
       Replies synced (left ++ right) (lo ++ ro) (lr ++ rr) start
 
+-- Old preflight retained both endpoints with each text. Zip the
+-- checked ID range with just the pending payloads after sync instead.
+def staged {α : Type} (first : Nat) : List α → List (Nat × α × Nat)
+  | [] => []
+  | x :: xs => (first, x, first + 1) :: staged (first + 1) xs
+
+theorem compactOps {α : Type} (xs : List α) (first : Nat) :
+    ((List.range' first xs.length).zip xs).map (fun p => (p.1, p.2, p.1 + 1)) =
+      staged first xs := by
+  induction xs generalizing first with
+  | nil => simp [staged]
+  | cons x xs ih => simp [staged, List.range'_succ, ih]
+
 theorem orderedReplies {synced requests batches answers start}
     (h : Replies synced requests batches answers start) :
     batches.flatten = (requests.filterMap id).flatten ∧

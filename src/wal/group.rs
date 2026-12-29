@@ -151,7 +151,11 @@ impl WalInbox {
         for request in batch.iter_mut() {
             request.attempted = true;
         }
-        match db.insert_group_with(batch.iter_mut().map(|r| &mut r.text), std::mem::take) {
+        match db.insert_group_with(
+            batch.iter_mut().map(|r| &mut r.text),
+            std::mem::take,
+            std::convert::identity,
+        ) {
             Ok(ids) => {
                 for (r, id) in batch.iter().zip(ids) {
                     let _ = r.reply.send(Ok(id));
