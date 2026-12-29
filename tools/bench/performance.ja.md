@@ -1312,3 +1312,19 @@ WSL ネイティブ release、history_latency の stage_retirement、4,096個の
 
 ![上限16](measurements/stagec-16.svg)
 ![上限256](measurements/stagec-256.svg)
+
+### 222. 16件の葉ページで候補を4回の比較で絞り、キーの一致を検査
+
+929b577 → [e8a35e8](https://github.com/YoshiakiNishimura/persist-collections/commit/e8a35e8a2ec293d7fd3970dbb65c7bfe9bb96ca1)。ReadSession の get_with_full_leaf_search は16件の葉で分岐と同じ8、4、2、1の順に比較し、最後に一致した場合だけ値を返す。短い葉では通常の二分探索を使う。境界検査と既定の get は維持した。
+
+WSL ネイティブ release、同一バイナリの cached_keys、FULL_LEAF=old → new。Postcard 16,384件、8,192ページ・16 MiB 上限。暖機後に歩幅7,919で32周、計524,288件を全件照合。両者ともヒット2,097,152回で追加ミスなし。交互7組の中央値（最小–最大）。遅延は周ごとの平均の中央値。
+
+|キー|合計 ms 前→後|百万件/秒 前→後|ns/件 前→後|生データ|
+|---|---:|---:|---:|---|
+|u64|25.518 (23.474–27.308) → 23.296 (22.367–24.703)|20.55→22.51|45.45→43.07|[CSV](measurements/full-leaf-0.csv)|
+|64桁文字列|115.282 (109.870–128.610) → 125.135 (116.611–145.527)|4.55→4.19|210.89→223.17|[CSV](measurements/full-leaf-64.csv)|
+
+数値で8.7%短縮、文字列で8.5%増加したため明示選択にした。冷間や不在キーの速度は未測定。Lean の fullLeaf は自然数キーと値の識別子からなる整列済み16件について、選択位置での完全一致と組の所属が同値であることを証明。Rust テストで空の木、短い葉、分割、キー間の欠番、別版公開後の読み取りを検査した。
+
+![数値](measurements/full-leaf-0.svg)
+![文字列](measurements/full-leaf-64.svg)
