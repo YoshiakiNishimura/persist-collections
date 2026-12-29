@@ -92,10 +92,19 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
         Ok(())
     }
     fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128> {
-        let mut get = self.lookup(CachePolicy::Branches {
+        let policy = CachePolicy::Branches {
             pages: 4096,
             bytes: 4 << 20,
-        })?;
+        };
+        if std::env::var_os("PC_RETAIN").is_some() {
+            let mut get = self.lookup_reused(policy)?;
+            let t = Instant::now();
+            for (k, v) in rows {
+                assert_eq!(get(&k)?, Some(v));
+            }
+            return Ok(t.elapsed().as_nanos());
+        }
+        let mut get = self.lookup(policy)?;
         let t = Instant::now();
         for (k, v) in rows {
             assert_eq!(get(&k)?, Some(v));

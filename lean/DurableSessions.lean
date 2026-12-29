@@ -1552,3 +1552,52 @@ theorem stageBound (limit used next : Nat) (h : used ≤ limit) :
   · split <;> omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Retained
+
+structure State where
+  base : Values
+  pending : List Change
+  cached : Option Values
+
+inductive Action where
+  | retain
+  | release
+  | append (group : List Change)
+  | checkpoint
+
+def step (s : State) : Action → State
+  | .retain => {s with cached := some s.base}
+  | .release => {s with cached := none}
+  | .append group => {s with pending := s.pending ++ group}
+  | .checkpoint => ⟨run s.base (grouped s.pending), [], none⟩
+
+def logical (v : Values) : Action → Values
+  | .append group => run v group
+  | _ => v
+
+def Valid (s : State) (v : Values) : Prop :=
+  s.cached.getD s.base = s.base ∧ run s.base s.pending = v
+
+theorem preserve (s : State) (v : Values) (h : Valid s v) (a : Action) :
+    Valid (step s a) (logical v a) := by
+  obtain ⟨cache, rfl⟩ := h
+  cases a with
+  | append group => exact ⟨cache, List.foldl_append⟩
+  | checkpoint => exact ⟨rfl, grouped_eq s.base s.pending⟩
+  | retain | release => exact ⟨rfl,rfl⟩
+
+theorem trace (start : Values) (events : List Action) (key : Nat) :
+    let final := events.foldl step ⟨start, [], none⟩
+    (overlayAt key final.pending).getD (final.cached.getD final.base key) =
+      events.foldl logical start key := by
+  have inv (es : List Action) (s : State) (v : Values) (h : Valid s v) :
+      Valid (es.foldl step s) (es.foldl logical v) := by
+    induction es generalizing s v with
+    | nil => exact h
+    | cons a rest ih => exact ih _ _ (preserve s v h a)
+  intro final
+  have h : Valid final (events.foldl logical start) := inv events _ _ ⟨rfl,rfl⟩
+  rw [h.1, overlayRun, h.2]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Retained

@@ -3332,6 +3332,58 @@ mod redo {
     }
 
     #[test]
+    fn retained_overlay_tracks_updates_releases_and_publication() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = Store::open_bounded(
+            dir.path(),
+            17,
+            persist_collections::RedoLimits {
+                keys: 4,
+                bytes: 4096,
+            },
+        )?;
+        let policy = CachePolicy::All {
+            pages: 128,
+            bytes: 65536,
+        };
+        assert_eq!(db.lookup_reused(policy)?(&3)?, None);
+        assert!(db.retained_stats().is_some());
+        db.load_sorted((0..256).map(|i| (i, i)))?;
+        assert!(db.retained_stats().is_none());
+        db.put(1, 77)?;
+        assert_eq!(db.lookup_reused(policy)?(&1)?, Some(77));
+        assert!(db.retained_stats().is_none());
+        assert_eq!(db.lookup_reused(policy)?(&2)?, Some(2));
+        let before = db.retained_stats();
+        db.put(2, 222)?;
+        assert_eq!(db.lookup_reused(policy)?(&2)?, Some(222));
+        assert_eq!(db.retained_stats(), before);
+        assert_eq!(db.lookup_reused(policy)?(&900)?, None);
+        db.put_group(vec![(900, 9), (900, 10)])?;
+        assert_eq!(db.lookup_reused(policy)?(&900)?, Some(10));
+        for i in 0..25 {
+            db.put(i, 1000 + i)?;
+            let fresh = {
+                let mut get = db.lookup(CachePolicy::Disabled)?;
+                (0..30).map(|k| get(&k)).collect::<io::Result<Vec<_>>>()?
+            };
+            let mut get = db.lookup_reused(policy)?;
+            for (k, v) in fresh.into_iter().enumerate() {
+                assert_eq!(get(&(k as u64))?, v);
+            }
+        }
+        drop(db.lookup_reused(CachePolicy::Disabled)?);
+        assert!(db.retained_stats().is_none());
+        assert_eq!(db.lookup_reused(policy)?(&200)?, Some(200));
+        db.checkpoint()?;
+        assert!(db.retained_stats().is_none());
+        assert_eq!(db.lookup_reused(policy)?(&900)?, Some(10));
+        db.release_lookup();
+        assert!(db.retained_stats().is_none());
+        Ok(())
+    }
+
+    #[test]
     fn grouped_prefix_matches_individual_frames() -> io::Result<()> {
         let serial = tempfile::tempdir()?;
         let batch = tempfile::tempdir()?;

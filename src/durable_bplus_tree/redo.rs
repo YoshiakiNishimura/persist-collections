@@ -2,6 +2,8 @@
 use super::*;
 use std::collections::BTreeMap;
 
+type RetainedBase<K, V, F> = Box<(CachePolicy, ReadSession<K, V, F>)>;
+
 const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 
 /// Hard bounds on distinct pending keys and encoded redo file length.
@@ -36,6 +38,7 @@ pub struct RedoTree<K, V, F> {
     log: File,
     sync: RedoSync,
     checkpoint_buffer: Option<std::num::NonZeroUsize>,
+    retained: Option<RetainedBase<K, V, F>>,
     pending: BTreeMap<K, V>,
     stopped: bool,
     limits: RedoLimits,
@@ -178,6 +181,7 @@ impl<
             log,
             pending,
             checkpoint_buffer: None,
+            retained: None,
             sync,
             stopped: false,
             limits,
@@ -198,6 +202,7 @@ impl<
             return Err(invalid("bulk load requires an empty redo store"));
         }
         self.stopped = true;
+        self.retained = None;
         self.tree.load_sorted(0, rows)?;
         self.stopped = false;
         Ok(())
@@ -346,6 +351,43 @@ impl<
         })
     }
 
+    /// Like lookup, but retain the pinned base session across groups until
+    /// base publication, a policy change, explicit release or drop. The
+    /// first miss in the live overlay opens the session lazily. A hit never
+    /// consults cached base rows. The mutable borrow excludes parallel users.
+    pub fn lookup_reused(
+        &mut self,
+        policy: CachePolicy,
+    ) -> io::Result<impl FnMut(&K) -> io::Result<Option<V>> + '_> {
+        self.ready()?;
+        if self
+            .retained
+            .as_ref()
+            .is_some_and(|ctx| ctx.0 != policy || ctx.1.generation() != self.tree.generation())
+        {
+            self.retained = None;
+        }
+        Ok(move |key: &K| {
+            if let Some(v) = self.pending.get(key) {
+                return Ok(Some(v.clone()));
+            }
+            if self.retained.is_none() {
+                self.retained = Some(Box::new((policy, self.tree.read_session(policy)?)));
+            }
+            self.retained.as_mut().expect("opened base").1.get(key)
+        })
+    }
+
+    /// Drop the retained pin and free the page pool without a checkpoint.
+    pub fn release_lookup(&mut self) {
+        self.retained = None;
+    }
+
+    /// Base probes only. Overlay hits never enter the page pool.
+    pub fn retained_stats(&self) -> Option<CacheStats> {
+        self.retained.as_ref().map(|ctx| ctx.1.stats())
+    }
+
     /// Coalesce checkpoint page writes within this encoded-byte budget.
     /// This does not change the redo segment limits or acknowledgement policy.
     pub fn with_checkpoint_buffer(mut self, bytes: std::num::NonZeroUsize) -> Self {
@@ -361,6 +403,7 @@ impl<
             return Ok(());
         }
         self.stopped = true;
+        self.retained = None;
         let mut batch = self.tree.begin_write();
         for (k, v) in std::mem::take(&mut self.pending) {
             batch.put(k, v);
@@ -527,6 +570,7 @@ impl<
                 log,
                 sync: RedoSync::Data,
                 checkpoint_buffer: None,
+                retained: None,
                 pending: BTreeMap::new(),
                 stopped: false,
                 limits: self.active.limits,
