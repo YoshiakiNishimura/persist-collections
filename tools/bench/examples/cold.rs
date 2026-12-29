@@ -37,6 +37,43 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         Ok(v) => v.parse::<u64>()?,
         Err(_) => 17,
     };
+    if let Ok(width) = std::env::var("PC_BATCH_SIZE") {
+        let width = width.parse::<usize>()?;
+        assert!(!changed && width > 0 && count.is_multiple_of(width));
+        let n = count / width;
+        for mut state in [17u64, second_seed] {
+            let before = io_bytes();
+            let mut times = Vec::new();
+            for _ in 0..n {
+                let keys: Vec<_> = (0..width)
+                    .map(|_| {
+                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        state >> 46
+                    })
+                    .collect();
+                let start = Instant::now();
+                let got = keys
+                    .iter()
+                    .copied()
+                    .map(&mut get)
+                    .collect::<Result<Vec<_>>>()?;
+                times.push(start.elapsed().as_nanos());
+                for (k, v) in keys.into_iter().zip(got) {
+                    assert_eq!(v, value(k));
+                }
+            }
+            let bytes = io_bytes() - before;
+            times.sort_unstable();
+            println!(
+                "{},{},{},{},{bytes}",
+                times.iter().sum::<u128>(),
+                times[n.div_ceil(2) - 1],
+                times[(99 * n).div_ceil(100) - 1],
+                times[(999 * n).div_ceil(1000) - 1]
+            );
+        }
+        return Ok(());
+    }
     for mut state in [17u64, second_seed] {
         let mut times = Vec::with_capacity(count);
         let before = io_bytes();

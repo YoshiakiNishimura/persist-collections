@@ -8,10 +8,18 @@ path = Path(sys.argv[1])
 with path.open() as f:
     rows = list(csv.DictReader(f))
 plans = ['direct', 'ahead', 'adaptive']
-assert len(rows) == 36
+colors = ['#577695', '#00776b', '#855491']
+rounds = 6
+if any(r['plan'] == 'rocksdb' for r in rows):
+    plans.extend(['lmdb-random', 'redb', 'sqlite', 'rocksdb'])
+    colors.extend(['#996337'] * 4)
+    rounds = 7
+assert len(rows) == 2 * rounds * len(plans)
+assert {r['plan'] for r in rows} == set(plans)
+assert all(int(r['max_events']) > 0 for r in rows)
 assert len({(r['cap_bytes'], r['count'], r['batch_size'], r['window'], r['period']) for r in rows}) == 1
 assert all(int(r['resident_before']) == int(r['oom_kill']) == 0 for r in rows)
-for i in range(1, 7):
+for i in range(1, rounds+1):
     assert len({r['second_seed'] for r in rows if int(r['round']) == i}) == 1
 
 
@@ -20,7 +28,8 @@ def rate(r):
 
 
 scale = 350/max(map(rate, rows))
-svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390">',
+section = 45 + 36*len(plans)
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="880" height="{84+2*section}">',
        '<rect width="100%" height="100%" fill="#f8fafc"/>',
        '<g font-family="sans-serif" font-size="15" fill="#163452">']
 
@@ -34,12 +43,12 @@ label(153, 60, 'Lookups/s')
 label(610, 60, 'Batch p99 ms')
 label(751, 60, 'Read MiB')
 for phase in (1, 2):
-    y = 91 + 153*(phase-1)
+    y = 91 + section*(phase-1)
     label(20, y, 'Cold start' if phase == 1 else 'Changed keys')
-    for plan, color in zip(plans, ['#577695', '#00776b', '#855491']):
+    for plan, color in zip(plans, colors, strict=True):
         group = sorted((r for r in rows if int(r['pass']) == phase and r['plan'] == plan),
                        key=lambda r: int(r['round']))
-        assert [int(r['round']) for r in group] == list(range(1, 7))
+        assert [int(r['round']) for r in group] == list(range(1, rounds+1))
         rates = list(map(rate, group))
         if plan == 'direct':
             base = rates

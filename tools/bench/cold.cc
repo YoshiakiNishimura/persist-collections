@@ -34,7 +34,42 @@ static U io_bytes(){
     while(io>>name>>size)if(name=="read_bytes:")return size;
     throw runtime_error("no read_bytes");
 }
+template<class Batch> void batches(Batch read_batch){
+    const U count=stoull(getenv("PC_PROBES")?getenv("PC_PROBES"):"2048");
+    const U width=stoull(getenv("PC_BATCH_SIZE"));
+    const U second=stoull(getenv("PC_SECOND_SEED")?getenv("PC_SECOND_SEED"):"17");
+    if(!count || count>N || !width || count%width) throw runtime_error("invalid batch");
+    const U n=count/width;
+    for(U state : {U{17},second}){
+        U before=io_bytes();
+        vector<U> times;
+        for(U j=0;j<n;j++){
+            vector<U> keys(width);
+            for(auto& k:keys){
+                state=state*6364136223846793005ULL+1;
+                k=state>>46;
+            }
+            auto start=Clock::now();
+            auto got=read_batch(keys);
+            times.push_back(chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count());
+            if(got.size()!=width) throw runtime_error("batch size");
+            for(U i=0;i<width;i++)if(got[i]!=value(keys[i]))throw runtime_error("wrong batch value");
+        }
+        U bytes=io_bytes()-before;
+        sort(times.begin(),times.end());
+        cout<<accumulate(times.begin(),times.end(),U{0})<<","<<times[(n-1)/2]<<","<<times[(n*99-1)/100]<<","<<times[(n*999-1)/1000]<<","<<bytes<<endl;
+    }
+}
 template<class Get> void probe(Get get){
+    if(getenv("PC_BATCH_SIZE")){
+        batches([&](const vector<U>& keys){
+            vector<string> out;
+            out.reserve(keys.size());
+            for(auto k:keys)out.push_back(get(k));
+            return out;
+        });
+        return;
+    }
     const char* probes=getenv("PC_PROBES");
     const U count=probes?stoull(probes):2048;
     if(!count || count>N)throw runtime_error("probe count out of range");
@@ -122,7 +157,18 @@ int main(int argc,char** argv){
         }else{
             rocksdb::ReadOptions ro;
             opened();
-            probe([&](U i){string v;check(db->Get(ro,key(i),&v));return v;});
+            if(getenv("PC_BATCH_SIZE")){
+                batches([&](const vector<U>& keys){
+                    vector<string> storage, out;
+                    storage.reserve(keys.size());
+                    for(auto k:keys)storage.push_back(key(k));
+                    vector<rocksdb::Slice> slice(storage.begin(),storage.end());
+                    auto status=db->MultiGet(ro,slice,&out);
+                    if(status.size()!=keys.size())throw runtime_error("missing status");
+                    for(auto& s:status)check(s);
+                    return out;
+                });
+            }else probe([&](U i){string v;check(db->Get(ro,key(i),&v));return v;});
         }
         check(db->Close());
     }else return 1;
