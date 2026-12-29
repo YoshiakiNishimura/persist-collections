@@ -35,6 +35,8 @@ cargo run --release --example inventory -- ./stock list
 
 Linux の単一所有者向け `RedoTree` は事前の読み取りに依存しない put を同期確定できます。専用ディレクトリを用意し、`open_bounded` で保留キー数とログのバイト数に上限を設けます。更新前に `let mut view = db.read_session(CachePolicy::Disabled)?;` を取得すれば、put やチェックポイントの後も `view.get(&key)?` と `view.range(&low, &high)?` は取得時の版を参照します。各ビューが基底ページを固定し、保留キーと値を複製するため、同時に保持する数も別途管理してください。更新と並行しない点検索なら `lookup` で保留分を借用できます。
 
+Linux の実験的な `PipelinedRedo::read_session` では、バックグラウンドのチェックポイント中にも同じ形式のビューを取得できます。基底版を固定し、最大2区間の保留データを複製します。同じキーでは書き込み中の区間が封印済みの区間に優先します。公開の完了を待ち、ワーカーのエラーを確認するには `checkpoint()` を呼びます。
+
 読み取り範囲が重なる更新では、同一プロセスの書き手で `Arc<admission::Admission<K>>` を共有できます。**新しいトランザクションを開始する前に** `let permit = gate.enter(low, high, write_key)?;` で両端を含む読み取り区間と更新キーを申告し、先行する要求と競合する場合だけ待ちます。確定またはロールバックまで保持し、再試行前に解放してください。区間が逆順なら `InvalidInput`、同じスレッドからの再取得なら `WouldBlock` を返します。複数キューの入れ子や保持中の非同期中断は避けてください。
 
 グループ確定では `CowTransactionInbox::serve_with_admission` の最後の引数に `|| gate.blocked()` を渡すと、開始時に待たされた要求の累計が変化した回に後続の収集待ちを省きます。対象はキューを共有するスレッドだけです。確定時の検証、プロセス間の排他、結果不明時の処理は引き続き必要です。

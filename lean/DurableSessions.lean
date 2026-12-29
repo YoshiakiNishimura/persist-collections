@@ -2833,3 +2833,23 @@ theorem frozenRange (b ds : List Change) (hb : Overlay.Sorted b) (hd : Overlay.S
   exact ⟨sorted, eq.trans (funext fun k => (overlayRun k _ ds).symm)⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- An owned snapshot pins the pre-publication base and overlays the
+    last sealed put followed by the last active put for each key. -/
+theorem pinnedPipelineRecovery (base : Values) (sealed active : List Change)
+    (published retired : Bool) (order : retired = true → published = true)
+    (lo hi : Nat) :
+    let disk := if published then run base (grouped sealed) else base
+    let surviving := if retired then [] else sealed
+    MVCC.observe (frozenRedo base (grouped (sealed ++ active))) lo hi =
+      MVCC.observe (run disk (surviving ++ active)) lo hi := by
+  dsimp only
+  have exactView : frozenRedo base (grouped (sealed ++ active)) =
+      run base (sealed ++ active) := by
+    funext k
+    rw [frozenRedo, overlayRun, grouped_eq]
+  rw [exactView, redoCheckpoint base sealed active published retired order]
+
+end PersistCollections.BPlusTree.Cow.Sessions

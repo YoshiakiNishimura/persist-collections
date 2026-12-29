@@ -3630,6 +3630,63 @@ mod redo {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn pipeline_pinned_layers_survive_parallel_reads_and_publication() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    for prepare in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            PipelinedRedo::<u64, u64, Postcard>::open(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 2,
+                    bytes: 1024,
+                },
+            )
+        };
+        let mut db = open()?;
+        if prepare {
+            db = db.with_preparation();
+        }
+        db.load_sorted((0..4096).map(|k| (k, k)))?;
+        db.put(1, 10)?;
+        db.put(2, 20)?;
+        let mut before = db.read_session(CachePolicy::Disabled)?;
+        db.put(4096, 41)?;
+        db.put(1, 11)?;
+        let mut a = db.read_session(CachePolicy::Disabled)?;
+        let mut b = db.read_session(CachePolicy::Branches {
+            pages: 16,
+            bytes: 65536,
+        })?;
+        let task = std::thread::spawn(move || -> io::Result<()> {
+            for i in 0..128 {
+                let key = 100 + (i * 37) % 3900;
+                assert_eq!(a.get(&key)?, Some(key));
+                assert_eq!(a.get(&1)?, Some(11));
+                assert_eq!(a.range(&4095, &4096)?, [(4095, 4095), (4096, 41)]);
+            }
+            Ok(())
+        });
+        for k in 0..16 {
+            db.put(k, 100 + k)?;
+        }
+        db.checkpoint()?;
+        drop(db);
+        let mut newest = open()?.read_session(CachePolicy::Disabled)?;
+        assert_eq!(newest.get(&1)?, Some(101));
+        assert_eq!(before.get(&4096)?, None);
+        assert_eq!(before.get(&1)?, Some(10));
+        assert_eq!(b.range(&0, &3)?, [(0, 0), (1, 11), (2, 20), (3, 3)]);
+        assert_eq!(b.get(&4096)?, Some(41));
+        assert_eq!(b.range(&4, &4095)?.len(), 4092);
+        task.join().unwrap()?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn pipeline_prioritizes_current_puts_and_replays_sealed_first() -> io::Result<()> {
     use persist_collections::{PipelinedRedo, RedoLimits};
     let dir = tempfile::tempdir()?;

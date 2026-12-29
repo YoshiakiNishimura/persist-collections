@@ -529,6 +529,33 @@ where
     V: DeserializeOwned + Serialize,
     F: SnapshotFormat,
 {
+    // Duplicate only the Linux arena lock, whose lifetime extends through
+    // the last descriptor. Independently open the immutable page prefix so
+    // seek/read positions cannot race. Never consult the moving anchor.
+    #[cfg(target_os = "linux")]
+    pub(super) fn fork_redo_pin(
+        &self,
+        pin: &ReadSession<K, V, F>,
+        policy: CachePolicy,
+    ) -> io::Result<ReadSession<K, V, F>> {
+        let state = pin.state.clone();
+        let guard = pin._lock.as_ref().map(File::try_clone).transpose()?;
+        let pages = pin
+            .pages
+            .as_ref()
+            .map(|_| PageReader::open(&self.directory, state.arena, state.end))
+            .transpose()?;
+        Ok(Self::session_from_snapshot(
+            LoadedSnapshot {
+                state,
+                pages,
+                root: None,
+            },
+            policy,
+            guard,
+        ))
+    }
+
     /// Pin this handle's generation. A stale handle returns WouldBlock.
     /// Append-only publication can proceed. Compaction defers deletion and
     /// returns WouldBlock if its destination still has a reader.

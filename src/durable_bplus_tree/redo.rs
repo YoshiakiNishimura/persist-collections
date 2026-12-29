@@ -747,6 +747,23 @@ impl<
         self.active.lookup_reused(policy)?(key)
     }
 
+    /// Capture an owned view without waiting for background publication.
+    /// While a checkpoint runs, fork the pre-publication base and copy the
+    /// sealed and active changes in that order. Each live view can retain
+    /// two segments worth of cloned payloads plus its base cache.
+    pub fn read_session(&self, policy: CachePolicy) -> io::Result<RedoReadSession<K, V, F>> {
+        self.active.ready()?;
+        let Some((sealed, pin)) = &self.frozen else {
+            return self.active.read_session(policy);
+        };
+        let base = self.active.tree.fork_redo_pin(pin, policy)?;
+        let mut pending = sealed.clone();
+        for (k, v) in &self.active.pending {
+            pending.insert(k.clone(), v.clone());
+        }
+        Ok(RedoReadSession { base, pending })
+    }
+
     /// Newest write wins even while the underlying root is changing.
     pub fn lookup(
         &mut self,

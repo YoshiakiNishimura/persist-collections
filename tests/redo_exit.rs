@@ -149,7 +149,12 @@ fn pipeline_group_exit_and_order() -> io::Result<()> {
                 }
                 assert_eq!(get(&7)?, None);
             }
+            let mut view = db.read_session(CachePolicy::Disabled)?;
             db.checkpoint()?;
+            assert_eq!(
+                view.range(&1, &7)?,
+                [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)]
+            );
         }
     }
     Ok(())

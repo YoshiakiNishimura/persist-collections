@@ -5,8 +5,9 @@ from pathlib import Path
 from statistics import median
 from collections import defaultdict
 
-redo=sys.argv[1:]==["redo"]
-path=Path("measurements/pinned349.csv" if redo else "measurements/pinned348.csv")
+pipeline=sys.argv[1:]==["pipeline"]
+redo=pipeline or sys.argv[1:]==["redo"]
+path=Path("measurements/pinned350.csv" if pipeline else "measurements/pinned349.csv" if redo else "measurements/pinned348.csv")
 groups=defaultdict(list)
 for row in csv.DictReader(path.open()):
     groups[int(row["width"]),row["engine"],int(row["round"])].append(row)
@@ -20,6 +21,8 @@ svg=['<svg xmlns="http://www.w3.org/2000/svg" width="975" height="610">',
 data=[]
 for width in (16,128):
     plans=("pc","redo32","redo128","replay","lmdb","redb") if redo else ("pc","inline","sqlite","lmdb","redb","rocksdb")
+    if pipeline:
+        plans=("pc","redo32","pipe32","prepared32","prepared64","redo128")
     for engine in plans:
         runs=[groups[width,engine,i] for i in range(1,13)]
         for run in runs:
