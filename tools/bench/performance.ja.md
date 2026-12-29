@@ -1400,3 +1400,18 @@ d3cdc6a → [50aaf88](https://github.com/YoshiakiNishimura/persist-collections/c
 |B 8192|36.730 (35.39–37.95)→38.103 (35.69–41.54)|871→840|1290→1472|1321→1627|[図](measurements/reserve-csv8192.svg)・[CSV](measurements/reserve-csv8192.csv)|
 
 Aを採用。8192件でp95が5.7%短縮したが、総時間差は約0.5%でばらつきに埋もれる。長期運用・実削除時の改善は未確認。小規模でも最初の差分で16 KiBを要求し、失敗時は通常の確保に戻る。全件列挙とロック内のピン検査を維持。Lean の sameInventory は両方の走査が成功した場合に収集した列が一致することを示す。実メモリの確保成功は仮定しない。
+
+### 227. 同じ葉を再利用する検索でルート比較を省く
+
+037f7a1 → [0f31f38](https://github.com/YoshiakiNishimura/persist-collections/commit/0f31f38e175326b7a96818da1e1564533ad00175)。`local_lookup` は記憶した葉の区間を先に検査する。Lean の memoGuard では各枝の先頭境界と親のリンクが一致する経路で、選択した子の下限がルート以上になることを帰納的に示した。区間外では従来通りルート下限を確認する。
+
+WSL ネイティブ release、local_keys、Postcard 16,384件、全ページ予熱、32周524,288件を照合、ミス0。交互7組の中央値（合計の最小–最大）。p95は周ごとの1件平均から計算。
+
+|刻み・キー|合計 ms|百万件/秒|p95 ns|比較|
+|---|---|---|---|---|
+|1・u64|6.758 (6.63–7.10)→6.367 (6.15–6.74)|77.58→82.35|15.38→13.63|[図](measurements/localroot-1-0.svg)・[CSV](measurements/localroot-1-0.csv)|
+|1・64桁文字列|26.328 (25.73–27.92)→25.018 (23.92–25.91)|19.91→20.96|57.56→61.37|[図](measurements/localroot-1-64.svg)・[CSV](measurements/localroot-1-64.csv)|
+|7919・u64|26.509 (25.27–27.78)→25.934 (25.09–26.87)|19.78→20.22|60.12→56.14|[図](measurements/localroot-7919-0.svg)・[CSV](measurements/localroot-7919-0.csv)|
+|7919・64桁文字列|140.209 (129.31–176.65)→139.860 (132.70–141.81)|3.74→3.75|328.29→354.38|[図](measurements/localroot-7919-64.svg)・[CSV](measurements/localroot-7919-64.csv)|
+
+連続検索は整数で5.8%、文字列で5.0%短縮。ただし文字列のp95は悪化した。散在時は葉の再利用が効かず差は小さい。通常のgetやディスク読み込みは変更していない。
