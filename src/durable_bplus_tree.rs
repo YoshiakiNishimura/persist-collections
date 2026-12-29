@@ -14,6 +14,33 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Split ordered row positions into nearly equal strata, drawing one
+/// contiguous block from each. Pass independent random words to vary
+/// the starting positions, or zero for systematic sampling. Modulo
+/// reduction can introduce bias. No rows or random state are allocated.
+pub fn stratified_blocks(
+    total: u64,
+    strata: std::num::NonZeroU64,
+    block: std::num::NonZeroU64,
+    mut draw: impl FnMut() -> u64,
+) -> io::Result<impl Iterator<Item = std::ops::Range<u64>>> {
+    let width = total / strata;
+    let extra = total % strata;
+    let block = block.get();
+    if block > width {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "sample exceeds population",
+        ));
+    }
+    Ok((0..strata.get()).map(move |i| {
+        let base = i * width + i.min(extra);
+        let len = width + u64::from(i < extra);
+        let start = base + draw() % (len - block + 1);
+        start..start + block
+    }))
+}
+
 /// Physical placement for new leaves. Estimates refer to the same workload
 /// and measured boundary unit, including any non-leaf working set. Pass
 /// the remaining cache allowance after reserving memory for other users.

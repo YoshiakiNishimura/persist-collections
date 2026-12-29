@@ -3375,3 +3375,31 @@ theorem sampleScaleBudget (bytes total count reserve budget : Nat)
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def stratumBase (total groups i : Nat) :=
+  i * (total / groups) + min i (total % groups)
+
+def blockStart (total groups block i draw : Nat) :=
+  stratumBase total groups i +
+    draw % (total / groups + (if i < total % groups then 1 else 0) - block + 1)
+
+theorem stratumOrder (total groups block i draw : Nat) (h : block ≤ total / groups) :
+    stratumBase total groups i ≤ blockStart total groups block i draw ∧
+    blockStart total groups block i draw + block ≤ stratumBase total groups (i+1) := by
+  unfold blockStart stratumBase
+  rw [Nat.succ_mul]
+  have m := Nat.mod_lt draw (show 0 < total / groups + (if i < total % groups then 1 else 0) - block + 1 by omega)
+  split at m <;> split <;> omega
+
+theorem stratumBound (total groups block i draw : Nat) (h : block ≤ total / groups)
+    (hi : i < groups) :
+    blockStart total groups block i draw + block ≤ total := by
+  apply Nat.le_trans (stratumOrder total groups block i draw h).2
+  unfold stratumBase
+  have m := Nat.mul_le_mul_right (total / groups) (show i + 1 ≤ groups from hi)
+  have d := Nat.mod_add_div total groups
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions

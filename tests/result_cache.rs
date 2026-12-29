@@ -369,3 +369,26 @@ fn sample_placement_uses_encoder_and_rejects_overflow() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn block_samples_are_ordered_even_at_integer_limits() {
+    use persist_collections::stratified_blocks;
+    let nz = |x| std::num::NonZeroU64::new(x).unwrap();
+    assert!(stratified_blocks(5, nz(3), nz(2), || 0).is_err());
+    for n in [6, 7, 8, u64::MAX] {
+        for draw in [0, 1, 17, u64::MAX] {
+            let blocks: Vec<_> = stratified_blocks(n, nz(3), nz(2), || draw)
+                .unwrap()
+                .collect();
+            assert_eq!(blocks.len(), 3);
+            assert!(blocks.iter().all(|b| b.end - b.start == 2 && b.end <= n));
+            assert!(blocks.windows(2).all(|b| b[0].end <= b[1].start));
+        }
+    }
+    assert_eq!(
+        stratified_blocks(u64::MAX, nz(1), nz(1), || u64::MAX - 1)
+            .unwrap()
+            .next(),
+        Some(u64::MAX - 1..u64::MAX)
+    );
+}

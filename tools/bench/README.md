@@ -551,3 +551,22 @@ let policy = LeafPlacement::estimate_predicted::<u64, Vec<u8>, Postcard>(
 )?;
 let tree = tree.with_predicted_leaf_budget(leaf_budget).with_leaf_placement(policy);
 ```
+
+### Sample contiguous blocks across strata
+
+Use stratified_blocks(total, strata, block, draw) to generate ordered
+ranges, flatten the iterator and map row positions to sample records.
+Pass a source of independent random words for randomized offsets.
+A zero draw selects the beginning of each stratum. A block of one
+randomizes individual positions. Larger blocks retain local ordering.
+Choose the block size with respect to correlation and rare records.
+
+```sh
+cargo build --release --locked --example layout_sample
+taskset -c 3 "${CARGO_TARGET_DIR:-target}/release/examples/layout_sample" \
+  "$(getconf PAGESIZE)" >sample.csv
+python3 -B plot_layout_sample.py sample.csv sample.svg
+```
+
+Set TMPDIR to native storage. Actual sizes are published page lengths
+after reopening. They are used only in retrospective evaluation.
