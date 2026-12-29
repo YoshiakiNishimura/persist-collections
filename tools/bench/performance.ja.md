@@ -466,3 +466,22 @@ WSL Linux 領域の release。7647fa9 に同じ history_latency / delta_index_io
 ![別キー](measurements/index-read-disjoint.svg)
 ![同一キー](measurements/index-read-conflict.svg)
 [別キー CSV](measurements/index-read-disjoint.csv) · [同一キー CSV](measurements/index-read-conflict.csv)
+
+### 174　先読みするまでバッファの初期化を遅らせる
+
+[変更 03ace74](https://github.com/YoshiakiNishimura/persist-collections/commit/03ace74)。最初の行を返す前にメモリの予約を済ませ、隣接ページへの先読みが実際に必要になった時点で読み取り先を初期化する。短い読み取り後も有効長の範囲だけを使う。Lean の SessionRead.anyOffsetWindow はこの有効範囲からのレコード取得を対象とし、メモリ確保の挙動は含まない。
+
+WSL Linux 領域の release で short_scan を使用。816685d 相当の実装に測定コードを追加した版と新実装で同じ一時ディレクトリを指定。build で1,600万件を作り、read で各版1回ずつ予熱してから順番を交互に7組実行した。読み手の仮想アドレス空間は32 MiB、アプリのページキャッシュ無効、OSキャッシュは温かい状態。開始キーは4,096の倍数で、4件なら単一の葉に収まる。各値は中央値。
+
+|先読み幅・件数×回数|総時間 ms（最小〜最大）変更前→後|走査数/秒|p50 / p95 µs|
+|---|---|---|---|
+|16 KiB・4×4096|13.26（13.14〜13.98）→12.99（12.53〜15.87）|308984→315441|3.05 / 3.88 → 2.98 / 3.76|
+|256 KiB・4×4096|28.77（27.68〜31.04）→12.67（12.33〜15.80）|142374→323370|6.58 / 7.55 → 2.95 / 3.74|
+|256 KiB・4096×256|22.38（21.48〜24.98）→23.13（22.85〜26.95）|11441→11066|85.01 / 104.03 → 88.50 / 123.36|
+
+4件の走査は大きな窓で56.0%短縮、既定幅では2.0%短縮。4,096件では3.4%悪化した。物理ディスクが律速の負荷については未測定。
+
+![既定幅](measurements/lazy-16-4.svg)
+![256 KiB 短区間](measurements/lazy-256-4.svg)
+![256 KiB 長区間](measurements/lazy-256-4096.svg)
+[既定幅 CSV](measurements/lazy-16-4.csv) · [短区間 CSV](measurements/lazy-256-4.csv) · [長区間 CSV](measurements/lazy-256-4096.csv)
