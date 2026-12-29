@@ -2689,3 +2689,30 @@ theorem admittedIndependent (s : Values) (earlier : List AccessHint)
     all_goals first | rfl | omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- Advisory queue events, including failed validation and retries, cannot
+    supply certification. Only successfully published groups change state. -/
+inductive AdmissionTrace : Values → List (Option (List Program)) → Values → Prop where
+  | nil (s) : AdmissionTrace s [] s
+  | idle {s events final} (tail : AdmissionTrace s events final) :
+      AdmissionTrace s (none :: events) final
+  | publish {s ps edits events final} (checked : Certified s [] ps edits)
+      (tail : AdmissionTrace (run s (grouped edits)) events final) :
+      AdmissionTrace s (some ps :: events) final
+
+theorem eraseAdmission {s final : Values} {events : List (Option (List Program))}
+    (h : AdmissionTrace s events final) :
+    CertifiedBatches s (events.filterMap id) final := by
+  induction h with
+  | nil s => exact .nil s
+  | idle _ ih => exact ih
+  | publish checked _ ih => exact .step checked ih
+
+theorem admissionSerial {s final : Values} {events : List (Option (List Program))}
+    (h : AdmissionTrace s events final) :
+    final = sequential s (events.filterMap id).flatten :=
+  batchesSerial (eraseAdmission h)
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

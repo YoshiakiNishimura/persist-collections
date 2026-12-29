@@ -18,6 +18,9 @@ impl<K: Ord> Request<K> {
 /// Disjoint requests can pass. Do not acquire recursively on the same queue.
 #[derive(Default)]
 pub(super) struct Admission<K> {
+    probes: std::sync::atomic::AtomicUsize,
+    blocked: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
     queue: Mutex<Vec<Arc<Request<K>>>>,
     changed: Condvar,
 }
@@ -26,18 +29,30 @@ pub(super) struct Admission<K> {
 pub(super) struct Permit<'a, K>(&'a Admission<K>, Arc<Request<K>>);
 
 impl<K: Ord> Admission<K> {
+    pub(super) fn stats(&self) -> [usize; 3] {
+        [&self.probes, &self.blocked, &self.peak]
+            .map(|n| n.load(std::sync::atomic::Ordering::Relaxed))
+    }
     pub(super) fn enter(&self, low: K, high: K, write: K) -> Permit<'_, K> {
         assert!(low <= high);
         let req = Arc::new(Request { low, high, write });
         let mut queue = self.queue.lock().unwrap();
         queue.push(req.clone());
-        while queue
-            .iter()
-            .take_while(|r| !Arc::ptr_eq(r, &req))
-            .any(|r| r.conflicts(&req))
-        {
+        let mut probes = 0;
+        let mut waited = false;
+        let depth = queue.len();
+        while queue.iter().take_while(|r| !Arc::ptr_eq(r, &req)).any(|r| {
+            probes += 1;
+            r.conflicts(&req)
+        }) {
+            waited = true;
             queue = self.changed.wait(queue).unwrap();
         }
+        drop(queue);
+        use std::sync::atomic::Ordering::Relaxed;
+        self.probes.fetch_add(probes, Relaxed);
+        self.blocked.fetch_add(usize::from(waited), Relaxed);
+        self.peak.fetch_max(depth, Relaxed);
         Permit(self, req)
     }
 }

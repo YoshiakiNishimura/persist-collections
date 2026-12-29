@@ -597,6 +597,9 @@ fn main() {
                 }
                 assert_eq!(groups.len() as u64, open().generation() - 1);
                 eprintln!("{}", hist.map(|v| v.to_string()).join(","));
+                if let Some(g) = gate {
+                    eprintln!("{}", g.stats().map(|v| v.to_string()).join(","));
+                }
             }
             if let Some(mut t) = pin {
                 for k in 0..size {
