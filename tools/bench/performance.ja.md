@@ -1707,3 +1707,15 @@ WSLネイティブ領域、release の ramp_backlog で GC_RAMP=new（比例）�
 
 ![総時間](measurements/gcadd-total.svg)
 ![回収遅延](measurements/gcadd.svg)
+
+### 247. 単一クライアントの読み書き混合負荷
+
+[テスト b5d7d38](https://github.com/YoshiakiNishimura/persist-collections/commit/b5d7d38)・[生データ](measurements/mixed247.csv)。性能変更を伴わない基準測定。WSLネイティブの一時領域で cargo test --locked --release --features postcard --test durable_sessions mixed_latency -- --ignored --nocapture を3回実行。Postcard、COW B+木、整数16,384件、seed 17、疑似乱数キー、更新割合を100操作ごとに固定。200操作予熱後2,000操作。直接getと1件ごとの永続コミット、値の照合と参照配列の更新を含む操作時間の合計から算出。再オープン後の全件照合は計測外。
+
+|読取/更新|操作/秒 中央値（範囲）|全操作のp50 µs|p99 ms|
+|---|---:|---:|---:|
+|100/0|141,189（138,006–155,223）|6.06|0.015|
+|95/5|7,761（5,327–9,214）|7.97|2.638|
+|50/50|859（697–951）|116.47|4.253|
+
+各分位も3回の中央値。全ページを予熱したセッションのキャッシュヒット性能とは条件が異なる。短時間で試行間のばらつきが大きく、混合の分位は更新単独の遅延を示さない。標準YCSBのスコアではない。通常テストでは別途16ラウンドの更新・削除・ロールバック・再オープン・範囲検索・一括検索をBTreeMapと照合する。
