@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="780">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#143553">
+<text x="16" y="24">Grouped MVCC · 4 writers · 1,024 rows per scan · medians of 10 runs</text>
+<text x="16" y="52">Range / admission / scan</text><text x="260" y="52">Updates/s ↑</text>
+<text x="510" y="52">p99 ms ↓</text><text x="760" y="52">Retries / 256 updates ↓</text>
+<text x="16" y="84">partition / none / vec</text>
+<rect x="260" y="68" width="157.97679213701517" height="21" fill="#536981"/><text x="422.9767921370152" y="84">1939.6</text>
+<rect x="510" y="68" width="12.857383145301329" height="21" fill="#536981"/><text x="527.8573831453014" y="84">3.4</text>
+<rect x="760" y="68" width="0.0" height="21" fill="#536981"/><text x="765.0" y="84">0.0</text>
+<text x="16" y="120">partition / none / direct</text>
+<rect x="260" y="104" width="159.3796088044761" height="21" fill="#536981"/><text x="424.3796088044761" y="120">1956.8</text>
+<rect x="510" y="104" width="13.943566614979988" height="21" fill="#536981"/><text x="528.94356661498" y="120">3.7</text>
+<rect x="760" y="104" width="0.0" height="21" fill="#536981"/><text x="765.0" y="120">0.0</text>
+<text x="16" y="156">partition / none / default</text>
+<rect x="260" y="140" width="169.70723190298727" height="21" fill="#536981"/><text x="434.70723190298725" y="156">2083.6</text>
+<rect x="510" y="140" width="12.978668114246958" height="21" fill="#536981"/><text x="527.978668114247" y="156">3.4</text>
+<rect x="760" y="140" width="0.0" height="21" fill="#536981"/><text x="765.0" y="156">0.0</text>
+<text x="16" y="202">partition / gate / vec</text>
+<rect x="260" y="186" width="168.9303730484876" height="21" fill="#a65c27"/><text x="433.9303730484876" y="202">2074.1</text>
+<rect x="510" y="186" width="12.223226642988745" height="21" fill="#a65c27"/><text x="527.2232266429887" y="202">3.2</text>
+<rect x="760" y="186" width="0.0" height="21" fill="#a65c27"/><text x="765.0" y="202">0.0</text>
+<text x="16" y="238">partition / gate / direct</text>
+<rect x="260" y="222" width="162.5197618369864" height="21" fill="#a65c27"/><text x="427.5197618369864" y="238">1995.4</text>
+<rect x="510" y="222" width="11.706169270645987" height="21" fill="#a65c27"/><text x="526.706169270646" y="238">3.1</text>
+<rect x="760" y="222" width="0.0" height="21" fill="#a65c27"/><text x="765.0" y="238">0.0</text>
+<text x="16" y="274">partition / gate / default</text>
+<rect x="260" y="258" width="173.13673370883703" height="21" fill="#a65c27"/><text x="438.136733708837" y="274">2125.7</text>
+<rect x="510" y="258" width="11.39429580476196" height="21" fill="#a65c27"/><text x="526.394295804762" y="274">3.0</text>
+<rect x="760" y="258" width="0.0" height="21" fill="#a65c27"/><text x="765.0" y="274">0.0</text>
+<text x="16" y="320">partition / feedback / vec</text>
+<rect x="260" y="304" width="163.53491080412167" height="21" fill="#087861"/><text x="428.53491080412164" y="320">2007.9</text>
+<rect x="510" y="304" width="15.537022157092885" height="21" fill="#087861"/><text x="530.5370221570929" y="320">4.1</text>
+<rect x="760" y="304" width="0.0" height="21" fill="#087861"/><text x="765.0" y="320">0.0</text>
+<text x="16" y="356">partition / feedback / direct</text>
+<rect x="260" y="340" width="151.8307721449004" height="21" fill="#087861"/><text x="416.8307721449004" y="356">1864.2</text>
+<rect x="510" y="340" width="12.60236194931434" height="21" fill="#087861"/><text x="527.6023619493143" y="356">3.3</text>
+<rect x="760" y="340" width="0.0" height="21" fill="#087861"/><text x="765.0" y="356">0.0</text>
+<text x="16" y="392">partition / feedback / default</text>
+<rect x="260" y="376" width="174.0" height="21" fill="#087861"/><text x="439.0" y="392">2136.3</text>
+<rect x="510" y="376" width="10.571596288020451" height="21" fill="#087861"/><text x="525.5715962880205" y="392">2.8</text>
+<rect x="760" y="376" width="0.0" height="21" fill="#087861"/><text x="765.0" y="392">0.0</text>
+<text x="16" y="438">shared / none / vec</text>
+<rect x="260" y="422" width="42.042060203922745" height="21" fill="#536981"/><text x="307.04206020392274" y="438">516.2</text>
+<rect x="510" y="422" width="174.0" height="21" fill="#536981"/><text x="689.0" y="438">45.9</text>
+<rect x="760" y="422" width="171.30422535211267" height="21" fill="#536981"/><text x="936.3042253521127" y="438">349.5</text>
+<text x="16" y="474">shared / none / direct</text>
+<rect x="260" y="458" width="42.11519351147171" height="21" fill="#536981"/><text x="307.1151935114717" y="474">517.1</text>
+<rect x="510" y="458" width="156.41187879518318" height="21" fill="#536981"/><text x="671.4118787951832" y="474">41.2</text>
+<rect x="760" y="458" width="174.0" height="21" fill="#536981"/><text x="939.0" y="474">355.0</text>
+<text x="16" y="510">shared / none / default</text>
+<rect x="260" y="494" width="43.01993134463777" height="21" fill="#536981"/><text x="308.01993134463777" y="510">528.2</text>
+<rect x="510" y="494" width="158.1075648207499" height="21" fill="#536981"/><text x="673.1075648207499" y="510">41.7</text>
+<rect x="760" y="494" width="167.8732394366197" height="21" fill="#536981"/><text x="932.8732394366198" y="510">342.5</text>
+<text x="16" y="556">shared / gate / vec</text>
+<rect x="260" y="540" width="38.70765144043594" height="21" fill="#a65c27"/><text x="303.70765144043594" y="556">475.2</text>
+<rect x="510" y="540" width="59.34728798377825" height="21" fill="#a65c27"/><text x="574.3472879837783" y="556">15.6</text>
+<rect x="760" y="540" width="0.0" height="21" fill="#a65c27"/><text x="765.0" y="556">0.0</text>
+<text x="16" y="592">shared / gate / direct</text>
+<rect x="260" y="576" width="34.6806608419495" height="21" fill="#a65c27"/><text x="299.6806608419495" y="592">425.8</text>
+<rect x="510" y="576" width="73.87543945862173" height="21" fill="#a65c27"/><text x="588.8754394586217" y="592">19.5</text>
+<rect x="760" y="576" width="0.0" height="21" fill="#a65c27"/><text x="765.0" y="592">0.0</text>
+<text x="16" y="628">shared / gate / default</text>
+<rect x="260" y="612" width="38.7522925700589" height="21" fill="#a65c27"/><text x="303.7522925700589" y="628">475.8</text>
+<rect x="510" y="612" width="72.86562952419958" height="21" fill="#a65c27"/><text x="587.8656295241996" y="628">19.2</text>
+<rect x="760" y="612" width="0.0" height="21" fill="#a65c27"/><text x="765.0" y="628">0.0</text>
+<text x="16" y="674">shared / feedback / vec</text>
+<rect x="260" y="658" width="42.877534880405555" height="21" fill="#087861"/><text x="307.87753488040556" y="674">526.4</text>
+<rect x="510" y="658" width="69.98417463141713" height="21" fill="#087861"/><text x="584.9841746314171" y="674">18.4</text>
+<rect x="760" y="658" width="0.0" height="21" fill="#087861"/><text x="765.0" y="674">0.0</text>
+<text x="16" y="710">shared / feedback / direct</text>
+<rect x="260" y="694" width="41.10665853890235" height="21" fill="#087861"/><text x="306.10665853890237" y="710">504.7</text>
+<rect x="510" y="694" width="72.87657228638156" height="21" fill="#087861"/><text x="587.8765722863816" y="710">19.2</text>
+<rect x="760" y="694" width="0.0" height="21" fill="#087861"/><text x="765.0" y="710">0.0</text>
+<text x="16" y="746">shared / feedback / default</text>
+<rect x="260" y="730" width="44.839671792161475" height="21" fill="#087861"/><text x="309.8396717921615" y="746">550.5</text>
+<rect x="510" y="730" width="66.7370451493056" height="21" fill="#087861"/><text x="581.7370451493056" y="746">17.6</text>
+<rect x="760" y="730" width="0.0" height="21" fill="#087861"/><text x="765.0" y="746">0.0</text>
+</g></svg>
