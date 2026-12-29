@@ -2540,3 +2540,29 @@ Rust対象203件成功、18件ignore、Clippy、Leanの挿入列単射性・ロ�
 [初回CSV](measurements/advice289-cold.csv)・[再読CSV](measurements/advice289-repeat.csv)。別途 `cold_trace.py RUST OUT` でstraceのpread64を最初の2048葉まで集計。[オフセット列](measurements/trace289.csv) の分岐2353回はOSページ263枚、葉2048回は3035枚、合計3298枚に要求が及んだ。葉のうち1044回が境界をまたいだ。これは要求バイト範囲から求めたページ数でディスクの物理I/O回数ではない。境界に揃える場合はファイル増加との比較が必要になる。
 
 Rust対象204件成功、18件ignore。読み手の固定版、空の木、点・範囲検索、ヒント切り替えをテスト。Clippy、Leanの hit_or_miss・seekMember・scanDescentExact、既存Aeneasカーネル再抽出一致を確認。OSヒントそのものは抽出対象外。
+
+### 290. OSページ境界をまたぐ葉だけ配置をずらす
+
+[実装 010317e](https://github.com/YoshiakiNishimura/persist-collections/commit/010317e3dcde6b69e674b2ebcfea8020cd055c9f)。`tree.with_leaf_boundary(Some(unit))` で新しく書く葉の配置を選べる。unit は実行環境から得た非ゼロのバイト数。長さ欄を含めて1単位に収まる葉が境界をまたぐ場合だけ次の境界に進む。単位を超える葉はそのまま書く。葉の目標サイズ・件数・論理順序とは独立。Noneまたは再オープンで以降の書き込みは密配置に戻る。既存の葉は再配置まで変わらない。
+
+Claudeから旧版の連続読み取りと互換性への指摘があり、絶対アドレスのリンクをたどることを確認した。空隙は参照されず、追加レコードや形式変更は不要。289節の旧バイナリでも新配置の2048件を2回照合できた。異なるOSページサイズの環境に移すと境界の効果は保証されない。
+
+[環境](measurements/cold290.csv.host.json) はWSL2 ext4、CPU 3、release。 `cold.py RUST NATIVE OUT --align` で7組交互。どちらもOSページから取得した4096 Bを葉の目標に使い、二分割・Random指定、262144件×1 KiB、ランダム2048件を全値照合。初回の対象ファイルの残留ページは全試行0、ホストキャッシュは未制御。
+
+|指標|密配置|境界を考慮|
+|---|---:|---:|
+|初回 ms 中央値（最小–最大）|455.88 (348–577)|335.78 (268–517)|
+|初回 件/秒|4492|6099|
+|初回 p50 / p99 µs|191.02 / 835.78|135.52 / 496.05|
+|初回 read_bytes MiB|12.88|9.04|
+|再読 ms 中央値|6.88|6.38|
+|ファイル合計 B|272246628|538008778|
+
+初回は7組中6組で短縮。中央値で時間26.3%減、読み込み量29.8%減、ファイル長97.6%増。2行の葉が半ページを少し超えるため空隙が大きい。実ディスク割当量は未計測。容量との交換条件があるので既定は密配置を維持した。
+
+![初回](measurements/alignment290-cold.svg)
+![反復](measurements/alignment290-repeat.svg)
+
+[初回CSV](measurements/alignment290-cold.csv)・[再読CSV](measurements/alignment290-repeat.csv)・[別実行のpread64集計](measurements/trace290.csv)。後者は `PC_LEAF_BOUNDARY=$(getconf PAGESIZE) python3 cold_trace.py RUST OUT` で測定。289節の境界またぎ1044回が0回になり、要求範囲のOSページ数は3298→2314枚。
+
+Rust対象205件成功、18件ignore。非2冪境界、単位超過、更新・再配置と旧版参照を検査。Clippy通過。Lean leafContained は任意の正の単位での境界内配置と空隙上限、gappedRecord は既存バイト列の保存と絶対位置での読み戻しを証明。既存Aeneasカーネル再抽出一致。新しいRustの配置処理とOSのファイル操作は直接抽出していない。
