@@ -1197,3 +1197,42 @@ theorem captureLatestSafe (previous latest : Store) (pins : List Nat)
     (latest.generation :: pins) (by simp) extra log
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+variable {A R : Type}
+
+-- Reference execution immediately replaces each key and records its reply.
+def updateSerial (f : Option String → A → String × R) :
+    Values → List (Nat × A) → Values × List R
+  | s, [] => (s, [])
+  | s, (k,a)::xs =>
+    let v := f (s k) a
+    let tail := updateSerial f (put s (k, some v.1)) xs
+    (tail.1, v.2 :: tail.2)
+
+-- Before publication a repeated key reads the most recent staged value.
+def stageUpdates (f : Option String → A → String × R) (s : Values) :
+    List Change → List (Nat × A) → List Change × List R
+  | pending, [] => (pending, [])
+  | pending, (k,a)::xs =>
+    let v := f ((overlayAt k pending).getD (s k)) a
+    let tail := stageUpdates f s (pending ++ [(k, some v.1)]) xs
+    (tail.1, v.2 :: tail.2)
+
+theorem groupedUpdates (f : Option String → A → String × R) (s : Values)
+    (pending : List Change) (requests : List (Nat × A)) :
+    let staged := stageUpdates f s pending requests
+    (run s (grouped staged.1), staged.2) = updateSerial f (run s pending) requests := by
+  induction requests generalizing pending with
+  | nil => simp [stageUpdates, grouped_eq, updateSerial]
+  | cons x xs ih =>
+    rcases x with ⟨k,a⟩
+    have step (e : Change) : run s (pending ++ [e]) = put (run s pending) e := by
+      simp [run]
+    have tail := ih (pending ++ [(k, some (f (run s pending k) a).1)])
+    rw [step] at tail
+    simp only [stageUpdates, overlayRun, updateSerial]
+    exact congrArg (fun p : Values × List R => (p.1, (f (run s pending k) a).2 :: p.2)) tail
+
+end PersistCollections.BPlusTree.Cow.Sessions

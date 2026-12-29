@@ -78,6 +78,40 @@ fn main() {
     };
     let path = dir.join("db");
     match args[1].as_str() {
+        "group" => {
+            let open = || {
+                Tree::open(dir, 1)
+                    .unwrap()
+                    .with_anchor_sync(AnchorSync::Data)
+            };
+            let mut db = open();
+            db.load_sorted(0, (0..4).map(|k| (k, 0))).unwrap();
+            let (tx, rx) = persist_collections::CowUpdates::<u64, u64, u64>::channel(4);
+            let server = thread::spawn(move || {
+                rx.serve(
+                    &mut db,
+                    16.try_into().unwrap(),
+                    Duration::ZERO,
+                    |v, delta| {
+                        let next = v.unwrap() + delta;
+                        (next, next)
+                    },
+                )
+                .unwrap();
+                db.generation()
+            });
+            run(vec![tx; 4], hot, |tx, k| {
+                let (_, next) = tx.apply(k, 1).unwrap();
+                assert!((1..=expected(k)).contains(&next));
+                true
+            });
+            let generations = server.join().unwrap() - 1;
+            eprintln!("{generations}");
+            let db = open();
+            for k in 0..4 {
+                assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
+            }
+        }
         "pc" | "history" => {
             let strategy = if args[1] == "pc" {
                 ConcurrencyControl::KeyRange
