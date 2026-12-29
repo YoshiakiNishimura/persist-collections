@@ -824,6 +824,56 @@ impl<
         self
     }
 
+    /// Start preparing the first empty successor now. Call after seeding,
+    /// before the first rotation. Further rotations use the same worker
+    /// policy as [Self::with_preparation]. Preparation failures surface on
+    /// join (rotation, checkpoint or [Self::wait_for_preparation]).
+    /// An unused successor replays as an empty log after the active one.
+    pub fn start_preparation(&mut self) -> io::Result<()> {
+        self.active.ready()?;
+        if self.worker.is_some() || self.spare.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "segment worker or spare already present",
+            ));
+        }
+        let epoch = self
+            .epoch
+            .checked_add(1)
+            .ok_or_else(|| invalid("redo epoch exhausted"))?;
+        let dir = self.dir.clone();
+        let layout = self.active.layout;
+        let sync = self.active.sync;
+        let capacity = self.active.limits.bytes;
+        self.worker =
+            Some(std::thread::Builder::new().spawn(move || {
+                Self::prepare_file(&dir, epoch, layout, sync, capacity).map(Some)
+            })?);
+        self.prepare = true;
+        Ok(())
+    }
+
+    /// Join any pending publication and preparation without checkpointing
+    /// the active segment. Use to account for startup work separately.
+    pub fn wait_for_preparation(&mut self) -> io::Result<()> {
+        self.active.ready()?;
+        self.finish()
+    }
+
+    fn prepare_file(
+        dir: &Path,
+        epoch: u64,
+        layout: RedoLayout,
+        sync: RedoSync,
+        capacity: u64,
+    ) -> io::Result<File> {
+        let file = sync.open_log(layout.path(dir, epoch), true, true)?;
+        layout.size_empty(&file, capacity)?;
+        file.sync_all()?;
+        sync_directory(dir)?;
+        Ok(file)
+    }
+
     /// Seed a fresh store.
     pub fn load_sorted(&mut self, rows: impl IntoIterator<Item = (K, V)>) -> io::Result<()> {
         if self.worker.is_some() {
@@ -838,8 +888,10 @@ impl<
             self.spare = job
                 .join()
                 .map_err(|_| io::Error::other("checkpoint panicked"))??;
-            self.active.tree.refresh()?;
-            self.frozen = None;
+            if self.frozen.is_some() {
+                self.active.tree.refresh()?;
+                self.frozen = None;
+            }
             self.active.stopped = false;
         }
         Ok(())
@@ -896,11 +948,7 @@ impl<
             // filesystem reorders unrelated directory updates.
             sync_directory(&dir)?;
             if prepare && let Some(epoch) = next.checked_add(1) {
-                let file = sync.open_log(layout.path(&dir, epoch), true, true)?;
-                layout.size_empty(&file, capacity)?;
-                file.sync_all()?;
-                sync_directory(&dir)?;
-                return Ok(Some(file));
+                return Self::prepare_file(&dir, epoch, layout, sync, capacity).map(Some);
             }
             Ok(None)
         })?);

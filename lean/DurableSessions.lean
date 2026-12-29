@@ -2949,3 +2949,16 @@ theorem fixedZeroTail (complete : List Nat) (padding : Nat) :
   cases padding <;> simp [List.replicate_succ, fixedRead]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Before activation the newest segment has no logical records. Recovery
+    may publish and retire its predecessor without losing acknowledged puts. -/
+theorem earlySuccessor (s : Values) (active : List Change)
+    (published retired : Bool) (order : retired = true → published = true) :
+    let base := if published then run s (grouped active) else s
+    let surviving := if retired then [] else active
+    run base (surviving ++ []) = run s active := by
+  simpa using redoCheckpoint s active [] published retired order
+
+end PersistCollections.BPlusTree.Cow.Sessions

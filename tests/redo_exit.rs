@@ -186,3 +186,74 @@ fn pipeline_group_exit_and_order() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn early_successor_survives_exit() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+    let _driver = DRIVER.lock().unwrap();
+    let open = |path: &std::path::Path, layout| {
+        PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+            path,
+            17,
+            RedoLimits {
+                keys: 2,
+                bytes: 512,
+            },
+            RedoSync::Data,
+            layout,
+        )
+    };
+    if let Some(dir) = std::env::var_os("PC_PRIME_DIR") {
+        let mode = std::env::var("PC_PRIME_MODE").unwrap();
+        let layout = if mode.starts_with("fixed") {
+            RedoLayout::Fixed
+        } else {
+            RedoLayout::Append
+        };
+        let mut db = open(std::path::Path::new(&dir), layout)?;
+        db.put(1, 10)?;
+        db.start_preparation()?;
+        if mode.ends_with("race") {
+            std::process::exit(42);
+        }
+        assert_eq!(
+            db.start_preparation().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        db.wait_for_preparation()?;
+        assert_eq!(
+            db.start_preparation().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        if mode.ends_with("ready") {
+            std::process::exit(42);
+        }
+        db.put_group(vec![(2, 20), (3, 30)])?;
+        std::process::exit(42);
+    }
+    for (name, layout) in [("fixed", RedoLayout::Fixed), ("append", RedoLayout::Append)] {
+        for stage in ["race", "ready", "rotate"] {
+            let dir = tempfile::tempdir()?;
+            let status = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", "early_successor_survives_exit"])
+                .env("PC_PRIME_DIR", dir.path())
+                .env("PC_PRIME_MODE", format!("{name}-{stage}"))
+                .status()?;
+            assert_eq!(status.code(), Some(42));
+            let mut db = open(dir.path(), layout)?;
+            let mut view = db.read_session(CachePolicy::Disabled)?;
+            assert_eq!(view.get(&1)?, Some(10));
+            for k in 2..=3 {
+                assert_eq!(view.get(&k)?, (stage == "rotate").then_some(10 * k));
+            }
+            db.put(4, 40)?;
+            db.checkpoint()?;
+            drop(db);
+            assert_eq!(
+                open(dir.path(), layout)?.lookup(CachePolicy::Disabled)?(&4)?,
+                Some(40)
+            );
+        }
+    }
+    Ok(())
+}

@@ -56,8 +56,11 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
     match engine {
         #[cfg(target_os = "linux")]
         "pipe32" | "prepared32" | "prepared64" | "shared32" | "sync32" | "syncPlain32"
-        | "shared64" | "sync64" | "fixed32" => {
+        | "shared64" | "sync64" | "fixed32" | "fixed64" | "warm32" | "warm64" | "async32"
+        | "async64" => {
             use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+            let prime = engine.starts_with("warm") || engine.starts_with("async");
+            let fixed = prime || engine.starts_with("fixed");
             let keys = if engine.ends_with("64") { 64 } else { 32 };
             let open = || {
                 PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
@@ -72,7 +75,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
                     } else {
                         RedoSync::Data
                     },
-                    if engine == "fixed32" {
+                    if fixed {
                         RedoLayout::Fixed
                     } else {
                         RedoLayout::Append
@@ -84,6 +87,14 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
                 db = db.with_preparation();
             }
             db.load_sorted(initial())?;
+            let begin = Instant::now();
+            if prime {
+                db.start_preparation()?;
+                if engine.starts_with("warm") {
+                    db.wait_for_preparation()?;
+                }
+            }
+            let setup = begin.elapsed().as_nanos();
             let mut count = 0;
             macro_rules! run_views {
                 ($capture:expr) => {{
@@ -106,10 +117,12 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
                     );
                 }};
             }
-            if matches!(
-                engine,
-                "shared32" | "sync32" | "shared64" | "sync64" | "fixed32"
-            ) {
+            if fixed
+                || matches!(
+                    engine,
+                    "shared32" | "sync32" | "shared64" | "sync64" | "fixed32"
+                )
+            {
                 let mut cache = persist_collections::RedoLayerCache::default();
                 run_views!(db.shared_read_session(CachePolicy::Disabled, &mut cache)?);
             } else {
@@ -121,6 +134,9 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
             let ns = t.elapsed().as_nanos();
             reopened.probe(final_rows())?;
             print!("{ns}");
+            if fixed {
+                print!(",{setup}");
+            }
         }
         #[cfg(target_os = "linux")]
         "redo32" | "redo128" | "replay" => {

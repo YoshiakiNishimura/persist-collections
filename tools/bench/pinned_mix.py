@@ -17,11 +17,14 @@ if sys.argv[4:] == ["barrier"]:
     plans = ["prepared32","shared32","sync64","syncPlain32","sync32","shared64"]
 if sys.argv[4:] == ["fixed"]:
     plans = ["shared32","lmdb","redb","fixed32","sqlite","rocksdb"]
+prime=sys.argv[4:]==["prime"]
+if prime:
+    plans=["fixed32","warm64","async32","fixed64","warm32","async64"]
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 env.update(PC_ANCHOR_DATA="1",PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
 with open(out,"w") as f:
     writer=csv.writer(f,lineterminator="\n")
-    writer.writerow("round,width,engine,open_ns,step,wall_ns,pin_ns,commit_ns,read_ns".split(","))
+    writer.writerow("round,width,engine,open_ns,step,wall_ns,pin_ns,commit_ns,read_ns".split(",") + (["setup_ns"] if prime else []))
     for i in range(2*len(plans)):
         shift=i%len(plans)
         order=plans[shift:]+plans[:shift]
@@ -33,8 +36,10 @@ with open(out,"w") as f:
                 with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
                     log=subprocess.check_output([binary,plan,tmp,str(width),"pinned"],env=env,text=True,timeout=120).splitlines()
                     assert len(log)==129
+                    opened,*setup=map(int,log[0].split(","))
+                    if prime: assert len(setup)==1
                     for j,line in enumerate(log[1:]):
                         times=list(map(int,line.split(",")))
                         assert len(times)==4 and times[0]>=sum(times[1:]) and min(times)>0
-                        writer.writerow([i+1,width,plan,log[0],j+1,*times])
+                        writer.writerow([i+1,width,plan,opened,j+1,*times,*(setup if prime else [])])
                     f.flush()
