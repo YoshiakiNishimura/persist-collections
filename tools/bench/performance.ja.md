@@ -703,3 +703,19 @@ WSL ネイティブ領域 release、page_prefix 512、Postcard、65,536件、枝
 - 32 B [図](measurements/move-leaf-32.svg) [CSV](measurements/move-leaf-32.csv)
 - 96 B [図](measurements/move-leaf-96.svg) [CSV](measurements/move-leaf-96.csv)
 - 256 B [図](measurements/move-leaf-256.svg) [CSV](measurements/move-leaf-256.csv)
+
+### 187　WAL のグループ待機を負荷に合わせる
+
+[変更 325cd1d](https://github.com/YoshiakiNishimura/persist-collections/commit/325cd1d6b84a60190f581917b6e7f6190054f1a7)。Claude の提案を基に WalInbox::serve_adaptive を追加。初回は指定上限まで収集し、以後は前回も現在の即時受信も1件なら待機しない。複数なら前回のローカル処理時間（返信込み）の半分と上限の小さい方を使う。既定動作は変更なし。時間制限は追加受信の予算に限る。ローカル同期後に返信し、分散複製の確定は扱わない。
+
+WSL ネイティブ領域、release、同一バイナリで WAL_WAIT_US=200、WAL_POLICY=fixed / adaptive、window_wal_latency。上限16件、各クライアント16件、短いJSON、各回新規DBを1件で暖機。ビルドと重なった予備試験を除き7組交互測定し、再起動後に全IDと値を照合した。中央値（最小〜最大）。
+
+|並列数|合計 ms 固定→適応|件/秒|p50 µs|p95 µs|
+|---|---|---|---|---|
+|[1](measurements/wal-adaptive-16.csv)|147.240 (130.253–161.793) → 138.600 (119.471–157.876)|108.7 → 115.4|8472 → 8186|11379 → 11399|
+|[8](measurements/wal-adaptive-128.csv)|140.180 (131.697–163.939) → 141.925 (129.006–188.131)|913.1 → 901.9|8530 → 8755|11105 → 10032|
+
+![単独](measurements/wal-adaptive-16.svg)
+![8並列](measurements/wal-adaptive-128.svg)
+
+単独で合計5.9%短縮、8並列で1.2%増加。分布は重なり、単独のp95は16件中の最大値。Lean の adaptiveDrain は待機予算と受信数上限の下でのFIFO順序・欠落なしを証明。OSの時間精度と実際の同期成功は前提に残る。
