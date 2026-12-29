@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620">
+<rect width="1000" height="620" rx="14" fill="#f2f7fb"/>
+<g font-family="sans-serif" fill="#142d41" font-size="15">
+<text x="28" y="39" font-size="24">Leaf placement and width prediction</text>
+<text x="28" y="68" font-size="15">262,144 values × 1 KiB · median and full range · lower is better · independent scales</text>
+<rect x="20" y="90" width="470" height="230" fill="white" rx="12"/>
+<text x="36" y="119" font-size="18">Cold lookup time (ms)</text>
+<text x="35" y="157" font-size="15">Bisect</text>
+<rect x="165" y="142" width="108.88580754463275" height="20" rx="3" fill="#6999c6"/>
+<path d="M249.8104202776762 152H332.15861599593427" stroke="#173344" stroke-width="2"/>
+<text x="413" y="157" font-size="15">406.26</text>
+<text x="35" y="202" font-size="15">Bisect + align</text>
+<rect x="165" y="187" width="74.8493758126436" height="20" rx="3" fill="#6999c6"/>
+<path d="M221.84721270203005 197H271.8270552654179" stroke="#173344" stroke-width="2"/>
+<text x="413" y="202" font-size="15">279.27</text>
+<text x="35" y="247" font-size="15">Predict</text>
+<rect x="165" y="232" width="131.25026235914947" height="20" rx="3" fill="#6999c6"/>
+<path d="M265.7286330373549 242H400.0" stroke="#173344" stroke-width="2"/>
+<text x="413" y="247" font-size="15">489.70</text>
+<text x="35" y="292" font-size="15">Predict + align</text>
+<rect x="165" y="277" width="77.14332890077702" height="20" rx="3" fill="#138578"/>
+<path d="M222.644118505044 287H289.9966478567583" stroke="#173344" stroke-width="2"/>
+<text x="413" y="292" font-size="15">287.82</text>
+<rect x="510" y="90" width="470" height="230" fill="white" rx="12"/>
+<text x="526" y="119" font-size="18">File length (MiB)</text>
+<text x="525" y="157" font-size="15">Bisect</text>
+<rect x="655" y="142" width="118.91619653090493" height="20" rx="3" fill="#6999c6"/>
+<path d="M773.9161965309049 152H773.9161965309049" stroke="#173344" stroke-width="2"/>
+<text x="903" y="157" font-size="15">259.63</text>
+<text x="525" y="202" font-size="15">Bisect + align</text>
+<rect x="655" y="187" width="235.0" height="20" rx="3" fill="#6999c6"/>
+<path d="M890.0 197H890.0" stroke="#173344" stroke-width="2"/>
+<text x="903" y="202" font-size="15">513.09</text>
+<text x="525" y="247" font-size="15">Predict</text>
+<rect x="655" y="232" width="118.54970952723005" height="20" rx="3" fill="#6999c6"/>
+<path d="M773.5497095272301 242H773.5497095272301" stroke="#173344" stroke-width="2"/>
+<text x="903" y="247" font-size="15">258.83</text>
+<text x="525" y="292" font-size="15">Predict + align</text>
+<rect x="655" y="277" width="156.65844150966623" height="20" rx="3" fill="#138578"/>
+<path d="M811.6584415096662 287H811.6584415096662" stroke="#173344" stroke-width="2"/>
+<text x="903" y="292" font-size="15">342.04</text>
+<rect x="20" y="335" width="470" height="230" fill="white" rx="12"/>
+<text x="36" y="364" font-size="18">4,096 replacements (ms)</text>
+<text x="35" y="402" font-size="15">Bisect</text>
+<rect x="165" y="387" width="143.20238247545137" height="20" rx="3" fill="#6999c6"/>
+<path d="M285.48139670552143 397H319.001362776096" stroke="#173344" stroke-width="2"/>
+<text x="413" y="402" font-size="15">244.07</text>
+<text x="35" y="447" font-size="15">Bisect + align</text>
+<rect x="165" y="432" width="185.03396403581667" height="20" rx="3" fill="#6999c6"/>
+<path d="M310.47596886280337 442H400.0" stroke="#173344" stroke-width="2"/>
+<text x="413" y="447" font-size="15">315.37</text>
+<text x="35" y="492" font-size="15">Predict</text>
+<rect x="165" y="477" width="144.50201691775996" height="20" rx="3" fill="#6999c6"/>
+<path d="M273.85068946097203 487H343.4731202037934" stroke="#173344" stroke-width="2"/>
+<text x="413" y="492" font-size="15">246.29</text>
+<text x="35" y="537" font-size="15">Predict + align</text>
+<rect x="165" y="522" width="163.41216872196355" height="20" rx="3" fill="#138578"/>
+<path d="M292.9006607049641 532H384.69506240469303" stroke="#173344" stroke-width="2"/>
+<text x="413" y="537" font-size="15">278.52</text>
+<rect x="510" y="335" width="470" height="230" fill="white" rx="12"/>
+<text x="526" y="364" font-size="18">Compaction (ms)</text>
+<text x="525" y="402" font-size="15">Bisect</text>
+<rect x="655" y="387" width="180.37860767457755" height="20" rx="3" fill="#6999c6"/>
+<path d="M790.9681850192109 397H851.0901877225796" stroke="#173344" stroke-width="2"/>
+<text x="903" y="402" font-size="15">1021.04</text>
+<text x="525" y="447" font-size="15">Bisect + align</text>
+<rect x="655" y="432" width="208.51744057801065" height="20" rx="3" fill="#6999c6"/>
+<path d="M819.1661482782072 442H890.0" stroke="#173344" stroke-width="2"/>
+<text x="903" y="447" font-size="15">1180.32</text>
+<text x="525" y="492" font-size="15">Predict</text>
+<rect x="655" y="477" width="172.9611888372448" height="20" rx="3" fill="#6999c6"/>
+<path d="M779.0623568553367 487H862.9811888893562" stroke="#173344" stroke-width="2"/>
+<text x="903" y="492" font-size="15">979.06</text>
+<text x="525" y="537" font-size="15">Predict + align</text>
+<rect x="655" y="522" width="183.10311348404662" height="20" rx="3" fill="#138578"/>
+<path d="M788.1919174807849 532H870.6183615286611" stroke="#173344" stroke-width="2"/>
+<text x="903" y="537" font-size="15">1036.46</text>
+<text x="28" y="602" font-size="15">Linux random advice · 12 read rounds · 4 rebuild rounds · values verified</text>
+</g></svg>
