@@ -4776,3 +4776,9 @@ of concatenated WAL frames. Under the reported-progress model a short
 write leaves complete frames followed by at most one fragment. Encoding,
 the group adapter and filesystem durability are outside this theorem.
 The Rust tests compare bytes with single inserts and reopen every tail cut.
+
+`SessionReuse.independentViews` proves that comparing projected values
+from two accepted page reads detects the same differences as using empty
+caches, even at equal addresses. Each cache must be certified and sound
+for its own snapshot. The result is local to page reads. It does not
+establish the OS lock protocol or full transaction serializability.
