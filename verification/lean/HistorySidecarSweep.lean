@@ -1,3 +1,4 @@
+import HistoryFirst
 import HistoryDecimal
 import HistoryRetrySweep
 
@@ -648,7 +649,6 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     (pass : PinDirectory.Pass a names xs d pins low stale)
     (eq : pin.generation = low.getD root.generation)
     (n : K) (size : n.val = pins.length) (rows : List Paths.Measured) (elapsed : Std.U128)
-    (orderedPins : List Nat) (perm : pins.Perm orderedPins)
     {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
     (s : Values)
     {c limit} (ds : List Directory)
@@ -664,6 +664,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
       model (planned old o) old.control.1 old.control.2.1 =
         some (i,code (selected (planned old o))) ∧
       configuredPlan (planned old o) root.generation = ok (settings,ordered (selected (planned old o))) ∧
+      HistoryFirst.threshold pins = low.map UScalar.val ∧
       (planned old o).pins.val = (xs.filter fun p => !p.2).length ∧
       (∀ reordered, rows.Perm reordered →
         planned old o = planned old ⟨o.window,Paths.samples reordered,0#u64,elapsed⟩) ∧
@@ -673,7 +674,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
             (HistoryWindow.idsOf samples)).length) ∧
       (∀ count, PinDirectory.Trace root.generation d bs (PinDirectory.clean files (stale.take count))) ∧
       ∀ (entries : List (HistorySweepLoop.Directory.Entry Unit)) syncErr,
-      let cfg := context settings (protect (mode i) root.generation.val orderedPins ns) orderedPins.isEmpty
+      let cfg := context settings (protect (mode i) root.generation.val pins ns) pins.isEmpty
       ∃ events counts, ∃ err : Option Unit, ∃ next : Runtime,
         Prefix cfg (0#u64,0#u64) events counts ∧
         tick cfg entries old o syncErr = ok
@@ -729,8 +730,8 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
   rw [same] at walk
   have sorted := (HistoryLinks.walk_spec _ _ _ _ _ walk).2.1
   obtain ⟨i,settings,choice,call,_,execute⟩ := HistoryAdaptiveConflicts.conflicts old valid o go
-    root.generation scan orderedPins perm ns sorted
-  refine ⟨i,settings,walk,choice,call,pinCount,fun _ perm => Paths.sameForecast perm old o.window elapsed,?_,
+    root.generation scan pins (.refl _) ns sorted
+  refine ⟨i,settings,walk,choice,call,HistoryFirst.agrees scan,pinCount,fun _ perm => Paths.sameForecast perm old o.window elapsed,?_,
     fun count => (PinDirectory.cleanup trace pass count).1,?_⟩
   · intro distinct
     rw [floor]
@@ -740,14 +741,13 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
   have kept := survives (events := events) ch (by
     intro b hb
     have mem : b.base ∈ ns := List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩)
-    have livePin : pin.generation.val ∈ orderedPins := by
-      apply perm.mem_iff.mp
+    have livePin : pin.generation.val ∈ pins := by
       have lt := (HistoryLinks.walk_spec _ _ _ _ _ walk).2.2.1 _ mem
       have lowEq := eq.trans (HistoryPins.low scan root.generation.val)
       rw [lowEq]
       exact (minimumMember _ _).resolve_left (by omega)
     exact preserved prior _ (protected_live (mode i) root.generation.val pin.generation.val
-      b.base orderedPins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
+      b.base pins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
       livePin (of_decide_eq_true (List.mem_filter.mp hb).2)))
   refine ⟨events,counts,err,next,prior,result,?_,Paths.referencePrefix sub prior,
     Paths.oldestFirst sub prior,Paths.consistent _ _,

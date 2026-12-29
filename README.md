@@ -73,7 +73,7 @@ Use `collect_history_with(strategy, policy)` to select liveness independently fr
 | HistoryGcStrategy | How it protects history |
 |---|---|
 | `Watermark` | Keep generations at or above the oldest pin. Recommended for a linear history. |
-| `ReferenceCounting` | Recompute each file’s count of distinct active starting generations at or before its base. The last reader releases a shared pin. This yields the same conservative protection as Watermark without persistent counters. |
+| `ReferenceCounting` | Recompute the first generation with a positive reference count from unsorted pins and check it against the scan minimum. This protects the same files as Watermark. The last reader releases a shared pin. |
 | `MarkAndSweep` | Trace checksummed predecessor links from the current manifest to the oldest pin before deleting. This costs extra reads but can release unreferenced files in compaction gaps. A broken link or missing reachable file aborts the sweep before delta deletion. |
 
 The guarantee concerns committed history. Physical orphan files can differ between strategies.

@@ -3465,7 +3465,7 @@ Sequence model. The proof assumes faithful Vec/iterator and comparison
 adapters, space for one extra index, and that successful delta unlinks use
 the observed live bit. Staging files need no count. No delta-count map
 is allocated. Merge sort remains the specification for this proof.
-The production reference-counting path now sorts generation IDs in place.
+The previous reference-counting path sorted generation IDs in place.
 
 `HistoryInPlace.equivalent` identifies any ascending permutation of the
 scanned u64 roots with the extracted merge sort result. Equal generations
@@ -4373,8 +4373,7 @@ HistoryWindow.Checked to the earlier sorted implementation. Its optional
 minimum equals the head of any sorted permutation, including empty and
 repeated roots. Mark validation is permutation invariant, so an identical
 walk at the same stop yields the same protected set or failure. Watermark
-and mark-and-sweep now reuse oldest_active. Only reference counting sorts
-to build its reference index. The scan and mark traversal still run.
+and mark-and-sweep now reuse oldest_active. Reference counting now recomputes the threshold without sorting. The scan and mark traversal still run.
 The comparison fixes the directory observations and the walk; elapsed-time
 budgets can still change how many eligible files are removed in one run.
 
@@ -4700,3 +4699,12 @@ In the same WSL single-slot microbenchmark, substituting a first-element
 test for partition_point with no eligible rows reduced the median from
 766 to 144 microseconds. With all eligible the two medians were both
 about 152 microseconds. These numbers exclude sorting pins and disk I/O.
+
+`HistoryFirst.positiveCount` generalizes the sorted check to arbitrary
+root order. The reference-counting branch now folds the minimum once
+over the observed roots, cross-checks the lock scan, then shares the
+boundary test with Watermark. Watermark reuses the scan minimum directly.
+`agrees` derives agreement from probe results. `direct` proves equivalence
+to the reference-count predicate without sorting or a virtual slot.
+The physical sweep theorem now takes the scanned list directly. The
+exact count helper still expects sorted inputs when used independently.

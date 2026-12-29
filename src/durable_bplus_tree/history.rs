@@ -641,8 +641,8 @@ impl HistoryGcPolicy {
 pub enum HistoryGcStrategy {
     #[default]
     Watermark,
-    /// Index pinned generations in sorted order. Testing for a nonzero
-    /// reference count needs only the first element.
+    /// Recompute where reference counts become positive and cross-check
+    /// the scan minimum. No sorted index is required for zero tests.
     ReferenceCounting,
     /// Follow published links backwards before sweeping unmarked files.
     MarkAndSweep,
@@ -683,20 +683,14 @@ impl TraceMarks {
     }
 }
 
-enum Protection<'a> {
+enum Protection {
     Boundary(Option<u64>),
-    Counts(&'a [u64]),
     Marks(TraceMarks),
 }
-impl Protection<'_> {
+impl Protection {
     fn removable(&self, generation: Option<u64>, cutoff: u64, current: u64, no_pins: bool) -> bool {
         use persist_collections_proof_kernel::history_gc as kernel;
         let live = match self {
-            Self::Counts(pins) => {
-                // The prefix count is positive iff the first pin qualifies.
-                let live = generation.is_some_and(|g| pins.first().is_some_and(|p| *p <= g));
-                return kernel::removable(generation, live, cutoff, current, pins.is_empty());
-            }
             Self::Boundary(oldest) => generation.is_some_and(|g| oldest.is_some_and(|b| g >= b)),
             Self::Marks(marks) => generation.is_some_and(|g| marks.contains(g)),
         };
@@ -750,26 +744,27 @@ fn pack_candidates(
 }
 
 impl HistoryGcStrategy {
-    fn protect<'a, K>(
+    fn protect<K>(
         self,
         dir: &Path,
         state: &State<K>,
-        pins: &'a [u64],
+        pins: &[u64],
         oldest: Option<u64>,
         deltas: &[(u64, fs::DirEntry)],
-    ) -> io::Result<Protection<'a>> {
-        if self != Self::Watermark {
+    ) -> io::Result<Protection> {
+        if self == Self::MarkAndSweep {
             debug_assert_eq!(oldest, pins.iter().copied().min());
         }
         Ok(match self {
             Self::Watermark => Protection::Boundary(oldest),
-            // Borrow the sorted roots. No per-delta table is needed for early stops.
             Self::ReferenceCounting => {
-                if pins.first().copied() != oldest {
+                // A delta has a positive count iff at least one pin is at
+                // or before its base. Compute this threshold once per pass.
+                let first = pins.iter().copied().min();
+                if first != oldest {
                     return Err(invalid("reference index disagrees with oldest pin"));
                 }
-                debug_assert!(pins.is_sorted());
-                Protection::Counts(pins)
+                Protection::Boundary(first)
             }
             Self::MarkAndSweep => {
                 let stop = oldest.unwrap_or(state.generation);
@@ -832,19 +827,18 @@ impl persist_collections_proof_kernel::history_gc::SweepBarrier<io::Error>
     }
 }
 
-struct SweepCursor<'a, I> {
+struct SweepCursor<I> {
     candidates: I,
     start: std::time::Instant,
     adaptive: bool,
-    protected: Protection<'a>,
+    protected: Protection,
     cutoff: u64,
     current: u64,
     no_pins: bool,
 }
 
 impl<I: Iterator<Item = (Option<u64>, fs::DirEntry)>>
-    persist_collections_proof_kernel::history_gc::SweepSource<UnlinkCandidate>
-    for SweepCursor<'_, I>
+    persist_collections_proof_kernel::history_gc::SweepSource<UnlinkCandidate> for SweepCursor<I>
 {
     fn next(&mut self, removed: u64) -> Option<(Option<u64>, UnlinkCandidate, u128)> {
         let (generation, entry) = self.candidates.next()?;
@@ -999,13 +993,6 @@ where
             };
             pair
         };
-        if strategy == HistoryGcStrategy::ReferenceCounting {
-            // Equal generations carry no identity. Preserve multiplicity
-            // without allocating merge buffers under the anchor lock.
-            pins.sort_unstable();
-        }
-        // Only reference counting builds a sorted index. The lock scan already
-        // computed the minimum, and mark validation visits every live pin.
         let protected =
             strategy.protect(&self.directory, &state, &pins, stats.oldest_active, &deltas)?;
         use persist_collections_proof_kernel::history_gc as kernel;
@@ -1207,7 +1194,7 @@ fn pin_counts_match_partition_point() {
 fn lazy_protection_matches_eager_counts() {
     for roots in [vec![], vec![u64::MAX, 8, 1, 4, 4], vec![u64::MAX, 0]] {
         let sorted = crate::sort(roots.clone());
-        let live = Protection::Counts(&sorted);
+        let live = Protection::Boundary(roots.iter().copied().min());
         for g in [0, 1, 2, 3, 4, 5, 8, u64::MAX - 1, u64::MAX] {
             for cut in [0, 4, u64::MAX] {
                 let expected =
@@ -1435,11 +1422,17 @@ fn watermark_uses_scan_minimum_instead_of_directory_order() {
         len: 0,
     };
     for pins in [vec![], vec![10], vec![9, 2, 8, 2, 10], vec![10, 3, 0]] {
-        let sorted = crate::sort(pins.clone());
         let boundary = HistoryGcStrategy::Watermark
             .protect(dir.path(), &state, &[], pins.iter().copied().min(), &[])
             .unwrap();
-        let counts = Protection::Counts(&sorted);
+        let counts = HistoryGcStrategy::ReferenceCounting
+            .protect(dir.path(), &state, &pins, pins.iter().copied().min(), &[])
+            .unwrap();
+        let wrong = if pins.is_empty() { Some(0) } else { None };
+        assert!(matches!(
+            HistoryGcStrategy::ReferenceCounting.protect(dir.path(), &state, &pins, wrong, &[]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
         for g in (0..=11).map(Some).chain([None]) {
             for cutoff in [0, 3, 10] {
                 assert_eq!(
