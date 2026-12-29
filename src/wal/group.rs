@@ -61,11 +61,25 @@ impl WalInbox {
     /// Drop all clients to finish. A poisoned WAL stops the server and
     /// unblocks waiters. No acknowledged write depends on a later flush.
     pub fn serve<F: WalFormat>(self, db: &mut IndexedWal<F>) -> io::Result<()> {
+        self.serve_with_limit(db, std::num::NonZeroUsize::new(16).unwrap())
+    }
+
+    /// Bound requests drained per group independently of queue capacity.
+    /// Only the first receive blocks. A larger limit can increase throughput
+    /// and the number of uncertain replies after a failed local sync.
+    /// Preflight may split a group to enforce the 16 MiB encoded size limit.
+    pub fn serve_with_limit<F: WalFormat>(
+        self,
+        db: &mut IndexedWal<F>,
+        limit: std::num::NonZeroUsize,
+    ) -> io::Result<()> {
         db.records()?;
+        let mut batch = Vec::new();
         while let Ok(first) = self.0.recv() {
-            let mut batch = vec![first];
-            batch.extend(self.0.try_iter().take(15));
+            batch.push(first);
+            batch.extend(self.0.try_iter().take(limit.get() - 1));
             Self::submit(db, &mut batch)?;
+            batch.clear();
         }
         Ok(())
     }
@@ -125,6 +139,13 @@ mod tests {
 
     #[test]
     fn poisoned_group_releases_every_waiter_without_retry() -> io::Result<()> {
+        for limit in [None, Some(1), Some(5), Some(64)] {
+            check_poisoned(limit)?;
+        }
+        Ok(())
+    }
+
+    fn check_poisoned(limit: Option<usize>) -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
         std::fs::create_dir(dir.path().join("changes.wal"))?;
@@ -136,11 +157,15 @@ mod tests {
             replies.push(rx);
         }
         drop(client);
-        assert!(inbox.serve(&mut db).is_err());
+        let result = match limit {
+            None => inbox.serve(&mut db),
+            Some(n) => inbox.serve_with_limit(&mut db, std::num::NonZeroUsize::new(n).unwrap()),
+        };
+        assert!(result.is_err());
         assert!(db.records().is_err());
         for (i, rx) in replies.into_iter().enumerate() {
             let e = rx.try_recv().unwrap().unwrap_err();
-            if i < 16 {
+            if i < limit.unwrap_or(16) {
                 assert!(e.get_ref().unwrap().is::<SaveOutcomeUnknown>());
             } else {
                 assert_eq!(e.kind(), io::ErrorKind::BrokenPipe);

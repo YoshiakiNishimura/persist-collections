@@ -7,6 +7,11 @@ use std::{
 };
 
 fn exercise(mode: &str, n: usize) -> io::Result<()> {
+    run_clients(mode, n, 8, 16)
+}
+
+fn run_clients(mode: &str, n: usize, clients: usize, limit: usize) -> io::Result<()> {
+    let limit = std::num::NonZeroUsize::new(limit).unwrap();
     let payload = std::env::var("WAL_BENCH_BYTES")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -14,15 +19,15 @@ fn exercise(mode: &str, n: usize) -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let db = Mutex::new(IndexedWal::<Json>::open(dir.path(), Rebuild)?);
     db.lock().unwrap().insert("warm".into())?;
-    let (client, inbox) = WalInserts::channel(8);
-    let gate = Barrier::new(8);
+    let (client, inbox) = WalInserts::channel(clients);
+    let gate = Barrier::new(clients);
     let start = Instant::now();
     let mut replies = std::thread::scope(|scope| {
         let db = &db;
         let gate = &gate;
-        let server =
-            (mode == "queued").then(|| scope.spawn(move || inbox.serve(&mut db.lock().unwrap())));
-        let threads: Vec<_> = (0..8)
+        let server = (mode == "queued")
+            .then(|| scope.spawn(move || inbox.serve_with_limit(&mut db.lock().unwrap(), limit)));
+        let threads: Vec<_> = (0..clients)
             .map(|worker| {
                 let sender = client.clone();
                 scope.spawn(move || {
@@ -58,7 +63,7 @@ fn exercise(mode: &str, n: usize) -> io::Result<()> {
     let reopened = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
     let rows = reopened.records()?.source().restrict(..);
     replies.sort_by_key(|x| x.0);
-    assert_eq!(rows.len(), 8 * n + 1);
+    assert_eq!(rows.len(), clients * n + 1);
     for (row, (id, text, _)) in rows[1..].iter().zip(&replies) {
         assert_eq!((row.id(), row.text()), (*id, text.as_str()));
     }
@@ -96,4 +101,19 @@ fn concurrent_wal_latency() -> io::Result<()> {
     let mode = std::env::var("WAL_MODE").unwrap();
     assert!(matches!(mode.as_str(), "queued" | "mutex"));
     exercise(&mode, 16)
+}
+
+#[test]
+#[ignore = "release: compare group limits"]
+fn wide_wal_latency() -> io::Result<()> {
+    let limit = std::env::var("WAL_LIMIT").unwrap().parse().unwrap();
+    run_clients("queued", 8, 48, limit)
+}
+
+#[test]
+fn custom_limits_preserve_reopened_rows() -> io::Result<()> {
+    for limit in [1, 3, usize::MAX] {
+        run_clients("queued", 2, 5, limit)?;
+    }
+    Ok(())
 }

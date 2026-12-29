@@ -110,6 +110,16 @@ theorem groupWrite (es : Events) (b : Buffer) (fs : List Bytes) (packed : b.val 
     simpa using cut
   · exact ⟨h.symm ▸ (by simpa only [List.take_length] using frameCut fs fs.flatten.length : FramePrefix fs fs.flatten),h⟩
 
+-- After the first blocking receive, drain only an available prefix.
+-- The untouched suffix remains in queue order, including on writer failure.
+theorem boundedDrain {α : Type} (first : α) (ready : List α) (limit : Nat)
+    (pos : 0 < limit) :
+    let batch := first :: ready.take (limit - 1)
+    batch.length ≤ limit ∧ 0 < batch.length ∧
+      batch ++ ready.drop (limit - 1) = first :: ready := by
+  simp only [List.length_cons,List.length_take,List.cons_append,List.take_append_drop]
+  exact ⟨by omega, by omega, True.intro⟩
+
 -- One optional frame per request. None means preflight rejection.
 -- Successful local sync is an explicit premise of a durable group.
 inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where
