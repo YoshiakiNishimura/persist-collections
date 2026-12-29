@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="430" font-family="sans-serif" fill="#17384c">
+<rect width="100%" height="100%" fill="white"/>
+<text x="18" y="30">Median lookups/s after preload · cgroup limit (MiB)</text>
+<text x="15" y="100">mapped</text>
+<text x="160.0" y="62">256 MiB</text>
+<rect x="148.0" y="78" width="223.33333333333334" height="34" fill="#c85626"/><text x="160.0" y="100" fill="white">9,505</text>
+<text x="390.0" y="62">288 MiB</text>
+<rect x="378.0" y="78" width="223.33333333333334" height="34" fill="#c85626"/><text x="390.0" y="100" fill="white">13,145</text>
+<text x="620.0" y="62">384 MiB</text>
+<rect x="608.0" y="78" width="223.33333333333334" height="34" fill="#007467"/><text x="620.0" y="100" fill="white">1,035,014</text>
+<text x="15" y="154">dense</text>
+<rect x="148.0" y="132" width="223.33333333333334" height="34" fill="#c85626"/><text x="160.0" y="154" fill="white">31,857</text>
+<rect x="378.0" y="132" width="223.33333333333334" height="34" fill="#007467"/><text x="390.0" y="154" fill="white">1,041,737</text>
+<rect x="608.0" y="132" width="223.33333333333334" height="34" fill="#007467"/><text x="620.0" y="154" fill="white">954,380</text>
+<text x="15" y="208">auto-placement</text>
+<rect x="148.0" y="186" width="223.33333333333334" height="34" fill="#c85626"/><text x="160.0" y="208" fill="white">33,554</text>
+<rect x="378.0" y="186" width="223.33333333333334" height="34" fill="#007467"/><text x="390.0" y="208" fill="white">1,106,151</text>
+<rect x="608.0" y="186" width="223.33333333333334" height="34" fill="#007467"/><text x="620.0" y="208" fill="white">1,162,035</text>
+<text x="15" y="407">Median guest read bytes per lookup: orange &gt; 0, green = 0</text></svg>
