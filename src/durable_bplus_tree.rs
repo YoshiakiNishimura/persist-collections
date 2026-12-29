@@ -811,7 +811,7 @@ pub use history::{
 mod redo;
 #[cfg(target_os = "linux")]
 pub use redo::{
-    PipelinedRedo, RedoLayerCache, RedoLimits, RedoReadSession, RedoSync, RedoTree,
+    PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession, RedoSync, RedoTree,
     SharedRedoReadSession,
 };
 #[cfg(target_os = "linux")]

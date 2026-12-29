@@ -89,8 +89,8 @@ mod redo {
 fn pipeline_group_exit_and_order() -> io::Result<()> {
     let _driver = DRIVER.lock().unwrap();
     use persist_collections::{PipelinedRedo, RedoLimits};
-    let open = |path: &std::path::Path| {
-        PipelinedRedo::<u64, u64, Postcard>::open_with_sync(
+    let open = |path: &std::path::Path, fixed: bool| {
+        PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
             path,
             17,
             RedoLimits {
@@ -102,10 +102,18 @@ fn pipeline_group_exit_and_order() -> io::Result<()> {
             } else {
                 persist_collections::RedoSync::Data
             },
+            if fixed {
+                persist_collections::RedoLayout::Fixed
+            } else {
+                persist_collections::RedoLayout::Append
+            },
         )
     };
     if let Some(path) = std::env::var_os("PC_PIPE_GROUP_EXIT") {
-        let mut db = open(std::path::Path::new(&path))?;
+        let mut db = open(
+            std::path::Path::new(&path),
+            std::env::var_os("PC_PIPE_FIXED").is_some(),
+        )?;
         if std::env::var_os("PC_PIPE_GROUP_SPARE").is_some() {
             db = db.with_preparation();
         }
@@ -132,40 +140,47 @@ fn pipeline_group_exit_and_order() -> io::Result<()> {
         db.put_group(vec![(6, 60), (2, 22)])?;
         std::process::exit(42);
     }
-    for on_write in [false, true] {
-        for prepare in [false, true] {
-            let dir = tempfile::tempdir()?;
-            let mut command = std::process::Command::new(std::env::current_exe()?);
-            if on_write {
-                command.env("PC_PIPE_FILE_SYNC", "1");
-            } else {
-                command.env_remove("PC_PIPE_FILE_SYNC");
-            }
-            if prepare {
-                command.env("PC_PIPE_GROUP_SPARE", "1");
-            } else {
-                command.env_remove("PC_PIPE_GROUP_SPARE");
-            }
-            let status = command
-                .args(["--exact", "pipeline_group_exit_and_order"])
-                .env("PC_PIPE_GROUP_EXIT", dir.path())
-                .status()?;
-            assert_eq!(status.code(), Some(42));
-            for _ in 0..2 {
-                let mut db = open(dir.path())?;
-                {
-                    let mut get = db.lookup(CachePolicy::Disabled)?;
-                    for (k, v) in [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)] {
-                        assert_eq!(get(&k)?, Some(v));
-                    }
-                    assert_eq!(get(&7)?, None);
+    for fixed in [false, true] {
+        for on_write in [false, true] {
+            for prepare in [false, true] {
+                let dir = tempfile::tempdir()?;
+                let mut command = std::process::Command::new(std::env::current_exe()?);
+                if fixed {
+                    command.env("PC_PIPE_FIXED", "1");
+                } else {
+                    command.env_remove("PC_PIPE_FIXED");
                 }
-                let mut view = db.read_session(CachePolicy::Disabled)?;
-                db.checkpoint()?;
-                assert_eq!(
-                    view.range(&1, &7)?,
-                    [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)]
-                );
+                if on_write {
+                    command.env("PC_PIPE_FILE_SYNC", "1");
+                } else {
+                    command.env_remove("PC_PIPE_FILE_SYNC");
+                }
+                if prepare {
+                    command.env("PC_PIPE_GROUP_SPARE", "1");
+                } else {
+                    command.env_remove("PC_PIPE_GROUP_SPARE");
+                }
+                let status = command
+                    .args(["--exact", "pipeline_group_exit_and_order"])
+                    .env("PC_PIPE_GROUP_EXIT", dir.path())
+                    .status()?;
+                assert_eq!(status.code(), Some(42));
+                for _ in 0..2 {
+                    let mut db = open(dir.path(), fixed)?;
+                    {
+                        let mut get = db.lookup(CachePolicy::Disabled)?;
+                        for (k, v) in [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)] {
+                            assert_eq!(get(&k)?, Some(v));
+                        }
+                        assert_eq!(get(&7)?, None);
+                    }
+                    let mut view = db.read_session(CachePolicy::Disabled)?;
+                    db.checkpoint()?;
+                    assert_eq!(
+                        view.range(&1, &7)?,
+                        [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)]
+                    );
+                }
             }
         }
     }

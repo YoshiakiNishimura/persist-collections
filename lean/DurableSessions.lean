@@ -2915,3 +2915,37 @@ theorem barrierTraceExact (stable : List UInt8) (frames : List (Bool × List (Li
     simp [barrierTrace, syncedPrefix, ih, List.append_assoc]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def fixedDigits : List Nat → List Nat
+  | [] => []
+  | b :: bs => (b / 16 + 1) :: (b % 16 + 1) :: fixedDigits bs
+
+/-- Projection for valid prefix writes only. The Rust scanner also rejects
+    out-of-alphabet digits and nonzero bytes after the first zero. -/
+def fixedRead : List Nat → List Nat
+  | (a+1) :: (b+1) :: rest => (a*16 + b) :: fixedRead rest
+  | _ => []
+
+theorem fixedReadPrefix (complete : List Nat) (tail : List Nat)
+    (partialTail : fixedRead tail = []) :
+    fixedRead (fixedDigits complete ++ tail) = complete := by
+  induction complete with
+  | nil => exact partialTail
+  | cons b bs ih =>
+    have h : b / 16 * 16 + b % 16 = b := by omega
+    simp [fixedDigits, fixedRead, h, ih]
+
+theorem fixedOddTail (complete : List Nat) (next padding : Nat) :
+    fixedRead (fixedDigits complete ++ (next / 16 + 1) :: List.replicate padding 0) =
+      complete := by
+  apply fixedReadPrefix
+  cases padding <;> simp [List.replicate_succ, fixedRead]
+
+theorem fixedZeroTail (complete : List Nat) (padding : Nat) :
+    fixedRead (fixedDigits complete ++ List.replicate padding 0) = complete := by
+  apply fixedReadPrefix
+  cases padding <;> simp [List.replicate_succ, fixedRead]
+
+end PersistCollections.BPlusTree.Cow.Sessions

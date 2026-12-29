@@ -6,6 +6,73 @@ type RetainedBase<K, V, F> = Box<(CachePolicy, ReadSession<K, V, F>)>;
 
 const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 
+/// Physical layout of a pipeline's log files. Choose once per directory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RedoLayout {
+    /// PCR1 bytes ending at EOF.
+    #[default]
+    Append,
+    /// Experimental sparse segments. Two nonzero bytes per logical byte;
+    /// zeros denote unused space. Recovery scans the entire physical file
+    /// and buffers its used logical prefix. Requires intact acknowledged
+    /// bytes and prefix writes. Gaps and checksum failures stop recovery.
+    Fixed,
+}
+
+impl RedoLayout {
+    fn physical(self, n: u64) -> io::Result<u64> {
+        match self {
+            Self::Append => Ok(n),
+            Self::Fixed if n <= i64::MAX as u64 / 2 => Ok(2 * n),
+            Self::Fixed => Err(invalid("fixed segment too large")),
+        }
+    }
+
+    fn size_empty(self, file: &File, bytes: u64) -> io::Result<()> {
+        if self == Self::Fixed {
+            file.set_len(self.physical(bytes)?)?;
+        }
+        Ok(())
+    }
+
+    fn path(self, dir: &Path, epoch: u64) -> PathBuf {
+        let suffix = if self == Self::Fixed { ".fixed" } else { "" };
+        dir.join(format!("segment-{epoch:020}{suffix}"))
+    }
+}
+
+fn fixed_encode(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .iter()
+        .flat_map(|b| [(b >> 4) + 1, (b & 15) + 1])
+        .collect()
+}
+
+// A crash may leave just the high nibble. Never bridge a zero gap.
+fn fixed_prefix(input: impl Read) -> io::Result<(Vec<u8>, u64)> {
+    let mut bytes = Vec::new();
+    let mut high = None;
+    let mut used = 0;
+    let mut padding = false;
+    for byte in io::BufReader::new(input).bytes() {
+        let digit = byte?;
+        if digit == 0 {
+            padding = true;
+            continue;
+        }
+        if padding || digit > 16 {
+            return Err(invalid("invalid fixed redo prefix"));
+        }
+        used += 1;
+        if let Some(hi) = high.take() {
+            bytes.push(hi | (digit - 1));
+        } else {
+            high = Some((digit - 1) << 4);
+        }
+    }
+    Ok((bytes, used))
+}
+
 /// Hard bounds on distinct pending keys and encoded redo file length.
 /// These are not process memory limits. Decoder allocations and scratch
 /// space for encoding a candidate record are additional.
@@ -65,6 +132,7 @@ pub struct RedoTree<K, V, F> {
     // Unmap before dropping the exclusive log guard.
     retained: Option<RetainedBase<K, V, F>>,
     log: File,
+    layout: RedoLayout,
     sync: RedoSync,
     checkpoint_buffer: Option<std::num::NonZeroUsize>,
     pending: BTreeMap<K, V>,
@@ -116,6 +184,7 @@ impl<
             schema,
             limits,
             sync,
+            RedoLayout::Append,
             dir.join("puts.redo"),
             !dir.join("base").try_exists()?,
         )
@@ -126,6 +195,7 @@ impl<
         schema: u64,
         limits: RedoLimits,
         sync: RedoSync,
+        layout: RedoLayout,
         path: PathBuf,
         create: bool,
     ) -> io::Result<Self> {
@@ -135,21 +205,33 @@ impl<
                 "invalid redo bounds",
             ));
         }
+        let capacity = layout.physical(limits.bytes)?;
         let base = dir.join("base");
         let mut log = sync.open_log(path, create, false)?;
-        if !base.try_exists()? && log.metadata()?.len() != 0 {
+        let length = log.metadata()?.len();
+        if length > capacity {
+            return Err(invalid("existing redo exceeds byte limit"));
+        }
+        let decoded;
+        let mut cursor;
+        let (reader, end, used): (&mut dyn Read, u64, u64) = if layout == RedoLayout::Fixed {
+            let (bytes, used) = fixed_prefix(&mut log)?;
+            let end = bytes.len() as u64;
+            decoded = bytes;
+            cursor = decoded.as_slice();
+            (&mut cursor, end, used)
+        } else {
+            (&mut log, length, length)
+        };
+        if !base.try_exists()? && used != 0 {
             return Err(invalid("missing redo base"));
         }
         let tree = DurableBPlusTree::open(base, schema)?;
         let mut pending = BTreeMap::new();
-        let end = log.metadata()?.len();
-        if end > limits.bytes {
-            return Err(invalid("existing redo exceeds byte limit"));
-        }
         let mut pos = 0;
         while end - pos >= HEADER as u64 {
             let mut h = [0; HEADER];
-            log.read_exact(&mut h)?;
+            reader.read_exact(&mut h)?;
             if &h[..4] != b"PCR1"
                 || read_u64(&h[4..12]) != schema
                 || read_u64(&h[12..20]) != pos
@@ -166,9 +248,9 @@ impl<
                 break;
             }
             let mut payload = vec![0; n];
-            log.read_exact(&mut payload)?;
+            reader.read_exact(&mut payload)?;
             let mut checksum = [0; 4];
-            log.read_exact(&mut checksum)?;
+            reader.read_exact(&mut checksum)?;
             if crc32(&payload) != read_u32(&checksum) {
                 return Err(invalid("invalid redo checksum"));
             }
@@ -179,15 +261,21 @@ impl<
             pending.insert(k, v);
             pos += size;
         }
-        if pos != end {
-            log.set_len(pos)?;
+        let physical = layout.physical(pos)?;
+        if physical != used {
+            log.set_len(physical)?;
+            if layout == RedoLayout::Fixed {
+                log.sync_all()?;
+            }
         }
-        log.seek(SeekFrom::Start(pos))?;
+        layout.size_empty(&log, limits.bytes)?;
+        log.seek(SeekFrom::Start(physical))?;
         log.sync_all()?;
         sync_directory(dir)?;
         Ok(Self {
             tree,
             log,
+            layout,
             pending,
             checkpoint_buffer: None,
             retained: None,
@@ -341,8 +429,16 @@ impl<
 
     fn commit_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.stopped = true;
+        let encoded;
+        let physical = match self.layout {
+            RedoLayout::Append => bytes,
+            RedoLayout::Fixed => {
+                encoded = fixed_encode(bytes);
+                &encoded
+            }
+        };
         self.log
-            .write_all(bytes)
+            .write_all(physical)
             .and_then(|_| match self.sync {
                 RedoSync::Data => self.log.sync_data(),
                 RedoSync::FileOnWrite => Ok(()),
@@ -487,6 +583,10 @@ impl<
         self.log.set_len(0)?;
         self.log.rewind()?;
         self.log.sync_all()?;
+        if self.layout == RedoLayout::Fixed {
+            self.layout.size_empty(&self.log, self.limits.bytes)?;
+            self.log.sync_all()?;
+        }
         self.end = 0;
         self.stopped = false;
         Ok(())
@@ -622,10 +722,6 @@ impl<K, V, F> Drop for PipelinedRedo<K, V, F> {
     }
 }
 
-fn segment_path(dir: &Path, epoch: u64) -> PathBuf {
-    dir.join(format!("segment-{epoch:020}"))
-}
-
 impl<
     K: Clone + Ord + Serialize + DeserializeOwned + Send + 'static,
     V: Clone + Serialize + DeserializeOwned + Send + 'static,
@@ -645,6 +741,19 @@ impl<
         limits: RedoLimits,
         sync: RedoSync,
     ) -> io::Result<Self> {
+        Self::open_with_layout(dir, schema, limits, sync, RedoLayout::Append)
+    }
+
+    /// Select a persistent segment layout and a per-open local barrier.
+    /// Fixed files require twice the configured logical byte limit. The
+    /// filename distinguishes layouts even when a checkpoint empties a log.
+    pub fn open_with_layout(
+        dir: impl AsRef<Path>,
+        schema: u64,
+        limits: RedoLimits,
+        sync: RedoSync,
+        layout: RedoLayout,
+    ) -> io::Result<Self> {
         let dir = dir.as_ref().canonicalize()?;
         let guard = File::open(&dir)?;
         guard.try_lock()?;
@@ -652,10 +761,16 @@ impl<
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             if let Some(s) = entry.file_name().to_string_lossy().strip_prefix("segment-") {
+                let s = if layout == RedoLayout::Fixed {
+                    s.strip_suffix(".fixed")
+                        .ok_or_else(|| invalid("expected fixed redo"))?
+                } else {
+                    s
+                };
                 let epoch = s
                     .parse::<u64>()
                     .map_err(|_| invalid("invalid segment number"))?;
-                if entry.path() != segment_path(&dir, epoch) {
+                if entry.path() != layout.path(&dir, epoch) {
                     return Err(invalid("invalid segment path"));
                 }
                 epochs.push(epoch);
@@ -671,12 +786,20 @@ impl<
         }
         let epoch = epochs.last().copied().unwrap_or(0);
         let open = |e, create| {
-            RedoTree::<K, V, F>::segment(&dir, schema, limits, sync, segment_path(&dir, e), create)
+            RedoTree::<K, V, F>::segment(
+                &dir,
+                schema,
+                limits,
+                sync,
+                layout,
+                layout.path(&dir, e),
+                create,
+            )
         };
         if epochs.len() == 2 {
             let mut old = open(epochs[0], false)?;
             old.publish_pending()?;
-            fs::remove_file(segment_path(&dir, epochs[0]))?;
+            fs::remove_file(layout.path(&dir, epochs[0]))?;
             sync_directory(&dir)?;
         }
         let active = open(epoch, epochs.is_empty())?;
@@ -731,6 +854,8 @@ impl<
         let view = self.active.tree.read_session(CachePolicy::Disabled)?;
         self.active.stopped = true;
         let sync = self.active.sync;
+        let layout = self.active.layout;
+        let capacity = self.active.limits.bytes;
         let newer = if let Some(log) = self.spare.take() {
             // The current tree can have advanced via an explicit checkpoint
             // since the worker prepared the file. Capture its current root.
@@ -738,6 +863,7 @@ impl<
                 tree: DurableBPlusTree::open(self.dir.join("base"), self.active.tree.schema)?,
                 log,
                 sync,
+                layout,
                 checkpoint_buffer: None,
                 retained: None,
                 pending: BTreeMap::new(),
@@ -751,13 +877,14 @@ impl<
                 self.active.tree.schema,
                 self.active.limits,
                 sync,
-                segment_path(&self.dir, next),
+                layout,
+                layout.path(&self.dir, next),
                 true,
             )?
         };
         let prepare = self.prepare;
         let dir = self.dir.clone();
-        let sealed = segment_path(&dir, self.epoch);
+        let sealed = layout.path(&dir, self.epoch);
         let mut old = std::mem::replace(&mut self.active, newer);
         self.active.stopped = true;
         old.stopped = false;
@@ -769,7 +896,8 @@ impl<
             // filesystem reorders unrelated directory updates.
             sync_directory(&dir)?;
             if prepare && let Some(epoch) = next.checked_add(1) {
-                let file = sync.open_log(segment_path(&dir, epoch), true, true)?;
+                let file = sync.open_log(layout.path(&dir, epoch), true, true)?;
+                layout.size_empty(&file, capacity)?;
                 file.sync_all()?;
                 sync_directory(&dir)?;
                 return Ok(Some(file));
@@ -947,6 +1075,53 @@ fn pipeline_preserves_log_flags_across_spares_and_reopen() -> io::Result<()> {
                 assert_eq!(db.lookup(CachePolicy::Disabled)?(&0)?, Some(0));
             }
         }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn fixed_reopens_every_prefix_and_rejects_interior_damage() -> io::Result<()> {
+    let all: Vec<_> = (0..=255).collect();
+    assert_eq!(fixed_prefix(fixed_encode(&all).as_slice())?.0, all);
+    let dir = tempfile::tempdir()?;
+    let limits = RedoLimits {
+        keys: 4,
+        bytes: 256,
+    };
+    type Db = PipelinedRedo<u64, u64, crate::Postcard>;
+    let open = || Db::open_with_layout(dir.path(), 17, limits, RedoSync::Data, RedoLayout::Fixed);
+    let mut db = open()?;
+    db.put(1, 11)?;
+    let first = db.active.end as usize * 2;
+    db.put(2, 22)?;
+    let end = db.active.end as usize * 2;
+    drop(db);
+    assert!(Db::open(dir.path(), 17, limits).is_err());
+    let path = RedoLayout::Fixed.path(dir.path(), 0);
+    let image = fs::read(&path)?;
+    assert_eq!(image.len(), 512);
+    for cut in first..=end {
+        let mut damaged = image.clone();
+        damaged[cut..].fill(0);
+        fs::write(&path, damaged)?;
+        let mut db = open()?;
+        assert_eq!(db.lookup(CachePolicy::Disabled)?(&1)?, Some(11));
+        assert_eq!(
+            db.lookup(CachePolicy::Disabled)?(&2)?,
+            (cut == end).then_some(22)
+        );
+        db.put(3, 33)?;
+        drop(db);
+        let mut db = open()?;
+        assert_eq!(db.lookup(CachePolicy::Disabled)?(&3)?, Some(33));
+    }
+    for digit in [0, 17, if image[first - 1] == 1 { 2 } else { 1 }] {
+        let mut damaged = image.clone();
+        damaged[first - 1] = digit;
+        fs::write(&path, &damaged)?;
+        assert!(open().is_err());
+        assert_eq!(fs::read(&path)?, damaged);
     }
     Ok(())
 }

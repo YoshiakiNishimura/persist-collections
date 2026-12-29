@@ -55,8 +55,8 @@ mod durable_bplus_tree;
 pub use durable_bplus_tree::BinaryBatch;
 #[cfg(target_os = "linux")]
 pub use durable_bplus_tree::{
-    AccessPattern, PipelinedRedo, RedoLayerCache, RedoLimits, RedoReadSession, RedoSync, RedoTree,
-    RedoUpdateInbox, RedoUpdates, SharedRedoReadSession,
+    AccessPattern, PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession,
+    RedoSync, RedoTree, RedoUpdateInbox, RedoUpdates, SharedRedoReadSession,
 };
 pub mod egraph;
 mod folding;

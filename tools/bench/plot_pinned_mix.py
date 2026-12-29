@@ -14,6 +14,9 @@ if shared:
 barrier=sys.argv[1:]==["barrier"]
 if barrier:
     path=Path("measurements/pinned355.csv")
+fixed=sys.argv[1:]==["fixed"]
+if fixed:
+    path=Path("measurements/pinned357.csv")
 groups=defaultdict(list)
 for row in csv.DictReader(path.open()):
     groups[int(row["width"]),row["engine"],int(row["round"])].append(row)
@@ -33,6 +36,8 @@ for width in (16,128):
         plans=("prepared32","shared32","sqlite","lmdb","redb","rocksdb")
     if barrier:
         plans=("prepared32","syncPlain32","shared32","sync32","shared64","sync64")
+    if fixed:
+        plans=("shared32","fixed32","sqlite","lmdb","redb","rocksdb")
     for engine in plans:
         runs=[groups[width,engine,i] for i in range(1,13)]
         for run in runs:
@@ -42,7 +47,7 @@ for width in (16,128):
                          for k in ("pin_ns","commit_ns","read_ns")]
         tail=median(sorted(int(r["wall_ns"]) for r in run)[126]/1e6 for run in runs)
         worst=median(max(int(r["wall_ns"]) for r in run) for run in runs)/1e6
-        extra=f"{worst:.2f}|" if redo or shared or barrier else ""
+        extra=f"{worst:.2f}|" if redo or shared or barrier or fixed else ""
         opened=median(int(run[0]["open_ns"]) for run in runs)/1e6
         label=f"{width} / {engine}"
         data.append((label,median(rates),commit,read))
