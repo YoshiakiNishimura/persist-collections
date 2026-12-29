@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="964" height="500">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="16" y="25">Rows / engine</text><text x="160" y="25">Cycles/s incl. setup</text>
+<text x="425" y="25">First rotation commit (ms)</text><text x="690" y="25">Cycle p99 (ms)</text>
+<text x="16" y="60">16 / fixed32</text>
+<rect x="160" y="45" width="167.4" height="20" fill="#38759c"/><text x="332.4" y="60">1680.49</text>
+<rect x="425" y="45" width="180.0" height="20" fill="#38759c"/><text x="610.0" y="60">2.80</text>
+<rect x="690" y="45" width="180.0" height="20" fill="#38759c"/><text x="875.0" y="60">3.04</text>
+<text x="16" y="96">16 / warm32</text>
+<rect x="160" y="81" width="160.1" height="20" fill="#ac5022"/><text x="325.1" y="96">1607.22</text>
+<rect x="425" y="81" width="87.9" height="20" fill="#ac5022"/><text x="517.9" y="96">1.37</text>
+<rect x="690" y="81" width="113.0" height="20" fill="#ac5022"/><text x="808.0" y="96">1.91</text>
+<text x="16" y="132">16 / async32</text>
+<rect x="160" y="117" width="166.7" height="20" fill="#13765b"/><text x="331.7" y="132">1673.03</text>
+<rect x="425" y="117" width="92.0" height="20" fill="#13765b"/><text x="522.0" y="132">1.43</text>
+<rect x="690" y="117" width="141.9" height="20" fill="#13765b"/><text x="836.9" y="132">2.40</text>
+<text x="16" y="174">16 / fixed64</text>
+<rect x="160" y="159" width="178.5" height="20" fill="#38759c"/><text x="343.5" y="174">1791.77</text>
+<rect x="425" y="159" width="169.7" height="20" fill="#38759c"/><text x="599.7" y="174">2.64</text>
+<rect x="690" y="159" width="157.9" height="20" fill="#38759c"/><text x="852.9" y="174">2.67</text>
+<text x="16" y="210">16 / warm64</text>
+<rect x="160" y="195" width="179.0" height="20" fill="#ac5022"/><text x="344.0" y="210">1796.85</text>
+<rect x="425" y="195" width="95.3" height="20" fill="#ac5022"/><text x="525.3" y="210">1.48</text>
+<rect x="690" y="195" width="89.3" height="20" fill="#ac5022"/><text x="784.3" y="210">1.51</text>
+<text x="16" y="246">16 / async64</text>
+<rect x="160" y="231" width="173.2" height="20" fill="#13765b"/><text x="338.2" y="246">1737.93</text>
+<rect x="425" y="231" width="102.3" height="20" fill="#13765b"/><text x="532.3" y="246">1.59</text>
+<rect x="690" y="231" width="132.9" height="20" fill="#13765b"/><text x="827.9" y="246">2.24</text>
+<text x="16" y="288">128 / fixed32</text>
+<rect x="160" y="273" width="163.8" height="20" fill="#38759c"/><text x="328.8" y="288">1643.72</text>
+<rect x="425" y="273" width="166.7" height="20" fill="#38759c"/><text x="596.7" y="288">2.59</text>
+<rect x="690" y="273" width="163.4" height="20" fill="#38759c"/><text x="858.4" y="288">2.76</text>
+<text x="16" y="324">128 / warm32</text>
+<rect x="160" y="309" width="167.4" height="20" fill="#ac5022"/><text x="332.4" y="324">1680.11</text>
+<rect x="425" y="309" width="100.9" height="20" fill="#ac5022"/><text x="530.9" y="324">1.57</text>
+<rect x="690" y="309" width="109.2" height="20" fill="#ac5022"/><text x="804.2" y="324">1.85</text>
+<text x="16" y="360">128 / async32</text>
+<rect x="160" y="345" width="163.6" height="20" fill="#13765b"/><text x="328.6" y="360">1641.40</text>
+<rect x="425" y="345" width="95.7" height="20" fill="#13765b"/><text x="525.7" y="360">1.49</text>
+<rect x="690" y="345" width="129.2" height="20" fill="#13765b"/><text x="824.2" y="360">2.18</text>
+<text x="16" y="402">128 / fixed64</text>
+<rect x="160" y="387" width="178.1" height="20" fill="#38759c"/><text x="343.1" y="402">1787.49</text>
+<rect x="425" y="387" width="171.1" height="20" fill="#38759c"/><text x="601.1" y="402">2.66</text>
+<rect x="690" y="387" width="159.8" height="20" fill="#38759c"/><text x="854.8" y="402">2.70</text>
+<text x="16" y="438">128 / warm64</text>
+<rect x="160" y="423" width="180.0" height="20" fill="#ac5022"/><text x="345.0" y="438">1806.48</text>
+<rect x="425" y="423" width="96.4" height="20" fill="#ac5022"/><text x="526.4" y="438">1.50</text>
+<rect x="690" y="423" width="95.0" height="20" fill="#ac5022"/><text x="790.0" y="438">1.61</text>
+<text x="16" y="474">128 / async64</text>
+<rect x="160" y="459" width="179.1" height="20" fill="#13765b"/><text x="344.1" y="474">1797.02</text>
+<rect x="425" y="459" width="98.8" height="20" fill="#13765b"/><text x="528.8" y="474">1.54</text>
+<rect x="690" y="459" width="136.0" height="20" fill="#13765b"/><text x="831.0" y="474">2.30</text>
+</g></svg>
