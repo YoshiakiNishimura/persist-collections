@@ -18,13 +18,12 @@ enum HistoryFile {
 
 impl HistoryFile {
     fn parse(name: &str) -> Option<(Self, u64)> {
-        let (id, kind) = name.split_once('.')?;
-        let file = match kind {
-            "pin" => Self::Pin,
-            "delta" => Self::Delta,
-            _ => return None,
-        };
-        Some((file, history_id(id)?))
+        // Match the common suffix first. The decimal parser rejects
+        // extra separators, so no forward search for the first dot is needed.
+        if let Some(id) = name.strip_suffix(".delta") {
+            return Some((Self::Delta, history_id(id)?));
+        }
+        Some((Self::Pin, history_id(name.strip_suffix(".pin")?)?))
     }
 
     // At most 20 decimal digits, followed by the longer of the two suffixes.

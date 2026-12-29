@@ -191,6 +191,20 @@ theorem exactName (bytes : List Std.U8) (pin : Bool) (stem : Slice Std.U8) (g : 
     have canon := (recognized stem g).mp parsed
     rw [parseName,ite_eq_left (separate _ canon.2.2.2.1 pin),parsed]
 
+-- A successful suffix match gives the prefix and the literal suffix.
+-- Decimal recognition excludes embedded separators in that prefix.
+theorem suffixExact (bytes : List Std.U8) (pin : Bool) (stem : Slice Std.U8) (g : K) :
+    (bytes = stem.val ++ suffix pin ∧
+      history_gc.history_number Planner.Folding.source stem.val stem.len (stem.val.headD 0#u8)
+        = ok (some g)) ↔ parseName bytes pin stem = ok (some g) := by
+  constructor
+  · rintro ⟨rfl, parsed⟩
+    have canon := (recognized stem g).mp parsed
+    rw [parseName, ite_eq_left (separate _ canon.2.2.2.1 pin), parsed]
+  · intro parsed
+    obtain ⟨rfl, i, out⟩ := (exactName bytes pin stem g).mp parsed
+    exact ⟨rfl, parsedFile g pin stem i out⟩
+
 theorem unambiguous {bytes p q a b g h}
     (x : parseName bytes p a = ok (some g)) (y : parseName bytes q b = ok (some h)) :
     p = q ∧ g = h := by
