@@ -95,8 +95,8 @@ pub use database::{
     NoDatabaseConstraint,
 };
 pub use durable_bplus_tree::{
-    AdaptiveHistoryGc, CachePolicy, CacheStats, CompactionStats, ConcurrencyControl, CowPutInbox,
-    CowPuts, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,
+    AdaptiveHistoryGc, AnchorSync, CachePolicy, CacheStats, CompactionStats, ConcurrencyControl,
+    CowPutInbox, CowPuts, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,
     DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
     HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp, HistorySample,
     ReadSession, ScanBuffers, StoredCollectionRoot, Transaction, WholeValueDurableDatabaseSystem,

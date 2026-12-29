@@ -1416,6 +1416,7 @@ where
                 let latest = DurableBPlusTree::<K, V, F> {
                     directory: tree.directory.clone(),
                     schema: tree.schema,
+                    anchor_sync: tree.anchor_sync,
                     state,
                     format: PhantomData,
                 };

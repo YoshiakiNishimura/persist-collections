@@ -1006,3 +1006,38 @@ theorem adaptive_replay {b : Nat} {full kept : List Segment}
 end Collection
 end MVCC
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Model only the durability requested of a successful local barrier.
+-- Both primitives must persist bytes and retrieval metadata. Timestamp
+-- persistence is immaterial for a validated, fixed-length anchor.
+inductive SlotBarrier where
+  | full | data
+
+def selectBarrier (optIn existing fixedSize : Bool) : SlotBarrier :=
+  if optIn && existing && fixedSize then .data else .full
+
+def SlotBarrier.covers (mode : SlotBarrier) (bytes retrieval timestamps : Prop) :=
+  bytes ∧ retrieval ∧ (mode = .full → timestamps)
+
+theorem slotBarrier {optIn existing fixedSize : Bool} {bytes retrieval timestamps : Prop}
+    (ok : (selectBarrier optIn existing fixedSize).covers bytes retrieval timestamps) :
+    bytes ∧ retrieval ∧ ((existing && fixedSize) = false → timestamps) := by
+  refine ⟨ok.1, ok.2.1, fun h => ok.2.2 ?_⟩
+  cases existing <;> cases fixedSize <;> simp_all [selectBarrier]
+
+-- The prefix ends after the page barrier and root publication. A successful
+-- slot barrier allows confirmation; a failed one makes no such claim.
+theorem slotRestart {depth : Nat} {codec : String} {s next : History}
+    {kind : RestartKind} {disk : Disk} {optIn existing fixedSize : Bool}
+    {bytes retrieval timestamps : Prop}
+    (trace : Trace depth codec (initial codec) s)
+    (ok : (selectBarrier optIn existing fixedSize).covers bytes retrieval timestamps)
+    (persisted : bytes → retrieval → Restart s.afterConfirm kind disk next) :
+    next.visible.AtLeast s.afterConfirm.confirmed ∧
+    reopen depth codec disk = some next.visible.view := by
+  obtain ⟨b,r,_⟩ := slotBarrier ok
+  exact restart_from_empty depth codec (.snoc trace (.confirm s)) (persisted b r)
+
+end PersistCollections.BPlusTree.Cow.Sessions

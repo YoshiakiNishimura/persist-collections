@@ -3240,3 +3240,39 @@ fn cached_scan_keeps_only_pinned_branches_across_scans() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn data_barrier_overwrites_only_one_slot_and_reopens_torn_prefixes() -> io::Result<()> {
+    use persist_collections::AnchorSync;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("anchor");
+    let mut tree = Tree::open(dir.path(), 1)?.with_anchor_sync(AnchorSync::Data);
+    tree.load_sorted(0, [(1, 1), (2, 1)])?;
+    for generation in 2..=3 {
+        let old = std::fs::read(&path)?;
+        let mut tx = tree.begin_write();
+        tx.put(1, generation);
+        tx.put(2, generation);
+        assert_eq!(tx.commit()?, generation);
+        let new = std::fs::read(&path)?;
+        assert_eq!((old.len(), new.len()), (128, 128));
+        let start = (generation as usize % 2) * 64;
+        let other = 64 - start;
+        assert_eq!(old[other..other + 64], new[other..other + 64]);
+        let mut image = old;
+        for n in 0..=64 {
+            image[start..start + n].copy_from_slice(&new[start..start + n]);
+            std::fs::write(&path, &image)?;
+            let reopened = Tree::open(dir.path(), 1)?;
+            let g = reopened.generation();
+            assert!(g == generation - 1 || g == generation);
+            if n == 64 {
+                assert_eq!(g, generation);
+            }
+            assert_eq!(reopened.get(&1)?, Some(g));
+            assert_eq!(reopened.get(&2)?, Some(g));
+        }
+    }
+    Ok(())
+}

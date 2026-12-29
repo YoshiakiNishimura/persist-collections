@@ -68,7 +68,12 @@ impl Store for Tree {
     }
 
     fn open(dir: &Path, _: bool) -> Result<Self> {
-        Ok(Tree::open(dir, 1)?)
+        let tree = Tree::open(dir, 1)?;
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("PC_ANCHOR_DATA").is_some() {
+            return Ok(tree.with_anchor_sync(persist_collections::AnchorSync::Data));
+        }
+        Ok(tree)
     }
     fn write(&mut self, load: bool, rows: impl Iterator<Item = (u64, u64)>) -> Result<()> {
         if load {

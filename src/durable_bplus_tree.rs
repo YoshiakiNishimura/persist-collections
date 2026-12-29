@@ -86,6 +86,19 @@ pub struct CompactionStats {
     pub reclaimed_bytes: u64,
 }
 
+/// Local sync policy for normal commits overwriting an existing root slot.
+/// Page files, first publication and compaction always use full sync.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AnchorSync {
+    /// Sync file data and metadata.
+    #[default]
+    Full,
+    /// Linux only. Require persistence of slot bytes and retrieval metadata,
+    /// without requiring unrelated metadata such as timestamps.
+    #[cfg(target_os = "linux")]
+    Data,
+}
+
 /// An append-only, copy-on-write B+ tree published through two fixed root slots.
 ///
 /// `schema` identifies the key/value encoding chosen by the caller. Opening a
@@ -94,6 +107,7 @@ pub struct DurableBPlusTree<K, V, F> {
     directory: PathBuf,
     schema: u64,
     state: State<K>,
+    anchor_sync: AnchorSync,
     format: PhantomData<fn() -> (V, F)>,
 }
 
@@ -120,8 +134,15 @@ where
             directory: directory.to_path_buf(),
             schema,
             state,
+            anchor_sync: AnchorSync::Full,
             format: PhantomData,
         })
+    }
+
+    /// Choose the local barrier for this handle only. Reopening restores Full.
+    pub fn with_anchor_sync(mut self, policy: AnchorSync) -> Self {
+        self.anchor_sync = policy;
+        self
     }
 
     /// Generation currently observed by this handle.
@@ -389,7 +410,7 @@ where
             manifest: manifest_address,
             manifest_len,
         };
-        publish_anchor(&self.directory, anchor)?;
+        publish_anchor_with(&self.directory, anchor, self.anchor_sync)?;
         self.state = State {
             manifest: manifest_address,
             arena,
@@ -591,6 +612,7 @@ where
             directory: self.tree.directory.clone(),
             schema: self.tree.schema,
             state: self.tree.state.clone(),
+            anchor_sync: self.tree.anchor_sync,
             format: PhantomData,
         }
     }
@@ -1444,6 +1466,10 @@ fn ensure_anchor(directory: &Path, generation: u64) -> io::Result<()> {
 }
 
 fn publish_anchor(directory: &Path, anchor: Anchor) -> io::Result<()> {
+    publish_anchor_with(directory, anchor, AnchorSync::Full)
+}
+
+fn publish_anchor_with(directory: &Path, anchor: Anchor, policy: AnchorSync) -> io::Result<()> {
     if anchor.generation == 1 {
         return install_anchor(directory, Some(anchor));
     }
@@ -1454,7 +1480,11 @@ fn publish_anchor(directory: &Path, anchor: Anchor) -> io::Result<()> {
     let slot = anchor.generation % 2;
     file.seek(SeekFrom::Start(slot * ANCHOR_SLOT_BYTES as u64))?;
     file.write_all(&encode_anchor(anchor))?;
-    file.sync_all()
+    match policy {
+        AnchorSync::Full => file.sync_all(),
+        #[cfg(target_os = "linux")]
+        AnchorSync::Data => file.sync_data(),
+    }
 }
 
 fn encode_anchor(anchor: Anchor) -> [u8; ANCHOR_SLOT_BYTES] {
