@@ -1130,3 +1130,21 @@ WSL ネイティブ release、cached_keys、Postcard、16,384件、上限8,192�
 
 ![数値](measurements/direct-0.svg)
 ![文字列](measurements/direct-64.svg)
+
+### 212. WAL の名前が変化しない区間でディレクトリの重複同期を省く
+
+4513877 → [606b930](https://github.com/YoshiakiNishimura/persist-collections/commit/606b930d6f8a0ac757ce5648be9b3adc7030632d)。Unix の排他書き込みではログ名と Undo 公開を先にそれぞれ同期する。追記後のログ本体の sync_all（長さを含む）と Undo 退役後の親ディレクトリ同期を維持し、その間の名前変更前のディレクトリ同期を1回省いた。非 Unix は従来からこの呼び出しは何もしない。
+
+WSL ネイティブ release、index_recovery の frame_io_latency、JSON、16 KiB 文字列、暖機後に64回、各試行後に再オープンして全 ID・値を検査。交互7組の中央値（最小–最大）。p95 は1グループの応答時間。
+
+|件数/回|合計 ms 前→後|件/秒 前→後|p95 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|1|473.508 (438.913–507.615) → 462.063 (454.729–503.992)|135.2→138.5|8.942→8.550|[CSV](measurements/wal-stable-1.csv)|
+|16|496.660 (448.784–525.620) → 490.008 (474.191–529.311)|2062→2090|9.240→9.137|[CSV](measurements/wal-stable-16.csv)|
+
+総時間中央値の差は単件で−2.4%、16件で−1.3%。試行間のばらつきが大きく、安定した高速化は未確認。syscw は両方256回で、同期回数を表す指標ではない。
+
+Lean の walStableNames は CrashFS の同期済み2エントリが不変なら、再同期の有無で後続処理の入力が同じことを示す。walProtocol も再検証。Rust テストでは有効な追記を同期した直後の未退役状態を再現し、旧版復旧・再試行・再オープンを確認した。実機の電源断や分散複製は対象外。
+
+![単件](measurements/wal-stable-1.svg)
+![16件](measurements/wal-stable-16.svg)
