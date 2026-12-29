@@ -464,3 +464,20 @@ theorem adaptiveHintEquivalent {A B K V : Type}
   rw [hintOrder, hintOrder, same]
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- Buffered builders can have an arbitrary partially flushed suffix.
+-- Both a short first read and a full window see only the committed prefix.
+theorem checkpointPositioned (size : Bytes → Nat) (committed tail : Bytes)
+    (address count : Nat) :
+    sized size (((committed ++ tail).take committed.length).drop address)
+      (max 4 count) = record size (committed.drop address) := by
+  simp [anyWindow]
+
+-- After consuming the header, only the missing payload bytes are fetched.
+theorem checkpointSuffix (payload : Bytes) (haveBytes : Nat) :
+    payload.take haveBytes ++ payload.drop haveBytes = payload :=
+  List.take_append_drop ..
+
+end PersistCollectionsProofKernel.SessionRead

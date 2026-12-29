@@ -980,6 +980,19 @@ impl<F: SnapshotFormat> PageWriter<F> {
         &self,
         link: &Link<K>,
     ) -> io::Result<Page<K, V>> {
+        // Buffered builders traverse only the immutable committed tree.
+        // Other builders can also follow pages they have just written.
+        #[cfg(unix)]
+        if self.pending.is_some() {
+            return session::positioned_prefix::<{ session::SMALL_RECORD_WINDOW }, _>(
+                &self.file,
+                link.address,
+                self.committed_end,
+                None,
+                |payload| PageReader::<F>::decode_page(link, payload),
+            )
+            .map(|(page, _)| page);
+        }
         self.reader()?.read_page(link)
     }
 

@@ -160,6 +160,8 @@ fn prefix_len(
     }) as usize
 }
 
+// Existing small-record read window shared by session and checkpoint reads.
+pub(super) const SMALL_RECORD_WINDOW: usize = 512;
 impl<F: SnapshotFormat> PageReader<F> {
     // Fetch small records in one positional read. Never decode past the
     // declared record, even if the buffer includes part of the next page.
@@ -167,7 +169,9 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
-        self.read_prefix::<512, K, _>(link, None, |bytes| Self::decode_page(link, bytes))
+        self.read_prefix::<SMALL_RECORD_WINDOW, K, _>(link, None, |bytes| {
+            Self::decode_page(link, bytes)
+        })
     }
 
     fn read_prefix<const N: usize, K, R>(
@@ -191,44 +195,64 @@ impl<F: SnapshotFormat> PageReader<F> {
             let end = 4 + len as usize;
             return Ok((decode(&bytes[4..end])?, end));
         }
-        #[cfg(not(unix))]
-        let _ = boundary;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::FileExt;
-            let mut buf = [0u8; N];
-            let available = prefix_len(link.address, self.end, N, boundary);
-            if available >= 4 {
-                let n = self.file.read_at(&mut buf[..available], link.address)?;
-                if n >= 4 {
-                    let length = u32::from_le_bytes(buf[..4].try_into().unwrap());
-                    let size = length as usize;
-                    if size > 0 && size <= n - 4 {
-                        return Ok((decode(&buf[4..4 + size])?, size + 4));
-                    }
-                    // The pinned prefix is immutable. Validate before allocating;
-                    // read only the missing suffix, even after a short first read.
-                    validate_record_length(link.address, self.end, length)?;
-                    let mut stack;
-                    let mut heap;
-                    let payload = if size <= 2048 {
-                        stack = [0u8; 2048];
-                        &mut stack[..size]
-                    } else {
-                        heap = vec![0; size];
-                        &mut heap[..]
-                    };
-                    let prefix = n - 4;
-                    payload[..prefix].copy_from_slice(&buf[4..n]);
-                    self.file
-                        .read_exact_at(&mut payload[prefix..], link.address + n as u64)?;
-                    return Ok((decode(payload)?, size + 4));
-                }
-            }
+            positioned_prefix::<N, _>(&self.file, link.address, self.end, boundary, decode)
         }
-        let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
-        Ok((decode(&payload)?, payload.len() + 4))
+        #[cfg(not(unix))]
+        {
+            let _ = boundary;
+            let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
+            Ok((decode(&payload)?, payload.len() + 4))
+        }
     }
+}
+
+// Borrow the already open file. Neither a shared seek position nor a
+// cloned descriptor is required, even for short headers or long payloads.
+#[cfg(unix)]
+pub(super) fn positioned_prefix<const N: usize, R>(
+    file: &File,
+    address: u64,
+    end: u64,
+    boundary: Option<std::num::NonZeroU64>,
+    decode: impl FnOnce(&[u8]) -> io::Result<R>,
+) -> io::Result<(R, usize)> {
+    use std::os::unix::fs::FileExt;
+    const {
+        assert!(N >= 4 && N <= MAX_READ_PREFIX);
+    }
+    let available = prefix_len(address, end, N, boundary);
+    if available < 4 {
+        return Err(invalid(
+            "record header is outside the published page region",
+        ));
+    }
+    let mut buf = [0u8; N];
+    let mut n = file.read_at(&mut buf[..available], address)?;
+    if n < 4 {
+        file.read_exact_at(&mut buf[n..4], address + n as u64)?;
+        n = 4;
+    }
+    let length = u32::from_le_bytes(buf[..4].try_into().unwrap());
+    let size = length as usize;
+    if size > 0 && size <= n - 4 {
+        return Ok((decode(&buf[4..4 + size])?, size + 4));
+    }
+    validate_record_length(address, end, length)?;
+    let mut stack;
+    let mut heap;
+    let payload = if size <= 2048 {
+        stack = [0u8; 2048];
+        &mut stack[..size]
+    } else {
+        heap = vec![0; size];
+        &mut heap[..]
+    };
+    let prefix = n - 4;
+    payload[..prefix].copy_from_slice(&buf[4..n]);
+    file.read_exact_at(&mut payload[prefix..], address + n as u64)?;
+    Ok((decode(payload)?, size + 4))
 }
 
 /// Caller-owned scratch space for repeated range visits. Capacities are
@@ -2284,4 +2308,39 @@ fn bounded_prefix_limits_io_but_covers_header() {
         MAX_READ_PREFIX
     );
     assert_eq!(prefix_len(256, 1024, 512, None), 512);
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn checkpoint_positioned_reads_leave_cursor_and_tail_untouched() -> io::Result<()> {
+    let mut file = tempfile::tempfile()?;
+    for len in [1usize, 508, 509, 2048, 2049, 8192] {
+        let address = file.seek(SeekFrom::End(0))?;
+        let payload = vec![0x71; len];
+        file.write_all(&(len as u32).to_le_bytes())?;
+        file.write_all(&payload)?;
+        let end = file.stream_position()?;
+        file.write_all(&[0xfe; 32])?;
+        let cursor = file.stream_position()?;
+        let (bytes, charge) =
+            positioned_prefix::<SMALL_RECORD_WINDOW, _>(&file, address, end, None, |b| {
+                Ok(b.to_vec())
+            })?;
+        assert_eq!(bytes, payload);
+        assert_eq!(charge, len + 4);
+        for limit in [address, address + 3, end - 1] {
+            assert!(
+                positioned_prefix::<SMALL_RECORD_WINDOW, _>(
+                    &file,
+                    address,
+                    limit,
+                    None,
+                    |_| Ok(())
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(file.stream_position()?, cursor);
+    }
+    Ok(())
 }
