@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="395" viewBox="0 0 880 395">
+<rect width="100%" height="100%" rx="12" fill="#f6f8fa"/>
+<g font-family="sans-serif" font-size="16" fill="#162e44">
+<text x="24" y="36" font-size="23" fill="#162e44">history / hot / four concurrent writers</text>
+<text x="24" y="63" font-size="16" fill="#162e44">Median · ns · lower is better</text>
+<text x="710" y="43" font-size="30" fill="#2854a1">+2.1%</text>
+<text x="24" y="96" font-size="18" fill="#2854a1">two</text>
+<rect x="166" y="79" width="466.1892615645256" height="20" rx="3" fill="#2854a1"/>
+<text x="642.1892615645256" y="96" font-size="16" fill="#162e44">1152646363.000</text>
+<text x="24" y="132" font-size="18" fill="#006b56">one</text>
+<rect x="166" y="115" width="475.92758697641534" height="20" rx="3" fill="#006b56"/>
+<text x="651.9275869764153" y="132" font-size="16" fill="#162e44">1176724235.000</text>
+<text x="24" y="173" font-size="16" fill="#162e44">Paired runs</text>
+<text x="160.0" y="173" font-size="14" fill="#162e44">0.0</text>
+<text x="295.0" y="173" font-size="14" fill="#162e44">333785592.8</text>
+<text x="430.0" y="173" font-size="14" fill="#162e44">667571185.5</text>
+<text x="565.0" y="173" font-size="14" fill="#162e44">1001356778.2</text>
+<text x="700.0" y="173" font-size="14" fill="#162e44">1335142371.0</text>
+<text x="24" y="210" font-size="16" fill="#162e44">Run 1</text>
+<path d="M166 205 H706" stroke="#d6dce4"/>
+<path d="M599.6078062344709 205 H597.9074321100996" stroke="#8493a6" stroke-width="3"/>
+<circle cx="599.6078062344709" cy="205" r="6" fill="#2854a1"/>
+<rect x="592.9074321100996" y="200" width="10" height="10" fill="#006b56"/>
+<text x="740" y="210" font-size="16" fill="#006b56">-0.4%</text>
+<text x="24" y="245" font-size="16" fill="#162e44">Run 2</text>
+<path d="M166 240 H706" stroke="#d6dce4"/>
+<path d="M632.1892615645256 240 H706.0" stroke="#8493a6" stroke-width="3"/>
+<circle cx="632.1892615645256" cy="240" r="6" fill="#2854a1"/>
+<rect x="701.0" y="235" width="10" height="10" fill="#006b56"/>
+<text x="740" y="245" font-size="16" fill="#2854a1">+15.8%</text>
+<text x="24" y="280" font-size="16" fill="#162e44">Run 3</text>
+<path d="M166 275 H706" stroke="#d6dce4"/>
+<path d="M678.3594400405708 275 H691.9712185255785" stroke="#8493a6" stroke-width="3"/>
+<circle cx="678.3594400405708" cy="275" r="6" fill="#2854a1"/>
+<rect x="686.9712185255785" y="270" width="10" height="10" fill="#006b56"/>
+<text x="740" y="280" font-size="16" fill="#2854a1">+2.7%</text>
+<text x="24" y="315" font-size="16" fill="#162e44">Run 4</text>
+<path d="M166 310 H706" stroke="#d6dce4"/>
+<path d="M566.594904556437 310 H641.9275869764153" stroke="#8493a6" stroke-width="3"/>
+<circle cx="566.594904556437" cy="310" r="6" fill="#2854a1"/>
+<rect x="636.9275869764153" y="305" width="10" height="10" fill="#006b56"/>
+<text x="740" y="315" font-size="16" fill="#2854a1">+18.8%</text>
+<text x="24" y="350" font-size="16" fill="#162e44">Run 5</text>
+<path d="M166 345 H706" stroke="#d6dce4"/>
+<path d="M661.1698352474801 345 H599.718761367959" stroke="#8493a6" stroke-width="3"/>
+<circle cx="661.1698352474801" cy="345" r="6" fill="#2854a1"/>
+<rect x="594.718761367959" y="340" width="10" height="10" fill="#006b56"/>
+<text x="740" y="350" font-size="16" fill="#006b56">-12.4%</text>
+</g></svg>

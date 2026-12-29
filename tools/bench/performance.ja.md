@@ -2196,3 +2196,22 @@ COW は AnchorSync::Data、refresh 後にトランザクション開始、キャ
 各列は7回の中央値。再試行は256件あたりのアプリ側の合計。p99 は待ち・再試行を含む。単一キーの加算だけで一般の分離レベルや大規模な履歴の優劣は判定できない。
 
 COW は別キーでも再試行が発生した。実装を追うと refresh と開始処理が別々にロックを取るため、その間に他の書き込みが確定すると開始時点でやり直す。次に同じロック内での最新版取得と固定を測る。
+
+### 276. 最新版の取得とトランザクション開始を一つのロックで行う
+
+[実装 c98e33f](https://github.com/YoshiakiNishimura/persist-collections/commit/c98e33fd9937e46a6ea8639e06194f55eadf5088)。Claude と協議し、begin_latest_transaction を追加。共通の共有ロック内で最新版を取得し、必要な履歴の購読とページの固定に成功してからハンドルに反映する。既存の begin_transaction は古い版に対する拒否を維持し、確定時の競合検査は両方で共通。
+
+第275節の Rust contend で PC_CAPTURE=two（refresh 後に開始）と one（新API）を交互に先行させて5組。WSL ext4、release、CPU 2〜5、4クライアント各64回。全試行で再オープン後のカウンターを検査した。各列は従来→新APIの中央値。
+
+|条件・生データ|件/秒|再試行回数|p50 ms|p99 ms|
+|---|---:|---:|---:|---:|
+|[KeyRange 別キー](measurements/capture276-pc-split.csv)|557→565|97→0|3.28→4.58|38.17→24.29|
+|[VersionHistory 別キー](measurements/capture276-history-split.csv)|226→253|72→0|12.52→14.12|69.05→45.77|
+|[KeyRange 共通](measurements/capture276-pc-hot.csv)|549→550|237→236|1.87→1.86|74.00→54.16|
+|[VersionHistory 共通](measurements/capture276-history-hot.csv)|222→218|318→288|5.95→4.55|113.26→155.88|
+
+![別キーの履歴方式](measurements/capture276-history-split.svg)
+
+[別キーのKeyRange](measurements/capture276-pc-split.svg)・[共通キーのKeyRange](measurements/capture276-pc-hot.svg)・[共通キーの履歴方式](measurements/capture276-history-hot.svg)。別キーの再試行は従来の79〜107回と38〜90回から新APIでは全試行0回になった。一方、別キーのp50は上昇し、同一キーでの確定競合は残る。物理的な公開処理は直列のまま。
+
+Rust 関連195テスト成功。取得前の古いハンドルと取得後の競合を3方式で確認。Lean 4 の MVCC.captureLatestSafe は取得・固定の原子性を仮定し、失敗時の旧状態保存と、取得世代を保護した履歴検査が全走査と一致することを示す。既存カーネルの Aeneas 再抽出は一致。OS ロック自体は抽出証明の対象外。
