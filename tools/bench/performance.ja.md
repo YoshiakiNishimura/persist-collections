@@ -1519,3 +1519,16 @@ WSL ネイティブ release、delta_index_io、WIDE_DELTA=1、Postcard、偶数1
 |1・あり|17.516 (17.03–17.94)→18.215 (16.46–18.76)|3654→3514|1.088→1.152|[図](measurements/dir-one-true.svg)・[CSV](measurements/dir-one-true.csv)|
 
 16点の合計は4.1%・10.0%短縮。1点で競合すると4.0%悪化。測定範囲が重なり、単一キーで安定した改善は確認できなかった。索引の展開先Vecと検証コストは残る。
+
+### 235. 副窓の縮小を避ける案は不採用
+
+f4fe26b → [実験差分と境界テスト f110d7a](https://github.com/YoshiakiNishimura/persist-collections/commit/f110d7a6ef4cb7691991231e5a85d253a2fafce2)。ファイル末尾で短く読んだ後も初期化済みの長さを保持する[試作](measurements/secondary-reuse.patch)を比較した。第230節と同じWSLネイティブ release、Postcard 1,600万件、アドレス空間32 MiB、adaptive 256 N 4096 4096。100件×256回または100万件×16回。cold は DONTNEED 依頼、warm は事前走査。交互7組の中央値（最小–最大）。
+
+|条件|合計 ms 既存→試作|百万件/秒|走査中央値 µs|比較|
+|---|---|---|---|---|
+|cold100|111.889 (91.458–150.591)→107.798 (102.866–137.272)|0.229→0.237|399.522→395.739|[図](measurements/secondary-reuse-cold100.svg)・[CSV](measurements/secondary-reuse-cold100.csv)|
+|warm100|1.388 (1.297–1.722)→1.405 (1.230–1.698)|18.448→18.221|5.074→5.073|[図](measurements/secondary-reuse-warm100.svg)・[CSV](measurements/secondary-reuse-warm100.csv)|
+|cold1000000|196.143 (191.478–211.275)→202.160 (198.116–213.233)|81.573→79.145|12574.013→12688.822|[図](measurements/secondary-reuse-cold1000000.svg)・[CSV](measurements/secondary-reuse-cold1000000.csv)|
+|warm1000000|145.341 (143.451–151.185)→159.678 (151.651–161.114)|110.086→100.201|9168.011→9789.323|[図](measurements/secondary-reuse-warm1000000.svg)・[CSV](measurements/secondary-reuse-warm1000000.csv)|
+
+100万件の合計はcoldで3.1%、warmで9.9%悪化。短い読み取り後の再拡張頻度は未計測で原因は未確定。実装は従来通りとし、ファイルが伸びても固定版の末尾より先を参照しない回帰テストを残した。Lean の reusePrefix と pageSlice を再検証した。
