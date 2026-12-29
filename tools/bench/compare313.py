@@ -5,8 +5,8 @@ import subprocess
 import sys
 import tempfile
 
-binary, out = sys.argv[1:]
-plans = ['cow-group', 'redo-group']
+binary, out = sys.argv[1:3]
+plans = ['redo-group', 'pipeline-group'] if sys.argv[3:] == ['pipeline-group'] else ['cow-group', 'redo-group']
 with open(out, 'w') as f:
     w = csv.writer(f, lineterminator='\n')
     w.writerow('plan,clients,keys,round,wall_ns,retries,p50_ns,p99_ns,max_ns,groups,drain_ns,reopen_ns'.split(','))

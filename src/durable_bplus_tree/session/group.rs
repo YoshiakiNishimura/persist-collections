@@ -241,7 +241,7 @@ pub use redo_updates::{RedoUpdateInbox, RedoUpdates};
 #[cfg(target_os = "linux")]
 mod redo_updates {
     use super::*;
-    use crate::{CachePolicy, RedoTree};
+    use crate::{CachePolicy, PipelinedRedo, RedoTree};
     use std::collections::BTreeMap;
 
     type Command<K, A, R> = (K, A, Reply<R>);
@@ -285,6 +285,39 @@ mod redo_updates {
         }
     }
 
+    trait Backend<K, V> {
+        fn current(&mut self, policy: CachePolicy, key: &K) -> io::Result<Option<V>>;
+        fn append(&mut self, rows: Vec<(K, V)>) -> io::Result<()>;
+    }
+
+    impl<
+        K: Clone + Ord + Serialize + DeserializeOwned,
+        V: Clone + Serialize + DeserializeOwned,
+        F: SnapshotFormat,
+    > Backend<K, V> for RedoTree<K, V, F>
+    {
+        fn current(&mut self, policy: CachePolicy, key: &K) -> io::Result<Option<V>> {
+            self.lookup_reused(policy)?(key)
+        }
+        fn append(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+            self.put_group(rows)
+        }
+    }
+
+    impl<
+        K: Clone + Ord + Serialize + DeserializeOwned + Send + 'static,
+        V: Clone + Serialize + DeserializeOwned + Send + 'static,
+        F: SnapshotFormat + Send + 'static,
+    > Backend<K, V> for PipelinedRedo<K, V, F>
+    {
+        fn current(&mut self, policy: CachePolicy, key: &K) -> io::Result<Option<V>> {
+            self.update_value(policy, key)
+        }
+        fn append(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+            self.put_group(rows)
+        }
+    }
+
     impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> RedoUpdateInbox<K, A, R> {
         /// Apply a pure, total transformation in receive order. The group must
         /// fit one fresh log segment. Stop on any failure. Return the number
@@ -297,20 +330,50 @@ mod redo_updates {
             policy: CachePolicy,
             transform: impl Fn(Option<V>, A) -> (V, R),
         ) -> io::Result<u64> {
+            self.process(tree, limit, window, policy, transform)
+        }
+
+        /// Same ordered local log acknowledgement as serve, overlapping the
+        /// previous checkpoint. Call checkpoint after serving to join the worker
+        /// and surface publication errors. Frozen views bypass the cache.
+        pub fn serve_pipelined<
+            V: Clone + Serialize + DeserializeOwned + Send + 'static,
+            F: SnapshotFormat + Send + 'static,
+        >(
+            self,
+            tree: &mut PipelinedRedo<K, V, F>,
+            limit: NonZeroUsize,
+            window: Duration,
+            policy: CachePolicy,
+            transform: impl Fn(Option<V>, A) -> (V, R),
+        ) -> io::Result<u64>
+        where
+            K: Send + 'static,
+        {
+            self.process(tree, limit, window, policy, transform)
+        }
+
+        fn process<V: Clone>(
+            self,
+            tree: &mut impl Backend<K, V>,
+            limit: NonZeroUsize,
+            window: Duration,
+            policy: CachePolicy,
+            transform: impl Fn(Option<V>, A) -> (V, R),
+        ) -> io::Result<u64> {
             let mut groups = 0u64;
             let mut replies = Vec::new();
             while let Ok(first) = self.0.recv() {
                 let start = Instant::now();
                 let mut rows: Vec<(K, V)> = Vec::new();
                 {
-                    let mut get = tree.lookup_reused(policy)?;
                     let mut latest = BTreeMap::<K, usize>::new();
                     let mut current = first;
                     loop {
                         let (key, arg, reply) = current;
                         let old = match latest.get(&key) {
                             Some(&i) => Some(rows[i].1.clone()),
-                            None => get(&key)?,
+                            None => tree.current(policy, &key)?,
                         };
                         let (value, result) = transform(old, arg);
                         latest.insert(key.clone(), rows.len());
@@ -329,7 +392,7 @@ mod redo_updates {
                     r.attempted = true;
                 }
                 // Preserve every intermediate value for prefix recovery.
-                if let Err(e) = tree.put_group(rows) {
+                if let Err(e) = tree.append(rows) {
                     for (reply, _) in replies.drain(..) {
                         let _ = reply
                             .tx
@@ -366,6 +429,46 @@ mod redo_updates {
             let n = old.unwrap_or_default() + delta;
             (n, n)
         }
+        #[test]
+        fn pipeline_reads_active_frozen_and_base_across_rotations() -> io::Result<()> {
+            let dir = tempfile::tempdir()?;
+            let open = || {
+                PipelinedRedo::<u64, u64, crate::Postcard>::open(
+                    dir.path(),
+                    17,
+                    crate::RedoLimits {
+                        keys: 1,
+                        bytes: 4096,
+                    },
+                )
+            };
+            let mut db = open()?.with_preparation();
+            db.load_sorted([(1, 10), (2, 20), (3, 30)])?;
+            let (tx, inbox) = RedoUpdates::channel(7);
+            let replies = [1, 2, 2, 1, 3, 1, 2].map(|k| queue(&tx, k));
+            drop(tx);
+            assert_eq!(
+                inbox.serve_pipelined(
+                    &mut db,
+                    1.try_into().unwrap(),
+                    Duration::ZERO,
+                    CachePolicy::Disabled,
+                    increment
+                )?,
+                7
+            );
+            for (rx, val) in replies.into_iter().zip([11, 21, 22, 12, 31, 13, 23]) {
+                assert_eq!(rx.recv().unwrap()?, val);
+            }
+            drop(db);
+            let mut db = open()?;
+            let mut get = db.lookup(CachePolicy::Disabled)?;
+            for (k, v) in [(1, 13), (2, 23), (3, 31)] {
+                assert_eq!(get(&k)?, Some(v));
+            }
+            Ok(())
+        }
+
         #[test]
         fn repeated_updates_survive_rotation() -> io::Result<()> {
             let dir = tempfile::tempdir()?;

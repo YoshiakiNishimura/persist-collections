@@ -12,11 +12,15 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="840" height="342">',
        '<rect width="100%" height="100%" fill="#f6f9fb"/>',
        '<g font-family="sans-serif" font-size="15" fill="#123047">',
        '<text x="20" y="30">Redo / COW throughput including drain · 256 increments · 8 paired runs</text>']
+pipeline = any(r['plan'] == 'pipeline-group' for r in rows)
+plans = ['redo-group', 'pipeline-group'] if pipeline else ['cow-group', 'redo-group']
+if pipeline:
+    svg[-1] = svg[-1].replace('Redo / COW', 'Pipeline / Redo')
 data = []
 for mode in ['hot', 'split']:
     for n in ['1', '4', '8']:
         rates = []
-        for plan in ['cow-group', 'redo-group']:
+        for plan in plans:
             group = [r for r in rows if (r['keys'], r['clients'], r['plan']) == (mode, n, plan)]
             assert [int(r['round']) for r in group] == list(range(1, 9))
             rate = [256e9/(int(r['wall_ns'])+int(r['drain_ns'])) for r in group]

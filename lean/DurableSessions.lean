@@ -1667,3 +1667,26 @@ theorem redoUpdatesPrefix (f : Option String → A → String × R) (s : Values)
   simpa [run] using h
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem pipelineUpdatesPrefix {A R : Type} (f : Option String → A → String × R)
+    (s : Values) (sealed active : List Change) (xs : List (Nat × A)) (n : Nat)
+    (published removed spare : Bool)
+    (commit : removed = true → published = true)
+    (barrier : spare = true → removed = true) :
+    let staged := stageUpdates f (run s (sealed ++ active)) [] xs
+    let live := active ++ staged.1.take n
+    let base := if published then run s (grouped sealed) else s
+    let recovered := if spare then run base (grouped live)
+                     else run base ((if removed then [] else sealed) ++ live)
+    (recovered, staged.2.take n) = updateSerial f (run s (sealed ++ active)) (xs.take n) := by
+  let staged := stageUpdates f (run s (sealed ++ active)) [] xs
+  have h := pipelineGroupPrefix s sealed active staged.1 [] n published removed spare commit barrier
+  have eq := groupedUpdates f (run s (sealed ++ active)) [] (xs.take n)
+  rw [← stagedPrefix f (run s (sealed ++ active)) xs [] n] at eq
+  dsimp only at eq
+  rw [grouped_eq] at eq
+  exact (congrArg (fun v => (v, staged.2.take n)) h).trans (by simpa [run, staged] using eq)
+
+end PersistCollections.BPlusTree.Cow.Sessions

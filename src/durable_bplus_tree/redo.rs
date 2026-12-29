@@ -686,6 +686,20 @@ impl<
         self.active.append_group(rows, &buffer)
     }
 
+    // Never open a session on a changing root. The frozen view is pinned
+    // until finish refreshes the active tree. Rotation moves its previous
+    // retained session to the outgoing segment, never to the new epoch.
+    pub(super) fn update_value(&mut self, policy: CachePolicy, key: &K) -> io::Result<Option<V>> {
+        self.active.ready()?;
+        if let Some((map, view)) = &mut self.frozen {
+            if let Some(v) = self.active.pending.get(key).or_else(|| map.get(key)) {
+                return Ok(Some(v.clone()));
+            }
+            return view.get(key);
+        }
+        self.active.lookup_reused(policy)?(key)
+    }
+
     /// Newest write wins even while the underlying root is changing.
     pub fn lookup(
         &mut self,
