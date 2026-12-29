@@ -2369,6 +2369,31 @@ Wrap `IdRecords` or `PersistentBPlusTree<u64, V>` with stable text values. Tree 
 
 Switching policies flushes pending IDs. `rebuild()` refreshes everything on demand. This is in-memory maintenance. Flush does not persist data. Ordered IDs take linear extra space and provide exact range and text counts via binary search. `Auto` uses them by default and charges an extra primary lookup per hash candidate. Explicit histograms remain independent snapshots. See the [maintenance proof](verification/lean/IndexMaintenance.lean).
 
+### Concurrent WAL inserts
+
+With JSON and checksum enabled, clone the client across threads and serve the inbox on a dedicated thread. The writer groups up to 16 already waiting inserts without a timer. Queue capacity counts requests, not bytes. IDs follow receive order. Each reply waits for local durability. Drop every client before joining the writer. This provides neither atomic multi-row commits nor replication. Reconcile unknown outcomes after reopening before any retry. [Measurements](tools/bench/performance.ja.md).
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn queued() -> std::io::Result<()> {
+use persist_collections::{IndexedWal, IndexRecovery, Json, WalInserts};
+let dir = tempfile::tempdir()?;
+let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+let (client, inbox) = WalInserts::channel(32);
+std::thread::scope(|scope| -> std::io::Result<()> {
+    let writer = scope.spawn(|| inbox.serve(&mut db));
+    let other = client.clone();
+    let first = scope.spawn(move || other.insert("red".into()));
+    let second = client.insert("blue".into());
+    drop(client);
+    let red = first.join().unwrap()?;
+    writer.join().unwrap()?;
+    assert_ne!(red, second?);
+    Ok(())
+})
+# }
+```
+
 ### Recovering an ID index after a crash
 
 Use an existing directory with the JSON and checksum features enabled. The session holds the same exclusive lock as the WAL CLI. Drop it before reopening. The CLI still uses the original WAL path when the flag is omitted.

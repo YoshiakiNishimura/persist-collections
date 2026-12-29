@@ -202,3 +202,26 @@ bash tools/bench/fanout.sh > tools/bench/measurements/fanout.csv 2> /tmp/fanout-
 grep '^pc-fast ' /tmp/fanout-build.log > tools/bench/measurements/fanout-cache.txt
 python3 tools/bench/plot_fanout.py
 ```
+
+## 8クライアントによる単件WAL挿入
+
+![128件の合計時間はMutex経由の1,101 msからキュー経由の232 msに短縮](measurements/wal-queue.svg)
+
+[実装 23015d6](https://github.com/YoshiakiNishimura/persist-collections/commit/23015d6) · [7組の生データ](measurements/wal-queue.csv)
+
+8スレッドがそれぞれ16回、前の応答を待ってから1件ずつ挿入しました。比較対象は同じ `IndexedWal<Json>` をMutexで共有する方法です。新方式では専用スレッドがキューに届いている要求を受信順にまとめ、ローカル同期後に個別に応答します。全試行で再オープン後に128件のIDと値を応答と照合しました。
+
+| 7回の中央値 | Mutex | キュー |
+|---|---:|---:|
+| 確定件数/秒（最小〜最大） | 116（113〜122） | 551（491〜599） |
+| 1要求のp50 | 8.49 ms | 14.79 ms |
+| 1要求のp95 | 264.09 ms | 21.33 ms |
+| 最大応答時間 | 886.17 ms | 22.95 ms |
+
+処理量は4.7倍になり、長い待ち時間が減りました。一方、**中央値の要求は遅くなりました**。競合のない単独クライアントに同じ効果は期待できません。キュー容量8、索引はRebuild、WSLのLinux領域で実行順を交互に変更しました。合計時間にはスレッド起動と終了を含め、初期化と再オープンは除外しました。
+
+```sh
+for mode in mutex queued; do
+  WAL_MODE=$mode cargo test --release --locked --all-features --test wal_queue concurrent_wal_latency -- --ignored --nocapture
+done
+```

@@ -2094,6 +2094,31 @@ assert_eq!(restrict(&rows, p.using(Auto)).count(), 0);
 
 方式の変更時には保留分を反映します。`rebuild()` で随時再構築もできます。維持するのはメモリ上のデータで、`flush()` は永続化を行いません。件数に比例する追加メモリを使い、昇順のID列を二分探索して範囲件数と本文頻度を正確に数えます。`Auto` はこの統計を使い、ハッシュ候補ごとに元の集合から行を取得する費用も加味します。別途作成したヒストグラムは独立したスナップショットです。[維持方式の同値性証明](verification/lean/IndexMaintenance.lean)も参照してください。
 
+### 複数スレッドからのWAL挿入
+
+JSONとチェックサムを有効にし、専用スレッドで受信します。待ち時間を設けず、受信済みの最大16件で同期を共有します。キュー容量は件数です。IDは受信順で、各要求はローカルでの耐久化後に成功します。書き込みスレッドの終了を待つ前に全クライアントを破棄してください。グループ全体の原子性や複製先での確定は保証しません。結果不明時は再オープンして既存レコードを照合してから再試行してください。[実測結果](tools/bench/performance.ja.md)。
+
+```rust
+# #[cfg(all(feature="json",feature="checksum"))]
+# fn queued() -> std::io::Result<()> {
+use persist_collections::{IndexedWal, IndexRecovery, Json, WalInserts};
+let dir = tempfile::tempdir()?;
+let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+let (client, inbox) = WalInserts::channel(32);
+std::thread::scope(|scope| -> std::io::Result<()> {
+    let writer = scope.spawn(|| inbox.serve(&mut db));
+    let other = client.clone();
+    let first = scope.spawn(move || other.insert("red".into()));
+    let second = client.insert("blue".into());
+    drop(client);
+    let red = first.join().unwrap()?;
+    writer.join().unwrap()?;
+    assert_ne!(red, second?);
+    Ok(())
+})
+# }
+```
+
 ### クラッシュ後のID索引の復旧
 
 作成済みのディレクトリを使います。JSONとチェックサムの機能が必要です。WALのCLIと同じ排他ロックを保持するため、再オープン前にセッションを破棄します。CLIでオプションを省略すると従来のWAL処理を使います。

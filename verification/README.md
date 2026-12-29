@@ -4800,3 +4800,11 @@ passes as successful unlink prefixes. With a caller-enforced skip cap,
 the streak stays bounded and a generation live through all passes survives.
 The result counts completed calls and assumes faithful lock outcomes.
 It gives no wall-clock guarantee and does not prove OS fairness.
+
+`ByteWrite.orderedReplies` relates a sequence of successfully completed
+groups, including recursive preflight splitting, to the original request
+order. Rejected requests consume no ID and accepted frames retain their
+byte order. `allSynced` propagates the local durability premise for each
+completed write. The channel, thread scheduling, error delivery, encoding
+and OS barriers are outside extraction. Rust tests cover writer failure,
+oversized requests, shutdown and matching IDs after reopening.
