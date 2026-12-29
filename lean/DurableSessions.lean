@@ -3403,3 +3403,22 @@ theorem stratumBound (total groups block i draw : Nat) (h : block ≤ total / gr
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def payloadScale (bytes total count reserve population sampled : Nat) :=
+  sampleScale (bytes - sampled) total count (population + reserve)
+
+theorem payloadOrder (dense padded total count reserve population sampled : Nat)
+    (h : dense ≤ padded) :
+    payloadScale dense total count reserve population sampled ≤
+    payloadScale padded total count reserve population sampled :=
+  samplePlacementOrder _ _ _ _ _ (Nat.sub_le_sub_right h sampled)
+
+theorem payloadBudget (bytes total count reserve population sampled budget : Nat)
+    (h : 0 < count) (r : population + reserve ≤ budget) :
+    payloadScale bytes total count reserve population sampled ≤ budget ↔
+    (bytes - sampled) * total ≤ (budget - (population + reserve)) * count :=
+  sampleScaleBudget _ _ _ _ _ h r
+
+end PersistCollections.BPlusTree.Cow.Sessions

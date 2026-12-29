@@ -570,3 +570,21 @@ python3 -B plot_layout_sample.py sample.csv sample.svg
 
 Set TMPDIR to native storage. Actual sizes are published page lengths
 after reopening. They are used only in retrospective evaluation.
+
+### Estimate with known payload totals
+
+Use the layout_sample setup above with an extra --payload argument.
+The block, known and scan arms use identical contiguous sample positions
+per round. Known starts from an existing total. Scan sums an existing
+in-memory array of u64 lengths inside timing. Creating that array is
+excluded. Both supply (population payload bytes, sample payload bytes)
+to LeafPlacement::estimate_with_payload. Use only a byte contribution
+that is additive in the encoded leaves. Postcard byte vectors have
+this property for the bytes themselves, excluding their length prefixes.
+Leave the option empty for codecs without such a component.
+
+```sh
+taskset -c 3 "${CARGO_TARGET_DIR:-target}/release/examples/layout_sample" \
+  "$(getconf PAGESIZE)" --payload >payload.csv
+python3 -B plot_layout_sample.py payload.csv payload.svg
+```

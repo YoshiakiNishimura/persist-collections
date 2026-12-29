@@ -11,8 +11,8 @@ fn mix(mut x: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
     x ^ (x >> 31)
 }
-fn row(case: &str, k: u64) -> (u64, Vec<u8>) {
-    let size = match case {
+fn length(case: &str, k: u64) -> usize {
+    match case {
         "fixed" => 1024,
         "periodic" => {
             if k % 64 < 32 {
@@ -43,11 +43,14 @@ fn row(case: &str, k: u64) -> (u64, Vec<u8>) {
             }
         }
         _ => unreachable!(),
-    };
-    (k, vec![k as u8; size])
+    }
+}
+fn row(case: &str, k: u64) -> (u64, Vec<u8>) {
+    (k, vec![k as u8; length(case, k)])
 }
 fn main() -> io::Result<()> {
     let unit: NonZeroU32 = std::env::args().nth(1).unwrap().parse().unwrap();
+    let payload = std::env::args().nth(2).as_deref() == Some("--payload");
     let budget = (unit.get() as usize).try_into().unwrap();
     println!(
         "case,round,method,block,rows,sample,reserve,page,estimate_ns,dense_est,boundary_est,dense_actual,boundary_actual"
@@ -57,11 +60,20 @@ fn main() -> io::Result<()> {
         .enumerate()
     {
         let mut estimates = Vec::new();
-        let arms = [("stride", 1), ("jitter", 1), ("block", 64)];
+        let lengths: Vec<_> = (0..if payload { N } else { 0 })
+            .map(|k| length(case, k) as u64)
+            .collect();
+        let sum_lengths = || std::hint::black_box(lengths.as_slice()).iter().sum::<u64>();
+        let known = if payload { sum_lengths() } else { 0 };
+        let arms = if payload {
+            [("block", 64), ("known", 64), ("scan", 64)]
+        } else {
+            [("stride", 1), ("jitter", 1), ("block", 64)]
+        };
         for trial in 0..24 {
             for i in 0..arms.len() {
                 let (method, block) = arms[(trial + i) % arms.len()];
-                let mut state = trial as u64;
+                let mut state = trial as u64 + if payload { 24 } else { 0 };
                 let t = Instant::now();
                 let ranges = stratified_blocks(
                     N,
@@ -72,10 +84,34 @@ fn main() -> io::Result<()> {
                         if method == "stride" { 0 } else { mix(state) }
                     },
                 )?;
-                let sample = ranges.flatten().map(|k| row(case, k));
-                let policy = LeafPlacement::estimate_predicted::<u64, Vec<u8>, Postcard>(
-                    sample, N, budget, unit, 0, RESERVE,
-                )?;
+                let totals = match method {
+                    "known" => Some(known),
+                    "scan" => Some(sum_lengths()),
+                    _ => None,
+                };
+                let mut positions = ranges.flatten();
+                let policy = if let Some(total) = totals {
+                    let keys: Vec<_> = positions.collect();
+                    let sampled = keys.iter().map(|&k| lengths[k as usize]).sum();
+                    LeafPlacement::estimate_with_payload::<u64, Vec<u8>, Postcard>(
+                        keys.into_iter().map(|k| row(case, k)),
+                        N,
+                        budget,
+                        unit,
+                        0,
+                        RESERVE,
+                        Some((total, sampled)),
+                    )?
+                } else {
+                    LeafPlacement::estimate_predicted::<u64, Vec<u8>, Postcard>(
+                        positions.by_ref().map(|k| row(case, k)),
+                        N,
+                        budget,
+                        unit,
+                        0,
+                        RESERVE,
+                    )?
+                };
                 let ns = t.elapsed().as_nanos();
                 let LeafPlacement::Adaptive {
                     dense_bytes,

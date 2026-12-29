@@ -392,3 +392,38 @@ fn block_samples_are_ordered_even_at_integer_limits() {
         Some(u64::MAX - 1..u64::MAX)
     );
 }
+
+#[test]
+fn known_payload_is_counted_once() -> io::Result<()> {
+    use persist_collections::LeafPlacement;
+    let estimate = |total, known| {
+        LeafPlacement::estimate_with_payload::<u64, Vec<u8>, Postcard>(
+            [(1, vec![7; 128])],
+            total,
+            4096.try_into().unwrap(),
+            4096.try_into().unwrap(),
+            0,
+            0,
+            known,
+        )
+    };
+    let sizes = |p| match p {
+        LeafPlacement::Adaptive {
+            dense_bytes,
+            boundary_bytes,
+            ..
+        } => (dense_bytes, boundary_bytes),
+        _ => unreachable!(),
+    };
+    let (d, b) = sizes(estimate(1, None)?);
+    assert_eq!(sizes(estimate(1, Some((128, 128)))?), (d, b));
+    assert_eq!(
+        sizes(estimate(3, Some((900, 128)))?),
+        (900 + 3 * (d - 128), 900 + 3 * (b - 128))
+    );
+    assert!(estimate(1, Some((129, 128))).is_err());
+    assert!(estimate(3, Some((127, 128))).is_err());
+    assert!(estimate(3, Some((d + 1, d + 1))).is_err());
+    assert!(estimate(3, Some((u64::MAX, 128))).is_err());
+    Ok(())
+}

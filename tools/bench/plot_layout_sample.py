@@ -27,7 +27,7 @@ for (case,method),rows in groups.items():
     over=sum(x>5 for x in xs)
     cost=median(int(r["estimate_ns"]) for r in rows)/1000
     print(f'|{case} / {method}|{d:+.1f}|{mid:+.1f} [{lo:+.1f}–{hi:+.1f}]|{under} / {over}|{cost:.0f}|')
-    color={"stride":"#b34e25","jitter":"#3173b2","block":"#007963"}[method]
+    color={"stride":"#b34e25","jitter":"#3173b2","block":"#007963","known":"#3173b2","scan":"#b34e25"}[method]
     svg.append(f'<text x="20" y="{y+5}">{case} / {method}</text><line x1="{455+lo*2.5}" x2="{455+hi*2.5}" y1="{y}" y2="{y}" stroke="{color}" stroke-width="4"/><circle cx="{455+mid*2.5}" cy="{y}" r="6" fill="{color}"/><text x="760" y="{y+5}">{mid:+.1f}%</text>')
     y+=36
 for tick in (-100,-50,0,50,100):

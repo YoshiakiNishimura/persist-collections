@@ -90,6 +90,31 @@ impl LeafPlacement {
         budget: u64,
         allowance: u64,
     ) -> io::Result<Self> {
+        Self::estimate_with_payload::<K, V, F>(
+            sample,
+            total,
+            leaf_budget,
+            unit,
+            budget,
+            allowance,
+            None,
+        )
+    }
+
+    /// Like [Self::estimate_predicted], optionally counting a known additive
+    /// payload exactly and extrapolating only the remaining encoded bytes.
+    /// The pair is (population bytes, sampled bytes), without the allowance.
+    /// Both must measure the same component, present verbatim in the codec.
+    /// Do not supply raw lengths for compressed or deduplicated values.
+    pub fn estimate_with_payload<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+        sample: impl IntoIterator<Item = (K, V)>,
+        total: u64,
+        leaf_budget: std::num::NonZeroUsize,
+        unit: std::num::NonZeroU32,
+        budget: u64,
+        allowance: u64,
+        known_payload: Option<(u64, u64)>,
+    ) -> io::Result<Self> {
         let mut sample = sample.into_iter();
         let (mut dense, mut padded, mut count) = (0u64, 0u64, 0u64);
         let mut hint = FANOUT;
@@ -126,10 +151,19 @@ impl LeafPlacement {
                 "missing sample",
             ));
         }
+        let (population, sampled) = known_payload.unwrap_or_default();
+        if sampled > dense || sampled > population || (count == total && sampled != population) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "inconsistent payload totals",
+            ));
+        }
         let scale = |bytes: u64| {
+            let bytes = bytes - sampled;
             let scaled = (u128::from(bytes) * u128::from(total)).div_ceil(u128::from(count.max(1)));
             u64::try_from(scaled)
                 .ok()
+                .and_then(|n| n.checked_add(population))
                 .and_then(|n| n.checked_add(allowance))
                 .ok_or_else(|| invalid("estimated layout exceeds u64"))
         };
