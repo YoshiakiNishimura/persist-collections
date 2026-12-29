@@ -329,7 +329,12 @@ fn delta_index_io() -> io::Result<()> {
 #[ignore = "release: protected backlog with a live generation-zero reader"]
 fn retained_gc_latency() -> io::Result<()> {
     use persist_collections::HistoryGcStrategy::Watermark;
-    for files in [2048, 8192] {
+    let sizes = if std::env::var_os("GC_LARGE").is_some() {
+        &[32768][..]
+    } else {
+        &[2048, 8192][..]
+    };
+    for &files in sizes {
         let dir = tempfile::tempdir()?;
         let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
         let mut tx = db.begin_transaction(VersionHistory, CachePolicy::Disabled)?;

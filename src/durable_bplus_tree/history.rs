@@ -807,7 +807,7 @@ impl HistoryGcStrategy {
         state: &State<K>,
         pins: &[u64],
         oldest: Option<u64>,
-        deltas: &[(u64, fs::DirEntry)],
+        deltas: &[(u64, ())],
     ) -> io::Result<Protection> {
         if self == Self::MarkAndSweep {
             debug_assert_eq!(oldest, pins.iter().copied().min());
@@ -865,17 +865,37 @@ impl HistoryGcStrategy {
 
 // Keep planning samples separate from deletion accounting. The anchor
 // serializes cooperating writers until both operations have finished.
-struct UnlinkCandidate(fs::DirEntry);
+enum UnlinkCandidate<'a> {
+    Delta(&'a Path, u64),
+    Stage(PathBuf),
+}
 
-impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate {
+impl UnlinkCandidate<'_> {
+    fn path(&self) -> std::borrow::Cow<'_, Path> {
+        match self {
+            Self::Delta(dir, g) => dir.join(HistoryFile::Delta.name(*g, &mut [0; 26])).into(),
+            Self::Stage(path) => path.as_path().into(),
+        }
+    }
+
+    fn file_size(&self) -> io::Result<u64> {
+        let meta = fs::symlink_metadata(self.path())?;
+        if !meta.is_file() {
+            return Err(invalid("history candidate is not a regular file"));
+        }
+        Ok(meta.len())
+    }
+}
+
+impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate<'_> {
     type Error = io::Error;
 
     fn size(&self) -> io::Result<u64> {
-        Ok(self.0.metadata()?.len())
+        self.file_size()
     }
 
     fn remove(self) -> io::Result<()> {
-        fs::remove_file(self.0.path())
+        fs::remove_file(self.path())
     }
 }
 
@@ -899,17 +919,18 @@ struct SweepCursor<I> {
     no_pins: bool,
 }
 
-impl<I: Iterator<Item = (Option<u64>, fs::DirEntry)>>
-    persist_collections_proof_kernel::history_gc::SweepSource<UnlinkCandidate> for SweepCursor<I>
+impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
+    persist_collections_proof_kernel::history_gc::SweepSource<UnlinkCandidate<'a>>
+    for SweepCursor<I>
 {
-    fn next(&mut self, removed: u64) -> Option<(Option<u64>, UnlinkCandidate, u128)> {
+    fn next(&mut self, removed: u64) -> Option<(Option<u64>, UnlinkCandidate<'a>, u128)> {
         let (generation, entry) = self.candidates.next()?;
         let elapsed = if self.adaptive && removed > 0 {
             self.start.elapsed().as_nanos()
         } else {
             0
         };
-        Some((generation, UnlinkCandidate(entry), elapsed))
+        Some((generation, entry, elapsed))
     }
 
     fn eligible(&self, generation: Option<u64>) -> bool {
@@ -1069,7 +1090,9 @@ where
                         }
                     }
                 }
-                HistoryFile::Delta => push_entry(&mut deltas, (g, entry))?,
+                // Canonical decimal names are recoverable from g. Keep only
+                // the generation until a path is actually needed.
+                HistoryFile::Delta => push_entry(&mut deltas, (g, ()))?,
             }
         }
         // Keep the directory stable during enumeration. The exclusive anchor
@@ -1088,13 +1111,17 @@ where
             let mut totals = (0, 0, 0, 0);
             for (generation, entry) in deltas
                 .iter()
-                .map(|(g, e)| (Some(*g), e))
-                .chain(stages.iter().map(|e| (None, e)))
+                .map(|(g, ())| (Some(*g), UnlinkCandidate::Delta(&path, *g)))
+                .chain(
+                    stages
+                        .iter()
+                        .map(|e| (None, UnlinkCandidate::Stage(e.path()))),
+                )
             {
                 totals = kernel::sample_file(
                     totals,
                     generation,
-                    entry.metadata()?.len(),
+                    entry.file_size()?,
                     oldest,
                     current,
                     no_pins,
@@ -1144,8 +1171,12 @@ where
         }
         let candidates = deltas
             .into_iter()
-            .map(|(g, entry)| (Some(g), entry))
-            .chain(stages.into_iter().map(|entry| (None, entry)));
+            .map(|(g, ())| (Some(g), UnlinkCandidate::Delta(&path, g)))
+            .chain(
+                stages
+                    .into_iter()
+                    .map(|e| (None, UnlinkCandidate::Stage(e.path()))),
+            );
         let adaptive = auto.is_some();
         let result = kernel::sweep(
             &mut SweepCursor {
@@ -2018,4 +2049,24 @@ fn range_candidates_match_full_directory() {
             assert!(got.iter().map(|b| b.offset).eq(expected.map(|b| b.offset)));
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn reconstructed_delta_rejects_symlink_before_unlink() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("keep");
+    fs::write(&target, b"protected")?;
+    let link = dir.path().join("18446744073709551615.delta");
+    std::os::unix::fs::symlink(&target, &link)?;
+    let candidate = UnlinkCandidate::Delta(dir.path(), u64::MAX);
+    assert_eq!(
+        persist_collections_proof_kernel::history_gc::unlink(candidate, 0, 0)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(link.is_symlink());
+    assert_eq!(fs::read(target)?, b"protected");
+    Ok(())
 }
