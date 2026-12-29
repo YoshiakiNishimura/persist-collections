@@ -4745,3 +4745,11 @@ remaining reader has a root at the current generation or on the walk.
 A reader that closed after its probe may still be retained. The proof
 assumes canonical registration, complete enumeration and faithful lock
 outcomes. It does not establish those properties of the operating system.
+
+`HistoryRootScan.rejected` characterizes rejection by an observed busy
+generation outside both the current root and the completed walk. A release
+after that observation cannot change this decision. `retry` proves that
+validation passes on a fresh successful scan and walk if every holder at
+retry start belongs to the new trace or is current. This does not guarantee
+I/O progress. The locked compaction-gap test checks that rejection preserves
+an orphan delta, retry removes it, and the older reader still detects conflict.

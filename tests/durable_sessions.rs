@@ -646,6 +646,41 @@ fn mark_sweep_traces_links_and_skips_compaction_gap() -> io::Result<()> {
 }
 
 #[test]
+fn locked_compaction_gap_rejects_sweep_until_release() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tx.get(&7)?;
+    writer.load_sorted(0, [(7, 7)])?;
+    writer.compact(writer.generation())?;
+
+    // A real older reader fixes the walk stop below the artificial gap pin.
+    let history = dir.path().join("history");
+    let gap = history.join("2.pin");
+    let holder = std::fs::File::create_new(&gap)?;
+    holder.lock_shared()?;
+    let orphan = history.join("2.delta");
+    std::fs::write(&orphan, b"unpublished")?;
+    let err = writer
+        .collect_history_with(MarkAndSweep, Eager)
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(
+        err.to_string()
+            .contains("pinned generation outside published chain")
+    );
+    assert_eq!(std::fs::read(&orphan)?, b"unpublished");
+    drop(holder);
+
+    let stats = writer.collect_history_with(MarkAndSweep, Eager)?;
+    assert_eq!(stats.files_removed, 1);
+    assert!(!gap.exists() && !orphan.exists());
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    Ok(())
+}
+
+#[test]
 fn broken_trace_aborts_before_sweep() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut writer = Tree::open(dir.path(), 1)?;
