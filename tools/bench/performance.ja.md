@@ -1948,3 +1948,17 @@ LeanのfloorBoundsは抽出済みの回収量計算に下限を加えたモデ�
 
 ![下限8のp99](measurements/gc263-floor8.svg)
 ![下限16のp99](measurements/gc263-floor16.svg)
+
+### 264. 分布が変化する検索でキャッシュの深さを切り替える
+
+[実装・証明 5908e14de08d7ed84a016372fdd2170cce41d962](https://github.com/YoshiakiNishimura/persist-collections/commit/5908e14de08d7ed84a016372fdd2170cce41d962)。小容量の全ページ対象キャッシュ向けに ReadSession::adaptive_lookup() を追加。返されたクロージャを保持して使う。全階層で64件検索して退避が64回を超えれば、次の448件だけ上位2階層に絞り、その後再測定。既存のgetは変更しない。
+
+WSLネイティブ release、depth_change、論理CPU 2固定、Postcard、整数16,384行、32ページ・64 KiB。seed 17、全階層で2,048件予熱後に65,536件を照合。全域、90%を先頭64件に集中、予熱開始から8,192件ごとに両者を交替する条件。3方式の順を回して各7回。以下は全階層→自動の中央値と範囲。p95は2,048件単位の平均から算出。
+
+|分布|合計 ms|百万件/秒|p95 ns|退避回数|比較|
+|---|---|---|---|---|---|
+|全域|49.45（47.67–56.54）→47.67（44.27–50.88）|1.33→1.37|857→831|135286→16966|[図](measurements/depth264-uniform-pair.svg)・[CSV](measurements/depth264-uniform.csv)|
+|集中|10.17（9.68–11.95）→10.56（9.73–12.11）|6.44→6.21|189→202|16539→16539|[図](measurements/depth264-hot-pair.svg)・[CSV](measurements/depth264-hot.csv)|
+|交替|30.02（29.04–31.29）→28.11（26.45–30.17）|2.18→2.33|839→808|75835→16774|[図](measurements/depth264-mixed-pair.svg)・[CSV](measurements/depth264-mixed.csv)|
+
+交替時は6.4%短縮。上位2階層固定の総時間は順に43.89、40.09、41.54 ms。全域が続けば固定が速く、集中だけでは自動の方が全階層より3.8%遅い。閾値はこの環境での試作値。LeanのadaptiveDepthTraceは各アクセスのキャッシュが固定版と整合する前提で、深さを繰り返し変えてもページ列が一致することを示す。切替判断の最適性は保証しない。別版の公開をまたぐ読み取りを含むRust関連183件合格、既存カーネルのAeneas再抽出一致。
