@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="290" font-family="sans-serif" fill="#193449">
+<rect width="100%" height="100%" fill="white"/>
+<text x="16" y="26">Point p99 (µs) · median of 24 runs · lower is better</text>
+<text x="16" y="60">19 / lazy</text><rect x="145" y="45" width="167.30196791797584" height="18" fill="#687895"/><text x="322.30196791797584" y="60">4.30</text>
+<text x="16" y="96">19 / inline</text><rect x="145" y="81" width="152.2622788159418" height="18" fill="#128473"/><text x="307.26227881594184" y="96">3.92</text>
+<text x="16" y="132">19 / worker</text><rect x="145" y="117" width="151.25186042665786" height="18" fill="#3367ac"/><text x="306.25186042665786" y="132">3.89</text>
+<text x="16" y="178">99 / lazy</text><rect x="145" y="163" width="62.8013891185712" height="18" fill="#687895"/><text x="217.8013891185712" y="178">1.62</text>
+<text x="16" y="214">99 / inline</text><rect x="145" y="199" width="60.46965437406979" height="18" fill="#128473"/><text x="215.4696543740698" y="214">1.56</text>
+<text x="16" y="250">99 / worker</text><rect x="145" y="235" width="57.166363486026135" height="18" fill="#3367ac"/><text x="212.16636348602614" y="250">1.47</text>
+</svg>
