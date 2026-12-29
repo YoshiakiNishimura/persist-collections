@@ -1,0 +1,152 @@
+diff --git a/src/wal.rs b/src/wal.rs
+index dac39ee..12bdb28 100644
+--- a/src/wal.rs
++++ b/src/wal.rs
+@@ -52,6 +52,10 @@ pub struct Wal<F> {
+     initialized: bool,
+     sequence: u64,
+     log_bytes: u64,
++    #[cfg(unix)]
++    reuse_log: bool,
++    #[cfg(unix)]
++    log_handle: Option<File>,
+     scratch: Vec<u8>,
+     format: PhantomData<fn() -> F>,
+ }
+@@ -125,6 +129,10 @@ impl<F: SnapshotFormat> Wal<F> {
+                 initialized,
+                 sequence,
+                 log_bytes,
++                #[cfg(unix)]
++                reuse_log: false,
++                #[cfg(unix)]
++                log_handle: None,
+                 scratch: Vec::new(),
+                 format: PhantomData,
+             },
+@@ -174,12 +182,32 @@ impl<F: SnapshotFormat> Wal<F> {
+             .checked_add(frames.len() as u64)
+             .ok_or_else(|| io::Error::other("WAL offset exhausted"))?;
+         self.initialize()?;
+-        let mut file = OpenOptions::new()
+-            .read(cfg!(unix))
+-            .create(true)
+-            .write(true)
+-            .truncate(false)
+-            .open(self.directory.join(LOG))?;
++        let path = self.directory.join(LOG);
++        let open = || {
++            OpenOptions::new()
++                .read(cfg!(unix))
++                .create(true)
++                .write(true)
++                .truncate(false)
++                .open(&path)
++        };
++        #[cfg(not(unix))]
++        let mut file = open()?;
++        #[cfg(unix)]
++        let mut file = if let Some(file) = self.log_handle.take() {
++            use std::os::unix::fs::MetadataExt;
++            let named = std::fs::metadata(&path)?;
++            let held = file.metadata()?;
++            if (named.dev(), named.ino()) != (held.dev(), held.ino()) {
++                return Err(io::Error::new(
++                    io::ErrorKind::InvalidData,
++                    "WAL file replaced",
++                ));
++            }
++            file
++        } else {
++            open()?
++        };
+         #[cfg(unix)]
+         let physical = crate::sector::begin_using(
+             &file,
+@@ -209,6 +237,10 @@ impl<F: SnapshotFormat> Wal<F> {
+         result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
+         self.sequence = sequence;
+         self.log_bytes = end;
++        #[cfg(unix)]
++        if self.reuse_log {
++            self.log_handle = Some(file);
++        }
+         if frames.capacity() <= SCRATCH_LIMIT {
+             frames.clear();
+             self.scratch = frames;
+@@ -221,6 +253,10 @@ impl<F: SnapshotFormat> Wal<F> {
+     }
+
+     fn publish(&mut self, records: &Records) -> io::Result<()> {
++        #[cfg(unix)]
++        {
++            self.log_handle = None;
++        }
+         self.initialize()?;
+         FileSnapshot::<Checked<F>>::new(self.directory.join(CHECKPOINT))?.save_value(
+             &Checkpoint {
+@@ -457,6 +493,18 @@ impl<F: WalFormat> IndexedWal<F> {
+         }
+     }
+
++    /// Keep one log descriptor between successful local submissions.
++    /// Check the named file identity before reuse. Checkpoint, disabling
++    /// reuse or an append I/O error releases the cached handle.
++    /// The sector journal and all durability barriers remain mandatory.
++    #[cfg(unix)]
++    pub fn reuse_log_handle(&mut self, enabled: bool) {
++        self.wal.reuse_log = enabled;
++        if !enabled {
++            self.wal.log_handle = None;
++        }
++    }
++
+     /// Report for the initial open, unaffected by subsequent writes.
+     pub fn recovery(&self) -> RecoveryReport {
+         self.report
+diff --git a/tests/index_recovery.rs b/tests/index_recovery.rs
+index 0dd41b2..cb17ccd 100644
+--- a/tests/index_recovery.rs
++++ b/tests/index_recovery.rs
+@@ -279,6 +279,7 @@ fn frame_io_latency() -> io::Result<()> {
+         let dir = tempfile::tempdir()?;
+         let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+         db.reuse_sync_workers(std::env::var("WAL_WORKERS").as_deref() == Ok("new"));
++        db.reuse_log_handle(std::env::var("WAL_HANDLE").as_deref() == Ok("new"));
+         db.insert("warm".into())?;
+         let text = "x".repeat(16384);
+         let mut times = Vec::new();
+@@ -371,3 +372,33 @@ fn pooled_sync_toggle_preserves_checkpoint_and_replay() -> io::Result<()> {
+         &[(1, "item-0"), (2, "item-1"), (3, "item-2"), (4, "item-3")],
+     )
+ }
++
++#[cfg(unix)]
++#[test]
++fn cached_log_checks_identity_and_resets_on_checkpoint() -> io::Result<()> {
++    let dir = tempfile::tempdir()?;
++    let path = dir.path();
++    let log = path.join("changes.wal");
++    let mut db = IndexedWal::<Json>::open(path, Rebuild)?;
++    db.reuse_log_handle(true);
++    db.insert("a".into())?;
++    db.insert("b".into())?;
++    db.checkpoint()?;
++    db.insert("c".into())?;
++    db.reuse_log_handle(false);
++    db.reuse_log_handle(true);
++    db.insert("d".into())?;
++    let prior = path.join("prior");
++    fs::rename(&log, &prior)?;
++    let bytes = fs::read(&prior)?;
++    fs::write(&log, &bytes)?;
++    assert_eq!(
++        db.insert("e".into()).unwrap_err().kind(),
++        io::ErrorKind::InvalidData
++    );
++    assert!(db.records().is_err());
++    assert_eq!(fs::read(&prior)?, bytes);
++    assert_eq!(fs::read(&log)?, bytes);
++    drop(db);
++    check(path, &[(1, "a"), (2, "b"), (3, "c"), (4, "d")])
++}

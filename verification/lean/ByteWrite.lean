@@ -110,6 +110,21 @@ theorem groupWrite (es : Events) (b : Buffer) (fs : List Bytes) (packed : b.val 
     simpa using cut
   · exact ⟨h.symm ▸ (by simpa only [List.take_length] using frameCut fs fs.flatten.length : FramePrefix fs fs.flatten),h⟩
 
+-- The namespace is stable under the store lock. Model file identities
+-- by (device, inode), with bytes read from the same store after seeking.
+theorem reusedAppend (store : Nat × Nat → Bytes) (named held : Nat × Nat)
+    (same : held = named) (pos : Nat) (es : Events) (b : Buffer) :
+    ∃ success rest out,
+      writing.complete_loop device (es,(store held).take pos) b =
+        ok (success,rest,out) ∧
+      writing.complete_loop device (es,(store named).take pos) b =
+        ok (success,rest,out) ∧
+      (if success then out = (store named).take pos ++ b.val
+       else ∃ tail, out ++ tail = (store named).take pos ++ b.val) := by
+  subst held
+  obtain ⟨success,rest,out,run,h⟩ := exactWrite es ((store named).take pos) b
+  exact ⟨success,rest,out,run,run,h⟩
+
 -- After the first blocking receive, drain only an available prefix.
 -- The untouched suffix remains in queue order, including on writer failure.
 theorem boundedDrain {α : Type} (first : α) (ready : List α) (limit : Nat)
