@@ -293,16 +293,16 @@ where
     }
 }
 
-enum Route<K, V> {
-    Next(Link<K>),
+enum Route<L, V> {
+    Next(L),
     Value(Option<V>),
 }
 
-fn route<K: Ord + Clone, V: Clone>(
-    page: &Page<K, V>,
+fn route<'a, K: Ord + Clone, V: Clone>(
+    page: &'a Page<K, V>,
     link: &Link<K>,
     key: &K,
-) -> io::Result<Route<K, V>> {
+) -> io::Result<Route<&'a Link<K>, V>> {
     if !page.matches_fence(link) {
         return Err(invalid("inconsistent cached fence key"));
     }
@@ -311,14 +311,17 @@ fn route<K: Ord + Clone, V: Clone>(
 
 // Only after checking the current link, either here on a hit or in
 // decode_page on both read_sized paths. No cache mutation intervenes.
-fn route_validated<K: Ord + Clone, V: Clone>(page: &Page<K, V>, key: &K) -> Route<K, V> {
+fn route_validated<'a, K: Ord + Clone, V: Clone>(
+    page: &'a Page<K, V>,
+    key: &K,
+) -> Route<&'a Link<K>, V> {
     match page {
         Page::Leaf(rows) => Route::Value(
             rows.binary_search_by(|(k, _)| k.cmp(key))
                 .ok()
                 .map(|i| rows[i].1.clone()),
         ),
-        Page::Branch(children) => Route::Next(children[child_index(children, key)].clone()),
+        Page::Branch(children) => Route::Next(&children[child_index(children, key)]),
     }
 }
 
@@ -402,13 +405,14 @@ where
     /// count as misses and leave the FIFO untouched, even on a warm path.
     /// Zero bypasses the cache. The session policy still limits admission.
     pub fn get_with_cache_depth(&mut self, key: &K, mut levels: usize) -> io::Result<Option<V>> {
-        let Some(mut current) = self.state.root.clone() else {
+        let Some(mut current) = self.state.root.as_ref() else {
             return Ok(None);
         };
         if key < &current.first {
             return Ok(None);
         }
         let reader = self.pages.as_mut().expect("nonempty root");
+        let mut owned;
         loop {
             let address = current.address;
             let eligible = levels != 0;
@@ -419,23 +423,31 @@ where
             };
             let stats = &mut self.pool.stats;
             (stats.hits, stats.misses) = cache_probe(stats.hits, stats.misses, entry.is_some());
-            let step = if let Some((page, _)) = entry {
-                route(page, &current, key)?
+            // Borrow links through uninterrupted hits. Admission on a miss
+            // may evict the parent, so own its successor before mutating FIFO.
+            if let Some((page, _)) = entry {
+                match route(page, current, key)? {
+                    Route::Next(child) => current = child,
+                    Route::Value(value) => return Ok(value),
+                }
             } else {
-                let (page, size) = reader.read_sized(&current)?;
-                let step = route_validated(&page, key);
+                let (page, size) = reader.read_sized(current)?;
+                let step = match route_validated(&page, key) {
+                    Route::Next(child) => Route::Next(child.clone()),
+                    Route::Value(value) => Route::Value(value),
+                };
                 if eligible {
                     self.pool.admit(address, page, size);
                 }
-                step
-            };
-            match step {
-                Route::Next(child) => {
-                    levels = levels.saturating_sub(1);
-                    current = child;
+                match step {
+                    Route::Next(child) => {
+                        owned = child;
+                        current = &owned;
+                    }
+                    Route::Value(value) => return Ok(value),
                 }
-                Route::Value(value) => return Ok(value),
             }
+            levels = levels.saturating_sub(1);
         }
     }
 }

@@ -2381,3 +2381,25 @@ fn paced_cleanup_rechecks_deferred_pins() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn borrowed_string_routes_survive_fifo_eviction_and_depth_changes() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<String, u64, Postcard>::open(dir.path(), 1)?;
+    tree.load_sorted(0, (0..8192).map(|i| (format!("{i:064}"), i)))?;
+    for pages in [1, 3, 128] {
+        let mut view = tree.read_session(CachePolicy::All {
+            pages,
+            bytes: 1 << 20,
+        })?;
+        for i in 0..512 {
+            let k = i * 7919 % 8300;
+            assert_eq!(
+                view.get_with_cache_depth(&format!("{k:064}"), (i % 6) as usize)?,
+                (k < 8192).then_some(k)
+            );
+        }
+        assert!(view.stats().evictions > 0);
+    }
+    Ok(())
+}
