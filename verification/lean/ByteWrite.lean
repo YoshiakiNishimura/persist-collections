@@ -196,6 +196,23 @@ theorem promptDrain {α : Type} (first : α) (pending : List α)
     unfold promptWait
     split <;> omega
 
+-- Experimental burst policy: resume timed collection after a singleton
+-- only when at least two requests are already queued.
+def burstWait (cap elapsed previous ready : Nat) : Nat :=
+  if previous ≤ 1 ∧ ready = 1 then 0 else adaptiveWait cap elapsed previous ready
+
+theorem burstDrain {α : Type} (first : α) (pending : List α)
+    (limit previous ready extra cap elapsed : Nat) (room : ready < limit)
+    (wait : extra ≤ (if previous > 1 then min previous limit else limit) - (ready + 1)) :
+    let delay := burstWait cap elapsed previous (ready + 1)
+    let batch := first :: pending.take (ready + extra)
+    delay ≤ cap ∧ (previous ≤ 1 → ready = 0 → delay = 0) ∧
+    (previous = 1 → 0 < ready → delay = min cap (elapsed / 2)) ∧
+    batch.length ≤ limit ∧ 0 < batch.length ∧
+      batch ++ pending.drop (ready + extra) = first :: pending := by
+  refine ⟨?_, ?_, ?_, demandDrain first pending limit previous ready extra room wait⟩ <;>
+    unfold burstWait adaptiveWait <;> split_ifs <;> omega
+
 -- One optional frame per request. None means preflight rejection.
 -- Successful local sync is an explicit premise of a durable group.
 inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where
