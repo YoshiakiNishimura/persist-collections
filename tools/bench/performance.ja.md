@@ -2805,3 +2805,24 @@ Lean 4 の SessionRead.Results.arbitraryTrace は、読み手を任意の保存�
 ![再読](measurements/cold299.repeat.svg)
 
 [生データ](measurements/cold299.csv)・[環境](measurements/cold299.csv.host.json)・[Random基準の組内比](measurements/cold299.ratios.csv)・[移植先との比較用プロファイル](measurements/cold299.profile.json)。再現は `cold.py RUST NATIVE OUTPUT --compare-mapped`、続いて `python3 cold_compare.py OUTPUT` と `python3 point_profile.py OUTPUT`。プロファイルv1は合成負荷の生成条件と実測中央値を保持する。CPU需要、必要メモリ、GPU性能の推定は含まない。測定ツールのみ変更。Clippyと既存の版保持テスト通過。前節のLean証明・抽出対象に変更なし。
+
+### 300. 既知の分岐から次に必要なページだけを先読みする
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/cf979a3fe33a1d00ba3a9b5866bd4197385c264f)。Claudeとの検討から、LinuxのReadSessionに `prefetch_keys(keys, unit)` を追加。キャッシュ済み分岐だけをたどり、最初の未登録ページについて1キーあたり最大1回、公開済み末尾と指定境界で切った範囲をWillNeedで通知する。unitはホストのページサイズ。空の木と既にキャッシュされた葉は通知しない。通常の検索経路で順に読み直すため、通知失敗時も検索できる。OSの実際の先読み量・完了・常駐量は保証しない。
+
+`cold.py RUST NATIVE OUTPUT --prefetch`。WSL、release、CPU 3。第299節と同じ262144キー・1 KiB値で、64件ずつ32バッチ。5条件を正逆巡回で各10回、初回と再読の全204800件照合。各初回の開始前に対象ファイルのゲスト常駐ゼロを確認。時間はオープンと検算を除き、ヒント発行と結果配列生成を含む。バッチの最大時間は32標本の最大値を各回で求めた中央値（CSVのbatch_p99_nsとbatch_p999_nsはともに最大値）。単件p99とは比較できない。
+
+|mmap設定|初回 件/秒 中央値 (最小–最大)|最大バッチ ms|初回 read_bytes MiB|再読 件/秒|
+|---|---:|---:|---:|---:|
+|通常|7794 (6145–9162)|183.56|341.91|1178494|
+|Random|5068 (3267–6953)|26.54|8.61|1288643|
+|Random + 4件先読み|6010 (4500–6879)|23.05|8.61|722602|
+|Random + 16件先読み|6433 (4918–8797)|24.97|8.61|770957|
+|Random + 64件先読み|7071 (3723–8318)|21.12|8.61|874893|
+
+64件の窓はRandom単独に対して初回10組中9組で短縮（組内速度比中央値1.48倍）。再読は全組で低下（同0.70倍）。通常設定の初回処理量には届かない。先読みは明示選択のままとする。ホスト側の常駐、無駄な先読み量、実SSD負荷は未測定。
+
+![初回と再読](measurements/cold300.svg)
+
+[CSV](measurements/cold300.csv)・[環境](measurements/cold300.csv.host.json)・[作図](plot_prefetch.py)。Lean 4 SessionRead.hintExtent はヒント範囲の上限、hintOrder は任意の常駐状態変化が固定版の検索写像を変えない前提で、窓ごとの検索が入力順と重複を保つことを証明。既存Aeneasカーネル再抽出一致。OSや新規Rust経路自体は抽出していない。
+Rust対象383件成功、20件ignore。Clippy通過。
