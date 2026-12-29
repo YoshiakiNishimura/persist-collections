@@ -588,3 +588,20 @@ taskset -c 3 "${CARGO_TARGET_DIR:-target}/release/examples/layout_sample" \
   "$(getconf PAGESIZE)" --payload >payload.csv
 python3 -B plot_layout_sample.py payload.csv payload.svg
 ```
+
+### Five-engine dense layout and advice controls
+
+Use native TMPDIR and rebuild both binaries as in “Memory caps and random
+read targets”. All four PC arms share a dense sorted file. Dense uses
+random access hints on both file and mapping. Normal changes both hints,
+positioned skips mapping, and no-branch disables decoded branch caching.
+Each trial reads all files before engine startup in its own capped group.
+Anonymous RSS is sampled from /proc/self/status after both passes while
+the reader is live, repeated on both CSV rows. It is neither peak memory
+nor a measure of all cgroup charges.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+  advice.csv 256,272 4096 3 --advice
+python3 -B plot_preload_sweep.py advice.csv advice.svg --advice
+```

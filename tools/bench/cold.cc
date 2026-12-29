@@ -99,6 +99,19 @@ template<class Get> void probe(Get get){
         sort(times.begin(),times.end());
         cout<<accumulate(times.begin(),times.end(),U{0})<<","<<times[(count-1)/2]<<","<<times[(count*99-1)/100]<<","<<times[(count*999-1)/1000]<<","<<bytes<<endl;
     }
+    if(getenv("PC_LIVE_ANON")){
+        ifstream status("/proc/self/status");
+        string field;
+        while(status>>field){
+            if(field=="RssAnon:"){
+                U kib;
+                if(status>>kib){cout<<kib<<endl;return;}
+                break;
+            }
+            getline(status,field);
+        }
+        throw runtime_error("missing anonymous RSS");
+    }
 }
 static string key(U k){
     U x=htobe64(k);

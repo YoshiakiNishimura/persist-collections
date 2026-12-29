@@ -32,7 +32,8 @@ startup = prefix or sys.argv[7:]==["--startup"]
 sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
 packing = placement or sys.argv[7:]==["--packing"]
-sweep = packing or sys.argv[7:]==["--preload-sweep"]
+advice = sys.argv[7:]==["--advice"]
+sweep = advice or packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sweep or sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
 five_phase = mapped_phase or warm or sys.argv[7:]==["--five-phase"]
@@ -81,6 +82,8 @@ if phase_change:
 if five_phase:
     plans = ["pread","lmdb-random","mapped" if mapped_phase else "repeat32","redb","sqlite","rocksdb"]
 
+if advice:
+    plans = ["dense","lmdb-random","normal","redb","positioned","sqlite","no-branch","rocksdb"]
 if packing:
     plans = ["mapped","dense"]
 if placement:
@@ -106,7 +109,7 @@ if handoff:
     budgets.update({name: ("bypass",32) for name in plans})
 
 def uses_pc(plan):
-    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense","auto-placement")
+    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch")
 
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
@@ -148,6 +151,7 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
             env["PC_TRIM"]="1"
         if plan in ("normal","both"):
             env["PC_BYPASS_NORMAL"]="1"
+    if advice: env["PC_LIVE_ANON"]="1"
     if trace:
         env["PC_POINT_TRACE"]=str(trace)
     if batch:
@@ -156,7 +160,7 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
         env.update(settings)
         if batch:
             env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
-        if plan == "dense":
+        if advice or plan == "dense":
             del env["PC_LEAF_BOUNDARY"]
         if plan == "auto-placement" and mode == "load":
             env.update(PC_LAYOUT_BUDGET=str(allowance),
@@ -164,6 +168,10 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
                        PC_BOUNDARY_ESTIMATE=str(estimates["mapped"]))
         if plan in ("mapped","dense","auto-placement"):
             env["PC_MAPPING"] = "random"
+        if advice and plan != "positioned":
+            env["PC_MAPPING"] = "normal" if plan=="normal" else "random"
+        if plan=="no-branch":
+            env["PC_NO_BRANCH"]="1"
     return ["/usr/bin/env", *[f"{k}={v}" for k, v in env.items()],
             exe, engine, str(directory), mode]
 
@@ -205,7 +213,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []))
     paths = {}
     if locality:
         if not sweep and len(caps)!=1:
@@ -309,7 +317,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             if startup: details += [variant[1],warm_ns,process_ns,total_ns]
             if prefix: details += [read_size,read_time]
             if calibrated: details += [costs(plan,limit)]
-            if handoff: details += [lines.pop(3)]
+            if handoff or advice: details += [lines.pop(3)]
             if warm:
                 if not sweep and (int(lines[4]) or int(lines[3]) >= limit):
                     raise RuntimeError("insufficient headroom for full-file warmup")

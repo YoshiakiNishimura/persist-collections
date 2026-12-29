@@ -122,6 +122,15 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
             times[(count * 999).div_ceil(1000) - 1]
         );
     }
+    if std::env::var_os("PC_LIVE_ANON").is_some() {
+        let status = std::fs::read_to_string("/proc/self/status")?;
+        let anon = status
+            .lines()
+            .find_map(|line| line.strip_prefix("RssAnon:"))
+            .and_then(|line| line.split_whitespace().next())
+            .ok_or("missing anonymous RSS")?;
+        println!("{anon}");
+    }
     Ok(())
 }
 fn faults() -> (u64, u64) {
@@ -176,9 +185,13 @@ fn main() -> Result<()> {
         "pc" if !load && std::env::var_os("PC_BINARY").is_some() => {
             let tree =
                 DurableBPlusTree::<u64, persist_collections::BinaryValue, Postcard>::open(dir, 1)?;
-            let mut view = tree.read_session(CachePolicy::Branches {
-                pages: 4096,
-                bytes: 4 << 20,
+            let mut view = tree.read_session(if std::env::var_os("PC_NO_BRANCH").is_some() {
+                CachePolicy::Disabled
+            } else {
+                CachePolicy::Branches {
+                    pages: 4096,
+                    bytes: 4 << 20,
+                }
             })?;
             if let Ok(width) = std::env::var("PC_WARM_SCRATCH") {
                 let started = Instant::now();
