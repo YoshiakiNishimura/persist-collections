@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="590" font-family="sans-serif" fill="#193449">
+<rect width="100%" height="100%" fill="white"/>
+<text x="18" y="35">Preload + residency check + process through verification and exit · median ms</text>
+<text x="15" y="83">dense / forward</text><rect x="227" y="63" width="75.31506722667724" height="25" fill="#617692"/><text x="314.31506722667723" y="83">310.6</text>
+<text x="15" y="129">dense / rotate</text><rect x="227" y="109" width="31.427649560929783" height="25" fill="#00796d"/><text x="270.4276495609298" y="129">129.6</text>
+<text x="15" y="185">lmdb-random / forward</text><rect x="227" y="165" width="177.81045067850596" height="25" fill="#617692"/><text x="416.81045067850596" y="185">733.3</text>
+<text x="15" y="231">lmdb-random / rotate</text><rect x="227" y="211" width="82.61130678219705" height="25" fill="#00796d"/><text x="321.61130678219706" y="231">340.7</text>
+<text x="15" y="287">redb / forward</text><rect x="227" y="267" width="311.4516270423099" height="25" fill="#617692"/><text x="550.4516270423098" y="287">1284.4</text>
+<text x="15" y="333">redb / rotate</text><rect x="227" y="313" width="203.6978368760901" height="25" fill="#00796d"/><text x="442.6978368760901" y="333">840.0</text>
+<text x="15" y="389">sqlite / forward</text><rect x="227" y="369" width="198.82844770989024" height="25" fill="#617692"/><text x="437.82844770989027" y="389">819.9</text>
+<text x="15" y="435">sqlite / rotate</text><rect x="227" y="415" width="87.62156977320487" height="25" fill="#00796d"/><text x="326.6215697732049" y="435">361.3</text>
+<text x="15" y="491">rocksdb / forward</text><rect x="227" y="471" width="97.73689692967973" height="25" fill="#617692"/><text x="336.73689692967974" y="491">403.1</text>
+<text x="15" y="537">rocksdb / rotate</text><rect x="227" y="517" width="50.63349827603674" height="25" fill="#00796d"/><text x="289.63349827603673" y="537">208.8</text>
+</svg>
