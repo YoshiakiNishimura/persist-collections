@@ -1765,3 +1765,16 @@ eaae0d4 → [試作](measurements/ordered-ranges.patch)。端点の参照ペア�
 |あり|221.72（217–223）→227.64（219–251）|288.7→281.2|13.912→14.200|[図](measurements/ordered-ranges-true.svg)・[CSV](measurements/ordered-ranges-true.csv)|
 
 合計時間がそれぞれ4.1%、2.7%延びたため現行を維持。[Leanの吸収則](https://github.com/YoshiakiNishimura/persist-collections/commit/8fc40a2a0860ba9fb09845512f300841081c493f)は両方式に共通する閉区間の併合1回で所属判定が保存されることを示す。整列・併合ループ全体は対象外。Rust関連141件合格、Aeneasカーネル再抽出一致。
+
+### 252. 適応的な読み取り窓とLinuxの先読みヒント
+
+[測定コード 3e0f21ae3465c31a5220200c95c4c9b2d9c92d4a](https://github.com/YoshiakiNishimura/persist-collections/commit/3e0f21ae3465c31a5220200c95c4c9b2d9c92d4a)。第245節と同じWSLネイティブ release、Postcard 1,600万行、アドレス空間32 MiB、range_io adaptive → adaptive-hint、引数 256 N 4096 4096。葉の窓が4 KiBから256 KiBに達し満杯になると、次の最大256 KiBにWILLNEEDを依頼する。100行×256回と100万行×16回で全行照合。交互7組の中央値（最小–最大）。coldはDONTNEED依頼であり物理ディスクアクセスを保証しない。warmは予熱後。
+
+|条件|合計 ms|百万行/秒|走査中央値 µs|比較|
+|---|---|---|---|---|
+|cold100|143.56（122–215）→142.07（118–187）|0.178→0.180|549→518|[図](measurements/adaptive-hint-cold100.svg)・[CSV](measurements/adaptive-hint-cold100.csv)|
+|warm100|1.275（1.17–1.61）→1.326（1.13–1.40）|20.08→19.30|4.69→4.91|[図](measurements/adaptive-hint-warm100.svg)・[CSV](measurements/adaptive-hint-warm100.csv)|
+|cold100万|186.27（179–194）→187.62（181–204）|85.90→85.28|11143→11639|[図](measurements/adaptive-hint-cold1000000.svg)・[CSV](measurements/adaptive-hint-cold1000000.csv)|
+|warm100万|134.58（131–145）→134.43（132–137）|118.89→119.02|8260→8286|[図](measurements/adaptive-hint-warm1000000.svg)・[CSV](measurements/adaptive-hint-warm1000000.csv)|
+
+100行は窓が上限に届かない対照群。100万行でも総時間の差は1%未満で、既定のヒントなしを維持。Rust関連180件合格、Aeneas再抽出一致。LeanのhintBoundは助言範囲の上限を証明し、OSが先読みするかどうかは対象外。
