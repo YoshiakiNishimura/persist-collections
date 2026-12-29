@@ -1690,3 +1690,51 @@ theorem pipelineUpdatesPrefix {A R : Type} (f : Option String → A → String �
   exact (congrArg (fun v => (v, staged.2.take n)) h).trans (by simpa [run, staged] using eq)
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- A live reader hands its protection to a reader pinned at a later version.
+-- Between handoffs, a busy worker can merge requests or skip any number of
+-- sweeps. Only an actual sweep needs a fresh view of the pins and chain.
+inductive Rolling : Nat → List Segment → List Segment → Prop where
+  | start (b log) : Rolling b log log
+  | publish {b full kept} (prev : Rolling b full kept) (fresh : List Segment) :
+      Rolling b (full ++ fresh) (kept ++ fresh)
+  | skip {b full kept} (prev : Rolling b full kept) : Rolling b full kept
+  | handoff {b next full kept} (prev : Rolling b full kept) (later : b ≤ next) :
+      Rolling next full kept
+  | sweep {b full kept} (prev : Rolling b full kept)
+      (mode : Strategy) (now : Nat) (pins chain : List Nat) (extra : Nat → Bool)
+      (sorted : chain.Pairwise (· > ·)) (live : b ∈ pins)
+      (complete : ∀ x ∈ kept, b ≤ x.base → x.base ∈ chain) :
+      Rolling b full (collect mode now pins chain extra kept)
+
+theorem rolling_safe {b : Nat} {full kept : List Segment} (h : Rolling b full kept)
+    (reader : Nat) (later : b ≤ reader) : needed reader kept = needed reader full := by
+  induction h with
+  | start => rfl
+  | publish _ _ ih =>
+    simp only [needed, List.filter_append] at *
+    rw [ih later]
+  | skip _ ih => exact ih later
+  | handoff _ le ih => exact ih (Nat.le_trans le later)
+  | @sweep b full kept _ mode now pins chain extra sorted live complete ih =>
+    have narrow (log : List Segment) : needed reader (needed b log) = needed reader log := by
+      unfold needed
+      rw [List.filter_filter]
+      apply List.filter_congr
+      intro x _
+      by_cases h : reader ≤ x.base
+      · simp [h, Nat.le_trans later h]
+      · simp [h]
+    rw [← narrow (collect mode now pins chain extra kept),
+        safe mode now b pins chain extra kept sorted live complete, narrow, ih later]
+
+theorem rolling_iff_scan {b : Nat} {full kept : List Segment} (h : Rolling b full kept)
+    (reader : Nat) (later : b ≤ reader) (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed reader kept).filter (intersects q)).map Segment.rows) t ↔
+    Valid s (current s ((needed reader full).map Segment.rows)) t := by
+  rw [rolling_safe h reader later]
+  exact adaptive_iff_scan (.start _) s t q
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

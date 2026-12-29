@@ -1004,3 +1004,134 @@ fn periodic_release() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: overlapping MVCC pins without inter-cycle drains"]
+fn rolling_pins() -> io::Result<()> {
+    use persist_collections::{HistoryGcStrategy::Watermark, HistoryThrottle};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{TrySendError, sync_channel},
+    };
+    let mode = std::env::var("GC_MODE").unwrap_or_else(|_| "eager".into());
+    let knob =
+        |name: &str, default: u64| std::env::var(name).map_or(default, |v| v.parse().unwrap());
+    let cycles = knob("GC_CYCLES", 32);
+    let hold = knob("GC_HOLD", 128);
+    let cap = knob("GC_CAP", 16);
+    assert!(cycles > 0 && hold > 0 && cap > 0);
+    assert!(matches!(
+        mode.as_str(),
+        "eager" | "throttle" | "worker" | "defer"
+    ));
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    let mut writer = open()?;
+    let gc = open()?;
+    let mut readers = (0..cycles)
+        .map(|_| open())
+        .collect::<io::Result<Vec<_>>>()?;
+    let mut readers = readers.iter_mut();
+    let mut current = Some(
+        readers
+            .next()
+            .unwrap()
+            .begin_latest_transaction(VersionHistory, CachePolicy::Disabled)?,
+    );
+    let removed = Arc::new(AtomicU64::new(0));
+    let (tx, rx) = sync_channel::<()>(1);
+    let worker = if mode == "worker" {
+        let bg = open()?;
+        let counter = Arc::clone(&removed);
+        Some(std::thread::spawn(move || -> io::Result<u64> {
+            let mut calls = 0;
+            while rx.recv().is_ok() {
+                let stats = bg.collect_history_paced(Watermark, 0, cap)?;
+                assert!(stats.files_removed <= cap);
+                counter.fetch_add(stats.files_removed, Ordering::Release);
+                calls += 1;
+            }
+            Ok(calls)
+        }))
+    } else {
+        None
+    };
+    let mut gate = HistoryThrottle::new(cap);
+    let mut times = Vec::with_capacity((cycles * hold) as usize);
+    let mut validations = Vec::with_capacity(cycles as usize);
+    let mut calls = 0;
+    let mut merged = 0;
+    let start = Instant::now();
+    for i in 0..cycles {
+        let mut pin = current.take().unwrap();
+        let before = (i > 0).then_some(i * hold);
+        assert_eq!(pin.get(&0)?, before);
+        for step in 1..=hold {
+            let value = i * hold + step;
+            let t = Instant::now();
+            let mut batch = writer.begin_write();
+            batch.put(0, value);
+            batch.commit()?;
+            let commit = t.elapsed().as_nanos();
+            let sweep = || gc.collect_history_paced(Watermark, 0, cap);
+            let stats = match mode.as_str() {
+                "eager" => Some(sweep()?),
+                "throttle" => gate.tick(sweep)?,
+                "worker" => {
+                    match tx.try_send(()) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(())) => merged += 1,
+                        Err(TrySendError::Disconnected(())) => panic!("GC worker stopped"),
+                    }
+                    None
+                }
+                _ => None,
+            };
+            if let Some(stats) = stats {
+                assert_eq!(stats.oldest_active, Some(i * hold));
+                assert!(stats.files_removed <= cap);
+                removed.fetch_add(stats.files_removed, Ordering::Release);
+                calls += 1;
+            }
+            let total = t.elapsed().as_nanos();
+            let done = removed.load(Ordering::Acquire);
+            assert!(done <= i * hold, "reclaimed protected history");
+            times.push((commit, total, value - done));
+        }
+        assert_eq!(pin.get(&0)?, before);
+        if let Some(reader) = readers.next() {
+            current = Some(reader.begin_latest_transaction(VersionHistory, CachePolicy::Disabled)?);
+        }
+        let t = Instant::now();
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        validations.push(t.elapsed().as_nanos());
+    }
+    let foreground = start.elapsed().as_nanos();
+    drop(tx);
+    if let Some(job) = worker {
+        calls = job.join().unwrap()?;
+    }
+    let joined = start.elapsed().as_nanos();
+    let initial = removed.load(Ordering::Acquire);
+    let mut drained = initial;
+    while drained < cycles * hold {
+        let stats = gc.collect_history_paced(Watermark, 0, cap)?;
+        assert!((1..=cap).contains(&stats.files_removed));
+        drained += stats.files_removed;
+    }
+    let elapsed = start.elapsed().as_nanos();
+    assert_eq!(drained, cycles * hold);
+    assert_eq!(std::fs::read_dir(dir.path().join("history"))?.count(), 0);
+    assert_eq!(open()?.get(&0)?, Some(cycles * hold));
+    println!(
+        "rolling,{mode},{cycles},{hold},{cap},{foreground},{joined},{elapsed},{calls},{merged},{initial}"
+    );
+    for ns in validations {
+        println!("validation,{ns}");
+    }
+    for (commit, total, pending) in times {
+        println!("request,{commit},{total},{pending}");
+    }
+    Ok(())
+}
