@@ -4677,3 +4677,14 @@ With all rows eligible the median fell from 379 to 215 microseconds.
 With half eligible it fell from 503 to 429 microseconds. With no eligible
 rows it rose from 117 to 120 microseconds. These single-machine numbers
 include the uniqueness check but no filesystem I/O or end-to-end GC.
+
+The single-slot scan now compares against the best eligible generation
+before probing protection. `HistoryWinner.guardedScan` proves the same
+winner and index, with each input counted as a probe or a skip. A smaller
+but protected generation still requires a probe. A separate WSL benchmark
+compared this change with the previous single-slot scan, using the same
+65,536-row setup above and a partition-point predicate over 4,096 pins.
+Median preparation time went from 916 to 167 microseconds for all eligible,
+1,632 to 178 for half eligible, and 869 to 904 for none eligible. This
+synthetic predicate measures the cost of repeated binary searches, not
+the complete protection adapter or filesystem latency.

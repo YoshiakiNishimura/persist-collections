@@ -93,4 +93,47 @@ theorem prepared (ctx : Context) (xs : List (K × H)) (s : K × K)
   rw [(projection ctx xs).1]
   exact denseOne ctx _ s budget dense fresh
 
+
+-- The protection predicate is pure for the duration of this scan.
+-- Count a probe only when the current row can still beat the best
+-- eligible key, including lower keys that turn out to be protected.
+def guarded (ctx : Context) (s : State × Nat × Nat) (row : K × H) :
+    State × Nat × Nat :=
+  if s.1.2.all (fun p => decide (row.1.val < p.1.val)) then
+    let next := if eligible ctx row.1 then some (row.1,s.1.1) else s.1.2
+    ((s.1.1 + 1,next),s.2.1 + 1,s.2.2)
+  else ((s.1.1 + 1,s.1.2),s.2.1,s.2.2 + 1)
+
+def measured (ctx : Context) (xs : List (K × H)) :=
+  xs.foldl (guarded ctx) ((0,none),0,0)
+
+theorem guardedScan (ctx : Context) (xs : List (K × H)) :
+    (measured ctx xs).1 = winner ctx xs ∧
+    (measured ctx xs).2.1 + (measured ctx xs).2.2 = xs.length := by
+  induction xs using List.reverseRecOn with
+  | nil => exact ⟨rfl,rfl⟩
+  | append_singleton xs x ih =>
+    have stepEq : measured ctx (xs ++ [x]) = guarded ctx (measured ctx xs) x := by
+      simp [measured]
+    have next : winner ctx (xs ++ [x]) = step ctx (winner ctx xs) x := by
+      simp [winner]
+    rw [stepEq,next,← ih.1]
+    have counts := ih.2
+    unfold guarded step
+    cases test : (measured ctx xs).1.2.all (fun p => decide (x.1.val < p.1.val)) <;>
+      simp <;> omega
+
+theorem probeBound (ctx : Context) (xs : List (K × H)) :
+    (measured ctx xs).2.1 ≤ xs.length ∧
+    ((measured ctx xs).2.2 > 0 → (measured ctx xs).2.1 < xs.length) := by
+  have count := (guardedScan ctx xs).2
+  omega
+
+theorem guardedProjection (ctx : Context) (xs : List (K × H)) :
+    (match (measured ctx xs).1.2 with
+      | none => []
+      | some (_,i) => keep xs i) = front ctx xs := by
+  rw [(guardedScan ctx xs).1]
+  rfl
+
 end PersistCollectionsProofKernel.HistoryWinner

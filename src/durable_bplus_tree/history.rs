@@ -1077,7 +1077,9 @@ fn incremental_front<T>(
         if limit == 1 {
             let mut best: Option<(u64, usize)> = None;
             for (i, (g, _)) in deltas.iter().enumerate() {
-                if eligible(*g) && best.is_none_or(|(key, _)| *g < key) {
+                // Protection is read-only and can require a binary search.
+                // A later generation cannot displace the current winner.
+                if best.is_none_or(|(key, _)| *g < key) && eligible(*g) {
                     best = Some((*g, i));
                 }
             }
@@ -1298,6 +1300,23 @@ fn incremental_front_matches_full_sort_and_filter() {
     let mut duplicate: Vec<_> = (0..4096).map(|i| (i, ())).collect();
     duplicate.push((999, ()));
     assert!(incremental_front(&mut duplicate, 1, |_| false).is_err());
+}
+
+#[test]
+fn single_slot_skips_protection_checks_for_noncontenders() -> io::Result<()> {
+    let calls = std::cell::Cell::new(0);
+    let mut rows: Vec<_> = [3, 1, 0, 2]
+        .into_iter()
+        .chain(4..4096)
+        .map(|g| (g, g + 100))
+        .collect();
+    incremental_front(&mut rows, 1, |g| {
+        calls.set(calls.get() + 1);
+        g != 0
+    })?;
+    assert_eq!(rows, [(1, 101)]);
+    assert_eq!(calls.get(), 3);
+    Ok(())
 }
 
 #[test]
