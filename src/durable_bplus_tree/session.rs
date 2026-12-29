@@ -33,10 +33,7 @@ pub struct CacheStats {
     pub bytes: usize,
 }
 
-struct DirectSlot<K, V> {
-    address: u64,
-    entry: (Page<K, V>, usize),
-}
+type DirectSlot<K, V> = Option<(Page<K, V>, usize)>;
 
 // Fibonacci hashing: high 11 bits for large all-page pools, 7 for
 // branch-only slots. Empty tables are probed with get, never indexed.
@@ -45,7 +42,10 @@ fn direct_slot(address: u64, slots: usize) -> usize {
 }
 
 struct Pool<K, V> {
-    direct: Vec<Option<DirectSlot<K, V>>>,
+    // Tag and payload use the same index. Only occupied slots have
+    // meaningful tags, so every u64 address remains representable.
+    tags: Vec<u64>,
+    direct: Vec<DirectSlot<K, V>>,
     policy: CachePolicy,
     // The root has its own lookup slot but remains in the same FIFO.
     root_address: u64,
@@ -60,11 +60,8 @@ impl<K, V> Pool<K, V> {
     #[inline]
     fn resident_slot(&self, address: u64) -> Option<usize> {
         let i = direct_slot(address, self.direct.len());
-        let matches = |index: usize| {
-            self.direct
-                .get(index)
-                .is_some_and(|s| s.as_ref().is_some_and(|p| p.address == address))
-        };
+        let matches =
+            |index: usize| self.tags.get(index) == Some(&address) && self.direct[index].is_some();
         if matches(i) {
             Some(i)
         } else if self.direct.len() == 2048 && matches(i ^ 1) {
@@ -99,7 +96,7 @@ impl<K, V> Pool<K, V> {
             let (_, size) = if oldest == self.root_address {
                 self.root_entry.take()
             } else if let Some(index) = self.resident_slot(oldest) {
-                self.direct[index].take().map(|s| s.entry)
+                self.direct[index].take()
             } else {
                 self.entries.remove(&oldest)
             }
@@ -119,6 +116,7 @@ impl<K, V> Pool<K, V> {
                 if self.direct.is_empty() {
                     self.direct
                         .resize_with(if wide { 2048 } else { 128 }, || None);
+                    self.tags.resize(self.direct.len(), 0);
                 }
                 let index = direct_slot(address, self.direct.len());
                 let index = if wide && self.direct[index].is_some() {
@@ -128,10 +126,8 @@ impl<K, V> Pool<K, V> {
                 };
                 let slot = &mut self.direct[index];
                 if slot.is_none() {
-                    *slot = Some(DirectSlot {
-                        address,
-                        entry: (page, charge),
-                    });
+                    self.tags[index] = address;
+                    *slot = Some((page, charge));
                 } else {
                     self.entries.insert(address, (page, charge));
                 }
@@ -517,6 +513,7 @@ where
             policy,
             root_address: state.root.as_ref().map_or(0, |link| link.address),
             root_entry: None,
+            tags: Vec::new(),
             direct: Vec::new(),
             entries: HashMap::new(),
             fifo: VecDeque::new(),
@@ -938,7 +935,7 @@ where
             } else if address == self.pool.root_address {
                 self.pool.root_entry.as_ref()
             } else if let Some(i) = self.pool.resident_slot(address) {
-                self.pool.direct[i].as_ref().map(|s| &s.entry)
+                self.pool.direct[i].as_ref()
             } else {
                 self.pool.entries.get(&address)
             };
@@ -1382,6 +1379,7 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 policy: CachePolicy::All { pages, bytes },
                 root_address: 1,
                 root_entry: None,
+                tags: Vec::new(),
                 direct: Vec::new(),
                 entries: HashMap::new(),
                 fifo: VecDeque::new(),
@@ -1417,10 +1415,8 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 for (addr, size) in &model {
                     let item = if *addr == pool.root_address {
                         pool.root_entry.as_ref().unwrap()
-                    } else if let Some(slot) =
-                        pool.direct.iter().flatten().find(|s| s.address == *addr)
-                    {
-                        &slot.entry
+                    } else if let Some(i) = pool.resident_slot(*addr) {
+                        pool.direct[i].as_ref().unwrap()
                     } else {
                         &pool.entries[addr]
                     };
@@ -1441,6 +1437,7 @@ fn saturated_events_do_not_distort_occupancy() {
         },
         root_address: 1,
         root_entry: None,
+        tags: Vec::new(),
         direct: Vec::new(),
         entries: HashMap::new(),
         fifo: VecDeque::new(),
@@ -1681,6 +1678,7 @@ fn colliding_branches_keep_independent_fifo_positions() {
             pages: 128,
             bytes: 2,
         },
+        tags: Vec::new(),
         direct: Vec::new(),
         root_address: 0,
         root_entry: None,
@@ -1702,7 +1700,7 @@ fn colliding_branches_keep_independent_fifo_positions() {
             1,
         );
     }
-    assert_eq!(pool.direct[0].as_ref().unwrap().address, addresses[2]);
+    assert_eq!(pool.tags[0], addresses[2]);
     assert_eq!(pool.entries.len(), 1);
     assert!(pool.entries.contains_key(&addresses[3]));
     assert_eq!(pool.stats.evictions, 2);
@@ -1793,6 +1791,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
             pages: 2048,
             bytes: 1 << 20,
         },
+        tags: Vec::new(),
         direct: Vec::new(),
         root_address: 0,
         root_entry: None,
@@ -1815,7 +1814,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
         };
         pool.admit(a, page, 1 << 19);
     }
-    assert_eq!(pool.direct[0].as_ref().unwrap().address, keys[2]);
+    assert_eq!(pool.tags[0], keys[2]);
     assert_eq!(pool.resident_slot(keys[3]), Some(1));
     assert!(pool.entries.is_empty());
     assert_eq!(pool.stats.evictions, 2);
@@ -1827,6 +1826,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
     pool.admit(other, Page::Leaf(vec![(other, other)]), 1);
     assert_eq!(pool.resident_slot(keys[3]), Some(1));
     assert!(pool.direct[0].is_none());
+    assert_eq!(pool.resident_slot(keys[2]), None);
     pool.admit(keys[0], Page::Leaf(vec![(0, 0)]), 1);
     pool.admit(keys[1], Page::Leaf(vec![(1, 1)]), 1);
     assert!(pool.entries.contains_key(&keys[1]));

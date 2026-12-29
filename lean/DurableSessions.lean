@@ -236,6 +236,14 @@ theorem directTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}
     · simpa [eq] using (sound addr f h).symm
     · simp [eq, hit_or_miss valid]
 
+-- A separate address tag can be stale when the payload slot is empty.
+-- The two orders of probing yield the same tagged frame or a miss.
+theorem splitSlot_eq (addr tag : Address) (payload : Option (DiskPage × Nat)) :
+    (if tag = addr then payload.map (fun p => Frame.mk tag p.1 p.2) else none) =
+      (payload.map (fun p => Frame.mk tag p.1 p.2)).filter
+        (fun f => decide (f.addr = addr)) := by
+  cases payload <;> by_cases h : tag = addr <;> simp [Option.filter, h]
+
 -- A collision may route to either tagged slot, even after the other
 -- has been evicted. Both slots must belong to this pinned file.
 theorem pairedTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}
