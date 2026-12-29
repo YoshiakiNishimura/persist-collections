@@ -3863,3 +3863,40 @@ Lean 4 の sharedCoverage と laneSeparation で共有範囲の対象包含と�
 共有時の grouped は履歴検証単独と同じ512回。順序実行は130回で、同じ確定に複数更新をまとめる効果が見える。分割時の grouped は246〜256回。追跡が待ち時間とグループ形成を変えるため、§340の非追跡試行の同期回数や速度差の内訳としては使えない。
 
 LMDB では同期フラグ付きの openat も観測した。CSV の sync_opens は準備・再オープンを含む O_SYNC または O_DSYNC 指定の呼び出し数で、pwrite64 は更新区間内の全ファイルへの呼び出し数。両者の対応は未特定。表は同期書き込みやデバイスの実フラッシュ回数、停電耐性の順位を示さない。耐久性設定の変更なし。Rust 対象423件成功、22除外。既存の Lean 4 同期・確定証明と Aeneas カーネルの再抽出一致を確認。トレース自体は形式証明の対象外。
+
+### 342. 集計方法を変えた5エンジン比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/52cf9946f4d28a7e44e2df58a5565e06f4f7ae56)。Claude と検討し、§340 と同じ4,096行、初期版保持、4クライアント、幅1,024行、256件の同期更新を再測定した。WSL ネイティブ領域、CPU 0–7、Rust release、C++ -O3。各8反復でエンジン順を巡回し、共有・分割の順を交互に、比較ペアの順を2反復ごとに反転した。中央値と最小〜最大。全試行で集計応答、初期版、再オープン後の全行を検査した。
+
+末尾 stream は LMDB の連続カーソル、SQLite の SQL 内集計、redb の逐次集計。SQLite は BEGIN IMMEDIATE 内で行数・合計・対象値をまとめて取得する。RocksDB は既存キーへの競合検出を維持するため GetForUpdate を継続。同期設定の変更なし。
+
+|負荷 / 構成|件/秒|p99 ms|外部再試行/256件|
+|---|---:|---:|---:|
+|partition / persist|535 (352–620)|25.2|0|
+|partition / grouped|2076 (456–2386)|3.0|0|
+|partition / ordered|2181 (415–2524)|2.7|0|
+|partition / sqlite-wal|603 (503–636)|105.4|0|
+|partition / sqlite-wal-stream|623 (459–632)|105.5|0|
+|partition / lmdb|564 (107–661)|126.7|0|
+|partition / lmdb-stream|606 (123–675)|103.0|0|
+|partition / redb|669 (157–786)|62.8|0|
+|partition / redb-stream|654 (151–749)|81.7|0|
+|partition / rocksdb|442 (157–482)|17.5|0|
+|shared / persist|504 (319–595)|59.9|287.5|
+|shared / grouped|522 (120–585)|41.0|352.5|
+|shared / ordered|2155 (521–2568)|3.2|0|
+|shared / sqlite-wal|611 (470–628)|105.3|0|
+|shared / sqlite-wal-stream|616 (400–694)|106.9|0|
+|shared / lmdb|564 (124–614)|126.2|0|
+|shared / lmdb-stream|608 (290–657)|158.8|0|
+|shared / redb|708 (171–801)|68.8|0|
+|shared / redb-stream|690 (170–819)|64.2|0|
+|shared / rocksdb|245 (117–286)|313.4|357|
+
+![集計経路ごとの比較](measurements/range342.svg)・[全160試行](measurements/range342.csv)。range_engines.py と plot_pin_engines.py の wide を stream に替えて実行する。
+
+同じ反復の従来時間÷変更後時間の中央値は、分割・共有の順に LMDB が1.05倍・1.06倍、SQLite が1.01倍・0.99倍、redb が0.99倍・0.98倍。LMDB の改善は各5/8組に留まる。最後の反復で複数のエンジンが大きく減速し、除外せず掲載した。小差の優劣は確定できない。
+
+共有時の persist の汎用グループ検証は専用の順序実行より再試行が多く、処理量にも差が残る。共有区間内でも各クライアントの更新キーは異なる。合計の読み取りが互いの更新と競合する。外部再試行にはロック待ちが含まれず、グループ確定の同期回数も異なる。
+
+Lean 4 の statsTotals・statsLookup で自然数の逐次集計が行数・合計・一意な対象値を保つことを証明。DB固有の実装とI/Oは対象外。Rust 対象423件成功、22除外。既存 Aeneas カーネル再抽出一致。
