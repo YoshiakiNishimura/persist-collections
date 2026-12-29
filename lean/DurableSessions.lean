@@ -1,6 +1,56 @@
 import CowHistory
 
 namespace PersistCollections.BPlusTree.Cow.Sessions
+-- Leaf keys are ordered. A hit stays at the front for repeated probes.
+def seekRows {V : Type} (k : Nat) (rows : List (Nat × V)) :=
+  rows.dropWhile (fun p => decide (p.1 < k))
+
+def firstValue {V : Type} (k : Nat) (rows : List (Nat × V)) : Option V :=
+  rows.head?.bind (fun p => if p.1 = k then some p.2 else none)
+
+def cursorRows {V : Type} : List Nat → List (Nat × V) → List (Option V)
+  | [], _ => []
+  | k :: ks, rows =>
+    let rest := seekRows k rows
+    firstValue k rest :: cursorRows ks rest
+
+theorem seekAgain {V : Type} (a b : Nat) (le : a ≤ b) (rows : List (Nat × V)) :
+    seekRows b (seekRows a rows) = seekRows b rows := by
+  induction rows with
+  | nil => rfl
+  | cons r rs ih =>
+    by_cases h : r.1 < a
+    · have hb := Nat.lt_of_lt_of_le h le
+      simpa [seekRows, List.dropWhile_cons, h, hb] using ih
+    · simp [seekRows, List.dropWhile_cons, h]
+
+theorem cursorExact {V : Type} (ks : List Nat) (ordered : ks.Pairwise (· ≤ ·))
+    (rows : List (Nat × V)) :
+    cursorRows ks rows = ks.map (fun k => firstValue k (seekRows k rows)) := by
+  induction ks generalizing rows with
+  | nil => rfl
+  | cons k ks ih =>
+    obtain ⟨le, tail⟩ := List.pairwise_cons.mp ordered
+    rw [cursorRows, List.map_cons, ih tail]
+    congr 1
+    exact List.map_congr_left (fun j hj => by rw [seekAgain k j (le j hj)])
+
+theorem seekMember {V : Type} (k : Nat) (v : V) (rows : List (Nat × V))
+    (sorted : rows.Pairwise (fun a b => a.1 < b.1)) :
+    firstValue k (seekRows k rows) = some v ↔ (k,v) ∈ rows := by
+  induction rows with
+  | nil => simp [firstValue,seekRows]
+  | cons r rs ih =>
+    obtain ⟨lt,tail⟩ := List.pairwise_cons.mp sorted
+    rcases r with ⟨x,y⟩
+    by_cases h : x < k
+    · have ne : k ≠ x := by omega
+      simpa [seekRows,List.dropWhile_cons,h,ne] using ih tail
+    · have absent : (k,v) ∉ rs := fun hm => h (lt _ hm)
+      by_cases eq : x = k
+      · simp [firstValue,seekRows,absent,eq,eq_comm]
+      · simp [firstValue,seekRows,h,absent,eq,Ne.symm eq]
+
 
 -- Each routed prefix uses one validated leaf. Under the routing
 -- contract, concatenating the runs preserves duplicates and misses.

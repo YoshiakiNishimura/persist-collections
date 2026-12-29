@@ -872,12 +872,28 @@ where
                     Route::Next(&children[i])
                 }
                 Page::Leaf(rows) => {
-                    for key in run {
-                        out.push(
-                            rows.binary_search_by(|(k, _)| k.cmp(key))
-                                .ok()
-                                .map(|i| rows[i].1.clone()),
-                        );
+                    if run.len() < 4 {
+                        for key in run {
+                            out.push(
+                                rows.binary_search_by(|(k, _)| k.cmp(key))
+                                    .ok()
+                                    .map(|i| rows[i].1.clone()),
+                            );
+                        }
+                    } else {
+                        // Only discard strictly smaller keys. Leave a hit
+                        // in place for duplicate probes in the same run.
+                        let mut rest = rows.as_slice();
+                        for key in run {
+                            while rest.first().is_some_and(|(k, _)| k < key) {
+                                rest = &rest[1..];
+                            }
+                            out.push(
+                                rest.first()
+                                    .filter(|(k, _)| k == key)
+                                    .map(|(_, v)| v.clone()),
+                            );
+                        }
                     }
                     Route::Value(())
                 }

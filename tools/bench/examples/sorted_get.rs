@@ -5,12 +5,21 @@ fn main() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
     tree.load_sorted(0, (0..131072).map(|i| (i, i + 1)))?;
-    for stride in [1, 32] {
-        let mut view = tree.read_session(CachePolicy::Branches {
-            pages: 1024,
-            bytes: 1 << 20,
+    for stride in [0, 1, 32] {
+        let mut view = tree.read_session(if std::env::var_os("WARM_ALL").is_some() {
+            CachePolicy::All {
+                pages: 16384,
+                bytes: 32 << 20,
+            }
+        } else {
+            CachePolicy::Branches {
+                pages: 1024,
+                bytes: 1 << 20,
+            }
         })?;
-        let keys: Vec<_> = (0..4096).map(|i| i * stride).collect();
+        let keys: Vec<_> = (0..4096)
+            .map(|i| if stride == 0 { i / 4 } else { i * stride })
+            .collect();
         let expected: Vec<_> = keys.iter().map(|k| Some(k + 1)).collect();
         let mut times = Vec::new();
         view.get_sorted_batch(&keys)?;
