@@ -321,3 +321,32 @@ WSL Linux 領域で release、wal_queue の concurrent_wal_latency、WAL_MODE=qu
 ![短文](measurements/wal-transfer-short.svg)
 ![128 KiB追加](measurements/wal-transfer-128k.svg)
 [短文 CSV](measurements/wal-transfer-short.csv) · [128 KiB CSV](measurements/wal-transfer-128k.csv)
+
+### 167　範囲を読んだ後のMVCC点読み取り
+
+[変更 3c06ac4](https://github.com/YoshiakiNishimura/persist-collections/commit/3c06ac4)。Transaction::get_after_range は直近の記録済み区間に含まれるキーだけ点の登録を省く。範囲検証と書き込み検証は維持し、区間外なら通常通り記録する。KeyRange と VersionHistory に対応。Lean の tracked_valid は読み取り時の区間が確定時にも検証される条件で Valid との同値を示す。ファイル読み取り失敗時のエラー順序は対象外。
+
+初回に get 自体を変更した試作（a0ddf58 と比較）では256点で別キー8.2%、同一キー0.6%の総時間悪化があり、既定の get は維持した。[試作の別キーCSV](measurements/tracking-disjoint.csv)・[図](measurements/tracking-disjoint.svg)・[同一キーCSV](measurements/tracking-shared.csv)・[図](measurements/tracking-shared.svg)
+
+最終版は同一 release バイナリで get と get_after_range を比較。WSL Linux 領域で history_latency の contended_key_range、MVCC_OVERLAP=1、TRACK_WIDTH=256 または4096、TRACK_MODE=old または new。8,192件中、先頭から指定件数を走査後に同じ各点を読み、範囲外を更新。KeyRange、4スレッド×12回、各7組交互。別キー48確定、同一キー12確定36競合、再試行なし。総時間は中央値（最小〜最大）。
+
+|点数・更新先|通常 ms|範囲利用 ms|確定数/秒|commit中央値 µs|
+|---|---:|---:|---:|---:|
+|256 別キー|120.91（113.36〜139.23）|124.81（111.31〜142.69）|397→385|5801→6059|
+|256 同一キー|37.51（33.73〜60.78）|36.82（34.12〜45.45）|320→326|2425→2360|
+|4096 別キー|180.66（166.16〜193.71）|164.79（162.35〜177.38）|266→291|7240→6014|
+|4096 同一キー|90.50（84.32〜93.20）|82.73（81.01〜101.86）|133→145|3116→2965|
+
+4096点では別キー8.8%、同一キー8.6%短縮。ただし同一キーの最悪commitは6.97→13.60 ms。256点の別キーは3.2%悪化した。VersionHistory の性能は未測定。
+
+![4096 disjoint](measurements/tracking-4096-disjoint.svg)
+[4096 disjoint CSV](measurements/tracking-4096-disjoint.csv)
+
+![4096 shared](measurements/tracking-4096-shared.svg)
+[4096 shared CSV](measurements/tracking-4096-shared.csv)
+
+![256 disjoint](measurements/tracking-256-disjoint.svg)
+[256 disjoint CSV](measurements/tracking-256-disjoint.csv)
+
+![256 shared](measurements/tracking-256-shared.svg)
+[256 shared CSV](measurements/tracking-256-shared.csv)
