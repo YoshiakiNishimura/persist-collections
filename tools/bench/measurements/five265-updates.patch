@@ -1,0 +1,22 @@
+diff --git a/src/durable_bplus_tree/session.rs b/src/durable_bplus_tree/session.rs
+index 683d8af..e439d92 100644
+--- a/src/durable_bplus_tree/session.rs
++++ b/src/durable_bplus_tree/session.rs
+@@ -1095,7 +1095,7 @@ where
+             return self.tree.validate_noop(generation);
+         }
+         self.tree.publish_with(generation, |pages, state, journal| {
+-            apply_changes(pages, state, journal, self.changes)
++            pages.buffered(|pages| apply_changes(pages, state, journal, self.changes))
+         })
+     }
+ }
+@@ -1416,7 +1416,7 @@ where
+             return Ok(generation);
+         }
+         tree.publish_locked(lock, state, generation, |pages, state, journal| {
+-            apply_changes(pages, state, journal, changes)
++            pages.buffered(|pages| apply_changes(pages, state, journal, changes))
+         })
+     }
+ }

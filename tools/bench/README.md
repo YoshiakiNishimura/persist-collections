@@ -102,3 +102,23 @@ keys first encountered at the pinned generation, using the same protocol.
 Median range conflict latency fell 41%. This workload has exactly one
 generation to validate, so every key qualifies for direct comparison.
 The point samples overlap. A long history can benefit less.
+
+## Five-engine comparison on Linux
+
+[Results, variability and limitations in Japanese](performance.ja.md#five265) · [Rust adapters](examples/five.rs) · [native adapters](five_native.cc). Use a local disk-backed TMPDIR with space for a fresh database per process. Dependencies include Rust, Python 3, a C++20 compiler, RocksDB and LMDB development libraries, and optionally strace. Keep them outside the library dependency graph.
+
+```sh
+# From tools/bench
+export TMPDIR="$(mktemp -d "$HOME/pc-five.XXXXXX")"
+cargo build --locked --release --example five --target-dir "$TMPDIR/build"
+g++ -std=c++20 -O3 -Wall -Wextra -Werror five_native.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
+rust="$TMPDIR/build/release/examples/five"
+python3 five.py "$rust" "$TMPDIR/native" results-five.csv
+python3 five_plot.py results-five.csv
+python3 five.py "$rust" "$TMPDIR/native" calls-five.csv --trace
+python3 five_sync.py "$rust" > sync-pc.csv
+```
+
+Each process loads sorted integer pairs (k,31k+7), looks up 10,000 keys, then overwrites 1,024 values with 31k+8. The permutation is (7919i+17) mod 100000. Each update transaction contains either 1 or 128 distinct keys. Both widths use identical work. Values are computed in the client, with no read-modify-write round trip. Reopening and validating every key is outside all timers. Commit percentiles include transaction creation, staging and the synchronous commit. For eight transactions p99 equals the maximum. File sizes are logical lengths after close, excluding directories. The trace runs are separate; the raw write-call column includes one stderr marker per measured phase. The sync count covers explicit fsync and fdatasync calls only. Synchronous file flags, internal background work and hardware barriers are not interchangeable with syscall counts.
+
+To reproduce the bulk-load pairs, build the Rust example at c86ee94 and a06cae5 in separate target directories. Alternate the two binaries with `five pc FRESH_DIRECTORY 128` for seven pairs. For the million-row comparison run the existing `persist-bench pc-fast 1000000` at each revision in the same order. The experimental update patch in measurements applies on top of a06cae5 and was excluded from the library.

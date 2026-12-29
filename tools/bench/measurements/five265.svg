@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="742" viewBox="0 0 1100 742">
+<rect width="1100" height="742" rx="16" fill="#f4f7fb"/>
+<g font-family="sans-serif" fill="#142d41">
+<text x="36" y="44" font-size="25" font-weight="700">Durable ordered maps   /   100,000 integer pairs</text>
+<text x="36" y="72" font-size="14" font-weight="400">WSL ext4     •     single client     •     5 runs     •     elapsed ms, lower is better     •     line = min to max</text>
+<rect x="25" y="98" width="515" height="282" rx="12" fill="white"/>
+<text x="43" y="130" font-size="18" font-weight="700">Ordered load  /  100k rows</text>
+<text x="43" y="170" font-size="14" font-weight="400">persist COW</text>
+<rect x="142" y="155" width="89.71734662992156" height="20" fill="#10a78d" rx="3"/>
+<path d="M213.69797065504235 165H267.12690181464455" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="170" font-size="14" font-weight="600">13.49</text>
+<text x="43" y="214" font-size="14" font-weight="400">LMDB</text>
+<rect x="142" y="199" width="135.53022023316692" height="20" fill="#76a1cd" rx="3"/>
+<path d="M274.8464654145958 209H286.08428343563446" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="214" font-size="14" font-weight="600">20.38</text>
+<text x="43" y="258" font-size="14" font-weight="400">SQLite</text>
+<rect x="142" y="243" width="182.85536082893157" height="20" fill="#76a1cd" rx="3"/>
+<path d="M315.83072854540785 253H366.47797219403213" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="258" font-size="14" font-weight="600">27.49</text>
+<text x="43" y="302" font-size="14" font-weight="400">RocksDB</text>
+<rect x="142" y="287" width="280.3481641893298" height="20" fill="#76a1cd" rx="3"/>
+<path d="M412.67758848409966 297H429.2263645848249" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="302" font-size="14" font-weight="600">42.15</text>
+<text x="43" y="346" font-size="14" font-weight="400">redb</text>
+<rect x="142" y="331" width="281.65221530401" height="20" fill="#76a1cd" rx="3"/>
+<path d="M409.3340366751781 341H442.0" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="346" font-size="14" font-weight="600">42.35</text>
+<rect x="560" y="98" width="515" height="282" rx="12" fill="white"/>
+<text x="578" y="130" font-size="18" font-weight="700">Point lookups  /  10k keys</text>
+<text x="578" y="170" font-size="14" font-weight="400">redb</text>
+<rect x="677" y="155" width="45.38786510944083" height="20" fill="#76a1cd" rx="3"/>
+<path d="M720.1702140168277 165H726.4357868735627" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="170" font-size="14" font-weight="600">2.70</text>
+<text x="578" y="214" font-size="14" font-weight="400">SQLite</text>
+<rect x="677" y="199" width="50.61171146144304" height="20" fill="#76a1cd" rx="3"/>
+<path d="M725.606195663296 209H732.9076383740322" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="214" font-size="14" font-weight="600">3.01</text>
+<text x="578" y="258" font-size="14" font-weight="400">LMDB</text>
+<rect x="677" y="243" width="51.04921000289018" height="20" fill="#76a1cd" rx="3"/>
+<path d="M720.5450060047499 253H731.8797456822348" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="258" font-size="14" font-weight="600">3.03</text>
+<text x="578" y="302" font-size="14" font-weight="400">persist COW</text>
+<rect x="677" y="287" width="75.69993708027337" height="20" fill="#10a78d" rx="3"/>
+<path d="M751.5857092785504 297H769.3789042094285" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="302" font-size="14" font-weight="600">4.50</text>
+<text x="578" y="346" font-size="14" font-weight="400">RocksDB</text>
+<rect x="677" y="331" width="257.40927464595313" height="20" fill="#76a1cd" rx="3"/>
+<path d="M922.5251205437844 341H977.0" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="346" font-size="14" font-weight="600">15.30</text>
+<rect x="25" y="398" width="515" height="282" rx="12" fill="white"/>
+<text x="43" y="430" font-size="18" font-weight="700">1,024 updates  /  1 per commit</text>
+<text x="43" y="470" font-size="14" font-weight="400">redb</text>
+<rect x="142" y="455" width="49.389011217023146" height="20" fill="#76a1cd" rx="3"/>
+<path d="M190.24581965899705 465H199.64917093917015" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="470" font-size="14" font-weight="600">617.98</text>
+<text x="43" y="514" font-size="14" font-weight="400">LMDB</text>
+<rect x="142" y="499" width="83.22541697340431" height="20" fill="#76a1cd" rx="3"/>
+<path d="M217.92659882721932 509H243.01903562172623" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="514" font-size="14" font-weight="600">1,041.36</text>
+<text x="43" y="558" font-size="14" font-weight="400">RocksDB</text>
+<rect x="142" y="543" width="91.0623431709189" height="20" fill="#76a1cd" rx="3"/>
+<path d="M227.81480222098872 553H261.95413762161576" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="558" font-size="14" font-weight="600">1,139.42</text>
+<text x="43" y="602" font-size="14" font-weight="400">persist COW</text>
+<rect x="142" y="587" width="214.38284319630785" height="20" fill="#10a78d" rx="3"/>
+<path d="M317.4690508442162 597H400.0855989880692" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="602" font-size="14" font-weight="600">2,682.47</text>
+<text x="43" y="646" font-size="14" font-weight="400">SQLite</text>
+<rect x="142" y="631" width="278.8994103310306" height="20" fill="#76a1cd" rx="3"/>
+<path d="M374.9590253969749 641H442.0" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="646" font-size="14" font-weight="600">3,489.74</text>
+<rect x="560" y="398" width="515" height="282" rx="12" fill="white"/>
+<text x="578" y="430" font-size="18" font-weight="700">1,024 updates  /  128 per commit</text>
+<text x="578" y="470" font-size="14" font-weight="400">RocksDB</text>
+<rect x="677" y="455" width="72.84475180765567" height="20" fill="#76a1cd" rx="3"/>
+<path d="M741.587272077454 465H771.623031274577" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="470" font-size="14" font-weight="600">13.30</text>
+<text x="578" y="514" font-size="14" font-weight="400">LMDB</text>
+<rect x="677" y="499" width="109.77576716673796" height="20" fill="#76a1cd" rx="3"/>
+<path d="M779.7322925971588 509H939.1933950788311" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="514" font-size="14" font-weight="600">20.04</text>
+<text x="578" y="558" font-size="14" font-weight="400">redb</text>
+<rect x="677" y="543" width="113.04451436242395" height="20" fill="#76a1cd" rx="3"/>
+<path d="M779.0496115383229 553H815.3595610960458" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="558" font-size="14" font-weight="600">20.64</text>
+<text x="578" y="602" font-size="14" font-weight="400">persist COW</text>
+<rect x="677" y="587" width="156.3742542179393" height="20" fill="#10a78d" rx="3"/>
+<path d="M818.536879553373 597H889.0341607096152" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="602" font-size="14" font-weight="600">28.55</text>
+<text x="578" y="646" font-size="14" font-weight="400">SQLite</text>
+<rect x="677" y="631" width="252.59411152257533" height="20" fill="#76a1cd" rx="3"/>
+<path d="M908.2828734068187 641H977.0" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="646" font-size="14" font-weight="600">46.12</text>
+<text x="36" y="722" font-size="14" font-weight="400">Independent scales. Load and lookup use the single-update runs. Clean reopen verifies all 100k keys outside timing.</text>
+</g></svg>
