@@ -2595,3 +2595,16 @@ theorem slideExact (m : SlidingLaw d) (s : Values) (a b l h : Nat) (z : S)
   exact splitEdges m s l h a b y x
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- Dense equal-width half-open windows [0,w) and [d,d+w).
+    Count contributions, excluding endpoint probes, page I/O and target lookup. -/
+theorem fringeWork (w d : Nat) (overlap : d < w) :
+    let common := w - d
+    let changed := d + ((d + w) - w)
+    changed + 2 * common = 2 * w ∧ (changed < w ↔ w < 2 * common) := by
+  dsimp
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

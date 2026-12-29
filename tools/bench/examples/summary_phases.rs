@@ -10,7 +10,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-const CLIENTS: usize = 4;
+
 const WAVES: usize = 32;
 const WIDE: u64 = 65536;
 struct Counter(AtomicUsize);
@@ -36,6 +36,10 @@ impl IntervalSummary<u64, u64, u64> for &Counter {
 }
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().collect();
+    let sweep = args.get(5).is_some_and(|v| v == "overlap");
+    let clients: usize = if sweep { 2 } else { 4 };
+    let rows = if sweep { 2 * WIDE } else { WIDE };
+    let base = if sweep { WIDE - 2 } else { 0 };
     let ahead = 16 * 1024;
     let probe = args[3].parse().unwrap();
     let mut planner = match args[2].as_str() {
@@ -54,33 +58,38 @@ fn main() -> io::Result<()> {
             .map(|db| db.with_anchor_sync(AnchorSync::Data))
     };
     let mut db = open()?;
-    db.load_sorted(0, (0..WIDE).map(|i| (i, 0)))?;
+    db.load_sorted(0, (0..rows).map(|i| (i, 0)))?;
     let mut observer = open()?;
     let mut pin =
         observer.begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)?;
-    assert_eq!(pin.get(&0)?, Some(0));
+    assert_eq!(pin.get(&base)?, Some(0));
     let mut committed = 0;
-    for phase in ["small", "wide", "changing", "wide_again", "small_again"] {
+    let phases: &[&str] = if sweep {
+        &["95", "75", "60", "50", "40", "25", "5"]
+    } else {
+        &["small", "wide", "changing", "wide_again", "small_again"]
+    };
+    for &phase in phases {
         let count = Counter(AtomicUsize::new(0));
         let start_groups = db.generation();
         let start_delta = planner.groups(Incremental);
         let start_switch = planner.switches();
-        let (tx, rx) = CowRangeUpdates::channel(CLIENTS);
-        let barrier = Barrier::new(CLIENTS + 1);
-        let wave = Barrier::new(CLIENTS);
+        let (tx, rx) = CowRangeUpdates::channel(clients);
+        let barrier = Barrier::new(clients + 1);
+        let wave = Barrier::new(clients);
         let (wall, mut times, mut totals) = thread::scope(|scope| {
             let server = scope.spawn(|| {
                 rx.with_gathering(UpdateGathering::BeforeStaging)
                     .serve_planned_summary(
                         &mut db,
-                        CLIENTS.try_into().unwrap(),
+                        clients.try_into().unwrap(),
                         Duration::from_micros(180),
                         Some(4096.try_into().unwrap()),
                         &mut planner,
                         &count,
                     )
             });
-            let jobs: Vec<_> = (0..CLIENTS as u64)
+            let jobs: Vec<_> = (0..clients as u64)
                 .map(|id| {
                     let client = tx.clone();
                     let barrier = &barrier;
@@ -88,15 +97,21 @@ fn main() -> io::Result<()> {
                     scope.spawn(move || {
                         let width = match phase {
                             "changing" => WIDE - id,
-                            "small" | "small_again" => CLIENTS as u64,
+                            "small" | "small_again" => clients as u64,
                             _ => WIDE,
+                        };
+                        let lo = if sweep {
+                            id * WIDE * (100 - phase.parse::<u64>().unwrap()) / 100
+                        } else {
+                            0
                         };
                         let mut records = Vec::with_capacity(WAVES);
                         barrier.wait();
                         for _ in 0..WAVES {
                             wave.wait();
                             let start = Instant::now();
-                            let (_, total) = client.apply(0, width - 1, id, width).unwrap();
+                            let (_, total) =
+                                client.apply(lo, lo + width - 1, base + id, width).unwrap();
                             records.push((start.elapsed().as_nanos(), total));
                         }
                         (Instant::now(), records)
@@ -121,7 +136,7 @@ fn main() -> io::Result<()> {
             ((end - start).as_nanos(), times, totals)
         });
         totals.sort_unstable();
-        let next = committed + (CLIENTS * WAVES) as u64;
+        let next = committed + (clients * WAVES) as u64;
         assert!(totals.into_iter().eq(committed..next));
         committed = next;
         times.sort_unstable();
@@ -136,21 +151,21 @@ fn main() -> io::Result<()> {
         );
     }
     assert!(
-        pin.range(&0, &(WIDE - 1))?
+        pin.range(&0, &(rows - 1))?
             .into_iter()
-            .eq((0..WIDE).map(|k| (k, 0)))
+            .eq((0..rows).map(|k| (k, 0)))
     );
     pin.rollback();
     drop(observer);
     drop(db);
     assert!(
         open()?
-            .range(&0, &(WIDE - 1))?
+            .range(&0, &(rows - 1))?
             .into_iter()
-            .eq((0..WIDE).map(|k| (
+            .eq((0..rows).map(|k| (
                 k,
-                if k < CLIENTS as u64 {
-                    committed / CLIENTS as u64
+                if (base..base + clients as u64).contains(&k) {
+                    committed / clients as u64
                 } else {
                     0
                 }
