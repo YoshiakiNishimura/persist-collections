@@ -198,6 +198,39 @@ theorem split_exact (n : Std.Usize) :
     change ¬ 16 < n.val at h
     simp [fanout,h]
 
+-- The geometric split invariant is independent of the chosen page width.
+theorem splitCapacity (xs : List α) (width : Nat) (positive : 0 < width)
+    (overflow : xs.length = width + 1) :
+    let mid := xs.length / 2
+    xs.take mid ++ xs.drop mid = xs ∧
+    0 < (xs.take mid).length ∧ (xs.take mid).length ≤ width ∧
+    0 < (xs.drop mid).length ∧ (xs.drop mid).length ≤ width := by
+  dsimp only
+  refine ⟨List.take_append_drop _ _,?_⟩
+  rw [List.length_take,List.length_drop]
+  omega
+
+theorem productionSplit (xs : List α) (n : Std.Usize) (len : n.val = xs.length)
+    (overflow : xs.length = fanout + 1) :
+    ∃ mid, insert_split n = ok (some mid) ∧
+      xs.take mid.val ++ xs.drop mid.val = xs ∧
+      0 < (xs.take mid.val).length ∧ (xs.take mid.val).length ≤ fanout ∧
+      0 < (xs.drop mid.val).length ∧ (xs.drop mid.val).length ≤ fanout := by
+  have h := split_exact n
+  have big : fanout < n.val := by omega
+  rw [ite_eq_left big] at h
+  cases e : insert_split n with
+  | ret m =>
+    rw [e] at h
+    cases m with
+    | none => simp at h
+    | some mid =>
+      simp at h
+      refine ⟨mid,rfl,?_⟩
+      rw [h,len]
+      exact splitCapacity xs fanout (by decide) overflow
+  | _ => rw [e] at h; simp at h
+
 theorem promote_exact (root : Bool) (n : Std.Usize) :
     promote_child root n = ok (root && decide (n.val = 1)) := by
   cases root <;> simp [promote_child]

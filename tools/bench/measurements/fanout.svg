@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="512" viewBox="0 0 920 512">
+<rect width="100%" height="100%" rx="12" fill="#f6f8fa"/>
+<g font-family="sans-serif" font-size="15" fill="#162e44">
+<text x="22" y="33" font-size="22">B+ tree fanout  /  median of 6 runs (ms)</text>
+<text x="22" y="60" font-size="15">Lower is better. Each panel has its own scale. Lines show minimum to maximum.</text>
+<text x="22" y="96" font-size="18">1,000,000 rows</text>
+<text x="82" y="122" font-size="15">Sorted load</text>
+<text x="22" y="158" font-size="15">16</text>
+<rect x="82" y="145" width="179.55345659949575" height="16" fill="#2854a1"/>
+<path d="M255.91034536676895 165 H268.0" stroke="#2854a1" stroke-width="2"/>
+<text x="276" y="158" font-size="15">98.78</text>
+<text x="22" y="197" font-size="15">32</text>
+<rect x="82" y="184" width="126.54874616422022" height="16" fill="#00765b"/>
+<path d="M204.66337001348631 204 H220.31212008678148" stroke="#00765b" stroke-width="2"/>
+<text x="276" y="197" font-size="15">69.62</text>
+<text x="22" y="236" font-size="15">64</text>
+<rect x="82" y="223" width="106.65016711295273" height="16" fill="#a0491f"/>
+<path d="M184.1776674549968 243 H194.99491820260735" stroke="#a0491f" stroke-width="2"/>
+<text x="276" y="236" font-size="15">58.67</text>
+<text x="362" y="122" font-size="15">10K reads</text>
+<rect x="362" y="145" width="120.8430036084541" height="16" fill="#2854a1"/>
+<path d="M475.0978864768887 165 H498.1734349046337" stroke="#2854a1" stroke-width="2"/>
+<text x="556" y="158" font-size="15">11.34</text>
+<rect x="362" y="184" width="106.62053954980239" height="16" fill="#00765b"/>
+<path d="M460.22555701930236 204 H548.0" stroke="#00765b" stroke-width="2"/>
+<text x="556" y="197" font-size="15">10.01</text>
+<rect x="362" y="223" width="114.01409015407528" height="16" fill="#a0491f"/>
+<path d="M469.9415774099318 243 H490.3537430551578" stroke="#a0491f" stroke-width="2"/>
+<text x="556" y="236" font-size="15">10.70</text>
+<text x="642" y="122" font-size="15">10K updates</text>
+<rect x="642" y="145" width="160.11914779120397" height="16" fill="#2854a1"/>
+<path d="M793.0175138202632 165 H821.4120639890416" stroke="#2854a1" stroke-width="2"/>
+<text x="836" y="158" font-size="15">35.19</text>
+<rect x="642" y="184" width="147.22308106257032" height="16" fill="#00765b"/>
+<path d="M784.8735873978768 204 H802.9904114280123" stroke="#00765b" stroke-width="2"/>
+<text x="836" y="197" font-size="15">32.36</text>
+<rect x="642" y="223" width="171.93921530257816" height="16" fill="#a0491f"/>
+<path d="M808.6866102441172 243 H828.0" stroke="#a0491f" stroke-width="2"/>
+<text x="836" y="236" font-size="15">37.79</text>
+<text x="22" y="305" font-size="18">10,000,000 rows</text>
+<text x="82" y="331" font-size="15">Sorted load</text>
+<text x="22" y="367" font-size="15">16</text>
+<rect x="82" y="354" width="180.51579256585472" height="16" fill="#2854a1"/>
+<path d="M260.98522237238774 374 H268.0" stroke="#2854a1" stroke-width="2"/>
+<text x="276" y="367" font-size="15">918.46</text>
+<text x="22" y="406" font-size="15">32</text>
+<rect x="82" y="393" width="128.33980935433866" height="16" fill="#00765b"/>
+<path d="M206.78328506080646 413 H226.19632001673776" stroke="#00765b" stroke-width="2"/>
+<text x="276" y="406" font-size="15">652.99</text>
+<text x="22" y="445" font-size="15">64</text>
+<rect x="82" y="432" width="102.62623010409324" height="16" fill="#a0491f"/>
+<path d="M180.38180909439612 452 H191.4781727518933" stroke="#a0491f" stroke-width="2"/>
+<text x="276" y="445" font-size="15">522.16</text>
+<text x="362" y="331" font-size="15">10K reads</text>
+<rect x="362" y="354" width="129.86862342988977" height="16" fill="#2854a1"/>
+<path d="M476.2295565239682 374 H548.0" stroke="#2854a1" stroke-width="2"/>
+<text x="556" y="367" font-size="15">21.79</text>
+<rect x="362" y="393" width="118.82174442450653" height="16" fill="#00765b"/>
+<path d="M473.0051909766727 413 H488.7336580364009" stroke="#00765b" stroke-width="2"/>
+<text x="556" y="406" font-size="15">19.94</text>
+<rect x="362" y="432" width="132.73538836195848" height="16" fill="#a0491f"/>
+<path d="M488.8111381697001 452 H499.4616764932069" stroke="#a0491f" stroke-width="2"/>
+<text x="556" y="445" font-size="15">22.27</text>
+<text x="642" y="331" font-size="15">10K updates</text>
+<rect x="642" y="354" width="146.73400337180652" height="16" fill="#2854a1"/>
+<path d="M778.2014005965505 374 H828.0" stroke="#2854a1" stroke-width="2"/>
+<text x="836" y="367" font-size="15">60.83</text>
+<rect x="642" y="393" width="143.05066787705877" height="16" fill="#00765b"/>
+<path d="M779.2048502139801 413 H791.0701595123849" stroke="#00765b" stroke-width="2"/>
+<text x="836" y="406" font-size="15">59.30</text>
+<rect x="642" y="432" width="129.20740500583582" height="16" fill="#a0491f"/>
+<path d="M767.6531189210219 452 H779.7475813772533" stroke="#a0491f" stroke-width="2"/>
+<text x="836" y="445" font-size="15">53.57</text>
+</g></svg>

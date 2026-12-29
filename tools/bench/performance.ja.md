@@ -173,3 +173,32 @@ for mode in blocking bounded try off; do
   GC_MODE=$mode cargo test --release --locked --all-features --test durable_sessions foreground_gc_latency -- --ignored --nocapture
 done
 ```
+
+## B+木の分岐数を16・32・64で比較
+
+![分岐数32の検索時間が100万件と1,000万件で最短。初期登録は64が最短](measurements/fanout.svg)
+
+各パネルは別の時間軸です。棒は6回の中央値、細線は最小〜最大を示します。単位はミリ秒です。
+
+| 行数 | 分岐数 | 昇順一括登録 | 1万件検索 | 1万件一括更新 |
+|---|---:|---:|---:|---:|
+| 100万 | 16 | 98.78 | 11.34 | 35.19 |
+| 100万 | 32 | 69.62 | 10.01 | 32.36 |
+| 100万 | 64 | 58.67 | 10.70 | 37.79 |
+| 1,000万 | 16 | 918.46 | 21.79 | 60.83 |
+| 1,000万 | 32 | 652.99 | 19.94 | 59.30 |
+| 1,000万 | 64 | 522.16 | 22.27 | 53.57 |
+
+**検索は32分岐が最短**で、16分岐から100万件で11.8%、1,000万件で8.5%短縮しました。1,000万件の検索時間は16分岐で19.17〜31.21 ms、32分岐で18.63〜21.26 msと重なります。64分岐では1件あたりの参照が6ページから4ページに減りましたが、検索時間は2.2%増えました。ページあたりの読み込み量やデコード費用は個別に測定していないため、原因は未確定です。
+
+[計測元 5465b40](https://github.com/YoshiakiNishimura/persist-collections/commit/5465b40) · [全36試行](measurements/fanout.csv) · [同じ順のキャッシュ統計](measurements/fanout-cache.txt) · [再現スクリプト](fanout.sh)
+
+WSLのLinux領域で3通りのReleaseビルドを用意し、実行順の全6通りを各行数で試しました。各回は新規ストアです。整数キーと整数値、Postcard、7,919刻みの検索、全分岐階層で最大4,096ページ・4 MiBという条件です。内部ノードの最大子数と葉の最大行数を一緒に変えました。再オープン後に更新内容を検査します。
+
+**実験用ビルド限定**です。32・64のファイルは16の読み取り制約を超え得るため既存ストアに使えません。製品版は16のままです。Leanでは分割後の順序保存と容量を一般の正の幅で証明し、抽出した製品版の分割位置と接続しました。実験版全体の検証は含みません。
+
+```sh
+bash tools/bench/fanout.sh > tools/bench/measurements/fanout.csv 2> /tmp/fanout-build.log
+grep '^pc-fast ' /tmp/fanout-build.log > tools/bench/measurements/fanout-cache.txt
+python3 tools/bench/plot_fanout.py
+```
