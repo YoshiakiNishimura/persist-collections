@@ -182,6 +182,18 @@ where
         } else {
             None
         };
+        Ok((
+            Self::session_from_snapshot(LoadedSnapshot { state, pages, root }, policy, guard),
+            subscription,
+        ))
+    }
+
+    fn session_from_snapshot(
+        snapshot: LoadedSnapshot<K, V, F>,
+        policy: CachePolicy,
+        guard: Option<File>,
+    ) -> ReadSession<K, V, F> {
+        let LoadedSnapshot { state, pages, root } = snapshot;
         let mut pool = Pool {
             policy,
             entries: HashMap::new(),
@@ -191,15 +203,12 @@ where
         if let (Some(link), Some((page, size))) = (&state.root, root) {
             pool.admit(link.address, page, size);
         }
-        Ok((
-            ReadSession {
-                state,
-                pages,
-                pool,
-                _lock: guard,
-            },
-            subscription,
-        ))
+        ReadSession {
+            state,
+            pages,
+            pool,
+            _lock: guard,
+        }
     }
 
     /// Read one stable version plus staged changes. Commit checks the whole generation.
@@ -625,6 +634,8 @@ where
     pub fn rollback(self) {}
     /// Validate against the latest committed root and apply only local edits.
     /// Retry the whole transaction after a conflict (WouldBlock).
+    /// KeyRange validation across generations may use a second temporary
+    /// cache with the same per-view limits as the transaction snapshot.
     pub fn commit(self) -> io::Result<u64> {
         if self.strategy == ConcurrencyControl::Generation {
             return self.batch.commit();
@@ -637,8 +648,12 @@ where
         let mut base = snapshot.expect("transactions always pin their snapshot");
         let lock = open_lock(&tree.directory)?;
         lock.lock()?;
-        let latest = DurableBPlusTree::<K, V, F>::open_locked(&tree.directory, tree.schema, &lock)?;
-        let generation = latest.generation();
+        let LoadedSnapshot {
+            mut state,
+            pages,
+            root,
+        } = read_snapshot::<K, V, F>(&tree.directory, tree.schema)?;
+        let generation = state.generation;
         if generation < base.generation() {
             return Err(invalid("durable generation regressed"));
         }
@@ -648,26 +663,41 @@ where
             let mut points = self.points;
             points.extend(changes.keys().cloned());
             if self.strategy == ConcurrencyControl::VersionHistory {
+                let latest = DurableBPlusTree::<K, V, F> {
+                    directory: tree.directory.clone(),
+                    schema: tree.schema,
+                    state,
+                    format: PhantomData,
+                };
                 history::validate(&latest, &base.state, &points, &self.ranges)?;
+                state = latest.state;
             } else {
+                // The exclusive anchor pins this second view until validation
+                // ends. Never share cached addresses across generations.
+                let mut latest = DurableBPlusTree::session_from_snapshot(
+                    LoadedSnapshot { state, pages, root },
+                    base.pool.policy,
+                    None,
+                );
                 for key in points {
-                    if base.get(&key)? != latest.get_locked(&key, &lock)? {
+                    if base.get(&key)? != latest.get(&key)? {
                         return Err(io::Error::new(io::ErrorKind::WouldBlock, "point conflict"));
                     }
                 }
                 for (lo, hi) in self.ranges {
-                    if base.range(&lo, &hi)? != latest.range_locked(&lo, &hi, &lock)? {
+                    if base.range(&lo, &hi)? != latest.range(&lo, &hi)? {
                         return Err(io::Error::new(io::ErrorKind::WouldBlock, "range conflict"));
                     }
                 }
+                state = latest.state;
             }
         }
         drop(base);
         if changes.is_empty() {
-            tree.state = latest.state;
+            tree.state = state;
             return Ok(generation);
         }
-        tree.publish_locked(lock, latest.state, generation, |pages, state, journal| {
+        tree.publish_locked(lock, state, generation, |pages, state, journal| {
             apply_changes(pages, state, journal, changes)
         })
     }

@@ -128,4 +128,32 @@ theorem fastAccepted {d : Snapshot α} (cert : Certified s c) (sound : c.Sound d
   rw [fastEq cert]
   exact inspectSpec s x.parent sound x.link x.address v
 
+-- Even equal addresses can identify different pages across snapshots.
+-- Each cache must be sound for its own view. Project values, not page IDs.
+theorem independentViews {old new : Snapshot α} {other : Payload α p b}
+    (baseCert : Certified s c) (baseSound : c.Sound old)
+    (tipCert : Certified s other) (tipSound : other.Sound new)
+    (x y : Access K) {β : Type} (project : α → β) :
+    (∃ a b' left right, fast s old c x = ok (some a,left) ∧
+      fast s new other y = ok (some b',right) ∧ project a.1 ≠ project b'.1) ↔
+    (∃ a b' left right,
+      inspectPage s x.parent old (Payload.empty (p := p) (b := b)) x.link = ok (some a,left) ∧
+      inspectPage s y.parent new (Payload.empty (p := p) (b := b)) y.link = ok (some b',right) ∧
+      project a.1 ≠ project b'.1) := by
+  have same {d : Snapshot α} {pool : Payload α p b} (h : Certified s pool)
+      (valid : pool.Sound d) (r : Access K) (v : α × Nat) :
+      (∃ t, fast s d pool r = ok (some v,t)) ↔
+      (∃ t, inspectPage s r.parent d (Payload.empty (p := p) (b := b)) r.link = ok (some v,t)) :=
+    (fastAccepted h valid r v).trans
+      (inspectSpec s r.parent (emptySound d) r.link r.address v).symm
+  constructor
+  · rintro ⟨a,z,l,r,oldRead,newRead,diff⟩
+    obtain ⟨u,h⟩ := (same baseCert baseSound x a).mp ⟨l,oldRead⟩
+    obtain ⟨v,k⟩ := (same tipCert tipSound y z).mp ⟨r,newRead⟩
+    exact ⟨a,z,u,v,h,k,diff⟩
+  · rintro ⟨a,z,l,r,oldRead,newRead,diff⟩
+    obtain ⟨u,h⟩ := (same baseCert baseSound x a).mpr ⟨l,oldRead⟩
+    obtain ⟨v,k⟩ := (same tipCert tipSound y z).mpr ⟨r,newRead⟩
+    exact ⟨a,z,u,v,h,k,diff⟩
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.PointGet

@@ -2050,3 +2050,38 @@ fn depth_limit_bypasses_warm_pages_without_fifo_changes() -> io::Result<()> {
     assert_eq!(view.stats().pages, warm.pages);
     Ok(())
 }
+
+#[test]
+fn key_range_validation_keeps_pinned_and_latest_cache_entries_separate() -> io::Result<()> {
+    for changed in [7, 121, 9000] {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        writer.load_sorted(0, (0..8192).map(|k| (k, k)))?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(
+            KeyRange,
+            CachePolicy::All {
+                pages: 64,
+                bytes: 65536,
+            },
+        )?;
+        for key in 0..64 {
+            assert_eq!(tx.get(&key)?, Some(key));
+        }
+        assert_eq!(tx.range(&120, &125)?.len(), 6);
+        tx.put(8080, 42);
+        let mut update = writer.begin_write();
+        update.put(changed, 0);
+        update.commit()?;
+        if changed == 9000 {
+            tx.commit()?;
+            writer.refresh()?;
+            assert_eq!(writer.get(&8080)?, Some(42));
+        } else {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            assert_eq!(writer.get(&8080)?, Some(8080));
+        }
+        assert_eq!(writer.get(&changed)?, Some(0));
+    }
+    Ok(())
+}

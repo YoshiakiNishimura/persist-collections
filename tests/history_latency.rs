@@ -46,3 +46,79 @@ fn history_validation_latency() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "four-writer MVCC throughput benchmark"]
+fn contended_key_range() -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::KeyRange;
+    use std::sync::Barrier;
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    let mut tree = open()?;
+    tree.load_sorted(0, (0..8192).map(|i| (i, 0)))?;
+    for shared in [false, true] {
+        let barrier = Barrier::new(4);
+        let start = Instant::now();
+        let mut all = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|worker| {
+                    let gate = &barrier;
+                    let open = &open;
+                    scope.spawn(move || {
+                        let mut db = open().unwrap();
+                        let mut times = Vec::new();
+                        for _ in 0..12 {
+                            gate.wait();
+                            db.refresh().unwrap();
+                            let mut tx = db
+                                .begin_transaction(
+                                    KeyRange,
+                                    CachePolicy::Branches {
+                                        pages: 128,
+                                        bytes: 65536,
+                                    },
+                                )
+                                .unwrap();
+                            for i in 0..256 {
+                                assert_eq!(tx.get(&(i * 29)).unwrap(), Some(0));
+                            }
+                            let k = if shared { 8100 } else { 8000 + worker };
+                            let old = tx.get(&k).unwrap().unwrap();
+                            tx.put(k, old + 1);
+                            gate.wait();
+                            let t = Instant::now();
+                            let result = tx.commit();
+                            let us = t.elapsed().as_micros();
+                            if let Err(e) = &result {
+                                assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+                            }
+                            times.push((us, result.is_ok()));
+                        }
+                        times
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|t| t.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let elapsed = start.elapsed().as_secs_f64();
+        let commits = all.iter().filter(|t| t.1).count();
+        assert_eq!(commits, if shared { 12 } else { 48 });
+        tree.refresh()?;
+        for k in if shared { 8100..8101 } else { 8000..8004 } {
+            assert_eq!(tree.get(&k)?, Some(12));
+        }
+        all.sort_unstable();
+        println!(
+            "mvcc-{shared},{commits},{},{:.3},{:.2},{},{}",
+            all.len() - commits,
+            elapsed * 1000.,
+            commits as f64 / elapsed,
+            all[23].0,
+            all[47].0
+        );
+    }
+    Ok(())
+}
