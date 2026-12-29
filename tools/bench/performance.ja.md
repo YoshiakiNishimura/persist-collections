@@ -1834,3 +1834,18 @@ WSLネイティブ release、Postcard、contended_key_range、MVCC_OVERLAP=1 TRA
 |8・同|36.33（35–63）→34.19（32–42）|330→351|2376→1986|[図](measurements/repeat256-8true.svg)・[CSV](measurements/repeat256-8true.csv)|
 
 8回走査の総時間は別キーで11.0%、同じキーで5.9%短縮。1回の対照群でも変動があり、重複の少ない負荷には一般化できない。同じキーでは点競合で早期終了した処理に範囲の省略は効かない。
+
+### 257. 副窓の末尾を次の読み込みに引き継ぐ試作
+
+0948ba5 → [試作](measurements/secondary-prefix.patch)。固定された版の副窓に次のページの先頭部分が残っていれば、バッファの縮小前に移し、足りない部分だけを要求する。[LeanのboundedCarry](https://github.com/YoshiakiNishimura/persist-collections/commit/6cdc14d36b01764c2be9f71430601e2428e10c24)は同一バイト列から補充する場合、短い読み取りでも有効長が窓に収まり内容が対応する区間と一致することを示す。Rust関連181件合格、Aeneasカーネル再抽出一致。
+
+第245節と同じWSLネイティブ release、Postcard 1,600万行、アドレス空間32 MiB、range_io adaptive 256 N 4096 4096。100行×256回と100万行×16回、全行照合。coldはDONTNEED依頼、warmは予熱後。交互7組の中央値（最小–最大）。
+
+|条件|合計 ms|百万行/秒|走査中央値 µs|比較|
+|---|---|---|---|---|
+|cold100|118.76（101–178）→119.70（93–137）|0.216→0.214|432→447|[図](measurements/secondary-prefix-cold100.svg)・[CSV](measurements/secondary-prefix-cold100.csv)|
+|warm100|1.264（1.15–1.41）→1.251（1.16–1.45）|20.25→20.47|4.61→4.66|[図](measurements/secondary-prefix-warm100.svg)・[CSV](measurements/secondary-prefix-warm100.csv)|
+|cold100万|186.96（177–197）→185.48（181–188）|85.58→86.26|11204→11646|[図](measurements/secondary-prefix-cold1000000.svg)・[CSV](measurements/secondary-prefix-cold1000000.csv)|
+|warm100万|141.57（131–144）→143.27（141–150）|113.02→111.68|8494→9040|[図](measurements/secondary-prefix-warm1000000.svg)・[CSV](measurements/secondary-prefix-warm1000000.csv)|
+
+読み取り呼び出し数の中央値はどちらも短距離1,898、長距離8,822。引き継いだバイト数は未計測。総時間に一貫した改善がなく、副窓は従来の読み直しを維持した。
