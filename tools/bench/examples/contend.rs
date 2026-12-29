@@ -81,7 +81,57 @@ fn main() {
     };
     let path = dir.join("db");
     match args[1].as_str() {
-        "group" => {
+        #[cfg(target_os = "linux")]
+        "redo-group" => {
+            use persist_collections::{RedoLimits, RedoTree, RedoUpdates};
+            let open = || {
+                RedoTree::<u64, u64, Postcard>::open_bounded(
+                    dir,
+                    1,
+                    RedoLimits {
+                        keys: n,
+                        bytes: 4096,
+                    },
+                )
+                .unwrap()
+            };
+            let mut db = open();
+            db.load_sorted((0..n as u64).map(|k| (k, 0))).unwrap();
+            let (tx, rx) = RedoUpdates::<u64, u64, u64>::channel(n);
+            let server = thread::spawn(move || {
+                let groups = rx
+                    .serve(
+                        &mut db,
+                        16.try_into().unwrap(),
+                        Duration::ZERO,
+                        CachePolicy::Disabled,
+                        |v, delta| {
+                            let next = v.unwrap() + delta;
+                            (next, next)
+                        },
+                    )
+                    .unwrap();
+                (db, groups)
+            });
+            run(vec![tx; n], hot, |tx, k| {
+                let next = tx.apply(k, 1).unwrap();
+                assert!((1..=expected(k)).contains(&next));
+                true
+            });
+            let (mut db, groups) = server.join().unwrap();
+            let start = Instant::now();
+            db.checkpoint().unwrap();
+            let drain = start.elapsed().as_nanos();
+            drop(db);
+            let start = Instant::now();
+            let db = open();
+            eprintln!("{groups},{drain},{}", start.elapsed().as_nanos());
+            let mut get = db.lookup(CachePolicy::Disabled).unwrap();
+            for k in 0..n as u64 {
+                assert_eq!(get(&k).unwrap(), Some(expected(k)));
+            }
+        }
+        "group" | "cow-group" => {
             let open = || {
                 Tree::open(dir, 1)
                     .unwrap()
@@ -109,8 +159,13 @@ fn main() {
                 true
             });
             let generations = server.join().unwrap() - 1;
-            eprintln!("{generations}");
+            let start = Instant::now();
             let db = open();
+            if args[1] == "group" {
+                eprintln!("{generations}");
+            } else {
+                eprintln!("{generations},0,{}", start.elapsed().as_nanos());
+            }
             for k in 0..n as u64 {
                 assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
             }

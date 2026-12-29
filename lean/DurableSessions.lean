@@ -1622,3 +1622,48 @@ theorem independent (start : Values) (a b : List Action) (k : Nat)
   exact (trace start a k).trans ((congrFun eq k).trans (trace start b k).symm)
 
 end PersistCollections.BPlusTree.Cow.Sessions.Retained
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+variable {A R : Type}
+
+theorem stagedPrefix (f : Option String → A → String × R) (s : Values)
+    (xs : List (Nat × A)) (pending : List Change) (n : Nat) :
+    ((stageUpdates f s pending xs).1.take (pending.length + n),
+     (stageUpdates f s pending xs).2.take n) = stageUpdates f s pending (xs.take n) := by
+  induction xs generalizing pending n with
+  | nil => simp [stageUpdates, List.take_of_length_le (Nat.le_add_right pending.length n)]
+  | cons x xs ih =>
+    rcases x with ⟨k,a⟩
+    let v := f ((overlayAt k pending).getD (s k)) a
+    let next := pending ++ [(k, some v.1)]
+    cases n with
+    | zero =>
+      have h := congrArg Prod.fst (ih next 0)
+      simp [stageUpdates] at h
+      have t := congrArg (List.take pending.length) h
+      simp [next, List.take_take] at t
+      simpa [stageUpdates, v] using t
+    | succ n =>
+      have h := ih next n
+      simp only [next, List.length_append, List.length_singleton, Nat.add_right_comm pending.length 1 n] at h
+      simpa [stageUpdates, v, Nat.add_assoc] using
+        congrArg (fun p : List Change × List R => (p.1, v.2 :: p.2)) h
+
+theorem redoUpdatesPrefix (f : Option String → A → String × R) (s : Values)
+    (prior : List Change) (xs : List (Nat × A)) (n : Nat)
+    (published retired : Bool) (order : retired = true → published = true) :
+    let staged := stageUpdates f (run s prior) [] xs
+    let base := if published then run s (grouped prior) else s
+    let surviving := if retired then [] else prior
+    (run base (surviving ++ staged.1.take n), staged.2.take n) =
+      updateSerial f (run s prior) (xs.take n) := by
+  dsimp only
+  rw [redoGroupPrefix s prior _ n published retired order]
+  have h := groupedUpdates f (run s prior) [] (xs.take n)
+  rw [← stagedPrefix f (run s prior) xs [] n] at h
+  dsimp only at h
+  rw [grouped_eq] at h
+  simpa [run] using h
+
+end PersistCollections.BPlusTree.Cow.Sessions

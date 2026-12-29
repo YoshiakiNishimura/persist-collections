@@ -235,6 +235,268 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use redo_updates::{RedoUpdateInbox, RedoUpdates};
+
+#[cfg(target_os = "linux")]
+mod redo_updates {
+    use super::*;
+    use crate::{CachePolicy, RedoTree};
+    use std::collections::BTreeMap;
+
+    type Command<K, A, R> = (K, A, Reply<R>);
+
+    /// Ordered, independent read-modify-write operations on one local redo log.
+    /// An interrupted group may recover any complete prefix, including duplicate keys.
+    pub struct RedoUpdates<K, A, R>(SyncSender<Command<K, A, R>>);
+
+    impl<K, A, R> Clone for RedoUpdates<K, A, R> {
+        fn clone(&self) -> Self {
+            Self(self.0.clone())
+        }
+    }
+
+    /// Single local consumer for [RedoUpdates].
+    pub struct RedoUpdateInbox<K, A, R>(Receiver<Command<K, A, R>>);
+
+    impl<K, A, R> RedoUpdates<K, A, R> {
+        /// Bounded queue. Run the consumer separately.
+        pub fn channel(capacity: usize) -> (Self, RedoUpdateInbox<K, A, R>) {
+            let (tx, rx) = mpsc::sync_channel(capacity);
+            (Self(tx), RedoUpdateInbox(rx))
+        }
+
+        /// Wait for a locally durable reply. BrokenPipe means not submitted.
+        /// Reconcile SaveOutcomeUnknown before retrying. No replica acknowledgement.
+        pub fn apply(&self, key: K, arg: A) -> io::Result<R> {
+            let (tx, rx) = mpsc::channel();
+            self.0
+                .send((
+                    key,
+                    arg,
+                    Reply {
+                        tx,
+                        attempted: false,
+                    },
+                ))
+                .map_err(|_| stopped())?;
+            rx.recv()
+                .unwrap_or_else(|_| Err(unknown(io::Error::other("lost redo acknowledgement"))))
+        }
+    }
+
+    impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> RedoUpdateInbox<K, A, R> {
+        /// Apply a pure, total transformation in receive order. The group must
+        /// fit one fresh log segment. Stop on any failure. Return the number
+        /// of successful groups (saturating), without a final checkpoint.
+        pub fn serve<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+            self,
+            tree: &mut RedoTree<K, V, F>,
+            limit: NonZeroUsize,
+            window: Duration,
+            policy: CachePolicy,
+            transform: impl Fn(Option<V>, A) -> (V, R),
+        ) -> io::Result<u64> {
+            let mut groups = 0u64;
+            let mut replies = Vec::new();
+            while let Ok(first) = self.0.recv() {
+                let start = Instant::now();
+                let mut rows: Vec<(K, V)> = Vec::new();
+                {
+                    let mut get = tree.lookup_reused(policy)?;
+                    let mut latest = BTreeMap::<K, usize>::new();
+                    let mut current = first;
+                    loop {
+                        let (key, arg, reply) = current;
+                        let old = match latest.get(&key) {
+                            Some(&i) => Some(rows[i].1.clone()),
+                            None => get(&key)?,
+                        };
+                        let (value, result) = transform(old, arg);
+                        latest.insert(key.clone(), rows.len());
+                        rows.push((key, value));
+                        replies.push((reply, result));
+                        if rows.len() == limit.get() {
+                            break;
+                        }
+                        let Some(next) = next_request(&self.0, start, window) else {
+                            break;
+                        };
+                        current = next;
+                    }
+                }
+                for (r, _) in &mut replies {
+                    r.attempted = true;
+                }
+                // Preserve every intermediate value for prefix recovery.
+                if let Err(e) = tree.put_group(rows) {
+                    for (reply, _) in replies.drain(..) {
+                        let _ = reply
+                            .tx
+                            .send(Err(unknown(io::Error::new(e.kind(), e.to_string()))));
+                    }
+                    return Err(unknown(e));
+                }
+                groups = groups.saturating_add(1);
+                for (reply, result) in replies.drain(..) {
+                    let _ = reply.tx.send(Ok(result));
+                }
+            }
+            Ok(groups)
+        }
+    }
+    #[cfg(all(test, feature = "postcard"))]
+    mod tests {
+        use super::*;
+        type Tree = RedoTree<u64, u64, crate::Postcard>;
+        fn queue(tx: &RedoUpdates<u64, u64, u64>, key: u64) -> Receiver<io::Result<u64>> {
+            let (sender, rx) = mpsc::channel();
+            tx.0.send((
+                key,
+                1,
+                Reply {
+                    tx: sender,
+                    attempted: false,
+                },
+            ))
+            .unwrap();
+            rx
+        }
+        fn increment(old: Option<u64>, delta: u64) -> (u64, u64) {
+            let n = old.unwrap_or_default() + delta;
+            (n, n)
+        }
+        #[test]
+        fn repeated_updates_survive_rotation() -> io::Result<()> {
+            let dir = tempfile::tempdir()?;
+            let open = || {
+                Tree::open_bounded(
+                    dir.path(),
+                    17,
+                    crate::RedoLimits {
+                        keys: 2,
+                        bytes: 4096,
+                    },
+                )
+            };
+            let mut db = open()?;
+            db.put(9, 11)?;
+            db.put(1, 20)?;
+            let (tx, inbox) = RedoUpdates::channel(4);
+            let replies = [1, 2, 1, 1].map(|k| queue(&tx, k));
+            drop(tx);
+            assert_eq!(
+                inbox.serve(
+                    &mut db,
+                    3.try_into().unwrap(),
+                    Duration::ZERO,
+                    CachePolicy::Disabled,
+                    increment
+                )?,
+                2
+            );
+            for (rx, want) in replies.into_iter().zip([21, 1, 22, 23]) {
+                assert_eq!(rx.recv().unwrap()?, want);
+            }
+            drop(db);
+            let db = open()?;
+            let mut get = db.lookup(CachePolicy::Disabled)?;
+            for (key, value) in [(9, 11), (1, 23), (2, 1)] {
+                assert_eq!(get(&key)?, Some(value));
+            }
+            Ok(())
+        }
+
+        #[test]
+        fn failed_log_write_stops_and_marks_only_attempted_commands_unknown() -> io::Result<()> {
+            let dir = tempfile::tempdir()?;
+            let mut db = Tree::open(dir.path(), 17)?;
+            db.put(1, 41)?;
+            let _guard =
+                db.replace_log_for_test(std::fs::File::options().write(true).open("/dev/full")?);
+            let (tx, inbox) = RedoUpdates::channel(3);
+            let [a, b, c] = [1, 1, 2].map(|k| queue(&tx, k));
+            let error = inbox
+                .serve(
+                    &mut db,
+                    2.try_into().unwrap(),
+                    Duration::ZERO,
+                    CachePolicy::Disabled,
+                    increment,
+                )
+                .unwrap_err();
+            assert!(error.get_ref().unwrap().is::<SaveOutcomeUnknown>());
+            for rx in [a, b] {
+                assert!(
+                    rx.recv()
+                        .unwrap()
+                        .unwrap_err()
+                        .get_ref()
+                        .unwrap()
+                        .is::<SaveOutcomeUnknown>()
+                );
+            }
+            assert_eq!(
+                c.recv().unwrap().unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+            assert_eq!(
+                tx.apply(1, 1).unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+            assert!(db.pending_usage().is_err());
+            drop(db);
+            drop(_guard);
+            let db = Tree::open(dir.path(), 17)?;
+            assert_eq!(db.lookup(CachePolicy::Disabled)?(&1)?, Some(41));
+            Ok(())
+        }
+
+        #[test]
+        fn rejected_group_stops_before_next_request() -> io::Result<()> {
+            let dir = tempfile::tempdir()?;
+            let mut db = Tree::open_bounded(
+                dir.path(),
+                17,
+                crate::RedoLimits {
+                    keys: 1,
+                    bytes: 4096,
+                },
+            )?;
+            let (tx, inbox) = RedoUpdates::channel(3);
+            let [a, b, c] = [1, 2, 3].map(|k| queue(&tx, k));
+            drop(tx);
+            assert!(
+                inbox
+                    .serve(
+                        &mut db,
+                        2.try_into().unwrap(),
+                        Duration::ZERO,
+                        CachePolicy::Disabled,
+                        increment
+                    )
+                    .is_err()
+            );
+            for rx in [a, b] {
+                assert!(
+                    rx.recv()
+                        .unwrap()
+                        .unwrap_err()
+                        .get_ref()
+                        .unwrap()
+                        .is::<SaveOutcomeUnknown>()
+                );
+            }
+            assert_eq!(
+                c.recv().unwrap().unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+            assert_eq!(db.pending_usage()?, (0, 0));
+            Ok(())
+        }
+    }
+}
+
 #[cfg(all(test, feature = "postcard"))]
 mod tests {
     use super::*;

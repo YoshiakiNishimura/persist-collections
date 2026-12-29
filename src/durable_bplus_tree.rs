@@ -811,6 +811,8 @@ pub use history::{
 mod redo;
 #[cfg(target_os = "linux")]
 pub use redo::{PipelinedRedo, RedoLimits, RedoSync, RedoTree};
+#[cfg(target_os = "linux")]
+pub use session::{RedoUpdateInbox, RedoUpdates};
 mod session;
 #[cfg(target_os = "linux")]
 pub use session::AccessPattern;

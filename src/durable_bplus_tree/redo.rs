@@ -326,6 +326,11 @@ impl<
         frame[24..28].copy_from_slice(&header_crc.to_le_bytes());
         frame.extend_from_slice(&crc32(&frame[HEADER..]).to_le_bytes());
     }
+    #[cfg(all(test, feature = "postcard"))]
+    pub(super) fn replace_log_for_test(&mut self, file: File) -> File {
+        std::mem::replace(&mut self.log, file)
+    }
+
     fn commit_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.stopped = true;
         self.log
