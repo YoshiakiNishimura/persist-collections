@@ -52,7 +52,10 @@ parser.add_argument("--repack", action="store_true")
 parser.add_argument("--budget", help="os-page (default for --leaf/--repack), fs-block or positive bytes")
 parser.add_argument("--baseline", help="compare two Rust binaries with the same --repack budget")
 parser.add_argument("--fragments", action="store_true", help="compare bisection binaries without prediction")
+parser.add_argument("--five-page", action="store_true", help="compare OS-page leaf target with four other engines")
 args = parser.parse_args()
+if args.five_page and (args.leaf or args.budget or args.repack or args.baseline):
+    parser.error("--five-page is a standalone comparison")
 if args.fragments and not args.baseline:
     parser.error("--fragments requires --baseline")
 rust, native, output = args.rust, args.native, args.output
@@ -60,6 +63,9 @@ repack = args.repack
 leaf = args.leaf or repack or args.budget is not None
 policy = (args.budget if args.budget is not None else "os-page") if leaf else None
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
+if args.five_page:
+    policy = "os-page"
+    engines[0] = "budget"
 if args.baseline:
     if not repack:
         parser.error("--baseline requires --repack")

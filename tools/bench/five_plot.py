@@ -9,6 +9,9 @@ with source.open() as f:
     rows = list(csv.DictReader(f))
 names = {'pc': 'persist COW', 'redb': 'redb', 'rocksdb': 'RocksDB',
          'sqlite': 'SQLite', 'lmdb': 'LMDB'}
+if any(r['engine'] == 'budget' for r in rows):
+    del names['pc']
+    names['budget'] = 'COW (page)'
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="742" viewBox="0 0 1100 742">',
        '<rect width="1100" height="742" rx="16" fill="#f4f7fb"/>',
        '<g font-family="sans-serif" fill="#142d41">']
@@ -51,7 +54,7 @@ for j, (title, field, width) in enumerate([
         cy = y+67+i*44
         label(x+18, cy+5, names[k])
         start = x+117
-        color = '#10a78d' if k=='pc' else '#76a1cd'
+        color = '#10a78d' if k in ('pc', 'budget') else '#76a1cd'
         svg.append(f'<rect x="{start}" y="{cy-10}" width="{mid*scale}" height="20" fill="{color}" rx="3"/>')
         svg.append(f'<path d="M{start+min(values)*scale} {cy}H{start+max(values)*scale}" stroke="#142d41" stroke-width="2"/>')
         label(x+429, cy+5, f'{mid:,.2f}', 14, 600)

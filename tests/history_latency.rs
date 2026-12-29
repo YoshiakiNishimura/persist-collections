@@ -919,3 +919,88 @@ fn pin_cycles() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: timer discovery of unannounced MVCC reader release"]
+fn periodic_release() -> io::Result<()> {
+    use persist_collections::{HistoryGcStrategy::Watermark, HistoryThrottle};
+    use std::time::Duration;
+    // Exercise all countdown phases after saturating exponential backoff.
+    const CAP: u64 = 16;
+    let interval = Duration::from_millis(std::env::var("GC_INTERVAL_MS").unwrap().parse().unwrap());
+    assert!(!interval.is_zero());
+    let notify = std::env::var_os("GC_NOTIFY").is_some();
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    let mut writer = open()?;
+    let gc = open()?;
+    let history = dir.path().join("history");
+    let mut gate = HistoryThrottle::new(CAP);
+    let mut value = 0u64;
+    for cycle in 0..=CAP + 1 {
+        let mut reader = open()?;
+        let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let old = (value != 0).then_some(value);
+        assert_eq!(pin.get(&0)?, old);
+        let hold = 2 * CAP + cycle.saturating_sub(1);
+        let reads = if cycle % 2 == 0 { 9 } else { 1 };
+        let mut samples = Vec::new();
+        let sweep = || gc.collect_history_paced(Watermark, 0, CAP);
+        for _ in 0..hold {
+            value += 1;
+            let start = Instant::now();
+            let mut batch = writer.begin_write();
+            batch.put(0, value);
+            batch.commit()?;
+            for _ in 0..reads {
+                assert_eq!(pin.get(&0)?, old);
+            }
+            if let Some(stats) = gate.tick(sweep)? {
+                assert_eq!(stats.files_removed, 0);
+            }
+            samples.push(start.elapsed().as_nanos());
+        }
+        assert_eq!(std::fs::read_dir(&history)?.count() as u64, hold + 1);
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let release = Instant::now();
+        if notify {
+            gate.reset();
+        }
+        let mut skipped = 0;
+        let mut removed = 0;
+        let mut bytes = 0;
+        let mut first = 0;
+        while removed < hold {
+            // Notification triggers one immediate tick. Every subsequent
+            // attempt uses the same fixed delay after the preceding call.
+            if !notify || removed > 0 {
+                std::thread::sleep(interval);
+            }
+            let Some(stats) = gate.tick(sweep)? else {
+                assert!(!notify && removed == 0);
+                skipped += 1;
+                assert!(skipped <= CAP);
+                continue;
+            };
+            if removed == 0 {
+                first = release.elapsed().as_nanos();
+            }
+            assert!((1..=CAP).contains(&stats.files_removed));
+            removed += stats.files_removed;
+            bytes += stats.bytes_reclaimed;
+        }
+        let drain = release.elapsed().as_nanos();
+        assert_eq!(removed, hold);
+        assert_eq!(std::fs::read_dir(&history)?.count(), 0);
+        assert_eq!(open()?.get(&0)?, Some(value));
+        if cycle != 0 {
+            let work = samples.iter().sum::<u128>();
+            samples.sort_unstable();
+            println!(
+                "period,{cycle},{hold},{reads},{work},{},{skipped},{first},{drain},{bytes}",
+                samples.last().unwrap()
+            );
+        }
+    }
+    Ok(())
+}
