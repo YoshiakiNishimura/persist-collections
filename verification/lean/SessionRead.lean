@@ -120,6 +120,21 @@ theorem carryTail (bytes : Bytes) (offset valid fresh : Nat) (inside : offset �
       (bytes.drop offset).take (valid - offset + fresh) := by
   rw [List.drop_take, List.take_add, List.drop_drop, Nat.add_sub_of_le inside]
 
+-- A refill which actually requests bytes has not truncated the retained tail.
+theorem boundedCarry (bytes : Bytes) (offset valid count fresh : Nat)
+    (inside : offset ≤ valid) (refill : min (valid - offset) count < count)
+    (short : fresh ≤ count - min (valid - offset) count) :
+    let kept := min (valid - offset) count
+    kept + fresh ≤ count ∧
+    ((bytes.take valid).drop offset).take kept ++ (bytes.drop valid).take fresh =
+      (bytes.drop offset).take (kept + fresh) := by
+  have eq : min (valid - offset) count = valid - offset := by omega
+  dsimp only
+  rw [eq]
+  refine ⟨by omega, ?_⟩
+  rw [List.take_of_length_le (by simp only [List.length_drop, List.length_take]; omega)]
+  exact carryTail bytes offset valid fresh inside
+
 -- Advice is issued only for a full read with a nonempty successor.
 -- It does not supply any bytes to the decoder.
 theorem hintBound (address n stop : Nat) (read : address + n ≤ stop)
