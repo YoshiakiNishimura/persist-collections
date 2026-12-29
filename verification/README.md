@@ -4610,10 +4610,12 @@ names. The delta/staging sweep leaves every canonical pin path unchanged.
 This excludes separate stale-pin cleanup and assumes byte-exact path
 identity, without aliases or replacement between listing and unlink.
 
-`Paths.liftNames` carries the extracted sweep's ordered subsequence
-through planning, strategy selection and physical validation. Classifying
-the input entries suffices to obtain an ordered witness for all successful
-removals. Its length matches the event count and distinct input names
-stay distinct. All such witnesses agree on pin and delta effects via
-`Paths.consistent`. The exact staging path is not determined by an event
-with no generation ID.
+`HistorySweepLoop.Selection` strengthens the extracted loop proof.
+A successful removal can only follow a skipped entry if that entry
+was ineligible. A deadline, budget stop or failed unlink ends the
+successful prefix. `Paths.liftNames` therefore identifies the exact
+removed names as the first k eligible candidates, where k is the
+successful count, including before a failed sync. Distinct inputs stay
+distinct. This also identifies staging names when the original ordered
+listing and classification are available. Generation IDs alone cannot
+distinguish staging files.

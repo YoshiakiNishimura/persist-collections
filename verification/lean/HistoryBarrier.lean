@@ -71,7 +71,7 @@ theorem activeSpec (cfg : Context) (xs : List (Directory.Entry E))
            | none => (.Ok (),feedback final,1)) := by
   obtain ⟨rest,events,final,err,run,sub,prior,_,bound,_,safe⟩ :=
     verified Directory.files (Directory.source cfg) cfg Directory.ids (Directory.adapter cfg) xs
-  refine ⟨events,final,err,prior,sub,bound,safe,?_⟩
+  refine ⟨events,final,err,prior,sub.sublist,bound,safe,?_⟩
   unfold active
   simpa [run,finish] using publication old feedback final err syncErr 0
 

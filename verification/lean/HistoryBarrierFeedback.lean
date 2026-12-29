@@ -22,7 +22,7 @@ theorem measured (cfg : Context) (xs : List (Directory.Entry Unit))
     (old : Runtime) (valid : Valid old.schedule) (o : Observation) (syncErr : Option Unit) :
     ∃ events final, ∃ err : Option Unit, ∃ next : Runtime, ∃ plan,
       Prefix cfg (0#u64,0#u64) events final ∧
-      (events.map Prod.fst).Sublist (Directory.ids xs) ∧
+      Selection cfg events (Directory.ids xs) ∧
       final.1.val ≤ cfg.budget.val ∧
       (∀ g, cfg.live g = true → deleted events g = false) ∧
       tick cfg xs old o syncErr = ok

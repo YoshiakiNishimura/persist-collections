@@ -27,7 +27,7 @@ theorem plannedSweep (old : Runtime) (valid : Valid old.schedule) (o : Observati
       ∀ live empty (xs : List (Directory.Entry Unit)) syncErr,
       ∃ events final, ∃ err : Option Unit, ∃ next : Runtime,
         Prefix (context s live empty) (0#u64,0#u64) events final ∧
-        (events.map Prod.fst).Sublist (Directory.ids xs) ∧
+        Selection (context s live empty) events (Directory.ids xs) ∧
         events.length ≤ budget (selected (planned old o)) ∧
         (∀ g, live g = true → deleted events g = false) ∧
         (∀ g, now.val - keep (selected (planned old o)) ≤ g → g < now.val →

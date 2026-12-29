@@ -40,28 +40,47 @@ def classified (nameBytes : Name) (event : Option K × K) : Prop :=
 -- removals inherit classification in order, without reusing an entry.
 def candidate (n : Name) (id : Option K) := classified n (id,0#u64)
 
-theorem liftNames {names ids} {events : List (Option K × K)}
+def eligibleNames (cfg : Context) : List Name → List (Option K) → List Name
+  | n::ns,g::gs =>
+    let rest := eligibleNames cfg ns gs
+    if decide (g.any (fun k => cfg.live k.val) = false ∧
+        ∀ k, g = some k → k < cfg.cut ∨ (cfg.empty ∧ k ≥ cfg.current))
+    then n::rest else rest
+  | _,_ => []
+
+theorem liftNames {names ids cfg events}
     (input : List.Forall₂ candidate names ids)
-    (sub : (events.map Prod.fst).Sublist ids) :
-    ∃ removed, removed.Sublist names ∧ List.Forall₂ classified removed events := by
-  induction input generalizing events with
-  | nil =>
-    have h := List.sublist_nil.mp sub
-    simp at h
-    subst events
-    exact ⟨[],.slnil,.nil⟩
-  | @cons n id names ids matched rest ih =>
-    cases events with
-    | nil => exact ⟨[],List.nil_sublist _,.nil⟩
-    | cons e es =>
-      rw [List.map_cons] at sub
-      rcases List.sublist_cons_iff.mp sub with skip | take
-      · obtain ⟨removed,inside,okNames⟩ := ih (events := e :: es) skip
-        exact ⟨removed,inside.cons _,okNames⟩
-      · obtain ⟨tail,eq,inside⟩ := take
-        obtain ⟨rfl,rfl⟩ := List.cons.inj eq
-        obtain ⟨removed,inc,okNames⟩ := ih inside
-        exact ⟨n::removed,inc.cons_cons _,.cons matched okNames⟩
+    (sel : Selection cfg events ids) :
+    let removed := (eligibleNames cfg names ids).take events.length
+    removed.Sublist names ∧ List.Forall₂ classified removed events := by
+  induction sel generalizing names with
+  | halt => simp
+  | @skip events ids g gate tail ih =>
+    cases input with
+    | cons matched rest =>
+      unfold allowed at gate
+      rw [removable_spec] at gate
+      simp at gate
+      obtain ⟨inc,pair⟩ := ih rest
+      simp only [eligibleNames]
+      split
+      · rename_i h
+        simp at h
+        grind
+      · exact ⟨inc.cons _,pair⟩
+  | @take events ids g size gate tail ih =>
+    cases input with
+    | cons matched rest =>
+      unfold allowed at gate
+      rw [removable_spec] at gate
+      simp at gate
+      obtain ⟨inc,pair⟩ := ih rest
+      simp only [eligibleNames]
+      split
+      · exact ⟨inc.cons_cons _,.cons matched pair⟩
+      · rename_i h
+        simp at h
+        grind
 
 theorem same {a b p h u v}
     (x : parseName a p u = ok (some h))
@@ -406,9 +425,11 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
            | none => match syncErr with
              | some _ => (old,1)
              | none => (next,1)) ∧
+        counts.1.val = events.length ∧
         Paths.Consistent final events ∧
         (∀ input, List.Forall₂ Paths.candidate input (HistorySweepLoop.Directory.ids entries) →
-          ∃ removed, removed.Sublist input ∧ List.Forall₂ Paths.classified removed events ∧
+          let removed := (Paths.eligibleNames cfg input (HistorySweepLoop.Directory.ids entries)).take events.length
+          removed.Sublist input ∧ List.Forall₂ Paths.classified removed events ∧
             (input.Nodup → removed.Nodup) ∧ removed.length = events.length) ∧
         ∀ g : K, live d g →
         ∃ y : Node, ∃ dirs : List Directory, y.generation = g ∧
@@ -454,11 +475,14 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     exact preserved prior _ (protected_live (mode i) root.generation.val pin.generation.val
       b.base orderedPins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
       livePin (of_decide_eq_true (List.mem_filter.mp hb).2)))
-  refine ⟨events,counts,err,next,prior,result,Paths.consistent _ _,
+  refine ⟨events,counts,err,next,prior,result,?_,Paths.consistent _ _,
     ?_,?_⟩
+  · have h := (totals prior (Nat.zero_le _)).1
+    change counts.1.val = 0 + events.length at h
+    exact h.trans (Nat.zero_add _)
   · intro input linked
-    obtain ⟨removed,inc,paired⟩ := Paths.liftNames linked sub
-    exact ⟨removed,inc,paired,fun nd => nd.sublist inc,paired.length_eq⟩
+    obtain ⟨inc,paired⟩ := Paths.liftNames linked sub
+    exact ⟨inc,paired,fun nd => nd.sublist inc,paired.length_eq⟩
   intro g active
   have lowG : pin.generation.val ≤ g.val := by
     rw [eq,HistoryPins.low scan]

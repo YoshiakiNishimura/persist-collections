@@ -25,7 +25,7 @@ theorem conflicts (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
       let cfg := context s (protect (mode i) now.val ps chain) ps.isEmpty
       ∃ events final, ∃ err : Option Unit, ∃ next : Runtime,
         Prefix cfg (0#u64,0#u64) events final ∧
-        (events.map Prod.fst).Sublist (Directory.ids xs) ∧
+        Selection cfg events (Directory.ids xs) ∧
         events.length ≤ budget (selected (planned old o)) ∧
         tick cfg xs old o syncErr = ok
           (match err with
