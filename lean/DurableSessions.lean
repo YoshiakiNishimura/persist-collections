@@ -1176,3 +1176,24 @@ theorem preparedRecovery (s : Values) (sealed live later : List Change)
     simp only [done, ite_true, grouped_eq, append]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+-- One anchor critical section. Only install a captured version after
+-- acquiring its pin and history subscription.
+def captureLatest (previous latest : Store) (pins : List Nat) (ok : Bool) :=
+  if ok then (latest, latest.generation :: pins) else (previous, pins)
+
+theorem captureLatestSafe (previous latest : Store) (pins : List Nat)
+    (t : Trace) (q : Query t) (now : Nat) (extra : Nat → Bool) (log : List Segment) :
+    captureLatest previous latest pins false = (previous, pins) ∧
+    let cap := captureLatest previous latest pins true
+    cap.1 = latest ∧
+    (HistoryValid cap.1.rows (((needed cap.1.generation (sweep now cap.2 extra log)).filter
+      (intersects q)).map Segment.rows) t ↔
+     Valid latest.rows (current latest.rows ((needed latest.generation log).map Segment.rows)) t) := by
+  refine ⟨rfl, rfl, ?_⟩
+  exact indexed_gc_iff_scan latest.rows t q now latest.generation
+    (latest.generation :: pins) (by simp) extra log
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

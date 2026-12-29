@@ -89,10 +89,16 @@ fn main() {
                     .unwrap()
                     .with_anchor_sync(AnchorSync::Data)
             };
+            let latest = std::env::var("PC_CAPTURE").as_deref() == Ok("one");
             open().load_sorted(0, (0..4).map(|k| (k, 0))).unwrap();
             run((0..4).map(|_| open()).collect(), hot, |db, k| {
-                db.refresh().unwrap();
-                let mut tx = match db.begin_transaction(strategy, CachePolicy::Disabled) {
+                let attempt = if latest {
+                    db.begin_latest_transaction(strategy, CachePolicy::Disabled)
+                } else {
+                    db.refresh().unwrap();
+                    db.begin_transaction(strategy, CachePolicy::Disabled)
+                };
+                let mut tx = match attempt {
                     Ok(tx) => tx,
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => return false,
                     Err(e) => panic!("{e}"),

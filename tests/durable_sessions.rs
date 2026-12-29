@@ -3521,3 +3521,32 @@ fn prepared_epoch_handles_explicit_checkpoint_reuse_and_restart() -> io::Result<
     assert_eq!(open()?.lookup(CachePolicy::Disabled)?(&5)?, Some(50));
     Ok(())
 }
+
+#[test]
+fn latest_capture_adopts_stale_handles_but_validates_changes_after_capture() -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::{Generation, KeyRange, VersionHistory};
+    for mode in [Generation, KeyRange, VersionHistory] {
+        let dir = tempfile::tempdir()?;
+        let mut first = Tree::open(dir.path(), 1)?;
+        let mut second = Tree::open(dir.path(), 1)?;
+        first.load_sorted(0, [(1, 10), (2, 20)])?;
+        assert!(
+            matches!(second.begin_transaction(mode,CachePolicy::Disabled),Err(e) if e.kind()==io::ErrorKind::WouldBlock)
+        );
+        assert_eq!(second.generation(), 0);
+        let mut tx = second.begin_latest_transaction(mode, CachePolicy::Disabled)?;
+        assert_eq!(tx.get(&1)?, Some(10));
+        let mut other = first.begin_write();
+        other.put(1, 11);
+        other.commit()?;
+        assert_eq!(tx.get(&1)?, Some(10));
+        tx.put(1, 12);
+        assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let mut tx = second.begin_latest_transaction(mode, CachePolicy::Disabled)?;
+        assert_eq!(tx.get(&1)?, Some(11));
+        tx.put(1, 13);
+        tx.commit()?;
+        assert_eq!(second.get(&1)?, Some(13));
+    }
+    Ok(())
+}

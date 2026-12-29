@@ -449,15 +449,15 @@ where
     /// # }
     /// ```
     pub fn read_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
-        self.capture(policy, false, false)
+        self.capture::<false>(policy, false, false)
             .map(|(session, _)| session)
     }
     /// Hold the shared anchor lock until drop. Drop before any write to this tree.
     pub fn locked_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
-        self.capture(policy, true, false)
+        self.capture::<false>(policy, true, false)
             .map(|(session, _)| session)
     }
-    fn capture(
+    fn capture<const LATEST: bool>(
         &self,
         policy: CachePolicy,
         blocking: bool,
@@ -466,14 +466,16 @@ where
         let lock = shared_anchor(&self.directory)?;
         let LoadedSnapshot { state, pages, root } =
             read_snapshot::<K, V, F>(&self.directory, self.schema)?;
-        if !persist_collections_proof_kernel::same_snapshot(
-            self.generation(),
-            self.state.arena,
-            self.state.end,
-            state.generation,
-            state.arena,
-            state.end,
-        ) {
+        if !LATEST
+            && !persist_collections_proof_kernel::same_snapshot(
+                self.generation(),
+                self.state.arena,
+                self.state.end,
+                state.generation,
+                state.arena,
+                state.end,
+            )
+        {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "refresh stale generation",
@@ -1323,8 +1325,31 @@ where
         strategy: ConcurrencyControl,
         policy: CachePolicy,
     ) -> io::Result<Transaction<'_, K, V, F>> {
+        self.start_transaction::<false>(strategy, policy)
+    }
+
+    /// Capture the latest committed version and pin it under one shared
+    /// anchor lock. Unlike begin_transaction, adopts that snapshot even on
+    /// a stale handle. Failed capture leaves the handle unchanged. Later
+    /// commits still undergo the selected strategy's conflict checks.
+    pub fn begin_latest_transaction(
+        &mut self,
+        strategy: ConcurrencyControl,
+        policy: CachePolicy,
+    ) -> io::Result<Transaction<'_, K, V, F>> {
+        self.start_transaction::<true>(strategy, policy)
+    }
+
+    fn start_transaction<const LATEST: bool>(
+        &mut self,
+        strategy: ConcurrencyControl,
+        policy: CachePolicy,
+    ) -> io::Result<Transaction<'_, K, V, F>> {
         let active = strategy == ConcurrencyControl::VersionHistory;
-        let (session, subscription) = self.capture(policy, false, active)?;
+        let (session, subscription) = self.capture::<LATEST>(policy, false, active)?;
+        if LATEST {
+            self.state = session.state.clone();
+        }
         let snapshot = Some(session);
         Ok(Transaction {
             _subscription: subscription,
