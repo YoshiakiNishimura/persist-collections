@@ -125,6 +125,7 @@ impl<F: SnapshotFormat> PageReader<F> {
 
 // Scan-local window, never shared across files or generations.
 struct RangeWindow {
+    initial: usize,
     limit: usize,
     bytes: Vec<u8>,
     start: u64,
@@ -164,10 +165,14 @@ impl RangeWindow {
             return Ok(page);
         }
         self.next_leaf = None;
-        let count = reader
-            .end
-            .saturating_sub(link.address)
-            .min(self.limit as u64) as usize;
+        // Grow only after exhausting a contiguous window. Interleaved
+        // branch reads leave it intact, a new leaf run starts small again.
+        let target = if at_tail {
+            self.valid.saturating_mul(2).clamp(self.initial, self.limit)
+        } else {
+            self.initial
+        };
+        let count = reader.end.saturating_sub(link.address).min(target as u64) as usize;
         self.valid = 0;
         // Reservation precedes callbacks, but a short scan may never refill.
         // Initialize only the prefix passed to Read, never stale tail bytes.
@@ -420,6 +425,31 @@ where
         first: &K,
         last: &K,
         window_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.visit_window(first, last, window_bytes, window_bytes, emit)
+    }
+
+    /// Like try_visit_range_with_window, reserving the full cap before
+    /// delivery but starting each leaf run at up to 4 KiB. Contiguous
+    /// refills double the previous read size up to the cap. Zero disables
+    /// read-ahead. Callback effects remain visible after errors.
+    pub fn try_visit_range_adaptive(
+        &mut self,
+        first: &K,
+        last: &K,
+        max_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.visit_window(first, last, max_bytes.min(4096), max_bytes, emit)
+    }
+
+    fn visit_window(
+        &mut self,
+        first: &K,
+        last: &K,
+        initial: usize,
+        window_bytes: usize,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
         if first <= last
@@ -430,6 +460,7 @@ where
                 .try_reserve_exact(window_bytes)
                 .map_err(io::Error::other)?;
             let mut window = RangeWindow {
+                initial,
                 limit: window_bytes,
                 bytes,
                 start: 0,

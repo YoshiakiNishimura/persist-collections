@@ -74,4 +74,18 @@ theorem suffixRead (bytes : Bytes) (n count : Nat)
     rw [List.drop_drop, show 4 + (count - 4) = count by omega]
   rw [d, ← List.take_add, show count - 4 + (n - (count - 4)) = n by omega]
 
+-- Saturating doubling on a machine with largest representable size m.
+def nextWidth (cap prior m : Nat) (tail : Bool) : Nat :=
+  let initial := min cap 4096
+  if tail then min cap (max initial (min m (2 * prior))) else initial
+
+theorem adaptiveWindow (size : Bytes → Nat) (bytes : Bytes)
+    (cap prior m n : Nat) (tail : Bool) (fits : cap ≤ m)
+    (short : n ≤ nextWidth cap prior m tail) :
+    n ≤ cap ∧ nextWidth cap prior m tail = nextWidth cap prior (2 * prior) tail ∧
+      sized size bytes n = sized size bytes cap := by
+  refine ⟨?_, ?_, by rw [anyWindow, anyWindow]⟩
+  · cases tail <;> simp [nextWidth] at short <;> omega
+  · cases tail <;> simp [nextWidth] <;> omega
+
 end PersistCollectionsProofKernel.SessionRead

@@ -2129,6 +2129,12 @@ fn read_ahead_matches_direct_on_dense_and_fragmented_snapshots() -> io::Result<(
                     Ok(())
                 })?;
                 assert_eq!(seen, expected);
+                seen.clear();
+                view.try_visit_range_adaptive(&lo, &hi, width, |k, v| {
+                    seen.push((k, v));
+                    Ok(())
+                })?;
+                assert_eq!(seen, expected);
             }
         }
         assert!(
