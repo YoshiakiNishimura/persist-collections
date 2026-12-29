@@ -154,4 +154,19 @@ theorem localResume {V : Type} (root leaf : Nat → Option V)
     exact route k h.1 h₁ h₂
   · rfl
 
+-- A refill can be shorter at the published end. Advice is optional
+-- and cannot contribute bytes to the current record.
+theorem streamWindow (size : Bytes → Nat) (bytes : Bytes)
+    (cap prior m address stop n : Nat) (tail : Bool) (fits : cap ≤ m)
+    (read : address + n ≤ stop) (short : n ≤ nextWidth cap prior m tail) :
+    sized size bytes n = sized size bytes cap ∧
+    (nextWidth cap prior m tail = cap →
+      let len := min (stop - (address + n)) n
+      len = 0 ∨ (address + n + len ≤ stop ∧ len ≤ cap)) := by
+  obtain ⟨bound, _, same⟩ := adaptiveWindow size bytes cap prior m n tail fits short
+  refine ⟨same, ?_⟩
+  intro _
+  dsimp
+  omega
+
 end PersistCollectionsProofKernel.SessionRead

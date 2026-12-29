@@ -316,7 +316,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         {
             let n = kept + read;
             #[cfg(target_os = "linux")]
-            if PREFETCH && n == count {
+            if PREFETCH && n == count && target == self.limit {
                 // n is bounded by the remaining published bytes. Never
                 // pass a zero length (which would advise through EOF).
                 let next = link.address + n as u64;
@@ -610,6 +610,28 @@ where
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
         self.visit_window::<false>(first, last, leaf_bytes, leaf_bytes, secondary_bytes, emit)
+    }
+
+    /// Start leaf reads at up to 4 KiB, then double on contiguous refills.
+    /// Keep a separate secondary window as in try_visit_range_dual. At full
+    /// window size Linux may fetch one additional window within the pinned
+    /// extent, even if the callback stops early. Hints are best effort.
+    pub fn try_visit_range_streaming(
+        &mut self,
+        first: &K,
+        last: &K,
+        leaf_bytes: usize,
+        secondary_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.visit_window::<true>(
+            first,
+            last,
+            leaf_bytes.min(4096),
+            leaf_bytes,
+            secondary_bytes,
+            emit,
+        )
     }
 
     fn visit_window<const PREFETCH: bool>(

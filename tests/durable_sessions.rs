@@ -2136,6 +2136,12 @@ fn read_ahead_matches_direct_on_dense_and_fragmented_snapshots() -> io::Result<(
                 })?;
                 assert_eq!(seen, expected);
                 seen.clear();
+                view.try_visit_range_streaming(&lo, &hi, width, 513, |k, v| {
+                    seen.push((k, v));
+                    Ok(())
+                })?;
+                assert_eq!(seen, expected);
+                seen.clear();
                 view.try_visit_range_prefetched(&lo, &hi, width, |k, v| {
                     seen.push((k, v));
                     Ok(())
