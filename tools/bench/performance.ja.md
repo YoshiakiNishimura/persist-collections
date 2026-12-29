@@ -1675,3 +1675,18 @@ ba8d62d → [6ed659b](https://github.com/YoshiakiNishimura/persist-collections/c
 |あり|232.877 (219–243)→229.515 (218–246)|275→279|15.160→14.785|[図](measurements/merged-key-true.svg)・[CSV](measurements/merged-key-true.csv)|
 
 合計時間は5.2%・1.4%短縮。read系呼び出し中央値はすべて5,444回。競合時のp50は7.998→8.625 msに悪化した。ばらつきが大きく、混合検索全般の改善率には換算できない。
+
+### 245. 検索範囲に完全に含まれる葉の比較を省く
+
+ca89171 → [163496f](https://github.com/YoshiakiNishimura/persist-collections/commit/163496f46a0ad5f318d84b51c5ed910145ececae)。各ページで順序を検証した後、葉の先頭と末尾が閉区間内なら全行を順番に渡す。部分一致では従来の各行判定を使い、コールバックが失敗すればその時点で停止する。Lean の coveredLeaf は整列済みの非空の葉で、両端が収まればフィルター結果が元の列に一致することを示す。
+
+第230節と同じWSLネイティブ release、range_io、Postcard 1,600万件、アドレス空間32 MiB、adaptive 256 N 4096 4096、100件×256回または100万件×16回。全キーと値を照合。cold は DONTNEED 依頼、warm は事前走査。交互7組の中央値（最小–最大）。
+
+|条件|合計 ms|百万件/秒|走査中央値 µs|比較|
+|---|---|---|---|---|
+|cold100|164.596 (124–189)→150.943 (104–183)|0.156→0.170|493→500|[図](measurements/whole-leaf-cold100.svg)・[CSV](measurements/whole-leaf-cold100.csv)|
+|warm100|1.284 (1.20–1.31)→1.332 (1.21–1.50)|19.93→19.22|4.67→4.78|[図](measurements/whole-leaf-warm100.svg)・[CSV](measurements/whole-leaf-warm100.csv)|
+|cold100万|185.994 (177–208)→181.679 (178–200)|86.02→88.07|11275→11126|[図](measurements/whole-leaf-cold1000000.svg)・[CSV](measurements/whole-leaf-cold1000000.csv)|
+|warm100万|149.084 (140–157)→142.545 (139–157)|107.32→112.24|9102→8890|[図](measurements/whole-leaf-warm1000000.svg)・[CSV](measurements/whole-leaf-warm1000000.csv)|
+
+100万件の合計はcoldで2.3%、warmで4.4%短縮し、read系呼び出し中央値は8,822回のまま。warm100は3.7%悪化した。各条件の時間分布は重なり、OSキャッシュは制限外。ディスク自体の高速化は示していない。
