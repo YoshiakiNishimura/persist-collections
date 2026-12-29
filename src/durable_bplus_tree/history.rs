@@ -91,6 +91,53 @@ struct BlockReader<R> {
 }
 
 impl<R: Read + Seek> BlockReader<R> {
+    // Read adjacent selected blocks together. Never retry a checksum failure.
+    fn grouped<'a, K: 'a>(
+        &mut self,
+        blocks: impl Iterator<Item = &'a Block<K>>,
+        mut visit: impl FnMut(&Block<K>, &[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut blocks = blocks.peekable();
+        let mut run = Vec::new();
+        while let Some(first) = blocks.next() {
+            run.clear();
+            run.push(first);
+            let mut size = first.len;
+            while let Some(next) = blocks.next_if(|b| {
+                first.offset.checked_add(size) == Some(b.offset)
+                    && size.checked_add(b.len).is_some_and(|n| n <= 16384)
+            }) {
+                run.push(next);
+                size += next.len;
+            }
+            if run.len() == 1 {
+                visit(first, self.payload(first)?)?;
+                continue;
+            }
+            self.buf.resize(size as usize, 0);
+            if self.position.take() != Some(first.offset) {
+                self.side.seek(SeekFrom::Start(first.offset))?;
+            }
+            if self.side.read_exact(&mut self.buf).is_err() {
+                for b in &run {
+                    visit(b, self.payload(b)?)?;
+                }
+                continue;
+            }
+            let mut rest = self.buf.as_slice();
+            for b in &run {
+                let (part, tail) = rest.split_at(b.len as usize);
+                if crc32(part) != b.crc {
+                    return Err(invalid("history block checksum"));
+                }
+                visit(b, part)?;
+                rest = tail;
+            }
+            self.position = first.offset.checked_add(size);
+        }
+        Ok(())
+    }
+
     fn payload<K>(&mut self, block: &Block<K>) -> io::Result<&[u8]> {
         // Invalidate before fallible I/O. A retry must seek after any failure.
         if self.position.take() != Some(block.offset) {
@@ -670,8 +717,8 @@ where
             // interval whose inclusive upper bound can still match.
             let mut remaining = (intervals.len() > 1 && intervals.len() <= blocks.len())
                 .then_some(intervals.as_slice());
-            let mut visit = |block: &Block<K>| -> io::Result<()> {
-                fold_block::<K, V, F>(block, reader.payload(block)?, |k, old, new| {
+            let mut visit = |block: &Block<K>, bytes: &[u8]| -> io::Result<()> {
+                fold_block::<K, V, F>(block, bytes, |k, old, new| {
                     let covered = if let Some(rest) = &mut remaining {
                         while rest.first().is_some_and(|(_, hi)| *hi < &k) {
                             *rest = &rest[1..];
@@ -709,31 +756,32 @@ where
             if intervals.is_empty() && (points.len() == 1 || points.len() <= blocks.len() / probes)
             {
                 for block in sparse_blocks(&blocks, points) {
-                    visit(block)?;
+                    visit(block, reader.payload(block)?)?;
                 }
             } else if points.is_empty()
                 && (intervals.len() == 1 || intervals.len() <= blocks.len() / (2 * probes))
             {
                 for block in range_blocks(&blocks, intervals.iter().copied()) {
-                    visit(block)?;
+                    visit(block, reader.payload(block)?)?;
                 }
             } else if !intervals.is_empty()
                 && points.len().saturating_add(intervals.len()) <= blocks.len() / (2 * probes)
             {
                 for block in range_blocks(&blocks, mixed_ranges(points, &intervals)) {
-                    visit(block)?;
+                    visit(block, reader.payload(block)?)?;
                 }
             } else if points.len().saturating_add(intervals.len()) <= blocks.len() {
-                for block in dense_blocks(&blocks, mixed_ranges(points, &intervals)) {
-                    visit(block)?;
-                }
+                reader.grouped(
+                    dense_blocks(&blocks, mixed_ranges(points, &intervals)),
+                    visit,
+                )?;
             } else {
                 for block in &blocks {
                     let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
                     if n > 0 && *intervals[n - 1].1 >= block.lo
                         || points.range(&block.lo..=&block.hi).next().is_some()
                     {
-                        visit(block)?;
+                        visit(block, reader.payload(block)?)?;
                     }
                 }
             }
@@ -2466,5 +2514,41 @@ fn dense_directory_matches_naive_mixed_intersections() {
                 .map(|b| b.offset)
                 .eq(want.map(|b| b.offset))
         );
+    }
+}
+
+#[test]
+fn grouped_validates_each_selected_block() {
+    let blocks = [0u8, 1, 3].map(|k| Block {
+        lo: k,
+        hi: k,
+        offset: k.into(),
+        len: 1,
+        crc: crc32(&[k]),
+    });
+    for (bytes, expected) in [
+        (vec![0, 1, 99, 3], true),
+        (vec![0, 9, 2, 3], false),
+        (vec![0], false),
+    ] {
+        let mut r = BlockReader {
+            side: io::Cursor::new(bytes),
+            position: None,
+            buf: vec![],
+        };
+        let mut seen = vec![];
+        assert_eq!(
+            r.grouped(blocks.iter(), |_, data| {
+                seen.extend_from_slice(data);
+                Ok(())
+            })
+            .is_ok(),
+            expected
+        );
+        if expected {
+            assert_eq!(seen, [0, 1, 3]);
+        } else {
+            assert_eq!(r.position, None);
+        }
     }
 }

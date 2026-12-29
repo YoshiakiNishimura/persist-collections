@@ -227,4 +227,12 @@ theorem intervalCursor (xs : List (Nat × Nat))
   obtain ⟨hit, keep⟩ := denseCursor xs ordered k k
   exact ⟨hit, fun j hj => keep j hj j⟩
 
+/-- Each selected block inside one bounded read has its original bytes,
+    hence the same checksum and decoder input. -/
+theorem groupSlice (file : List UInt8) (start size off len : Nat)
+    (inside : off + len ≤ size) :
+    ((((file.drop start).take size).drop off).take len) =
+      (file.drop (start + off)).take len := by
+  rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega), List.drop_drop]
+
 end PersistCollectionsProofKernel.HistoryBlocks
