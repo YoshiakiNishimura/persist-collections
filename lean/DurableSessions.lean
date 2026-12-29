@@ -118,6 +118,13 @@ def readAt (file : PageFile) (p : Pool) (addr : Address) :=
   | none => file[addr]?.join
   | some f => some f.page
 
+-- A tagged direct slot can collide with any requested address. The
+-- overflow map is represented by the remaining resident frames.
+theorem taggedRead_eq (file : PageFile) (slot : Frame) (overflow : Pool) (addr : Address) :
+    (if slot.addr = addr then some slot.page else readAt file overflow addr) =
+      readAt file (slot :: overflow) addr := by
+  by_cases h : slot.addr = addr <;> simp [readAt, List.find?_cons, h]
+
 theorem hit_or_miss {file : PageFile} {lim : Limit} {p : Pool}
     (h : Good file lim p) (a : Address) : readAt file p a = file[a]?.join := by
   unfold readAt

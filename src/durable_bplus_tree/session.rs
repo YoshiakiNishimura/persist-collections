@@ -33,7 +33,17 @@ pub struct CacheStats {
     pub bytes: usize,
 }
 
+struct BranchSlot<K, V> {
+    address: u64,
+    entry: (Page<K, V>, usize),
+}
+
+fn branch_slot(address: u64) -> usize {
+    (address.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 57) as usize
+}
+
 struct Pool<K, V> {
+    branches: Vec<Option<BranchSlot<K, V>>>,
     policy: CachePolicy,
     // The root has its own lookup slot but remains in the same FIFO.
     root_address: u64,
@@ -58,6 +68,7 @@ impl<K, V> Pool<K, V> {
             self.root_entry.is_none()
         } else {
             !self.entries.contains_key(&address)
+                && !matches!(self.branches.get(branch_slot(address)), Some(Some(s)) if s.address == address)
         });
         loop {
             match cache_action(pages, bytes, self.fifo.len(), self.stats.bytes, charge) {
@@ -68,6 +79,10 @@ impl<K, V> Pool<K, V> {
             let oldest = self.fifo.pop_front().expect("nonempty FIFO");
             let (_, size) = if oldest == self.root_address {
                 self.root_entry.take()
+            } else if let Some(slot) = self.branches.get_mut(branch_slot(oldest))
+                && slot.as_ref().is_some_and(|s| s.address == oldest)
+            {
+                slot.take().map(|s| s.entry)
             } else {
                 self.entries.remove(&oldest)
             }
@@ -79,7 +94,24 @@ impl<K, V> Pool<K, V> {
         if address == self.root_address {
             self.root_entry = Some((page, charge));
         } else {
-            self.entries.insert(address, (page, charge));
+            // Direct slots share FIFO and accounting with the overflow map.
+            // A collision never displaces an existing resident.
+            if pages >= 128 && matches!(page, Page::Branch(_)) {
+                if self.branches.is_empty() {
+                    self.branches.resize_with(128, || None);
+                }
+                let slot = &mut self.branches[branch_slot(address)];
+                if slot.is_none() {
+                    *slot = Some(BranchSlot {
+                        address,
+                        entry: (page, charge),
+                    });
+                } else {
+                    self.entries.insert(address, (page, charge));
+                }
+            } else {
+                self.entries.insert(address, (page, charge));
+            }
         }
         self.stats.pages = self.fifo.len();
         self.stats.bytes = cache_reserve(self.stats.bytes, charge);
@@ -335,6 +367,7 @@ where
             policy,
             root_address: state.root.as_ref().map_or(0, |link| link.address),
             root_entry: None,
+            branches: Vec::new(),
             entries: HashMap::new(),
             fifo: VecDeque::new(),
             stats: CacheStats::default(),
@@ -570,13 +603,17 @@ where
                 None
             } else if address == self.pool.root_address {
                 self.pool.root_entry.as_ref()
+            } else if let Some(Some(slot)) = self.pool.branches.get(branch_slot(address))
+                && slot.address == address
+            {
+                Some(&slot.entry)
             } else {
                 self.pool.entries.get(&address)
             };
             let stats = &mut self.pool.stats;
             (stats.hits, stats.misses) = cache_probe(stats.hits, stats.misses, entry.is_some());
-            // Borrow links through uninterrupted hits. Admission on a miss
-            // may evict the parent, so own its successor before mutating FIFO.
+            // Borrow through hits. On a miss, own the next link before
+            // cache admission can evict the parent.
             if let Some((page, _)) = entry {
                 match route(page, current, key)? {
                     Route::Next(child) => current = child,
@@ -1012,6 +1049,7 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 policy: CachePolicy::All { pages, bytes },
                 root_address: 1,
                 root_entry: None,
+                branches: Vec::new(),
                 entries: HashMap::new(),
                 fifo: VecDeque::new(),
                 stats: CacheStats::default(),
@@ -1064,6 +1102,7 @@ fn saturated_events_do_not_distort_occupancy() {
         },
         root_address: 1,
         root_entry: None,
+        branches: Vec::new(),
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         stats: CacheStats {
@@ -1294,4 +1333,37 @@ fn suffix_read_case(width: usize) -> io::Result<()> {
         io::ErrorKind::UnexpectedEof
     );
     Ok(())
+}
+
+#[test]
+fn colliding_branches_keep_independent_fifo_positions() {
+    let mut pool = Pool::<u64, u64> {
+        policy: CachePolicy::Branches {
+            pages: 128,
+            bytes: 2,
+        },
+        branches: Vec::new(),
+        root_address: 0,
+        root_entry: None,
+        entries: HashMap::new(),
+        fifo: VecDeque::new(),
+        stats: CacheStats::default(),
+    };
+    let addresses: Vec<_> = (1..).filter(|&i| branch_slot(i) == 0).take(4).collect();
+    for &address in &addresses {
+        pool.admit(
+            address,
+            Page::Branch(vec![Link {
+                first: address,
+                address,
+            }]),
+            1,
+        );
+    }
+    assert_eq!(pool.branches[0].as_ref().unwrap().address, addresses[2]);
+    assert_eq!(pool.entries.len(), 1);
+    assert!(pool.entries.contains_key(&addresses[3]));
+    assert_eq!(pool.stats.evictions, 2);
+    assert_eq!(pool.stats.bytes, 2);
+    assert!(pool.fifo.iter().eq(&addresses[2..]));
 }
