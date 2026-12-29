@@ -1065,9 +1065,14 @@ where
         use persist_collections_proof_kernel::history_gc as kernel;
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         let budget = if let Some(cap) = pace {
+            // The quarter-backlog target saturates at 4 * cap. Count only
+            // enough matches to fix the budget; keep duplicate checks and
+            // per-file protection checks in the actual sweep unchanged.
+            let limit = usize::try_from(cap.saturating_mul(4)).unwrap_or(usize::MAX);
             let eligible = deltas
                 .iter()
                 .filter(|(g, _)| protected.removable(Some(*g), cutoff, current, no_pins))
+                .take(limit.saturating_sub(stages.len()))
                 .count();
             kernel::paced_budget((eligible as u64).saturating_add(stages.len() as u64), cap)
         } else {

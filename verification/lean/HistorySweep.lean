@@ -179,6 +179,19 @@ theorem paced (n cap : K) :
     | _ => rw [a] at add; simp at add
   | _ => rw [e] at sub; simp at sub
 
+-- limitMax is the smaller of usize::MAX and u64::MAX. Both lists of
+-- directory entries fit together in the address space of the process.
+theorem countPrefix (cap full short : K) (deltas stages limitMax : Nat)
+    (fits : deltas + stages ≤ limitMax)
+    (allCount : full.val = deltas + stages)
+    (partialCount : short.val =
+      min deltas (min (4 * cap.val) limitMax - stages) + stages) :
+    history_gc.paced_budget short cap = history_gc.paced_budget full cap := by
+  obtain ⟨x,hx,ex⟩ := paced short cap
+  obtain ⟨y,hy,ey⟩ := paced full cap
+  have eq : x = y := UScalar.eq_of_val_eq (by omega)
+  rw [hx,hy,eq]
+
 theorem pacedPrefix {ctx : Context} {final : Counts} {events} {n cap : K}
     (configured : history_gc.paced_budget n cap = ok ctx.budget)
     (run : Prefix ctx (0#u64,0#u64) events final) :

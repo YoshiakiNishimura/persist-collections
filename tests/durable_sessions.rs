@@ -2447,3 +2447,30 @@ fn point_tracking_survives_later_ranges_and_gaps() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn paced_count_matches_full_backlog_at_quarter_boundaries() -> io::Result<()> {
+    for (deltas, stages, cap) in [
+        (9, 0, 3),
+        (10, 1, 3),
+        (10, 2, 3),
+        (10, 3, 3),
+        (15, 14, 3),
+        (15, 1, 0),
+        (15, 1, u64::MAX),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let tree = Tree::open(dir.path(), 1)?;
+        let path = dir.path().join("history");
+        std::fs::create_dir_all(&path)?;
+        for g in 0..deltas {
+            std::fs::File::create(path.join(format!("{g}.delta")))?;
+        }
+        for g in 0..stages {
+            std::fs::File::create(path.join(format!("stage-{g}.delta.tmp")))?;
+        }
+        let gc = tree.collect_history_paced(Watermark, 0, cap)?;
+        assert_eq!(gc.files_removed, u64::div_ceil(deltas + stages, 4).min(cap));
+    }
+    Ok(())
+}

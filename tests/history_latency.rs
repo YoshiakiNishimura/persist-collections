@@ -189,3 +189,40 @@ fn abandoned_pins() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: orphan delta backlog, no readers"]
+fn orphan_delta_budget() -> io::Result<()> {
+    use persist_collections::HistoryGcStrategy::Watermark;
+    let dir = tempfile::tempdir()?;
+    let db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let path = dir.path().join("history");
+    std::fs::create_dir_all(&path)?;
+    for g in 0..8192 {
+        std::fs::File::create(path.join(format!("{g}.delta")))?;
+    }
+    for keep in [0, 8] {
+        let mut lat = Vec::new();
+        for _ in 0..32 {
+            let start = Instant::now();
+            let stats = db.collect_history_paced(Watermark, keep, 16)?;
+            lat.push(start.elapsed().as_micros());
+            assert_eq!(stats.files_removed, 16);
+            assert_eq!(stats.oldest_active, None);
+        }
+        lat.sort_unstable();
+        let total = lat.iter().sum::<u128>();
+        println!(
+            "orphans,{keep},32,{total},{},{},{},{:.2}",
+            lat[15],
+            lat[30],
+            lat[31],
+            512000000.0 / total as f64
+        );
+    }
+    assert_eq!(std::fs::read_dir(&path)?.count(), 8192 - 1024);
+    for g in 0..8192 {
+        assert_eq!(path.join(format!("{g}.delta")).exists(), g >= 1024);
+    }
+    Ok(())
+}
