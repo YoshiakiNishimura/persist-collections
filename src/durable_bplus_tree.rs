@@ -820,8 +820,8 @@ pub use session::AccessPattern;
 pub use session::BinaryBatch;
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
-    CowPuts, CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates, ReadSession,
-    ScanBuffers, Transaction, WriteBatch,
+    CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,
+    CowUpdateInbox, CowUpdates, ReadSession, ScanBuffers, Transaction, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{

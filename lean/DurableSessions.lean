@@ -2070,3 +2070,73 @@ theorem certifyIntervals {root base : Values} {prior final : List Change}
   simp [clear] at yes
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+variable {A R : Type}
+
+structure RangeCommand (A : Type) where
+  lo : Nat
+  hi : Nat
+  key : Nat
+  inside : lo ≤ key ∧ key ≤ hi
+  arg : A
+
+-- The transformation sees a restricted partial map, not the entire state.
+def rangeSerial (f : Nat → Values → A → String × R) (s : Values) :
+    List (RangeCommand A) → Values × List R
+  | [] => (s, [])
+  | q :: qs =>
+    let v := f q.key (observe s q.lo q.hi) q.arg
+    let tail := rangeSerial f (put s (q.key, some v.1)) qs
+    (tail.1, v.2 :: tail.2)
+
+def rangeStage (f : Nat → Values → A → String × R) (s : Values) :
+    List Change → List (RangeCommand A) → List Change × List R
+  | pending, [] => (pending, [])
+  | pending, q :: qs =>
+    let view := fun k => (overlayAt k pending).getD (s k)
+    let v := f q.key (observe view q.lo q.hi) q.arg
+    let tail := rangeStage f s (pending ++ [(q.key, some v.1)]) qs
+    (tail.1, v.2 :: tail.2)
+
+theorem orderedRanges (f : Nat → Values → A → String × R) (s : Values)
+    (pending : List Change) (qs : List (RangeCommand A)) :
+    let staged := rangeStage f s pending qs
+    (run s (grouped staged.1), staged.2) = rangeSerial f (run s pending) qs := by
+  induction qs generalizing pending with
+  | nil => simp [rangeStage, grouped_eq, rangeSerial]
+  | cons q qs ih =>
+    let v := f q.key (observe (run s pending) q.lo q.hi) q.arg
+    have step (e : Change) : run s (pending ++ [e]) = put (run s pending) e := by
+      simp [run]
+    have tail := ih (pending ++ [(q.key, some v.1)])
+    rw [step] at tail
+    simp only [rangeStage, overlayRun, rangeSerial]
+    exact congrArg (fun p : Values × List R => (p.1, v.2 :: p.2)) tail
+
+def rangeBatches (f : Nat → Values → A → String × R) (s : Values) :
+    List (List (RangeCommand A)) → Values × List R
+  | [] => (s, [])
+  | qs :: rest =>
+    let first := rangeStage f s [] qs
+    let tail := rangeBatches f (run s (grouped first.1)) rest
+    (tail.1, first.2 ++ tail.2)
+
+theorem rangeBatchesSerial (f : Nat → Values → A → String × R) (s : Values)
+    (gs : List (List (RangeCommand A))) :
+    rangeBatches f s gs = rangeSerial f s gs.flatten := by
+  have append (xs ys : List (RangeCommand A)) (v : Values) :
+      rangeSerial f v (xs ++ ys) =
+        ((rangeSerial f (rangeSerial f v xs).1 ys).1,
+         (rangeSerial f v xs).2 ++ (rangeSerial f (rangeSerial f v xs).1 ys).2) := by
+    induction xs generalizing v with
+    | nil => simp [rangeSerial]
+    | cons x xs ih => simp [rangeSerial, ih]
+  induction gs generalizing s with
+  | nil => rfl
+  | cons qs rest ih =>
+    have eq := orderedRanges f s [] qs
+    change (_, _) = rangeSerial f s qs at eq
+    simp only [List.flatten_cons, append, ← eq, rangeBatches, ih]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

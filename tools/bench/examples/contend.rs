@@ -235,6 +235,81 @@ fn main() {
                 assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
             }
         }
+        "ordered-range" => {
+            assert!(ranges && pinned);
+            let open = || {
+                Tree::open(dir, 1)
+                    .unwrap()
+                    .with_anchor_sync(AnchorSync::Data)
+            };
+            let mut db = open();
+            db.load_sorted(0, (0..size).map(|k| (k, 0))).unwrap();
+            let mut observer = open();
+            let mut pin = observer
+                .begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)
+                .unwrap();
+            for k in 0..size {
+                assert_eq!(pin.get(&k).unwrap(), Some(0));
+            }
+            let (tx, rx) = persist_collections::CowRangeUpdates::channel(n);
+            let inline = std::env::var("PC_HISTORY_LIMIT")
+                .ok()
+                .map(|v| v.parse().unwrap());
+            let window =
+                Duration::from_micros(std::env::var("PC_CERTIFY_US").unwrap().parse().unwrap());
+            let server = thread::spawn(move || {
+                rx.serve(
+                    &mut db,
+                    n.try_into().unwrap(),
+                    window,
+                    inline,
+                    |key, rows, ()| {
+                        assert_eq!(rows.len(), n);
+                        let next = rows.iter().find(|(k, _)| k == key).unwrap().1 + 1;
+                        (next, rows.iter().map(|(_, v)| *v).sum::<u64>())
+                    },
+                )
+                .unwrap();
+                db.generation()
+            });
+            run(vec![tx; n], false, |client, id| {
+                let k = id * stride;
+                let lo = if shared { 0 } else { k };
+                let (g, total) = client.apply(lo, lo + n as u64 - 1, k, ()).unwrap();
+                observations.lock().unwrap().push((total, k, g));
+                true
+            });
+            let generation = server.join().unwrap();
+            let mut seen = observations.into_inner().unwrap();
+            assert_eq!(seen.len(), 256);
+            seen.sort_unstable();
+            let mut counts = vec![0; n];
+            let mut previous = 1;
+            for (i, (total, k, g)) in seen.into_iter().enumerate() {
+                if shared {
+                    assert_eq!(total, i as u64);
+                    assert!((previous..=previous + 1).contains(&g));
+                    previous = g;
+                } else {
+                    let count = &mut counts[(k / stride) as usize];
+                    assert_eq!(total, *count);
+                    *count += 1;
+                }
+            }
+            if shared {
+                assert_eq!(generation, previous);
+            }
+            for k in 0..size {
+                assert_eq!(pin.get(&k).unwrap(), Some(0));
+            }
+            pin.rollback();
+            drop(observer);
+            let db = open();
+            assert_eq!(db.generation(), generation);
+            for k in 0..size {
+                assert_eq!(db.get(&k).unwrap(), Some(final_value(k)));
+            }
+        }
         "pc" | "history" => {
             let strategy = if args[1] == "pc" {
                 ConcurrencyControl::KeyRange

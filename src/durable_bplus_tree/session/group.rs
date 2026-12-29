@@ -220,6 +220,19 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         bytes: Option<NonZeroUsize>,
         transform: impl Fn(Option<V>, A) -> (V, R),
     ) -> io::Result<()> {
+        self.serve_core(tree, limit, window, bytes, |batch, key, arg| {
+            Ok(transform(batch.get(key)?, arg))
+        })
+    }
+
+    fn serve_core<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        bytes: Option<NonZeroUsize>,
+        stage: impl Fn(&mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
+    ) -> io::Result<()> {
         let mut replies = Vec::new();
         while let Ok(first) = self.0.recv() {
             let start = Instant::now();
@@ -227,7 +240,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             let mut current = first;
             loop {
                 let (key, arg, reply) = current;
-                let (value, result) = transform(batch.get(&key)?, arg);
+                let (value, result) = stage(&mut batch, &key, arg)?;
                 batch.put(key, value);
                 replies.push((reply, result));
                 if replies.len() == limit.get() {
@@ -262,6 +275,60 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             }
         }
         Ok(())
+    }
+}
+
+/// Commands for an ordered, server-defined inclusive range read and one upsert.
+pub struct CowRangeUpdates<K, A, R>(CowUpdates<K, (K, K, A), R>);
+
+impl<K, A, R> Clone for CowRangeUpdates<K, A, R> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+/// Single consumer of [CowRangeUpdates]. Run separately from producers.
+pub struct CowRangeUpdateInbox<K, A, R>(CowUpdateInbox<K, (K, K, A), R>);
+
+impl<K: Ord, A, R> CowRangeUpdates<K, A, R> {
+    /// Bound queued commands, not the memory used by each interval.
+    pub fn channel(capacity: usize) -> (Self, CowRangeUpdateInbox<K, A, R>) {
+        let (tx, rx) = CowUpdates::channel(capacity);
+        (Self(tx), CowRangeUpdateInbox(rx))
+    }
+
+    /// Wait for local publication and the result at this position in the group.
+    /// A missing target may be inserted. Invalid bounds are rejected locally.
+    /// On SaveOutcomeUnknown reconcile before retrying.
+    pub fn apply(&self, lo: K, hi: K, target: K, arg: A) -> io::Result<(u64, R)> {
+        if target < lo || target > hi {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "target outside inclusive range",
+            ));
+        }
+        self.0.apply(target, (lo, hi, arg))
+    }
+}
+
+impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K, A, R> {
+    /// Invoke a pure, total transform with the target, ordered rows including
+    /// preceding edits, and the argument. Return the new target value and reply.
+    /// Intervals are materialized: callers should bound their size. Only the
+    /// final state is published. Errors stop the consumer. Enable inline
+    /// history only after upgrading all readers to PCDELTA2.
+    pub fn serve<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        inline: Option<NonZeroUsize>,
+        transform: impl Fn(&K, Vec<(K, V)>, A) -> (V, R),
+    ) -> io::Result<()> {
+        self.0
+            .serve_core(tree, limit, window, inline, |batch, key, (lo, hi, arg)| {
+                Ok(transform(key, batch.range(&lo, &hi)?, arg))
+            })
     }
 }
 
@@ -708,6 +775,107 @@ mod tests {
         }
         assert_eq!(tx.put(6, 6).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &9)?, [(9, 9)]);
+        Ok(())
+    }
+
+    #[test]
+    fn ordered_range_sees_staged_inserts_and_replacements() -> io::Result<()> {
+        for limit in [1usize, 3] {
+            for inline in [None, Some(4096.try_into().unwrap())] {
+                let dir = tempfile::tempdir()?;
+                let mut db = Tree::open(dir.path(), 1)?;
+                db.load_sorted(0, [(1, 10), (4, 40)])?;
+                let mut reader = Tree::open(dir.path(), 1)?;
+                let mut pin = reader.begin_transaction(
+                    crate::ConcurrencyControl::VersionHistory,
+                    crate::CachePolicy::Disabled,
+                )?;
+                assert!(pin.range(&2, &3)?.is_empty());
+                let (tx, rx) = CowRangeUpdates::<u64, u64, u64>::channel(3);
+                for (lo, hi, key) in [(3, 2, 2), (2, 3, 1), (2, 3, 4)] {
+                    assert_eq!(
+                        tx.apply(lo, hi, key, 0).unwrap_err().kind(),
+                        io::ErrorKind::InvalidInput
+                    );
+                }
+                let mut replies = Vec::new();
+                for (key, lo, hi, d) in [(2, 2, 3, 5), (1, 1, 2, 1), (2, 1, 2, 2)] {
+                    let (sender, r) = mpsc::channel();
+                    tx.0.0
+                        .send((
+                            key,
+                            (lo, hi, d),
+                            Reply {
+                                tx: sender,
+                                attempted: false,
+                            },
+                        ))
+                        .unwrap();
+                    replies.push(r);
+                }
+                drop(tx);
+                rx.serve(
+                    &mut db,
+                    limit.try_into().unwrap(),
+                    Duration::ZERO,
+                    inline,
+                    |_, rows, d| {
+                        if limit == 3 {
+                            assert!(matches!(
+                                replies[0].try_recv(),
+                                Err(mpsc::TryRecvError::Empty)
+                            ));
+                        }
+                        assert!(rows.windows(2).all(|w| w[0].0 < w[1].0));
+                        let sum = rows.iter().map(|r| r.1).sum::<u64>();
+                        (sum + d, sum)
+                    },
+                )?;
+                for (i, r) in replies.into_iter().enumerate() {
+                    assert_eq!(r.recv().unwrap()?, (2 + (i / limit) as u64, [0, 15, 21][i]));
+                }
+                assert!(pin.range(&2, &3)?.is_empty());
+                assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                assert_eq!(
+                    Tree::open(dir.path(), 1)?.range(&1, &4)?,
+                    [(1, 16), (2, 23), (4, 40)]
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ordered_range_publication_failure_stops_consumer() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        db.load_sorted(0, [(1, 10)])?;
+        let (tx, rx) = CowRangeUpdates::<u64, (), ()>::channel(0);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                rx.serve(
+                    &mut db,
+                    1.try_into().unwrap(),
+                    Duration::ZERO,
+                    None,
+                    |_, _, ()| {
+                        let mut other = Tree::open(dir.path(), 1).unwrap();
+                        let mut batch = other.begin_write();
+                        batch.put(1, 20);
+                        batch.commit().unwrap();
+                        (30, ())
+                    },
+                )
+            });
+            let err = tx.apply(1, 1, 1, ()).unwrap_err();
+            assert!(err.get_ref().unwrap().is::<SaveOutcomeUnknown>());
+            assert!(worker.join().unwrap().is_err());
+            assert_eq!(
+                tx.apply(1, 1, 1, ()).unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+        });
+        assert_eq!(Tree::open(dir.path(), 1)?.get(&1)?, Some(20));
         Ok(())
     }
 
