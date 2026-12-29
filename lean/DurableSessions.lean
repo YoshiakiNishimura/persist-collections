@@ -2784,3 +2784,29 @@ theorem noOvertake (before after : List AccessHint) (a b : AccessHint)
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- The mixed benchmark moves through all 128 disjoint blocks in a
+    permutation. Distinct steps cannot have changed an earlier block. -/
+theorem pinnedPermutation (i j : Nat) (hi : i < 128) (hj : j < 128)
+    (eq : (79*i+17)%128 = (79*j+17)%128) : i = j := by
+  have inv (x : Nat) (hx : x < 128) :
+      (47*((79*x+17)%128)+97)%128 = x := by
+    rw [← Nat.mod_add_mod, Nat.mul_mod_mod, Nat.mod_add_mod]
+    omega
+  rw [← inv i hi, eq, inv j hj]
+
+theorem pinnedViews (s : Values) (k width : Nat) (pos : 0 < width)
+    (v : String) :
+    let last := k + width - 1
+    let fresh := put s (k,some v)
+    observe s k last k = s k ∧ observe fresh k last k = some v ∧
+      ∀ j, k < j → j ≤ last → observe fresh k last j = observe s k last j := by
+  dsimp
+  have bound : k ≤ k + width - 1 := by omega
+  simp [observe, put, bound]
+  intro j hj _
+  simp [show j ≠ k by omega]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

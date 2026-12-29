@@ -1,0 +1,30 @@
+"""Rotate all plans and reverse each order on a second pass."""
+import csv
+import os
+import subprocess
+import sys
+import tempfile
+
+rust,native,out = sys.argv[1:]
+plans = ["pc","lmdb","redb","inline","sqlite","rocksdb"]
+env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
+env.update(PC_ANCHOR_DATA="1",PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
+with open(out,"w") as f:
+    writer=csv.writer(f,lineterminator="\n")
+    writer.writerow("round,width,engine,open_ns,step,wall_ns,pin_ns,commit_ns,read_ns".split(","))
+    for i in range(2*len(plans)):
+        shift=i%len(plans)
+        order=plans[shift:]+plans[:shift]
+        if i>=len(plans):
+            order.reverse()
+        for width in ([16,128] if i%2==0 else [128,16]):
+            for plan in order:
+                binary=native if plan in ("lmdb","rocksdb") else rust
+                with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
+                    log=subprocess.check_output([binary,plan,tmp,str(width),"pinned"],env=env,text=True,timeout=120).splitlines()
+                    assert len(log)==129
+                    for j,line in enumerate(log[1:]):
+                        times=list(map(int,line.split(",")))
+                        assert len(times)==4 and times[0]>=sum(times[1:]) and min(times)>0
+                        writer.writerow([i+1,width,plan,log[0],j+1,*times])
+                    f.flush()
