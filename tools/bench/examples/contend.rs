@@ -1,0 +1,178 @@
+//! Four concurrent clients. See contend.cc and contention.py.
+use persist_collections::{
+    AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,
+};
+use redb::{Database, Durability, ReadableDatabase, ReadableTable, TableDefinition};
+use rusqlite::{Connection, TransactionBehavior};
+use std::{
+    io,
+    path::Path,
+    sync::{Arc, Barrier},
+    thread,
+    time::{Duration, Instant},
+};
+type Tree = DurableBPlusTree<u64, u64, Postcard>;
+const TABLE: TableDefinition<u64, u64> = TableDefinition::new("counts");
+
+fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + Sync) {
+    let gate = Barrier::new(5);
+    let (elapsed, mut times, retries) = thread::scope(|scope| {
+        let jobs: Vec<_> = clients
+            .into_iter()
+            .enumerate()
+            .map(|(id, mut db)| {
+                let inc = &inc;
+                let gate = &gate;
+                scope.spawn(move || {
+                    let k = if hot { 0 } else { id as u64 };
+                    let mut seed = 17 + id as u64;
+                    let mut times = Vec::with_capacity(64);
+                    let mut retries = 0;
+                    gate.wait();
+                    for _ in 0..64 {
+                        let t = Instant::now();
+                        let mut n = 0;
+                        while !inc(&mut db, k) {
+                            n += 1;
+                            assert!(n < 1024);
+                            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                            let cap = 100u64 << (n - 1).min(6);
+                            thread::sleep(Duration::from_micros((seed >> 32) % (cap + 1)));
+                        }
+                        times.push(t.elapsed().as_nanos());
+                        retries += n;
+                    }
+                    (Instant::now(), times, retries)
+                })
+            })
+            .collect();
+        let start = Instant::now();
+        gate.wait();
+        let mut end = start;
+        let mut all = Vec::new();
+        let mut retries = 0;
+        for job in jobs {
+            let (last, times, n) = job.join().unwrap();
+            end = end.max(last);
+            all.extend(times);
+            retries += n;
+        }
+        ((end - start).as_nanos(), all, retries)
+    });
+    times.sort_unstable();
+    println!(
+        "{elapsed},{retries},{},{},{}",
+        times[127], times[253], times[255]
+    );
+}
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let dir = Path::new(&args[2]);
+    let hot = args[3] == "hot";
+    let expected = |k: u64| {
+        if hot {
+            if k == 0 { 256 } else { 0 }
+        } else {
+            64
+        }
+    };
+    let path = dir.join("db");
+    match args[1].as_str() {
+        "pc" | "history" => {
+            let strategy = if args[1] == "pc" {
+                ConcurrencyControl::KeyRange
+            } else {
+                ConcurrencyControl::VersionHistory
+            };
+            let open = || {
+                Tree::open(dir, 1)
+                    .unwrap()
+                    .with_anchor_sync(AnchorSync::Data)
+            };
+            open().load_sorted(0, (0..4).map(|k| (k, 0))).unwrap();
+            run((0..4).map(|_| open()).collect(), hot, |db, k| {
+                db.refresh().unwrap();
+                let mut tx = match db.begin_transaction(strategy, CachePolicy::Disabled) {
+                    Ok(tx) => tx,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => return false,
+                    Err(e) => panic!("{e}"),
+                };
+                let next = tx.get(&k).unwrap().unwrap() + 1;
+                tx.put(k, next);
+                match tx.commit() {
+                    Ok(_) => true,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+                    Err(e) => panic!("{e}"),
+                }
+            });
+            let db = open();
+            for k in 0..4 {
+                assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
+            }
+        }
+        "sqlite" => {
+            let open = || {
+                let db = Connection::open(&path).unwrap();
+                db.busy_timeout(Duration::from_secs(60)).unwrap();
+                db.execute_batch("PRAGMA synchronous=FULL;").unwrap();
+                db
+            };
+            open().execute_batch("PRAGMA journal_mode=DELETE; BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER); INSERT INTO counts VALUES (0,0),(1,0),(2,0),(3,0); COMMIT;").unwrap();
+            run((0..4).map(|_| open()).collect(), hot, |db, k| {
+                let tx = db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap();
+                let k = k as i64;
+                let v: i64 = tx
+                    .query_row("SELECT v FROM counts WHERE k=?1", [k], |r| r.get(0))
+                    .unwrap();
+                assert_eq!(
+                    tx.execute("UPDATE counts SET v=?1 WHERE k=?2", [v + 1, k])
+                        .unwrap(),
+                    1
+                );
+                tx.commit().unwrap();
+                true
+            });
+            let db = open();
+            for k in 0..4 {
+                assert_eq!(
+                    db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
+                        .get::<_, i64>(0))
+                        .unwrap(),
+                    expected(k) as i64
+                );
+            }
+        }
+        "redb" => {
+            let db = Arc::new(Database::create(&path).unwrap());
+            let tx = db.begin_write().unwrap();
+            {
+                let mut tab = tx.open_table(TABLE).unwrap();
+                for k in 0..4 {
+                    tab.insert(k, 0).unwrap();
+                }
+            }
+            tx.commit().unwrap();
+            run(vec![db.clone(); 4], hot, |db, k| {
+                let mut tx = db.begin_write().unwrap();
+                tx.set_durability(Durability::Immediate).unwrap();
+                {
+                    let mut tab = tx.open_table(TABLE).unwrap();
+                    let v = tab.get(k).unwrap().unwrap().value();
+                    tab.insert(k, v + 1).unwrap();
+                }
+                tx.commit().unwrap();
+                true
+            });
+            drop(db);
+            let db = Database::open(&path).unwrap();
+            let tx = db.begin_read().unwrap();
+            let tab = tx.open_table(TABLE).unwrap();
+            for k in 0..4 {
+                assert_eq!(tab.get_owned(k).unwrap().unwrap().value(), expected(k));
+            }
+        }
+        _ => panic!("unknown engine"),
+    }
+}
