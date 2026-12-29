@@ -357,20 +357,20 @@ theorem present {g c bs f} (trace : Trace g c bs f) :
 -- Successful directory traversal, in reverse discovery order. Readers
 -- can release a pin between entries but cannot acquire under the anchor.
 inductive Pass (a : HistoryHolders.Counts) :
-    List Stem → List Probe → HistoryHolders.Counts → List Nat → Option K → Prop where
-  | start : Pass a [] [] a [] none
-  | release {ns xs c pins o} (prior : Pass a ns xs c pins o) (k : K) (held : live c k) :
-      Pass a ns xs (dropOne c k) pins o
-  | skip {ns xs c pins o} (prior : Pass a ns xs c pins o) (n : Stem)
-      (bad : parse n = ok none) : Pass a (n::ns) xs c pins o
-  | probe {ns xs c pins o} (prior : Pass a ns xs c pins o) (n : Stem) (k : K)
+    List Stem → List Probe → HistoryHolders.Counts → List Nat → Option K → List Stem → Prop where
+  | start : Pass a [] [] a [] none []
+  | release {ns xs c pins o stale} (prior : Pass a ns xs c pins o stale) (k : K) (held : live c k) :
+      Pass a ns xs (dropOne c k) pins o stale
+  | skip {ns xs c pins o stale} (prior : Pass a ns xs c pins o stale) (n : Stem)
+      (bad : parse n = ok none) : Pass a (n::ns) xs c pins o stale
+  | probe {ns xs c pins o stale} (prior : Pass a ns xs c pins o stale) (n : Stem) (k : K)
       (id : parse n = ok (some k)) (active : Bool) (z : Option K)
       (lock : history_gc.pin_probe (E := Unit) o k (.Ok (decide (c k = 0))) =
         ok (.Ok (active,z))) :
       Pass a (n::ns) ((k,decide (c k = 0))::xs) c
-        (if active then pins ++ [k.val] else pins) z
+        (if active then pins ++ [k.val] else pins) z (if active then stale else stale ++ [n])
 
-theorem observed {a ns xs d pins o} (pass : Pass a ns xs d pins o) :
+theorem observed {a ns xs d pins o stale} (pass : Pass a ns xs d pins o stale) :
     Scan xs pins o ∧ Probes a xs d ∧
     ∀ n ∈ ns, ∀ k, parse n = ok (some k) → ∃ flag, (k,flag) ∈ xs := by
   induction pass with
@@ -392,16 +392,79 @@ theorem observed {a ns xs d pins o} (pass : Pass a ns xs d pins o) :
     · obtain ⟨flag,h⟩ := ih.2.2 m tail j read
       exact ⟨flag,List.mem_cons_of_mem _ h⟩
 
+-- Probes can release holders, but no new one can appear before cleanup.
+theorem staleFree {a ns xs d pins o stale} (pass : Pass a ns xs d pins o stale) :
+    ∀ n ∈ stale, ∃ k, parse n = ok (some k) ∧ d k = 0 := by
+  induction pass with
+  | start => simp
+  | release _ k _ ih =>
+    intro n mem
+    obtain ⟨j,id,free⟩ := ih n mem
+    exact ⟨j,id,by simp [dropOne,free]⟩
+  | skip _ _ _ ih => exact ih
+  | @probe ns xs c pins o stale prior n k id active z lock ih =>
+    cases active with
+    | true => exact ih
+    | false =>
+      have flag := (HistoryPins.probe_spec _ _ _ _ _ lock).1
+      have free : c k = 0 := by simpa using flag
+      intro m mem
+      rcases List.mem_append.mp mem with old | last
+      · exact ih m old
+      · simp at last
+        exact ⟨k,last.symm ▸ id,free⟩
+
+theorem released {g a bs f ns xs d pins o stale}
+    (trace : Trace g a bs f) (pass : Pass a ns xs d pins o stale) :
+    Trace g d bs f := by
+  induction pass with
+  | start => exact trace
+  | release _ k held ih => exact .release ih k held
+  | skip _ _ _ ih => exact ih
+  | probe _ _ _ _ _ _ _ ih => exact ih
+
+def clean (f : Stem → Prop) (gone : List Stem) := fun m => f m ∧ m ∉ gone
+
+theorem cleaned {g d bs f} (trace : Trace g d bs f) (gone : List Stem)
+    (free : ∀ n ∈ gone, ∃ k, parse n = ok (some k) ∧ d k = 0) :
+    Trace g d bs (clean f gone) := by
+  induction gone generalizing f with
+  | nil =>
+    rw [show clean f [] = f by funext m; simp [clean]]
+    exact trace
+  | cons n ns ih =>
+    obtain ⟨k,id,zero⟩ := free n (by simp)
+    have step : Trace g d bs (fun m => f m ∧ m ≠ n) := by
+      by_cases found : f n
+      · exact .unlink trace n k found id zero
+      · have eq : (fun m => f m ∧ m ≠ n) = f := by
+          funext m
+          by_cases h : m = n <;> simp [h,found]
+        rw [eq]; exact trace
+    have eq : clean f (n::ns) = clean (fun m => f m ∧ m ≠ n) ns := by
+      funext m
+      simp [clean,and_assoc]
+    rw [eq]
+    exact ih step (fun m mem => free m (List.mem_cons_of_mem _ mem))
+
+theorem cleanup {g a bs f ns xs d pins o stale}
+    (trace : Trace g a bs f) (pass : Pass a ns xs d pins o stale) (count : Nat) :
+    Trace g d bs (clean f (stale.take count)) ∧
+    ∀ k, live d k → ∃ n, clean f (stale.take count) n ∧ parse n = ok (some k) := by
+  have after := cleaned (released trace pass) (stale.take count)
+    (fun n mem => staleFree pass n (List.mem_of_mem_take mem))
+  exact ⟨after,(present after).2⟩
+
 end PinDirectory
 
 theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     (o : Observation) (go : enabled (planned old o))
     {pin root : Node} {retained} (bs : List Batch)
     (path : HistoryRounds.Timeline pin.generation retained (journal (bs.map build)))
-    {xs pins low a d files names}
+    {xs pins low a d files names stale}
     (trace : PinDirectory.Trace root.generation a bs files)
     (listing : ∀ n, files n ↔ n ∈ names)
-    (pass : PinDirectory.Pass a names xs d pins low) (eq : pin.generation.val = HistoryPins.oldest low root.generation.val)
+    (pass : PinDirectory.Pass a names xs d pins low stale) (eq : pin.generation.val = HistoryPins.oldest low root.generation.val)
     (orderedPins : List Nat) (perm : pins.Perm orderedPins)
     {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
     (s : Values)
@@ -415,6 +478,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
       model (planned old o) old.control.1 old.control.2.1 =
         some (i,code (selected (planned old o))) ∧
       configuredPlan (planned old o) root.generation = ok (settings,ordered (selected (planned old o))) ∧
+      (∀ count, PinDirectory.Trace root.generation d bs (PinDirectory.clean files (stale.take count))) ∧
       ∀ (entries : List (HistorySweepLoop.Directory.Entry Unit)) syncErr,
       let cfg := context settings (protect (mode i) root.generation.val orderedPins ns) orderedPins.isEmpty
       ∃ events counts, ∃ err : Option Unit, ∃ next : Runtime,
@@ -460,7 +524,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
   have sorted := (HistoryLinks.walk_spec _ _ _ _ _ walk).2.1
   obtain ⟨i,settings,choice,call,_,execute⟩ := HistoryAdaptiveConflicts.conflicts old valid o go
     root.generation scan orderedPins perm ns sorted
-  refine ⟨i,settings,walk,choice,call,?_⟩
+  refine ⟨i,settings,walk,choice,call,fun count => (PinDirectory.cleanup trace pass count).1,?_⟩
   intro entries syncErr
   obtain ⟨events,counts,err,next,prior,sub,_,result,_⟩ := execute entries syncErr
   have kept := survives (events := events) ch (by

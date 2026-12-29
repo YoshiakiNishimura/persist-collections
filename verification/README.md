@@ -4619,3 +4619,11 @@ successful count, including before a failed sync. Distinct inputs stay
 distinct. This also identifies staging names when the original ordered
 listing and classification are available. Generation IDs alone cannot
 distinguish staging files.
+
+`PinDirectory.cleanup` verifies the separate stale-pin deletion pass.
+Successful probes queue only unlocked stems, in discovery order. Counts
+can decrease during enumeration. Every prefix of cleanup leaves a valid
+registration trace and a parseable pin for each remaining holder, even
+when a later unlink fails. The anchor excludes new subscriptions. This
+does not claim that all unlocked pins disappear in one pass or that
+a failed cleanup proceeds to delta sweeping.

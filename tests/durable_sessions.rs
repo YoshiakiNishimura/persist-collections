@@ -785,6 +785,31 @@ fn extracted_history_guard_matches_checked_subtraction() {
 }
 
 #[test]
+fn stale_cleanup_waits_for_the_last_shared_holder() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let tree = Tree::open(dir.path(), 1)?;
+    let history = dir.path().join("history");
+    std::fs::create_dir_all(&history)?;
+    let live = history.join(format!("{}.pin", tree.generation()));
+    let stale = history.join(format!("{}.pin", tree.generation() + 1));
+    let first = std::fs::File::create_new(&live)?;
+    first.lock_shared()?;
+    let second = std::fs::File::open(&live)?;
+    second.lock_shared()?;
+    std::fs::write(&stale, [])?;
+    let mut gc = persist_collections::Auto.adaptive_history_gc();
+    gc.tick(&tree)?;
+    assert!(live.exists() && !stale.exists());
+    drop(first);
+    gc.tick(&tree)?;
+    assert!(live.exists());
+    drop(second);
+    gc.tick(&tree)?;
+    assert!(!live.exists());
+    Ok(())
+}
+
+#[test]
 fn live_future_pin_blocks_even_idle_gc_before_cleanup() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let tree = Tree::open(dir.path(), 1)?;
