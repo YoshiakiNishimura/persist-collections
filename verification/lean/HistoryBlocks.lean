@@ -292,4 +292,9 @@ theorem mixedProbe (xs ranges : List (Nat × Nat)) (points : List Nat)
   obtain ⟨hit,keep⟩ := intervalCursor xs ordered k
   exact ⟨hit.trans (spec k), fun j h => (keep j h).trans (spec j)⟩
 
+-- A retained interval absorbs an overlapping successor without changing membership.
+theorem absorbOverlap (a b c d k : Nat) (ordered : a ≤ c) (overlap : c ≤ b) :
+    (a ≤ k ∧ k ≤ max b d) ↔ ((a ≤ k ∧ k ≤ b) ∨ (c ≤ k ∧ k ≤ d)) := by
+  omega
+
 end PersistCollectionsProofKernel.HistoryBlocks
