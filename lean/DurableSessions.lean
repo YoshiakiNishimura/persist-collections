@@ -2659,3 +2659,33 @@ theorem statsLookup (k v : Nat) (left right : List (Nat × Nat))
   simp [rangeStats]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+structure AccessHint where
+  lo : Nat
+  hi : Nat
+  target : Nat
+
+def incompatible (a b : AccessHint) : Prop :=
+  a.target = b.target ∨ (a.lo ≤ b.target ∧ b.target ≤ a.hi) ∨
+  (b.lo ≤ a.target ∧ a.target ≤ b.hi)
+
+/-- A request may bypass earlier waiters only when their declared accesses
+    cannot interfere. This says nothing about undeclared reads or writes. -/
+theorem admittedIndependent (s : Values) (earlier : List AccessHint)
+    (a b : AccessHint) (queued : a ∈ earlier)
+    (ready : ∀ p ∈ earlier, ¬ incompatible p b) (x y : Option String) :
+    observe (put s (b.target,y)) a.lo a.hi = observe s a.lo a.hi ∧
+    observe (put s (a.target,x)) b.lo b.hi = observe s b.lo b.hi ∧
+    put (put s (a.target,x)) (b.target,y) = put (put s (b.target,y)) (a.target,x) := by
+  have h := ready a queued
+  unfold incompatible at h
+  refine ⟨?_, ?_, ?_⟩
+  all_goals
+    funext k
+    simp only [observe, put]
+    repeat' split
+    all_goals first | rfl | omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

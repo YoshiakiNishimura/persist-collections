@@ -35,14 +35,17 @@ def trace(command, env, tmp):
 
 audit = sys.argv[4:] == ["audit"]
 stream = sys.argv[4:] == ["stream"]
-wide = stream or audit or sys.argv[4:] == ["wide"]
+admission = sys.argv[4:] == ["admission"]
+wide = admission or stream or audit or sys.argv[4:] == ["wide"]
 if wide or sys.argv[4:] == ["ordered"]:
     engines.append("ordered-range")
+if admission:
+    engines = ["history","grouped"]
 with open(out, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
     fields = "retries,fsync,fdatasync,msync,sync_file_range,sync_opens,pwrite64" if audit else "wall_ns,retries,p50_ns,p99_ns,max_ns"
     writer.writerow(("engine,keys,round,"+fields).split(","))
-    for i in range(3 if audit else 8 if stream else len(engines)):
+    for i in range(3 if audit else 8 if stream or admission else len(engines)):
         j = i % len(engines)
         for engine in engines[j:] + engines[:j]:
             binary = native if engine in ("lmdb", "rocksdb") else rust
@@ -59,13 +62,14 @@ with open(out, "w") as f:
                 env.update(PC_CERTIFY_US="180", PC_ADAPT_WINDOW="1", PC_DEFER_CONFLICT="1")
             for keys in (["shared", "partition"] if i % 2 else ["partition", "shared"]):
                 variants = [False]
-                if stream and engine in ("lmdb","sqlite-wal","redb"):
+                if admission or stream and engine in ("lmdb","sqlite-wal","redb"):
                     variants = [False,True] if (i//2)%2 == 0 else [True,False]
                 for optimized in variants:
-                    env.pop("PC_STREAM",None)
+                    option = "PC_ADMISSION" if admission else "PC_STREAM"
+                    env.pop(option,None)
                     if optimized:
-                        env["PC_STREAM"]="1"
-                    label = engine+"-stream" if optimized else engine
+                        env[option]="1"
+                    label = engine+("-gate" if admission else "-stream") if optimized else engine
                     with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
                         command = [binary, mode, tmp, keys, "4"]
                         if audit:

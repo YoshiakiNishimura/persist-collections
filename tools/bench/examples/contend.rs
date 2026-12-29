@@ -1,4 +1,6 @@
 //! 256 operations shared by 1, 4 or 8 concurrent clients. See contend.cc and contention.py.
+#[path = "contend/admission.rs"]
+mod admission;
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,
 };
@@ -512,7 +514,13 @@ fn main() {
             };
             let stats = std::env::var_os("PC_CERT_STATS")
                 .map(|_| std::sync::Mutex::new(std::collections::BTreeMap::new()));
+            let gate = std::env::var_os("PC_ADMISSION").map(|_| admission::Admission::default());
             run((0..n).map(|_| open()).collect(), hot, |db, k| {
+                let k = k * stride;
+                let _permit = gate.as_ref().map(|g| {
+                    let low = if shared { 0 } else { k };
+                    g.enter(low, if ranges { low + span - 1 } else { k }, k)
+                });
                 let attempt = if latest {
                     db.begin_latest_transaction(strategy, CachePolicy::Disabled)
                 } else {
@@ -524,7 +532,6 @@ fn main() {
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => return false,
                     Err(e) => panic!("{e}"),
                 };
-                let k = k * stride;
                 let (next, total) = if ranges {
                     let start = if shared { 0 } else { k };
                     let rows = tx.range(&start, &(start + span - 1)).unwrap();
