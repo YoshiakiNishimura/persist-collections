@@ -109,3 +109,42 @@ impl<W: Write> Write for ChecksumWriter<W> {
         self.writer.flush()
     }
 }
+
+// Private materialized records can hash the complete body once, avoiding
+// a CRC update per token. The streaming adapter remains available for I/O.
+#[cfg(all(unix, feature = "json"))]
+impl Checked<crate::Json> {
+    pub(crate) fn encode_buffered<T: Serialize + ?Sized>(
+        data: &T,
+        hint: usize,
+    ) -> io::Result<Vec<u8>> {
+        struct Buffer<'a, T: ?Sized> {
+            bytes: Vec<u8>,
+            data: &'a T,
+        }
+        impl<T: Serialize + ?Sized> EncodeOutput for Buffer<'_, T> {
+            type Digest = u32;
+            type Error = io::Error;
+
+            fn magic(&mut self) -> io::Result<()> {
+                self.bytes.write_all(HEADER)
+            }
+
+            fn body(&mut self) -> io::Result<u32> {
+                let start = self.bytes.len();
+                crate::Json::encode(&mut self.bytes, self.data)?;
+                Ok(crc32fast::hash(&self.bytes[start..]))
+            }
+
+            fn trailer(&mut self, digest: u32) -> io::Result<()> {
+                self.bytes.write_all(&digest.to_le_bytes())
+            }
+        }
+        let mut output = Buffer {
+            bytes: Vec::with_capacity(hint.min(64 * 1024)),
+            data,
+        };
+        encode_checked(&mut output)?;
+        Ok(output.bytes)
+    }
+}

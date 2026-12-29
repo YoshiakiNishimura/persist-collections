@@ -269,4 +269,12 @@ theorem reused_leaf (codec : Codec) (file : Bytes) (offset first : Nat)
   rw [reopen_eq]
   exact reopen_written stored tail fits
 
+-- Materializing the serialized body as one chunk leaves both the CRC
+-- and the complete checked envelope unchanged for any chunk boundaries.
+theorem bufferedExact (chunks : List Bytes) (prior : Bytes) :
+    encode_checked (encoder [chunks.flatten]) prior =
+      encode_checked (encoder chunks) prior := by
+  simp only [encode_checked, encoder, bind_ok, uncurry, stream_flatten,
+    List.flatten_cons, List.flatten_nil, List.append_nil]
+
 end PersistCollectionsProofKernel.Maintenance.PageWrite

@@ -1,6 +1,7 @@
 //! Publish and retire whole sets. Individual copies are never deleted
 //! while their directory can still be selected by recovery.
 use super::{Checked, File, FileSnapshot, Json, Path, Undo, fs, invalid, io};
+#[cfg(test)]
 use crate::SnapshotFormat;
 
 use std::io::{Read, Write};
@@ -140,6 +141,15 @@ fn scoped_flush(
     Ok(())
 }
 
+fn encode_undo(undo: &Undo) -> io::Result<Vec<u8>> {
+    // At most four JSON bytes per sector byte, with room for metadata.
+    let hint = undo
+        .sectors
+        .first()
+        .map_or(128, |(_, b)| 256 + b.len().min(4096) * 4);
+    Checked::<Json>::encode_buffered(undo, hint)
+}
+
 fn publish_with(
     dir: &Path,
     active: &Path,
@@ -157,8 +167,7 @@ fn publish_with(
         .tempdir_in(dir)?;
     let group = staging.path().join(n.to_string());
     fs::create_dir(&group)?;
-    let mut bytes = Vec::new();
-    Checked::<Json>::encode(&mut bytes, undo)?;
+    let bytes = encode_undo(undo)?;
     // Queue the entire private set before waiting for durability. Keep
     // every descriptor through its own sync; publish only after all succeed.
     let mut pending = Vec::with_capacity(n);
@@ -318,4 +327,79 @@ fn missing_worker_reply_fails_closed_and_later_calls_fall_back() -> io::Result<(
     let result = pool.flush(vec![tempfile::tempfile()?, bad], fault);
     assert!(result.is_err());
     pool.flush(vec![tempfile::tempfile()?, tempfile::tempfile()?], fault)
+}
+
+#[cfg(test)]
+fn journal_sample(n: usize) -> Undo {
+    Undo {
+        version: 1,
+        target: "changes.wal".into(),
+        inode: u64::MAX,
+        len: n as u64,
+        sectors: if n == 0 {
+            Vec::new()
+        } else {
+            (0..n)
+                .step_by(4096)
+                .map(|i| (i as u64, (i..n.min(i + 4096)).map(|j| j as u8).collect()))
+                .collect()
+        },
+    }
+}
+
+#[test]
+fn buffered_journal_matches_streaming_and_discards_failure() -> io::Result<()> {
+    for n in [0, 1, 255, 4095, 4096, 4097, 65537] {
+        let undo = journal_sample(n);
+        let mut expected = Vec::new();
+        Checked::<Json>::encode(&mut expected, &undo)?;
+        assert_eq!(encode_undo(&undo)?, expected);
+        assert_eq!(
+            Checked::<Json>::encode_buffered(&undo, usize::MAX)?,
+            expected
+        );
+    }
+    let invalid = std::collections::BTreeMap::from([((1, 2), 3)]);
+    assert!(Checked::<Json>::encode_buffered(&invalid, 0).is_err());
+    assert!(Checked::<Json>::encode(Vec::new(), &invalid).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "release: private undo encoding without disk sync"]
+fn undo_encode_latency() -> io::Result<()> {
+    use std::hint::black_box;
+    for n in [512, 4095] {
+        let undo = journal_sample(n);
+        for round in 0..7 {
+            for buffered in [round % 2 != 0, round % 2 == 0] {
+                let mut times = Vec::new();
+                for _ in 0..32 {
+                    let start = std::time::Instant::now();
+                    for _ in 0..32 {
+                        let bytes = if buffered {
+                            encode_undo(black_box(&undo))?
+                        } else {
+                            let mut out = Vec::new();
+                            Checked::<Json>::encode(&mut out, black_box(&undo))?;
+                            out
+                        };
+                        black_box(bytes);
+                    }
+                    times.push(start.elapsed().as_nanos() as u64);
+                }
+                times.sort_unstable();
+                let total = times.iter().sum::<u64>() as f64;
+                let mode = if buffered { "new" } else { "old" };
+                println!(
+                    "{mode},{n},1024,{:.3},{:.1},{},{}",
+                    total / 1e6,
+                    1024e9 / total,
+                    times[15] / 32,
+                    times[31] / 32
+                );
+            }
+        }
+    }
+    Ok(())
 }
