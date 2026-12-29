@@ -206,28 +206,39 @@ fn orphan_delta_budget() -> io::Result<()> {
     for g in 0..8192 {
         std::fs::File::create(path.join(format!("{g}.delta")))?;
     }
+    let (rounds, budget) = if std::env::var_os("GC_BULK").is_some() {
+        (4, 512)
+    } else {
+        (32, 16)
+    };
     for keep in [0, 8] {
         let mut lat = Vec::new();
-        for _ in 0..32 {
+        for _ in 0..rounds {
             let start = Instant::now();
-            let stats = db.collect_history_paced(Watermark, keep, 16)?;
+            let stats = db.collect_history_paced(Watermark, keep, budget)?;
             lat.push(start.elapsed().as_micros());
-            assert_eq!(stats.files_removed, 16);
+            assert_eq!(stats.files_removed, budget);
             assert_eq!(stats.oldest_active, None);
         }
         lat.sort_unstable();
         let total = lat.iter().sum::<u128>();
         println!(
-            "orphans,{keep},32,{total},{},{},{},{:.2}",
-            lat[15],
-            lat[30],
-            lat[31],
-            512000000.0 / total as f64
+            "orphans,{keep},{rounds},{total},{},{},{},{:.2}",
+            lat[rounds / 2 - 1],
+            lat[rounds - 2],
+            lat[rounds - 1],
+            rounds as f64 * budget as f64 * 1e6 / total as f64
         );
     }
-    assert_eq!(std::fs::read_dir(&path)?.count(), 8192 - 1024);
+    assert_eq!(
+        std::fs::read_dir(&path)?.count(),
+        8192 - rounds * budget as usize * 2
+    );
     for g in 0..8192 {
-        assert_eq!(path.join(format!("{g}.delta")).exists(), g >= 1024);
+        assert_eq!(
+            path.join(format!("{g}.delta")).exists(),
+            g >= rounds * budget as usize * 2
+        );
     }
     Ok(())
 }

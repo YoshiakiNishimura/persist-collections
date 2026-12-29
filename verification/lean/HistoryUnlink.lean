@@ -4,6 +4,14 @@ namespace PersistCollectionsProofKernel.HistoryUnlink
 open Aeneas Aeneas.Std Result HistorySweep
 variable {C E : Type} {ops : history_gc.Candidate C E} {entry : C} {size : K} {e : E}
 
+-- Same locked directory and canonical name: the adapter must preserve
+-- both observations, including errors. The kernel then accounts identically.
+theorem relativeUnlink (c : Counts) (relative : history_gc.Candidate C E)
+    (stat : relative.size entry = ops.size entry)
+    (remove : relative.remove entry = ops.remove entry) :
+    history_gc.unlink relative entry c.1 c.2 = history_gc.unlink ops entry c.1 c.2 := by
+  simp only [history_gc.unlink, stat, remove]
+
 theorem metadataError (c : Counts) (failed : ops.size entry = ok (.Err e)) :
     history_gc.unlink ops entry c.1 c.2 = ok (.Err e) := by
   rw [history_gc.unlink,failed,bind_ok]

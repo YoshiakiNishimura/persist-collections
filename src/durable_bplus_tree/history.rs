@@ -946,19 +946,36 @@ fn sample_size(
 // Keep planning samples separate from deletion accounting. The anchor
 // serializes cooperating writers until both operations have finished.
 enum UnlinkCandidate<'a> {
-    Delta(&'a Path, u64),
+    Delta(
+        &'a Path,
+        u64,
+        #[cfg(target_os = "linux")] &'a std::cell::OnceCell<Option<File>>,
+    ),
     Stage(PathBuf),
 }
 
 impl UnlinkCandidate<'_> {
     fn path(&self) -> std::borrow::Cow<'_, Path> {
         match self {
-            Self::Delta(dir, g) => dir.join(HistoryFile::Delta.name(*g, &mut [0; 26])).into(),
+            Self::Delta(dir, g, ..) => dir.join(HistoryFile::Delta.name(*g, &mut [0; 26])).into(),
             Self::Stage(path) => path.as_path().into(),
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn relative<'a>(&self, buf: &'a mut [u8; 26]) -> Option<(&File, &'a str)> {
+        let Self::Delta(path, g, handle) = self else {
+            return None;
+        };
+        let dir = handle.get_or_init(|| File::open(path).ok()).as_ref()?;
+        Some((dir, HistoryFile::Delta.name(*g, buf)))
+    }
+
     fn file_size(&self) -> io::Result<u64> {
+        #[cfg(target_os = "linux")]
+        if let Some((dir, name)) = self.relative(&mut [0; 26]) {
+            return sample_size(Some(dir), &mut PathBuf::new(), name.as_ref());
+        }
         let meta = fs::symlink_metadata(self.path())?;
         if !meta.is_file() {
             return Err(invalid("history candidate is not a regular file"));
@@ -975,6 +992,14 @@ impl persist_collections_proof_kernel::history_gc::Candidate for UnlinkCandidate
     }
 
     fn remove(self) -> io::Result<()> {
+        #[cfg(target_os = "linux")]
+        if let Some((dir, name)) = self.relative(&mut [0; 26]) {
+            return Ok(rustix::fs::unlinkat(
+                dir,
+                name,
+                rustix::fs::AtFlags::empty(),
+            )?);
+        }
         fs::remove_file(self.path())
     }
 }
@@ -1117,7 +1142,7 @@ where
         let mut stale_pins = Vec::new();
         let mut pin_path = path.clone();
         // Keep a single directory handle for pin probes, retirement and
-        // adaptive sampling. Manual delta-only sweeps need no extra fd.
+        // adaptive sampling and delta removal. Open only on first use.
         #[cfg(target_os = "linux")]
         let handle = std::cell::OnceCell::new();
         #[cfg(target_os = "linux")]
@@ -1281,7 +1306,17 @@ where
         }
         let candidates = deltas
             .into_iter()
-            .map(|(g, ())| (Some(g), UnlinkCandidate::Delta(&path, g)))
+            .map(|(g, ())| {
+                (
+                    Some(g),
+                    UnlinkCandidate::Delta(
+                        &path,
+                        g,
+                        #[cfg(target_os = "linux")]
+                        &handle,
+                    ),
+                )
+            })
             .chain(
                 stages
                     .into_iter()
@@ -2204,7 +2239,14 @@ fn reconstructed_delta_rejects_symlink_before_unlink() -> io::Result<()> {
     fs::write(&target, b"protected")?;
     let link = dir.path().join("18446744073709551615.delta");
     std::os::unix::fs::symlink(&target, &link)?;
-    let candidate = UnlinkCandidate::Delta(dir.path(), u64::MAX);
+    #[cfg(target_os = "linux")]
+    let handle = std::cell::OnceCell::new();
+    let candidate = UnlinkCandidate::Delta(
+        dir.path(),
+        u64::MAX,
+        #[cfg(target_os = "linux")]
+        &handle,
+    );
     assert_eq!(
         persist_collections_proof_kernel::history_gc::unlink(candidate, 0, 0)
             .unwrap_err()
