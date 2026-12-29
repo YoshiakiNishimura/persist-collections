@@ -4600,3 +4600,12 @@ successful parses in the byte model by equality with the rendered name.
 trace uses this check. The first-dot split is modeled by recursion over
 bytes, with the suffix including the dot. The Rust string library and OS
 name conversion are outside the extraction.
+
+`HistorySidecarSweep.Paths.consistent` connects removal by filename to
+the generation-indexed disk in the physical validation theorem. Given
+an initial correspondence and a list of successful unlink names paired
+with their classified events, deleting those names removes exactly the
+reported delta generations. Staging names cannot collide with decimal
+names. The delta/staging sweep leaves every canonical pin path unchanged.
+This excludes separate stale-pin cleanup and assumes byte-exact path
+identity, without aliases or replacement between listing and unlink.

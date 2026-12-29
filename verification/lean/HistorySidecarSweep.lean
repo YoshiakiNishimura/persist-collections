@@ -25,6 +25,96 @@ open Aeneas Aeneas.Std Result
 def erase (disk : Disk) (events : List (Option K × K)) : Disk :=
   { disk with delta := fun n => if deleted events n then none else disk.delta n }
 
+namespace Paths
+open HistoryDecimal
+abbrev Name := List Std.U8
+abbrev Files := Name → Option HistoryFooter.Bytes
+
+-- Only the initial 's' of "stage-" is needed for disjointness.
+def classified (nameBytes : Name) (event : Option K × K) : Prop :=
+  match event.1 with
+  | some g => ∃ stem, parseName nameBytes false stem = ok (some g)
+  | none => nameBytes.headD 0#u8 = 115#u8
+
+theorem same {a b p h u v}
+    (x : parseName a p u = ok (some h))
+    (y : parseName b p v = ok (some h)) : a = b := by
+  obtain ⟨_,i,left⟩ := (exactName _ _ _ _).mp x
+  obtain ⟨_,j,right⟩ := (exactName _ _ _ _).mp y
+  rw [left] at right
+  simp at right
+  exact right.2
+
+theorem matchesPath {bytes pin stem g} (parsed : parseName bytes pin stem = ok (some g))
+    {n e} (matchEvent : classified n e) :
+    bytes = n ↔ pin = false ∧ e.1 = some g := by
+  unfold classified at matchEvent
+  cases id : e.1 with
+  | some k =>
+    rw [id] at matchEvent
+    obtain ⟨d,okName⟩ := matchEvent
+    constructor
+    · intro eq
+      subst n
+      obtain ⟨kind,num⟩ := unambiguous parsed okName
+      exact ⟨kind,congrArg some num.symm⟩
+    · rintro ⟨rfl,eq⟩
+      cases eq
+      exact same parsed okName
+  | none =>
+    rw [id] at matchEvent
+    simp only [reduceCtorEq,and_false,iff_false]
+    intro eq
+    subst n
+    obtain ⟨rfl,i,out⟩ := (exactName _ _ _ _).mp parsed
+    have canon := (HistoryNames.recognized stem g).mp (parsedFile g pin stem i out)
+    generalize stem.val = ds at canon matchEvent
+    cases ds with
+    | nil => simp [HistoryNames.canonical] at canon
+    | cons d ds =>
+      have hi := (canon.2.2.2.1 d (by simp)).2
+      change d = 115#u8 at matchEvent
+      rw [matchEvent] at hi
+      change 115 ≤ 57 at hi
+      omega
+
+theorem membership {bytes pin stem g} (parsed : parseName bytes pin stem = ok (some g))
+    {names events} (linked : List.Forall₂ classified names events) :
+    bytes ∈ names ↔ pin = false ∧ deleted events g.val = true := by
+  induction linked with
+  | nil => simp [deleted]
+  | @cons n e ns es h _ ih =>
+    rw [List.mem_cons,matchesPath parsed h,ih]
+    cases e with
+    | mk id size =>
+      cases id with
+      | none => simp [deleted]
+      | some k =>
+        have eq : g.val = k.val ↔ k = g :=
+          ⟨fun a => UScalar.eq_of_val_eq a.symm,fun a => by rw [a]⟩
+        simp [deleted,eq]; tauto
+
+def remove (files : Files) (names : List Name) : Files :=
+  fun n => if n ∈ names then none else files n
+
+def represents (files : Files) (disk : Disk) :=
+  ∀ n stem g, parseName n false stem = ok (some g) → files n = disk.delta g.val
+
+def Consistent (disk : Disk) (events : List (Option K × K)) :=
+  ∀ files names, represents files disk → List.Forall₂ classified names events →
+    represents (remove files names) (erase disk events) ∧
+    ∀ n stem g, parseName n true stem = ok (some g) → remove files names n = files n
+
+theorem consistent (disk : Disk) (events : List (Option K × K)) : Consistent disk events := by
+  intro files names rep linked
+  constructor
+  · intro n stem g parsed
+    simp [remove,membership parsed linked,erase,rep n stem g parsed]
+  · intro n stem g parsed
+    simp [remove,membership parsed linked]
+
+end Paths
+
 -- Even a batch with no indexed blocks still has its own base.
 theorem survives {disk wire c stop s x root bs ds events}
     (chain : Chain disk wire c stop s x root bs ds)
@@ -289,6 +379,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
            | none => match syncErr with
              | some _ => (old,1)
              | none => (next,1)) ∧
+        Paths.Consistent final events ∧
         ∀ g : K, live d g →
         ∃ y : Node, ∃ dirs : List Directory, y.generation = g ∧
         ∀ (t : Trace) {ranges points} (tr : Track t.reads ranges points),
@@ -333,7 +424,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     exact preserved prior _ (protected_live (mode i) root.generation.val pin.generation.val
       b.base orderedPins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
       livePin (of_decide_eq_true (List.mem_filter.mp hb).2)))
-  refine ⟨events,counts,err,next,prior,result,?_⟩
+  refine ⟨events,counts,err,next,prior,result,Paths.consistent _ _,?_⟩
   intro g active
   have lowG : pin.generation.val ≤ g.val := by
     rw [eq,HistoryPins.low scan]
