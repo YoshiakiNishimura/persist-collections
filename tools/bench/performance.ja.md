@@ -1647,3 +1647,18 @@ p95は24.5%短縮したが、再走査が増え、同量の回収にかかる合
 |CPU固定・64桁文字列|112.000 (109.535–125.168)→108.760 (106.956–112.752)|4.68→4.82|274.10→232.45|[図](measurements/tags-pinned-64.svg)・[CSV](measurements/tags-pinned-64.csv)|
 
 CPU固定では整数3.5%、文字列2.9%短縮。固定なしでは整数が0.7%悪化と10.3%短縮、文字列が3.1%短縮と4.0%悪化だった。一般的な性能向上は未確認。タグ配列の確保が1回増え、初回読み込みやキャッシュ不足時のコストは未測定。
+
+### 243. WALのファイル記述子再利用は単件更新で不採用
+
+741d130 → [実験と証明 dce3fe8](https://github.com/YoshiakiNishimura/persist-collections/commit/dce3fe8b3e637d2d54dd7268a5d7b3ea93ddfaad)。[Unix向け試作とテスト](measurements/loghandle.patch)で前回確定したファイルのデバイスとinodeを照合して再利用。チェックポイントで破棄し、差し替え時は停止。退避・長さ検査・同期・応答順序は維持。Lean の reusedAppend はロック下で同一ファイルを指し同じ位置に移動した前提で短い書き込みを含む結果が一致することを示す。OSの名前解決は証明対象外。
+
+WSLネイティブ release、index_recovery の frame_io_latency、JSON、Rebuild、16 KiB文字列、予熱後64回確定、再起動後に全IDと本文を照合。WAL_HANDLE=old→new。通常と同期スレッド再利用（WAL_WORKERS=new）を各7組交互測定。中央値（最小–最大）、p95は確定単位。
+
+|同期・件数|合計 ms|件/秒|p95 ms|比較|
+|---|---|---|---|---|
+|通常・1|440.214 (398–530)→479.970 (408–762)|145→133|8.104→8.680|[図](measurements/loghandle-1.svg)・[CSV](measurements/loghandle-1.csv)|
+|通常・16|512.758 (457–563)→493.441 (437–602)|1997→2075|9.715→9.080|[図](measurements/loghandle-16.svg)・[CSV](measurements/loghandle-16.csv)|
+|再利用・1|454.411 (387–706)→471.413 (417–545)|141→136|8.463→9.573|[図](measurements/pooledhandle-1.svg)・[CSV](measurements/pooledhandle-1.csv)|
+|再利用・16|509.758 (386–553)→468.629 (421–675)|2009→2185|9.082→8.832|[図](measurements/pooledhandle-16.svg)・[CSV](measurements/pooledhandle-16.csv)|
+
+16件一括は合計3.8%・8.1%短縮したが、単件は9.0%・3.7%悪化した。いずれもばらつきが大きく、追加の照合とファイル保持の利点は確定できないため製品コードは変更しなかった。
