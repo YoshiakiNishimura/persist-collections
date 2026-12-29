@@ -652,16 +652,28 @@ where
             // read sets against tiny deltas keep logarithmic probes.
             let mut cursor = (points.len() > 1 && points.len() <= blocks.len())
                 .then(|| points.iter().peekable());
+            // Merged intervals are ordered and disjoint. Retain the first
+            // interval whose inclusive upper bound can still match.
+            let mut remaining = (intervals.len() > 1 && intervals.len() <= blocks.len())
+                .then_some(intervals.as_slice());
             let mut visit = |block: &Block<K>| -> io::Result<()> {
                 fold_block::<K, V, F>(block, reader.payload(block)?, |k, old, new| {
-                    let n = intervals.partition_point(|(lo, _)| *lo <= &k);
+                    let covered = if let Some(rest) = &mut remaining {
+                        while rest.first().is_some_and(|(_, hi)| *hi < &k) {
+                            *rest = &rest[1..];
+                        }
+                        rest.first().is_some_and(|(lo, _)| *lo <= &k)
+                    } else {
+                        let n = intervals.partition_point(|(lo, _)| *lo <= &k);
+                        n > 0 && &k <= intervals[n - 1].1
+                    };
                     let point = if let Some(iter) = &mut cursor {
                         while iter.next_if(|p| *p < &k).is_some() {}
                         iter.peek().is_some_and(|p| *p == &k)
                     } else {
                         points.contains(&k)
                     };
-                    if point || n > 0 && &k <= intervals[n - 1].1 {
+                    if point || covered {
                         // fold_block emits each key once across disjoint blocks.
                         // At the pinned base no older change can cancel a
                         // first-seen key. Still validate all remaining bytes.

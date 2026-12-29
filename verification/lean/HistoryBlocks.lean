@@ -186,4 +186,34 @@ theorem pointCursor (ps : List Nat) (sorted : ps.Pairwise (· < ·)) (k : Nat) :
     · have absent : k ∉ ps := fun mem => h (first k mem)
       simp [h, absent, eq_comm]
 
+def rangeHit (xs : List (Nat × Nat)) (k : Nat) : Prop :=
+  ∃ x ∈ xs, x.1 ≤ k ∧ k ≤ x.2
+
+theorem intervalCursor (xs : List (Nat × Nat))
+    (ordered : xs.Pairwise (fun a b => a.1 ≤ b.1)) (k : Nat) :
+    let rest := xs.dropWhile (fun x => x.2 < k)
+    ((∃ x, rest.head? = some x ∧ x.1 ≤ k) ↔ rangeHit xs k) ∧
+      ∀ j ≥ k, (rangeHit rest j ↔ rangeHit xs j) := by
+  induction xs with
+  | nil => simp [rangeHit]
+  | cons p xs ih =>
+    obtain ⟨first, tail⟩ := List.pairwise_cons.mp ordered
+    by_cases expired : p.2 < k
+    · have skip (j : Nat) (hj : k ≤ j) : rangeHit (p :: xs) j ↔ rangeHit xs j := by
+        simp [rangeHit, show ¬ j ≤ p.2 by omega]
+      simp only [List.dropWhile_cons, decide_eq_true_eq, expired, ite_true]
+      exact ⟨(ih tail).1.trans (skip k (by omega)).symm,
+        fun j hj => ((ih tail).2 j hj).trans (skip j hj).symm⟩
+    · simp only [List.dropWhile_cons, decide_eq_true_eq, expired, ite_false]
+      refine ⟨?_, fun _ _ => True.intro⟩
+      simp only [List.head?_cons, Option.some.injEq]
+      constructor
+      · rintro ⟨x, rfl, h⟩
+        exact ⟨p, by simp, h, by omega⟩
+      · rintro ⟨x, hx, h, _⟩
+        refine ⟨p, rfl, ?_⟩
+        rcases List.mem_cons.mp hx with rfl | mem
+        · exact h
+        · exact Nat.le_trans (first x mem) h
+
 end PersistCollectionsProofKernel.HistoryBlocks

@@ -2700,3 +2700,33 @@ fn point_cursor_keeps_later_keys_and_resets_each_generation() -> io::Result<()> 
     }
     Ok(())
 }
+
+#[test]
+fn range_cursor_keeps_inclusive_ends_across_generations() -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::VersionHistory;
+    for key in [99, 100, 110, 111, 199, 200, 210, 211] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        for (lo, hi) in [(200, 210), (105, 110), (100, 105)] {
+            assert!(tx.range(&lo, &hi)?.is_empty());
+        }
+        for generation in 0..2 {
+            let mut w = db.begin_write();
+            for k in (0..300).filter(|k| !(99..=111).contains(k) && !(199..=211).contains(k)) {
+                w.put(k, generation);
+            }
+            if generation == 0 {
+                w.put(key, 7);
+            }
+            w.commit()?;
+        }
+        if (100..=110).contains(&key) || (200..=210).contains(&key) {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        } else {
+            tx.commit()?;
+        }
+    }
+    Ok(())
+}

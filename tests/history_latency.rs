@@ -277,8 +277,13 @@ fn delta_index_io() -> io::Result<()> {
             if range {
                 assert!(tx.range(&key, &131073)?.is_empty());
                 if multi {
-                    for j in (0..15).rev() {
-                        let k = j * 8192 + 1;
+                    let (count, step) = if std::env::var_os("STRIDED_RANGES").is_some() {
+                        (4095, 32)
+                    } else {
+                        (15, 8192)
+                    };
+                    for j in (0..count).rev() {
+                        let k = j * step + 1;
                         if mixed && j % 2 == 0 {
                             assert_eq!(tx.get(&k)?, None);
                         } else {
