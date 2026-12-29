@@ -1732,3 +1732,14 @@ WSLネイティブ領域、release の ramp_backlog で GC_RAMP=new（比例）�
 成功/秒には準備・スレッド作成と同期を含む。分位は競合拒否も含む各試行の中央値。集中時に短く見える遅延は成功した更新だけの応答時間ではない。実運用の競合率を推定するには自然到着と再試行込みの測定が必要。
 
 ![確定成功数](measurements/contention248.svg)
+
+### 249. 葉あたり2件の一括検索
+
+[測定コード aeeded5e3f456fe92a708b499e42c32b1a62d27f](https://github.com/YoshiakiNishimura/persist-collections/commit/aeeded5e3f456fe92a708b499e42c32b1a62d27f)。dcfc55b の get_sorted_batch で葉内カーソルの開始条件を4件から2件に変える試作。WSLネイティブ release、sorted_get batch、Postcard、131,072行、刻み8で4,096件×32回、予熱後に交互7組。中央値（最小–最大）、p95は一括呼び出し単位。
+
+|キャッシュ|総時間 ms|百万件/秒|p95 µs|資料|
+|---|---|---|---|---|
+|全ページ|2.614（2.513–2.840）→2.421（2.331–3.545）|50.13→54.14|98→93|[図](measurements/skip-warm-8.svg)・[CSV](measurements/skip-warm-8.csv)|
+|分岐のみ|21.315（20.822–21.925）→21.573（20.932–24.556）|6.15→6.08|727→776|[図](measurements/skip-get-8.svg)・[CSV](measurements/skip-get-8.csv)|
+
+全ページ予熱時は7.4%短縮したが、分岐のみでは1.2%延びた。全条件で閾値を下げる変更は見送った。重複、連続、刻み16・32は経路が変わらない対照群。結果は measurements/skip-{warm,get}-{0,1,16,32}.csv。試作でRust関連180件が合格し、既存のカーソルのLean証明とカーネル再抽出を再確認した。
