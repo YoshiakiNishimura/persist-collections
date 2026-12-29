@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="982" height="534">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="20" y="32">Reads / age / policy</text><text x="210" y="32">Misses / batch</text><text x="465" y="32">Batch µs</text><text x="720" y="32">Point p99 µs</text>
+<text x="20" y="65">19 / first4 / fresh</text>
+<rect x="210" y="48" width="72.0" height="21" fill="#a54521"/><text x="288.0" y="65">18.00</text>
+<rect x="465" y="48" width="71.87078890977114" height="21" fill="#a54521"/><text x="542.8707889097711" y="65">23.12</text>
+<rect x="720" y="48" width="177.00000000000003" height="21" fill="#a54521"/><text x="903.0" y="65">14.20</text>
+<text x="20" y="103">19 / first4 / inherit</text>
+<rect x="210" y="86" width="31.0" height="21" fill="#3c6891"/><text x="247.0" y="103">7.75</text>
+<rect x="465" y="86" width="73.47984802311488" height="21" fill="#3c6891"/><text x="544.4798480231149" y="103">23.64</text>
+<rect x="720" y="86" width="144.64308353289195" height="21" fill="#3c6891"/><text x="870.643083532892" y="103">11.60</text>
+<text x="20" y="141">19 / first4 / retag</text>
+<rect x="210" y="124" width="31.0" height="21" fill="#087768"/><text x="247.0" y="141">7.75</text>
+<rect x="465" y="124" width="62.762437865561274" height="21" fill="#087768"/><text x="533.7624378655613" y="141">20.19</text>
+<rect x="720" y="124" width="122.65833215945909" height="21" fill="#087768"/><text x="848.6583321594591" y="141">9.84</text>
+<text x="20" y="187">19 / later / fresh</text>
+<rect x="210" y="170" width="18.82142857142857" height="21" fill="#a54521"/><text x="234.82142857142856" y="187">4.71</text>
+<rect x="465" y="170" width="45.86153918162178" height="21" fill="#a54521"/><text x="516.8615391816218" y="187">14.75</text>
+<rect x="720" y="170" width="84.80990280321173" height="21" fill="#a54521"/><text x="810.8099028032117" y="187">6.80</text>
+<text x="20" y="225">19 / later / inherit</text>
+<rect x="210" y="208" width="8.503246753246753" height="21" fill="#3c6891"/><text x="224.50324675324674" y="225">2.13</text>
+<rect x="465" y="208" width="41.6361776122811" height="21" fill="#3c6891"/><text x="512.6361776122811" y="225">13.39</text>
+<rect x="720" y="208" width="81.76806592477813" height="21" fill="#3c6891"/><text x="807.7680659247782" y="225">6.56</text>
+<text x="20" y="263">19 / later / retag</text>
+<rect x="210" y="246" width="8.503246753246753" height="21" fill="#087768"/><text x="224.50324675324674" y="263">2.13</text>
+<rect x="465" y="246" width="33.18644670278872" height="21" fill="#087768"/><text x="504.1864467027887" y="263">10.67</text>
+<rect x="720" y="246" width="69.59448513875193" height="21" fill="#087768"/><text x="795.5944851387519" y="263">5.58</text>
+<text x="20" y="309">99 / first4 / fresh</text>
+<rect x="210" y="292" width="177.0" height="21" fill="#a54521"/><text x="393.0" y="309">44.25</text>
+<rect x="465" y="292" width="177.0" height="21" fill="#a54521"/><text x="648.0" y="309">56.93</text>
+<rect x="720" y="292" width="48.67562332722918" height="21" fill="#a54521"/><text x="774.6756233272292" y="309">3.90</text>
+<text x="20" y="347">99 / first4 / inherit</text>
+<rect x="210" y="330" width="54.0" height="21" fill="#3c6891"/><text x="270.0" y="347">13.50</text>
+<rect x="465" y="330" width="157.70139462174836" height="21" fill="#3c6891"/><text x="628.7013946217484" y="347">50.73</text>
+<rect x="720" y="330" width="75.91502324271023" height="21" fill="#3c6891"/><text x="801.9150232427103" y="347">6.09</text>
+<text x="20" y="385">99 / first4 / retag</text>
+<rect x="210" y="368" width="54.0" height="21" fill="#087768"/><text x="270.0" y="385">13.50</text>
+<rect x="465" y="368" width="132.3705177577152" height="21" fill="#087768"/><text x="603.3705177577152" y="385">42.58</text>
+<rect x="720" y="368" width="66.521481898859" height="21" fill="#087768"/><text x="792.521481898859" y="385">5.34</text>
+<text x="20" y="431">99 / later / fresh</text>
+<rect x="210" y="414" width="34.01883116883117" height="21" fill="#a54521"/><text x="250.01883116883118" y="431">8.50</text>
+<rect x="465" y="414" width="94.8451340673624" height="21" fill="#a54521"/><text x="565.8451340673624" y="431">30.51</text>
+<rect x="720" y="414" width="30.898330750809972" height="21" fill="#a54521"/><text x="756.8983307508099" y="431">2.48</text>
+<text x="20" y="469">99 / later / inherit</text>
+<rect x="210" y="452" width="14.42857142857143" height="21" fill="#3c6891"/><text x="230.42857142857144" y="469">3.61</text>
+<rect x="465" y="452" width="93.24703943984282" height="21" fill="#3c6891"/><text x="564.2470394398429" y="469">29.99</text>
+<rect x="720" y="452" width="29.72024228764615" height="21" fill="#3c6891"/><text x="755.7202422876461" y="469">2.38</text>
+<text x="20" y="507">99 / later / retag</text>
+<rect x="210" y="490" width="14.42857142857143" height="21" fill="#087768"/><text x="230.42857142857144" y="507">3.61</text>
+<rect x="465" y="490" width="94.7097573651736" height="21" fill="#087768"/><text x="565.7097573651736" y="507">30.46</text>
+<rect x="720" y="490" width="31.440625440202847" height="21" fill="#087768"/><text x="757.4406254402029" y="507">2.52</text>
+</g></svg>
