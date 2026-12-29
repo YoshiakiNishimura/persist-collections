@@ -805,3 +805,19 @@ WSL ネイティブ領域 release、index_recovery の dense_group_latency、JSO
 ![合計時間](measurements/wal-compact.svg)
 
 最大RSSの中央値は2 MiB減少。RSSは再オープンも含め /usr/bin/time で測定。合計時間は2.2%短縮したが分布が重なり、グループの下側中央値は悪化した。単件や通常サイズのキューにこの改善率は適用できない。Lean の compactOps は同じ入力と開始IDから同期後に復元した操作列が従来の列と一致することを自然数上で証明。実機の同期成功は引き続き前提。
+
+### 193　離れた複数区間の MVCC 競合検証
+
+[変更 69b9c74](https://github.com/YoshiakiNishimura/persist-collections/commit/69b9c74162dca1dd82023efb9cbc35687c8b51fe) と 3001692 に同じ計測コードを適用。Claude と協議し、点指定のない疎な区間列を、未処理の履歴ブロックに対する二分探索で順に絞る。複数区間にまたがるブロックは初回に全条件と照合する。密な条件や点との混在では全走査を維持。索引の CRC と境界検査は共通。
+
+WSL ネイティブ領域 release、WIDE_DELTA=1 RANGE_DELTA=1 MULTI_DELTA=1、delta_index_io。空の版に対し、8192間隔の奇数15個を各1点の閉区間として、さらに131073のみ、または131072〜131073を逆順に指定。偶数131,072件を1世代に追加後、VersionHistory、キャッシュ無効、4スレッドで64件の読み取り専用取引を検証。ビルド終了後に7組交互測定。中央値（最小〜最大）を示す。
+
+|結果|合計 ms 旧→新|検証/秒|p50 µs|p95 µs|
+|---|---|---|---|---|
+|[競合なし](measurements/multi-range-false.csv)|21.238 (20.406–21.786) → 20.489 (19.380–22.768)|3013 → 3124|823 → 776|1269 → 1274|
+|[全件競合](measurements/multi-range-true.csv)|20.777 (20.283–25.853) → 19.811 (17.974–21.300)|3080 → 3231|789 → 753|1234 → 1265|
+
+![競合なし](measurements/multi-range-false.svg)
+![競合あり](measurements/multi-range-true.svg)
+
+合計は3.5%、4.6%短縮したが、両条件でp95は悪化。syscr は1,412回で同じ。再試行や更新確定は計測外。Lean の rangesExact は区間の開始順と各二分探索の分割条件の下で、選択列が全件フィルタと順序・重複度まで一致することを示す。Rust の分割位置は全走査との比較テストで確認した。
