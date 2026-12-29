@@ -1,0 +1,7 @@
+ratio,plan,page_opens,page_preads,fsync,fdatasync
+1,buffered,10,1452,3,8
+1,retained,2,1444,3,8
+1,mapped,2,1444,3,8
+9,buffered,10,12988,3,8
+9,retained,2,9636,3,8
+9,mapped,2,1444,3,8

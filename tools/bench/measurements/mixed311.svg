@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 1042">
+<rect width="1130" height="1042" fill="#f5f8fc"/>
+<g font-family="sans-serif" font-size="16" fill="#122e44">
+<text x="24" y="36">Read after durable group • 8 × 128 inserts • 18 runs • median and middle 50%</text>
+<text x="24" y="82">1 read / put</text>
+<text x="200" y="82">inserts/s</text>
+<text x="585" y="82">puts ms</text>
+<text x="716" y="82">reads ms</text>
+<text x="840" y="82">drain ms</text>
+<text x="950" y="82">read p99 ms</text>
+<text x="24" y="124">RocksDB</text>
+<rect x="200" y="107" width="242.57947802891266" height="22" fill="#517db0"/>
+<path d="M424.03187473626826 118H450.1895233157006" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="124">70,860</text>
+<text x="585" y="124">12.762</text>
+<text x="716" y="124">1.657</text>
+<text x="840" y="124">0.000</text>
+<text x="950" y="124">0.361</text>
+<text x="24" y="166">Redo mmap</text>
+<rect x="200" y="149" width="236.62889895784278" height="22" fill="#0b7465"/>
+<path d="M413.74002069032395 160H462.0" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="166">69,122</text>
+<text x="585" y="166">9.324</text>
+<text x="716" y="166">0.060</text>
+<text x="840" y="166">5.641</text>
+<text x="950" y="166">0.014</text>
+<text x="24" y="208">Redo retained</text>
+<rect x="200" y="191" width="232.73401233500343" height="22" fill="#0b7465"/>
+<path d="M419.7840283245071 202H445.41655863168353" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="208">67,984</text>
+<text x="585" y="208">9.984</text>
+<text x="716" y="208">0.066</text>
+<text x="840" y="208">5.047</text>
+<text x="950" y="208">0.017</text>
+<text x="24" y="250">Redo buffered</text>
+<rect x="200" y="233" width="228.55768885300878" height="22" fill="#0b7465"/>
+<path d="M410.04351930047665 244H440.6956143258925" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="250">66,764</text>
+<text x="585" y="250">9.809</text>
+<text x="716" y="250">0.328</text>
+<text x="840" y="250">5.115</text>
+<text x="950" y="250">0.149</text>
+<text x="24" y="292">Redo direct</text>
+<rect x="200" y="275" width="190.86041990703296" height="22" fill="#0b7465"/>
+<path d="M363.6912173902965 286H406.28265839844687" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="292">55,752</text>
+<text x="585" y="292">10.102</text>
+<text x="716" y="292">0.344</text>
+<text x="840" y="292">8.057</text>
+<text x="950" y="292">0.097</text>
+<text x="24" y="334">LMDB</text>
+<rect x="200" y="317" width="146.3819964281038" height="22" fill="#517db0"/>
+<path d="M341.18417746360797 328H352.8079039265873" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="334">42,760</text>
+<text x="585" y="334">23.456</text>
+<text x="716" y="334">0.475</text>
+<text x="840" y="334">0.000</text>
+<text x="950" y="334">0.187</text>
+<text x="24" y="376">COW</text>
+<rect x="200" y="359" width="114.39001515350085" height="22" fill="#0b7465"/>
+<path d="M310.11300886678765 370H329.17246223966504" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="376">33,415</text>
+<text x="585" y="376">28.525</text>
+<text x="716" y="376">1.845</text>
+<text x="840" y="376">0.000</text>
+<text x="950" y="376">0.425</text>
+<text x="24" y="418">redb</text>
+<rect x="200" y="401" width="110.754914720131" height="22" fill="#517db0"/>
+<path d="M308.7158798074596 412H317.26103410776886" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="418">32,353</text>
+<text x="585" y="418">30.915</text>
+<text x="716" y="418">0.628</text>
+<text x="840" y="418">0.000</text>
+<text x="950" y="418">0.170</text>
+<text x="24" y="460">SQLite</text>
+<rect x="200" y="443" width="74.47770525091158" height="22" fill="#517db0"/>
+<path d="M271.72030366372053 454H278.028294409135" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="460">21,756</text>
+<text x="585" y="460">45.826</text>
+<text x="716" y="460">1.177</text>
+<text x="840" y="460">0.000</text>
+<text x="950" y="460">0.360</text>
+<text x="24" y="550">9 read / put</text>
+<text x="200" y="550">inserts/s</text>
+<text x="585" y="550">puts ms</text>
+<text x="716" y="550">reads ms</text>
+<text x="840" y="550">drain ms</text>
+<text x="950" y="550">read p99 ms</text>
+<text x="24" y="592">Redo mmap</text>
+<rect x="200" y="575" width="239.0249475842031" height="22" fill="#0b7465"/>
+<path d="M431.39639290009836 586H462.0" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="592">56,360</text>
+<text x="585" y="592">10.058</text>
+<text x="716" y="592">2.549</text>
+<text x="840" y="592">5.003</text>
+<text x="950" y="592">0.626</text>
+<text x="24" y="634">Redo retained</text>
+<rect x="200" y="617" width="211.92383241943114" height="22" fill="#0b7465"/>
+<path d="M399.55881797042684 628H425.32920098420516" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="634">49,970</text>
+<text x="585" y="634">10.211</text>
+<text x="716" y="634">5.036</text>
+<text x="840" y="634">5.128</text>
+<text x="950" y="634">1.206</text>
+<text x="24" y="676">Redo buffered</text>
+<rect x="200" y="659" width="204.9637276972021" height="22" fill="#0b7465"/>
+<path d="M395.7290210038253 670H416.51789059258886" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="676">48,329</text>
+<text x="585" y="676">9.943</text>
+<text x="716" y="676">6.165</text>
+<text x="840" y="676">4.935</text>
+<text x="950" y="676">1.403</text>
+<text x="24" y="718">Redo direct</text>
+<rect x="200" y="701" width="175.782619004966" height="22" fill="#0b7465"/>
+<path d="M367.3742300062181 712H384.6016921160989" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="718">41,448</text>
+<text x="585" y="718">10.353</text>
+<text x="716" y="718">6.400</text>
+<text x="840" y="718">7.755</text>
+<text x="950" y="718">1.427</text>
+<text x="24" y="760">RocksDB</text>
+<rect x="200" y="743" width="159.60542358762868" height="22" fill="#517db0"/>
+<path d="M353.1645191911972 754H363.59122421341374" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="760">37,634</text>
+<text x="585" y="760">12.962</text>
+<text x="716" y="760">14.231</text>
+<text x="840" y="760">0.000</text>
+<text x="950" y="760">3.015</text>
+<text x="24" y="802">LMDB</text>
+<rect x="200" y="785" width="155.18326837242202" height="22" fill="#517db0"/>
+<path d="M346.5788810556583 796H363.4489712405115" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="802">36,591</text>
+<text x="585" y="802">24.482</text>
+<text x="716" y="802">3.749</text>
+<text x="840" y="802">0.000</text>
+<text x="950" y="802">0.880</text>
+<text x="24" y="844">COW</text>
+<rect x="200" y="827" width="120.19171641450882" height="22" fill="#0b7465"/>
+<path d="M313.4206928309152 838H327.80583163704694" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="844">28,340</text>
+<text x="585" y="844">27.444</text>
+<text x="716" y="844">8.386</text>
+<text x="840" y="844">0.000</text>
+<text x="950" y="844">1.779</text>
+<text x="24" y="886">redb</text>
+<rect x="200" y="869" width="116.50815392101067" height="22" fill="#517db0"/>
+<path d="M311.9576268756335 880H324.0342680357819" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="886">27,472</text>
+<text x="585" y="886">32.176</text>
+<text x="716" y="886">4.710</text>
+<text x="840" y="886">0.000</text>
+<text x="950" y="886">0.935</text>
+<text x="24" y="928">SQLite</text>
+<rect x="200" y="911" width="83.76730627655996" height="22" fill="#517db0"/>
+<path d="M279.0461078131497 922H285.98713552421333" stroke="#122e44" stroke-width="3"/>
+<text x="490" y="928">19,752</text>
+<text x="585" y="928">47.454</text>
+<text x="716" y="928">4.731</text>
+<text x="840" y="928">0.000</text>
+<text x="950" y="928">0.985</text>
+<text x="24" y="1004">Separate scales. Read p99 is per group including snapshot setup. Redo drain included in rate. No redo group atomicity.</text>
+</g></svg>
