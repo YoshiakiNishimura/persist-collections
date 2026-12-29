@@ -209,6 +209,8 @@ impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
     /// falls back to ordinary page reads. Zero secondary bytes disables it.
     /// Select ScanBuffers::<false> for no hints, or <true> for best-effort
     /// Linux WILLNEED at the full leaf width. Budgets are additive.
+    /// For compact branches, try `ScanBuffers::<false>::adaptive_dual(4096, 256 * 1024, 4096)`.
+    /// Larger secondary windows can read unused bytes on scattered branch misses.
     pub fn adaptive_dual(
         initial: usize,
         leaf_bytes: usize,

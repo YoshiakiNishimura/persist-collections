@@ -193,4 +193,10 @@ theorem customWidth (size : Bytes → Nat) (bytes : Bytes)
   refine ⟨?_, ?_, ?_, anyWindow size bytes width⟩ <;>
     unfold width initial <;> split <;> omega
 
+-- Independent secondary budgets, including zero (direct fallback).
+theorem secondaryWidths (size : Bytes → Nat) (bytes : Bytes)
+    (remaining a b : Nat) :
+    sized size bytes (min remaining a) = sized size bytes (min remaining b) := by
+  rw [anyWindow, anyWindow]
+
 end PersistCollectionsProofKernel.SessionRead

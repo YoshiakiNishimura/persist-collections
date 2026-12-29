@@ -35,7 +35,7 @@ fn main() -> io::Result<()> {
             "adaptive" => Some(persist_collections::ScanBuffers::<false>::adaptive_dual(
                 args.get(5).map_or(4096, |n| n.parse().unwrap()),
                 kib * 1024,
-                16384,
+                args.get(6).map_or(16384, |n| n.parse().unwrap()),
             )?),
             _ => None,
         };
