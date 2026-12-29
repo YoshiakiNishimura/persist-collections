@@ -1098,3 +1098,19 @@ WSL ネイティブ release、同一バイナリの range_io dual → stream、�
 ![短距離 warm](measurements/stream-warm100.svg)
 ![長距離 cold](measurements/stream-cold1000000.svg)
 ![長距離 warm](measurements/stream-warm1000000.svg)
+
+### 210. Linux の履歴 GC でファイル名をバッファから直接読む
+
+bb0c3e5 → [0e338f8](https://github.com/YoshiakiNishimura/persist-collections/commit/0e338f8cc944ac6f7eff30b35adf3e28c6f0d313)。32 KiB の RawDir バッファを使い、通常の delta と pin は名前を複製せず世代番号に変換。列挙用ディレクトリを pin の確認・削除と delta の確認・削除にも使用。種類が不明な項目はリンクを追わずに再確認する。Linux 以外は read_dir を維持。
+
+WSL ネイティブ release、history_latency の retained_gc_latency。世代0の読者1人が保持中の空ファイル、Watermark、回収上限16件。暖機1回後に32回実行し、削除ゼロと読者の確定を検査。前後交互7組の中央値（最小–最大）。
+
+|ファイル数|合計 ms 前→後|回/秒 前→後|1回の中央値 µs 前→後|32回中の最大 µs 前→後|生データ|
+|---|---:|---:|---:|---:|---|
+|2048|13.308 (12.684–14.764) → 10.711 (10.116–13.264)|2405→2988|393→319|607→489|[CSV](measurements/borrowed-2048.csv)|
+|8192|50.487 (49.236–52.627) → 40.630 (38.658–44.590)|634→788|1525→1215|2418→1772|[CSV](measurements/borrowed-8192.csv)|
+
+総時間は両条件で約19.5%短縮。削除が発生する負荷の速度と長時間運転時の遅延は未評価。孤立履歴の回収は別テストで確認した。Lean の directoryChunks は同じ項目と分類結果を観測した場合にバッファ分割が候補列を変えないことを示す。OS の列挙自体は前提。複数バッファにまたがる列挙、リンク、ディレクトリ、UTF-8 でない名前は Rust テストで確認。
+
+![2048件](measurements/borrowed-2048.svg)
+![8192件](measurements/borrowed-8192.svg)
