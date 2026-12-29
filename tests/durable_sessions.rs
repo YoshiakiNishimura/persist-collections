@@ -4470,3 +4470,83 @@ fn grouped_range_checks_stale_versions_in_both_layouts() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn streaming_overlay_stops_at_every_error_and_preserves_edits() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, [(2, 2), (4, 4), (6, 6), (8, 8)])?;
+    for snapshot in [false, true] {
+        let mut batch = if snapshot {
+            db.begin_snapshot_write(CachePolicy::Disabled)?
+        } else {
+            db.begin_write()
+        };
+        for k in [0, 1, 3, 4, 7, 9, 10] {
+            batch.put(k, k + 20);
+        }
+        for k in [2, 5, 8, 11] {
+            batch.remove(k);
+        }
+        let expected = [
+            (0, 20),
+            (1, 21),
+            (3, 23),
+            (4, 24),
+            (6, 6),
+            (7, 27),
+            (9, 29),
+            (10, 30),
+        ];
+        for window in [0, 1, 4096] {
+            for stop in 1..=expected.len() {
+                let mut seen = Vec::new();
+                let result = batch.try_visit_range_with_window(&0, &11, window, |k, v| {
+                    seen.push((k, v));
+                    if seen.len() == stop {
+                        return Err(io::Error::other("halt"));
+                    }
+                    Ok(())
+                });
+                assert_eq!(result.unwrap_err().to_string(), "halt");
+                assert_eq!(seen, expected[..stop]);
+            }
+        }
+        for lo in 0..=11 {
+            for hi in 0..=11 {
+                let mut rows = Vec::new();
+                batch.try_visit_range(&lo, &hi, |k, v| {
+                    rows.push((k, v));
+                    Ok(())
+                })?;
+                assert_eq!(rows, batch.range(&lo, &hi)?);
+            }
+        }
+        assert_eq!(batch.range(&0, &11)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn streaming_abort_still_protects_unvisited_gap() -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::KeyRange;
+    for strategy in [KeyRange, VersionHistory] {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        writer.load_sorted(0, [(1, 10), (10, 100)])?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(strategy, CachePolicy::Disabled)?;
+        tx.put(3, 30);
+        tx.try_visit_range(&1, &9, |k, _| {
+            assert_eq!(k, 1);
+            Err(io::Error::other("stop"))
+        })
+        .unwrap_err();
+        let mut batch = writer.begin_write();
+        batch.put(9, 90);
+        batch.commit()?;
+        assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(writer.get(&3)?, None);
+    }
+    Ok(())
+}

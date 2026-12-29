@@ -813,7 +813,7 @@ where
         last: &K,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.try_visit_range_with_window(first, last, 16384, emit)
+        self.try_visit_range_with_window(first, last, DEFAULT_VISIT_WINDOW, emit)
     }
 
     /// As try_visit_range, with a read-ahead buffer of the requested byte size.
@@ -1462,6 +1462,10 @@ fn merge_overlay<'a, K: Clone + Ord + 'a, V: Clone + 'a>(
     out
 }
 
+// Preserve the original ReadSession default. Callers may choose another
+// read-ahead size or disable it independently of overlay processing.
+const DEFAULT_VISIT_WINDOW: usize = 16 * 1024;
+
 /// Optimistic transaction over a single tree. Conflicts cover the entire
 /// generation. No changes are published until commit.
 #[must_use]
@@ -1514,6 +1518,65 @@ where
                 .range(first, last)?,
         };
         Ok(merge_overlay(rows, self.changes.range(first..=last)))
+    }
+
+    /// Stream the same ordered rows as range without collecting the result.
+    /// Earlier callback effects remain visible after a callback or I/O error.
+    pub fn try_visit_range(
+        &mut self,
+        first: &K,
+        last: &K,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()>
+    where
+        V: Clone,
+    {
+        self.try_visit_range_with_window(first, last, DEFAULT_VISIT_WINDOW, emit)
+    }
+
+    /// Choose read-ahead bytes (zero disables it). Staged edits and the
+    /// traversal path are separate from the read-ahead buffer.
+    pub fn try_visit_range_with_window(
+        &mut self,
+        first: &K,
+        last: &K,
+        window_bytes: usize,
+        mut emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()>
+    where
+        V: Clone,
+    {
+        if first > last {
+            return Ok(());
+        }
+        let mut edits = self.changes.range(first..=last).peekable();
+        let mut temporary;
+        let view = match &mut self.snapshot {
+            Some(v) => v,
+            None => {
+                temporary = self.tree.read_session(CachePolicy::Disabled)?;
+                &mut temporary
+            }
+        };
+        view.try_visit_range_with_window(first, last, window_bytes, |key, value| {
+            while let Some((k, change)) = edits.next_if(|(k, _)| *k < &key) {
+                if let Some(v) = change {
+                    emit(k.clone(), v.clone())?;
+                }
+            }
+            match edits.next_if(|(k, _)| *k == &key) {
+                Some((_, Some(v))) => emit(key, v.clone()),
+                Some((_, None)) => Ok(()),
+                None => emit(key, value),
+            }
+        })?;
+        // Never drain the tail after an aborted base scan.
+        for (key, change) in edits {
+            if let Some(v) = change {
+                emit(key.clone(), v.clone())?;
+            }
+        }
+        Ok(())
     }
 
     /// Discard all staged changes without touching the page file.
@@ -1814,11 +1877,38 @@ where
         }
         self.batch.get(key)
     }
-    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+    fn track_range(&mut self, first: &K, last: &K) {
         if self.strategy != ConcurrencyControl::Generation && first <= last {
             self.ranges.push((first.clone(), last.clone()));
         }
+    }
+    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        self.track_range(first, last);
         self.batch.range(first, last)
+    }
+
+    /// Stream an inclusive interval. Even a failed scan tracks the entire
+    /// requested range for conflict detection. Callback effects are not undone.
+    pub fn try_visit_range(
+        &mut self,
+        first: &K,
+        last: &K,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.try_visit_range_with_window(first, last, DEFAULT_VISIT_WINDOW, emit)
+    }
+
+    /// As try_visit_range with explicit read-ahead bytes (zero disables it).
+    pub fn try_visit_range_with_window(
+        &mut self,
+        first: &K,
+        last: &K,
+        window_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.track_range(first, last);
+        self.batch
+            .try_visit_range_with_window(first, last, window_bytes, emit)
     }
     pub fn put(&mut self, key: K, value: V) {
         self.batch.put(key, value)

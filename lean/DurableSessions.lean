@@ -2252,3 +2252,61 @@ theorem rangeMerge (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
   exact ⟨List.Pairwise.filter _ ord, (emitRun _ _ ord (by simp)).trans (mergeRun _ _ _ hb)⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+-- The trace includes the invocation that failed. Tombstones never call out.
+def deliver (accept : Change → Bool) : List Change → List Change
+  | [] => []
+  | x :: xs =>
+    if x.2.isSome then x :: (if accept x then deliver accept xs else [])
+    else deliver accept xs
+
+def stream (accept : Change → Bool) : List Change → List Change → List Change
+  | [], ds => deliver accept ds
+  | x::xs, [] => deliver accept (x::xs)
+  | x::xs, d::ds =>
+    if x.1 < d.1 then
+      if x.2.isSome then x :: (if accept x then stream accept xs (d::ds) else [])
+      else stream accept xs (d::ds)
+    else if d.1 < x.1 then
+      if d.2.isSome then d :: (if accept d then stream accept (x::xs) ds else [])
+      else stream accept (x::xs) ds
+    else
+      if d.2.isSome then d :: (if accept d then stream accept xs ds else [])
+      else stream accept xs ds
+termination_by b ds => b.length + ds.length
+
+theorem streamExact (accept : Change → Bool) (b ds : List Change) :
+    stream accept b ds = deliver accept (merge b ds) := by
+  fun_induction merge b ds <;> rw [stream] <;> simp_all [deliver] <;> grind
+
+theorem streamComplete (b ds : List Change) :
+    stream (fun _ => true) b ds = emit (merge b ds) := by
+  rw [streamExact]
+  generalize merge b ds = xs
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => unfold emit at *; simp [deliver,List.filter_cons,ih]
+
+theorem streamPrefix (accept : Change → Bool) (b ds : List Change) :
+    (stream accept b ds).IsPrefix (emit (merge b ds)) := by
+  rw [streamExact]
+  generalize merge b ds = xs
+  induction xs with
+  | nil => exact ⟨[],rfl⟩
+  | cons x xs ih =>
+    obtain ⟨rest,eq⟩ := ih
+    unfold emit at *
+    rw [deliver,List.filter_cons]
+    split
+    · split
+      · exact ⟨rest,by simp [eq]⟩
+      · exact ⟨_,rfl⟩
+    · exact ⟨rest,eq⟩
+
+theorem streamOrdered (accept : Change → Bool) (b ds : List Change)
+    (hb : Sorted b) (hd : Sorted ds) : Sorted (stream accept b ds) :=
+  (rangeMerge b ds hb hd).1.sublist (streamPrefix accept b ds).sublist
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay
