@@ -732,6 +732,23 @@ where
         }
         self.batch.get(key)
     }
+
+    /// Read through the overlay like get, omitting redundant point tracking
+    /// inside the last recorded inclusive range. Useful for many repeated
+    /// reads after a scan. The entire range still participates in validation.
+    pub fn get_after_range(&mut self, key: &K) -> io::Result<Option<V>> {
+        // Recorded ranges only grow. One inclusive witness is enough;
+        // on a miss keep the point even if an older range covers it.
+        if self.strategy != ConcurrencyControl::Generation
+            && !self
+                .ranges
+                .last()
+                .is_some_and(|(lo, hi)| lo <= key && key <= hi)
+        {
+            self.points.insert(key.clone());
+        }
+        self.batch.get(key)
+    }
     pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
         if self.strategy != ConcurrencyControl::Generation && first <= last {
             self.ranges.push((first.clone(), last.clone()));

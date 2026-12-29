@@ -2403,3 +2403,35 @@ fn borrowed_string_routes_survive_fifo_eviction_and_depth_changes() -> io::Resul
     }
     Ok(())
 }
+
+#[test]
+fn point_tracking_survives_later_ranges_and_gaps() -> io::Result<()> {
+    for strategy in [KeyRange, VersionHistory] {
+        for changed in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] {
+            let dir = tempfile::tempdir()?;
+            let mut writer = Tree::open(dir.path(), 1)?;
+            writer.load_sorted(0, [(2, 20), (4, 40), (7, 70)])?;
+            let mut reader = Tree::open(dir.path(), 1)?;
+            let mut tx = reader.begin_transaction(strategy, CachePolicy::Disabled)?;
+            tx.get_after_range(&1)?;
+            tx.range(&2, &4)?;
+            for k in 2..=4 {
+                tx.get_after_range(&k)?;
+            }
+            tx.range(&7, &8)?;
+            tx.get_after_range(&5)?;
+            tx.get_after_range(&8)?;
+            tx.range(&9, &6)?;
+            tx.put(9, 90);
+            let mut w = writer.begin_write();
+            w.put(changed, 99);
+            w.commit()?;
+            if matches!(changed, 6 | 10) {
+                tx.commit()?;
+            } else {
+                assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            }
+        }
+    }
+    Ok(())
+}

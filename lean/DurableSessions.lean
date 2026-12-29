@@ -419,6 +419,35 @@ theorem covered_valid (a b : Values) (t : Trace) (lo hi : Nat)
     · simpa [observe,inside] using congrFun scan k
     · exact outside k (((footprint k).mp hk).resolve_left inside) inside
 
+-- Each get carries the most recent interval at read time, if any.
+-- Ranges are retained until commit; other includes blind writes.
+def coveredRead (r : Nat × Option (Nat × Nat)) : Bool :=
+  r.2.any (fun i => decide (i.1 ≤ r.1 ∧ r.1 ≤ i.2))
+
+theorem tracked_valid (a b : Values) (t : Trace)
+    (reads : List (Nat × Option (Nat × Nat))) (other : Nat → Prop)
+    (kept : ∀ r ∈ reads, ∀ i, r.2 = some i → ∀ k, i.1 ≤ k → k ≤ i.2 → other k)
+    (foot : ∀ k, touches t k ↔ other k ∨ ∃ r ∈ reads, r.1 = k) :
+    Valid a b t ↔ ∀ k, (other k ∨ ∃ r ∈ reads, coveredRead r = false ∧ r.1 = k) → a k = b k := by
+  rw [valid_iff]
+  constructor
+  · intro h k hk
+    apply h k
+    rw [foot]
+    exact hk.imp_right fun ⟨r,m,_,e⟩ => ⟨r,m,e⟩
+  · intro h k hk
+    apply h k
+    rcases (foot k).mp hk with e | ⟨r,m,rfl⟩
+    · exact .inl e
+    cases c : coveredRead r with
+    | false => exact .inr ⟨r,m,c,rfl⟩
+    | true =>
+      cases e : r.2 with
+      | none => simp [coveredRead,e] at c
+      | some i =>
+        simp [coveredRead,e] at c
+        exact .inl (kept r m i e r.1 c.1 c.2)
+
 theorem disjoint_valid (a : Values) (t : Trace) (xs : List Change)
     (free : ∀ e ∈ xs, ¬ touches t e.1) : Valid a (run a xs) t := by
   rw [valid_iff]

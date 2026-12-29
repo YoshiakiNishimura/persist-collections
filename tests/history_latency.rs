@@ -57,6 +57,13 @@ fn contended_key_range() -> io::Result<()> {
     let mut tree = open()?;
     tree.load_sorted(0, (0..8192).map(|i| (i, 0)))?;
     let overlap = std::env::var_os("MVCC_OVERLAP").is_some();
+    let width: u64 = std::env::var("TRACK_WIDTH")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(256);
+    let compact = std::env::var("TRACK_MODE").as_deref() == Ok("new");
+    assert!(overlap || (!compact && width == 256));
+    assert!((1..=8000).contains(&width));
     for shared in [false, true] {
         let barrier = Barrier::new(4);
         let start = Instant::now();
@@ -81,11 +88,19 @@ fn contended_key_range() -> io::Result<()> {
                                 )
                                 .unwrap();
                             if overlap {
-                                assert_eq!(tx.range(&0, &255).unwrap().len(), 256);
-                            }
-                            for i in 0..256 {
                                 assert_eq!(
-                                    tx.get(&(if overlap { i } else { i * 29 })).unwrap(),
+                                    tx.range(&0, &(width - 1)).unwrap().len(),
+                                    width as usize
+                                );
+                            }
+                            for i in 0..width {
+                                assert_eq!(
+                                    if compact {
+                                        tx.get_after_range(&i)
+                                    } else {
+                                        tx.get(&(if overlap { i } else { i * 29 }))
+                                    }
+                                    .unwrap(),
                                     Some(0)
                                 );
                             }
