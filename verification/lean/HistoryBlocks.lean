@@ -82,6 +82,22 @@ structure Generation where
 def blocks (v : Generation) := pack v.base v.keys v.asc
 def journal (vs : List Generation) := vs.flatMap blocks
 
+-- The valid portion is replaced by each complete read. Spare capacity
+-- may retain arbitrary bytes and is never passed to the checked decoder.
+def scratchRead (decode : List UInt8 → Option Generation) :
+    List UInt8 → List (List UInt8) → List (Option Generation)
+  | _, [] => []
+  | buf, bytes :: rest =>
+    let storage := bytes ++ buf.drop bytes.length
+    decode (storage.take bytes.length) :: scratchRead decode storage rest
+
+theorem scratchJournal (decode : List UInt8 → Option Generation)
+    (buf : List UInt8) (reads : List (List UInt8)) :
+    scratchRead decode buf reads = reads.map decode := by
+  induction reads generalizing buf with
+  | nil => rfl
+  | cons bytes rest ih => simp [scratchRead, ih]
+
 theorem replay (vs : List Generation) (b : Nat) :
     (needed b (journal vs)).flatMap Segment.rows =
     (vs.filter (fun v => decide (b ≤ v.base))).flatMap (fun v => v.keys.flatMap Bucket.rows) := by

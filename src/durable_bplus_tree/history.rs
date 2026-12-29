@@ -572,6 +572,16 @@ where
             intervals.push((lo, hi));
         }
     }
+    // Reuse storage only within one validation. Avoid the extra directory
+    // descriptor when the snapshot is at most one generation behind.
+    let mut scratch = Vec::new();
+    let history = tree.directory.join("history");
+    #[cfg(target_os = "linux")]
+    let directory = if tree.state.generation.saturating_sub(base.generation) > 1 {
+        File::open(&history).ok()
+    } else {
+        None
+    };
     let mut direct_conflict = false;
     let mut net = BTreeMap::<K, (Option<V>, Option<V>)>::new();
     let (arena, end) = walk(
@@ -579,11 +589,22 @@ where
         &tree.state,
         base.generation,
         |prev, bridge, bytes| {
-            let mut side = File::open(
-                tree.directory
-                    .join("history")
-                    .join(HistoryFile::Delta.name(prev, &mut [0; 26])),
-            )?;
+            let mut buf = [0; 26];
+            let name = HistoryFile::Delta.name(prev, &mut buf);
+            #[cfg(target_os = "linux")]
+            let mut side = if let Some(dir) = &directory {
+                use rustix::fs::{Mode, OFlags, openat};
+                File::from(openat(
+                    dir,
+                    name,
+                    OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                    Mode::empty(),
+                )?)
+            } else {
+                File::open(history.join(name))?
+            };
+            #[cfg(not(target_os = "linux"))]
+            let mut side = File::open(history.join(name))?;
             let index_len = read_u64(&bytes[20..28]);
             let index_at = side
                 .metadata()?
@@ -593,7 +614,8 @@ where
             // The exclusive anchor keeps this sidecar immutable. Avoid the
             // EOF probe for small indexes, but never allocate an arbitrary
             // footer-supplied length up front. BlockReader starts unpositioned.
-            let mut index = Vec::new();
+            let mut index = std::mem::take(&mut scratch);
+            index.clear();
             if index_len <= 64 * 1024 {
                 index.resize(index_len as usize, 0);
                 #[cfg(unix)]
@@ -672,6 +694,10 @@ where
                         visit(block)?;
                     }
                 }
+            }
+            // Never carry a file cursor or a large transient payload forward.
+            if reader.buf.capacity() <= 64 * 1024 {
+                scratch = reader.buf;
             }
             Ok(())
         },
