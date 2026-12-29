@@ -387,6 +387,9 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         1024
     };
     assert!((1..=1024).contains(&count) && count.is_multiple_of(width));
+    let ratio = std::env::var("PC_GROUP_READS").map_or(Ok(0), |v| v.parse::<u64>())?;
+    assert!(ratio == 0 || (detail && width == 128 && matches!(ratio, 1 | 9)));
+    let mut lookups = Vec::with_capacity(count / width);
     let mut times = Vec::with_capacity(count / width);
     eprintln!("BEGIN-UPDATES");
     let wall = Instant::now();
@@ -397,6 +400,20 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
             (start..start + width as u64).map(|i| (stride * key(i) + offset, key(i) * 31 + 8)),
         )?;
         times.push(t.elapsed().as_nanos());
+        if ratio > 0 {
+            let timer = Instant::now();
+            db.probe((start..start + width as u64).flat_map(|i| {
+                (0..ratio).map(move |j| {
+                    if j == 0 {
+                        (2 * key(i) + 1, key(i) * 31 + 8)
+                    } else {
+                        let k = key(i + j * 12347);
+                        (2 * k, k * 31 + 7)
+                    }
+                })
+            }))?;
+            lookups.push(timer.elapsed().as_nanos());
+        }
     }
     let finish = Instant::now();
     if detail {
@@ -419,7 +436,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     reopened.probe(original.chain(inserted))?;
     if detail {
         println!("{elapsed_ns},{drain_ns},{open_ns}");
-        for ns in times {
+        for ns in times.into_iter().chain(lookups) {
             println!("{ns}");
         }
         return Ok(());

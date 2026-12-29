@@ -172,6 +172,10 @@ template<class DB> void run(const char* path,U width,U stride,U offset) {
     const bool detail=getenv("PC_INSERT_DETAIL") && offset;
     U count=detail && getenv("PC_INSERT_COUNT") ? stoull(getenv("PC_INSERT_COUNT")) : 1024;
     require(count && count<=1024 && count%width==0);
+    const U ratio=getenv("PC_GROUP_READS") ? stoull(getenv("PC_GROUP_READS")) : 0;
+    require(!ratio || (detail && width==128 && (ratio==1 || ratio==9)));
+    vector<U> lookups;
+    lookups.reserve(count/width);
     times.reserve(count/width);
     cerr<<"BEGIN-UPDATES\n";
     auto begin=Clock::now();
@@ -182,6 +186,19 @@ template<class DB> void run(const char* path,U width,U stride,U offset) {
         });
         auto ns=elapsed(t);
         times.push_back(ns);total+=ns;
+        if(ratio){
+            t=Clock::now();
+            db->transaction(false,[&](auto op){
+                for(U i=start;i<start+width;i++){
+                    op(2*key(i)+1,key(i)*31+8);
+                    for(U j=1;j<ratio;j++){
+                        U k=key(i+j*12347);
+                        op(2*k,k*31+7);
+                    }
+                }
+            });
+            lookups.push_back(elapsed(t));
+        }
     }
     auto wall=elapsed(begin);
     cerr<<"END-UPDATES\n";
@@ -196,6 +213,7 @@ template<class DB> void run(const char* path,U width,U stride,U offset) {
     if(detail){
         cout<<wall<<",0,"<<reopen<<"\n";
         for(auto ns:times)cout<<ns<<"\n";
+        for(auto ns:lookups)cout<<ns<<"\n";
         return;
     }
     sort(times.begin(),times.end());
