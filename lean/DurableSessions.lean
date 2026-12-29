@@ -1738,3 +1738,80 @@ theorem rolling_iff_scan {b : Nat} {full kept : List Segment} (h : Rolling b ful
   exact adaptive_iff_scan (.start _) s t q
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- Only the scheduling counter is carried across calls. Actual deletion
+-- still requires the current chain and live pins in Rolling.sweep.
+def gateNext (limit batch remaining : Nat) (wake : Bool) (result : Option Nat) : Nat :=
+  if !wake && remaining != 0 then remaining - 1 else
+    match result with
+    | none => 0
+    | some n => if n < batch then limit else 0
+
+theorem gateBound (limit batch remaining : Nat) (wake : Bool) (result : Option Nat)
+    (bounded : remaining ≤ limit) :
+    gateNext limit batch remaining wake result ≤ limit := by
+  unfold gateNext
+  split
+  · omega
+  · cases result <;> simp
+    split <;> omega
+
+theorem gateRetry (limit batch remaining : Nat) :
+    gateNext limit batch remaining true none = 0 ∧
+    gateNext limit batch 0 false none = 0 ∧
+    gateNext limit batch remaining true (some batch) = 0 := by
+  simp [gateNext]
+
+theorem gateSkips (limit batch n : Nat) (result : Option Nat) :
+    gateNext limit batch (n+1) false result = n := by
+  simp [gateNext]
+
+theorem gateDelaySafe {b : Nat} {full kept : List Segment}
+    (live : Rolling b full kept) (limit remaining n : Nat)
+    (bound : remaining ≤ limit) (ticks : Skips remaining n) :
+    n ≤ limit ∧ needed b kept = needed b full := by
+  have eq : n = remaining := by
+    clear bound
+    induction ticks with
+    | due => rfl
+    | wait _ ih => exact congrArg Nat.succ ih
+  exact ⟨eq ▸ bound, rolling_safe live b (Nat.le_refl _)⟩
+
+
+-- Count initial deferrals until the first sweep. A missing release
+-- notification cannot prevent an attempt if the caller keeps ticking.
+def deferrals (limit batch : Nat) : Nat → List Bool → Nat
+  | _, [] => 0
+  | 0, _ :: _ => 0
+  | _ + 1, true :: _ => 0
+  | n + 1, false :: rest =>
+    1 + deferrals limit batch (gateNext limit batch (n + 1) false none) rest
+
+theorem gateWake (limit batch remaining : Nat) (result : Option Nat) (rest : List Bool) :
+    gateNext limit batch remaining true result = gateNext limit batch 0 false result ∧
+    deferrals limit batch remaining (true :: rest) = 0 := by
+  cases remaining <;> simp [gateNext, deferrals]
+
+theorem gateProgress (limit batch remaining : Nat) (signals : List Bool)
+    (bounded : remaining ≤ limit) (enough : limit < signals.length) :
+    deferrals limit batch remaining signals ≤ limit ∧
+    deferrals limit batch remaining signals < signals.length := by
+  have short : deferrals limit batch remaining signals ≤ remaining := by
+    clear enough bounded
+    induction signals generalizing remaining with
+    | nil => simp [deferrals]
+    | cons wake rest ih =>
+      cases remaining with
+      | zero => simp [deferrals]
+      | succ n =>
+        cases wake with
+        | true => simp [deferrals]
+        | false =>
+          rw [deferrals, gateSkips]
+          have h := ih n
+          omega
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

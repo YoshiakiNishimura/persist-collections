@@ -21,6 +21,9 @@ with gzip.open(path.with_suffix(".raw.csv.gz"), "rt") as f:
             raw[key].append(tuple(int(row[k]) for k in ("ns", "total_ns", "pending")))
 
 modes = ["eager", "throttle", "worker", "defer"]
+if "wake" in {r["mode"] for r in rows}:
+    modes = ["throttle","full","gate","wake"]
+    assert len({r["reclaimed_bytes"] for r in rows}) == 1
 assert len(rows) == len(modes)**2
 assert len({(r['cycles'], r['hold'], r['cap']) for r in rows}) == 1
 series = {}

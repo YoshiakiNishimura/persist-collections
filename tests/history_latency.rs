@@ -1023,7 +1023,7 @@ fn rolling_pins() -> io::Result<()> {
     assert!(cycles > 0 && hold > 0 && cap > 0);
     assert!(matches!(
         mode.as_str(),
-        "eager" | "throttle" | "worker" | "defer"
+        "eager" | "throttle" | "worker" | "defer" | "full" | "gate" | "wake"
     ));
     let dir = tempfile::tempdir()?;
     let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
@@ -1058,6 +1058,10 @@ fn rolling_pins() -> io::Result<()> {
         None
     };
     let mut gate = HistoryThrottle::new(cap);
+    let mut ramp = persist_collections::HistoryRamp::new(cap, cap).with_minimum_batch(cap);
+    let mut release = persist_collections::HistoryReleaseGate::new(cap.try_into().unwrap(), cap);
+    let mut empty = 0u64;
+    let mut reclaimed = 0u64;
     let mut times = Vec::with_capacity((cycles * hold) as usize);
     let mut validations = Vec::with_capacity(cycles as usize);
     let mut calls = 0;
@@ -1078,6 +1082,8 @@ fn rolling_pins() -> io::Result<()> {
             let stats = match mode.as_str() {
                 "eager" => Some(sweep()?),
                 "throttle" => gate.tick(sweep)?,
+                "full" => gate.tick(|| ramp.collect(&gc, Watermark, 0))?,
+                "gate" | "wake" => release.tick(|| ramp.collect(&gc, Watermark, 0))?,
                 "worker" => {
                     match tx.try_send(()) {
                         Ok(()) => {}
@@ -1092,6 +1098,8 @@ fn rolling_pins() -> io::Result<()> {
                 assert_eq!(stats.oldest_active, Some(i * hold));
                 assert!(stats.files_removed <= cap);
                 removed.fetch_add(stats.files_removed, Ordering::Release);
+                empty += u64::from(stats.files_removed == 0);
+                reclaimed += stats.bytes_reclaimed;
                 calls += 1;
             }
             let total = t.elapsed().as_nanos();
@@ -1106,6 +1114,9 @@ fn rolling_pins() -> io::Result<()> {
         let t = Instant::now();
         assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
         validations.push(t.elapsed().as_nanos());
+        if mode == "wake" {
+            release.wake();
+        }
     }
     let foreground = start.elapsed().as_nanos();
     drop(tx);
@@ -1119,6 +1130,7 @@ fn rolling_pins() -> io::Result<()> {
         let stats = gc.collect_history_paced(Watermark, 0, cap)?;
         assert!((1..=cap).contains(&stats.files_removed));
         drained += stats.files_removed;
+        reclaimed += stats.bytes_reclaimed;
     }
     let elapsed = start.elapsed().as_nanos();
     assert_eq!(drained, cycles * hold);
@@ -1127,6 +1139,9 @@ fn rolling_pins() -> io::Result<()> {
     println!(
         "rolling,{mode},{cycles},{hold},{cap},{foreground},{joined},{elapsed},{calls},{merged},{initial}"
     );
+    if mode != "worker" {
+        println!("sweeps,{empty},{reclaimed}");
+    }
     for ns in validations {
         println!("validation,{ns}");
     }

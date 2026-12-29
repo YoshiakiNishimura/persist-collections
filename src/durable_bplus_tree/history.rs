@@ -1200,6 +1200,82 @@ impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
     }
 }
 
+/// Per-store scheduling for optional history collection. A release or
+/// pressure notification makes the next tick due. Otherwise a partial sweep
+/// permits at most max_skips deferred calls. This is not a wall-clock limit:
+/// keep ticking after writes stop. Never delay a mandatory durability barrier.
+///
+/// Use the same positive batch size as the minimum and ceiling of HistoryRamp
+/// for full-sized sweeps. Only the collector decides whether a file is safe.
+#[derive(Debug)]
+pub struct HistoryReleaseGate {
+    batch: std::num::NonZeroU64,
+    max_skips: u64,
+    remaining: u64,
+}
+
+impl HistoryReleaseGate {
+    /// The first tick is always due. A zero skip limit runs every tick.
+    pub fn new(batch: std::num::NonZeroU64, max_skips: u64) -> Self {
+        Self {
+            batch,
+            max_skips,
+            remaining: 0,
+        }
+    }
+
+    /// Coalesce notifications. Call after a reader releases its pin, when
+    /// storage pressure rises or after changing the retention policy.
+    pub fn wake(&mut self) {
+        self.remaining = 0;
+    }
+
+    /// Run a fresh sweep when due. A full batch or an error leaves the next
+    /// tick due. Missing notifications cannot extend the pending countdown.
+    pub fn tick(
+        &mut self,
+        sweep: impl FnOnce() -> io::Result<HistoryGc>,
+    ) -> io::Result<Option<HistoryGc>> {
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            return Ok(None);
+        }
+        let stats = sweep()?;
+        if stats.files_removed < self.batch.get() {
+            self.remaining = self.max_skips;
+        }
+        Ok(Some(stats))
+    }
+}
+
+#[test]
+fn release_gate_wakes_and_bounds_unannounced_idle() {
+    let mut gate = HistoryReleaseGate::new(std::num::NonZeroU64::new(4).unwrap(), 2);
+    let sweep = |n| {
+        Ok(HistoryGc {
+            files_removed: n,
+            ..Default::default()
+        })
+    };
+    assert!(gate.tick(|| sweep(0)).unwrap().is_some());
+    for _ in 0..2 {
+        assert!(gate.tick(|| panic!()).unwrap().is_none());
+    }
+    assert!(gate.tick(|| sweep(4)).unwrap().is_some());
+    assert!(gate.tick(|| sweep(3)).unwrap().is_some());
+    gate.wake();
+    gate.wake();
+    assert!(gate.tick(|| Err(io::Error::other("injected"))).is_err());
+    assert!(gate.tick(|| sweep(0)).unwrap().is_some());
+    assert!(gate.tick(|| panic!()).unwrap().is_none());
+    gate.wake();
+    assert!(gate.tick(|| sweep(1)).unwrap().is_some());
+    let mut eager = HistoryReleaseGate::new(std::num::NonZeroU64::MIN, 0);
+    for _ in 0..3 {
+        assert!(eager.tick(|| sweep(0)).unwrap().is_some());
+    }
+}
+
 /// Per-store scheduling for optional maintenance. After two empty sweeps
 /// observing the same live watermark, skip 1, 2, 4, ... calls up to the
 /// caller's limit. This bounds calls, not wall time or retained bytes.
