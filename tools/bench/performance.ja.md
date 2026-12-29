@@ -1148,3 +1148,19 @@ Lean の walStableNames は CrashFS の同期済み2エントリが不変なら�
 
 ![単件](measurements/wal-stable-1.svg)
 ![16件](measurements/wal-stable-16.svg)
+
+### 213. MVCC の範囲判定で世代ごとに区間を順に進める
+
+698b755 → [32dcd13](https://github.com/YoshiakiNishimura/persist-collections/commit/32dcd13d4f3c68810048a5bbc80f05727c11966d)。統合後の区間数が2以上かつ変更ブロック数以下なら、変更キーより上端が小さい区間だけを読み飛ばす。上端と等しいキーは判定対象に残す。世代を移るたびに先頭から再開し、対象外の件数では従来の二分探索を使う。
+
+WSL ネイティブ release、Postcard、history_latency の delta_index_io で WIDE_DELTA・RANGE_DELTA・MULTI_DELTA・STRIDED_RANGES を1に設定。空の版で32刻みの奇数4,095区間と競合判定用1区間を読み、その後に偶数キー131,072件を追加。4,096ブロックと同数の区間で切り替え境界を検査。4スレッド、64トランザクション、交互7組の中央値（最小–最大）。
+
+|条件|合計 ms 前→後|検査/秒 前→後|p95 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|競合なし|384.600 (375.864–414.363) → 302.861 (298.063–422.818)|166.4→211.3|24.130→19.115|[CSV](measurements/interval-false.csv)|
+|競合あり|384.606 (374.932–450.784) → 306.817 (300.941–517.384)|166.4→208.6|24.497→19.114|[CSV](measurements/interval-true.csv)|
+
+総時間の中央値は順に21.3%、20.2%短縮したが、最遅試行は両条件で悪化。競合時は全件の WouldBlock を確認し、再試行は含まない。Lean の intervalCursor は下端順に並ぶ自然数区間について、現在と以後のキーの所属判定が保たれることを示す。変更キーが昇順であることは Rust のブロック検査に依存し、複数世代と端点は回帰テストでも確認した。
+
+![競合なし](measurements/interval-false.svg)
+![競合あり](measurements/interval-true.svg)
