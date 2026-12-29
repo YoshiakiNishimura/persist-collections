@@ -33,7 +33,8 @@ sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
 packing = placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
-advice = crossed or sys.argv[7:]==["--advice"]
+orders = sys.argv[7:8]==["--orders"] and len(sys.argv)==9
+advice = orders or crossed or sys.argv[7:]==["--advice"]
 sweep = advice or packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sweep or sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
@@ -85,6 +86,8 @@ if five_phase:
 
 if advice:
     plans = ["dense","lmdb-random","normal","redb","positioned","sqlite","no-branch","rocksdb"]
+if orders:
+    plans = ["dense","lmdb-random","redb","sqlite","rocksdb"]
 if crossed:
     plans = ["dense","file-normal","normal","map-normal"]
 if packing:
@@ -220,7 +223,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []) + (["order","pivot","pages","missing","low_missing","prepare_ns","residency_ns","wall_ns"] if orders else []))
     paths = {}
     if locality:
         if not sweep and len(caps)!=1:
@@ -228,7 +231,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         variants = ["clustered","scattered"]
         schedule = [[(p, caps[0], layout) for p in plans[i%len(plans):]+plans[:i%len(plans)]
                      for layout in (variants if i%2==0 else variants[::-1])]
-                    for i in range(12 if crossed else 6 if prefix or packing else len(plans))]
+                    for i in range(12 if crossed else 6 if orders or prefix or packing else len(plans))]
         if sweep:
             # Cycle the first cap and reverse order for each second layout.
             schedule = [[(p, limit, layout)
@@ -258,12 +261,16 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
+        if orders: second ^= 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
+        if orders:
+            trial = [(*arm, mode) for arm in trial for mode in
+                     (("forward","rotate") if i%2==0 else ("rotate","forward"))]
         if bounded:
             from itertools import permutations
             order = list(permutations((0,1,2)))[i]
@@ -295,7 +302,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             print(i, plan, limit, *variant, flush=True)
             cmd = ["systemd-run", "--user", "--quiet", "--pipe", "--wait",
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
-                   "bash", "-c", wrapper, "probe", str(limit), str(d) if warm else "-", "taskset", "-c", cpu,
+                   "bash", "-c", wrapper, "probe", str(limit), str(d) if warm and not orders else "-", "taskset", "-c", cpu,
                    *command(plan, d, "profile", second, trace)]
             if startup:
                 if prefix and variant[1]:
@@ -309,7 +316,14 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 start_at = cmd.index("/usr/bin/env")
                 cmd[start_at:start_at] = [sys.executable, "-B", str(Path(__file__).resolve().with_name("timed_probe.py")),
                                           str(d) if variant[1] and not prefix else "-"]
+            if orders:
+                pos = cmd.index("/usr/bin/env")
+                cmd[pos:pos] = [sys.argv[8], str(d), variant[1]]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
+            if orders:
+                touched, *metrics = map(int, lines.pop(4).split(","))
+                if touched != size or len(metrics)!=7 or metrics[1]!=pages:
+                    raise RuntimeError((size, touched, pages, metrics))
             if startup:
                 read_size, read_time = (map(int,lines.pop(0).split(",")) if prefix and variant[1] else (0,0))
                 touched, warm_ns, process_ns, total_ns = map(int,lines.pop(3).split(","))
@@ -330,6 +344,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 if not sweep and (int(lines[4]) or int(lines[3]) >= limit):
                     raise RuntimeError("insufficient headroom for full-file warmup")
                 details += [size]
+            if orders: details += [variant[1], *metrics]
             if sampled: details += sample_info
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)

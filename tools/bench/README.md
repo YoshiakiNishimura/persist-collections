@@ -630,3 +630,23 @@ cargo build --locked --release --example cold
 python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" rotate.csv 3 256
 python3 -B plot_rotated_warm.py rotate.csv rotate.svg
 ```
+
+### Matched external warming across five engines
+
+Use the same binaries, TMPDIR and cgroup prerequisites as the advice
+controls. The helper runs inside the capped group pinned to the probe CPU.
+It sorts regular file paths lexically, treats them as one byte stream and
+reads each byte once. The rotate arm moves the first tenth (rounded down
+to 32 OS pages) to the end. It checks residency using mincore before
+launching the engine. The first tenth need not contain the same keys in
+different engines. Reopen may change engine logs, so inspect db_bytes
+per run. wall_ns starts inside the helper before enumeration and ends
+after the child exits. Preload and residency counters repeat per pass.
+Neither this nor the forward arm measures a cold start without preload.
+
+```sh
+g++ -std=c++20 -O3 -Wall -Wextra -Werror preload_order.cc -o "$TMPDIR/order"
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+  order.csv 256 4096 3 --orders "$TMPDIR/order"
+python3 -B plot_preload_order.py order.csv order.svg
+```
