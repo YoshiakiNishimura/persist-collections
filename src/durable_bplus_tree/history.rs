@@ -17,13 +17,13 @@ enum HistoryFile {
 }
 
 impl HistoryFile {
-    fn parse(name: &str) -> Option<(Self, u64)> {
+    fn parse(name: &[u8]) -> Option<(Self, u64)> {
         // Match the common suffix first. The decimal parser rejects
         // extra separators, so no forward search for the first dot is needed.
-        if let Some(id) = name.strip_suffix(".delta") {
+        if let Some(id) = name.strip_suffix(b".delta") {
             return Some((Self::Delta, history_id(id)?));
         }
-        Some((Self::Pin, history_id(name.strip_suffix(".pin")?)?))
+        Some((Self::Pin, history_id(name.strip_suffix(b".pin")?)?))
     }
 
     // At most 20 decimal digits, followed by the longer of the two suffixes.
@@ -835,7 +835,7 @@ impl Protection {
 // The anchor excludes cooperating directory mutations until the sweep
 // finishes. Borrow names only until the next directory read.
 #[cfg(target_os = "linux")]
-fn history_names(dir: &File, mut visit: impl FnMut(&str) -> io::Result<()>) -> io::Result<()> {
+fn history_names(dir: &File, mut visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
     use rustix::fs::{AtFlags, FileType, RawDir, statat};
     let mut buf = Vec::new();
     buf.try_reserve_exact(32768)?;
@@ -852,23 +852,21 @@ fn history_names(dir: &File, mut visit: impl FnMut(&str) -> io::Result<()>) -> i
             }
             kind => kind,
         };
-        if kind == FileType::RegularFile
-            && let Ok(name) = name.to_str()
-        {
-            visit(name)?;
+        if kind == FileType::RegularFile {
+            visit(name.to_bytes())?;
         }
     }
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
-fn history_names(path: &Path, mut visit: impl FnMut(&str) -> io::Result<()>) -> io::Result<()> {
+fn history_names(path: &Path, mut visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         if entry.file_type()?.is_file()
             && let Some(name) = entry.file_name().to_str()
         {
-            visit(name)?;
+            visit(name.as_bytes())?;
         }
     }
     Ok(())
@@ -1218,7 +1216,10 @@ where
         let source = path.as_path();
         history_names(source, |name| {
             // The writer lock excludes any staging file still being filled.
-            if name.starts_with("stage-") && name.ends_with(".delta.tmp") {
+            if name.starts_with(b"stage-")
+                && name.ends_with(b".delta.tmp")
+                && let Ok(name) = std::str::from_utf8(name)
+            {
                 push_entry(&mut stages, name.to_owned())?;
                 return Ok(());
             }
@@ -1227,6 +1228,8 @@ where
             };
             match kind {
                 HistoryFile::Pin => {
+                    let name =
+                        std::str::from_utf8(name).map_err(|_| invalid("invalid pin name"))?;
                     #[cfg(target_os = "linux")]
                     let f = {
                         use rustix::fs::{Mode, OFlags, openat};
@@ -1490,11 +1493,11 @@ fn incremental_front<T>(
     Ok(())
 }
 
-fn history_id(id: &str) -> Option<u64> {
+fn history_id(id: &[u8]) -> Option<u64> {
     persist_collections_proof_kernel::history_gc::history_number(
-        crate::folding::Input(id.bytes()),
+        crate::folding::Input(id.iter().copied()),
         id.len(),
-        id.as_bytes().first().copied().unwrap_or_default(),
+        id.first().copied().unwrap_or_default(),
     )
 }
 
@@ -1502,7 +1505,7 @@ fn history_id(id: &str) -> Option<u64> {
 fn history_id_matches_canonical_decimal() {
     let check = |id: &str| {
         let expected = id.parse::<u64>().ok().filter(|n| n.to_string() == id);
-        assert_eq!(history_id(id), expected, "{id:?}");
+        assert_eq!(history_id(id.as_bytes()), expected, "{id:?}");
     };
     for id in [
         "",
@@ -1534,10 +1537,16 @@ fn history_names_match_standard_decimal_at_width_boundaries() {
     for n in boundaries.chain([u64::MAX - 1, u64::MAX, 0]) {
         let pin = HistoryFile::Pin.name(n, &mut buf);
         assert_eq!(pin, format!("{n}.pin"));
-        assert_eq!(HistoryFile::parse(pin), Some((HistoryFile::Pin, n)));
+        assert_eq!(
+            HistoryFile::parse(pin.as_bytes()),
+            Some((HistoryFile::Pin, n))
+        );
         let delta = HistoryFile::Delta.name(n, &mut buf);
         assert_eq!(delta, format!("{n}.delta"));
-        assert_eq!(HistoryFile::parse(delta), Some((HistoryFile::Delta, n)));
+        assert_eq!(
+            HistoryFile::parse(delta.as_bytes()),
+            Some((HistoryFile::Delta, n))
+        );
     }
 }
 
@@ -1558,7 +1567,7 @@ fn history_names_reject_aliases_and_other_files() {
         "18446744073709551616.pin",
         "stage-2.delta.tmp",
     ] {
-        assert_eq!(HistoryFile::parse(name), None, "{name}");
+        assert_eq!(HistoryFile::parse(name.as_bytes()), None, "{name}");
     }
 }
 
@@ -2368,9 +2377,39 @@ fn borrowed_history_names_match_regular_utf8_across_buffers() -> io::Result<()> 
         want.insert(name);
     }
     history_names(&File::open(path)?, |name| {
+        if HistoryFile::parse(name).is_none() {
+            return Ok(());
+        }
+        let name = std::str::from_utf8(name).unwrap();
         assert!(want.remove(name), "unexpected or repeated entry {name}");
         Ok(())
     })?;
     assert!(want.is_empty());
     Ok(())
+}
+
+#[test]
+fn byte_names_match_utf8_decimal_reference() {
+    for byte in 0..=255u8 {
+        for suffix in [".delta", ".pin", ".delta.tmp", ".delta.delta"] {
+            for prefix in ["", "0", "13", "1844674407370955161"] {
+                let mut raw = prefix.as_bytes().to_vec();
+                raw.push(byte);
+                raw.extend_from_slice(suffix.as_bytes());
+                let expected = std::str::from_utf8(&raw).ok().and_then(|name| {
+                    let (stem, ext) = name.split_once('.')?;
+                    let g = stem.parse::<u64>().ok()?;
+                    if g.to_string() != stem {
+                        return None;
+                    }
+                    match ext {
+                        "delta" => Some((HistoryFile::Delta, g)),
+                        "pin" => Some((HistoryFile::Pin, g)),
+                        _ => None,
+                    }
+                });
+                assert_eq!(HistoryFile::parse(&raw), expected, "{raw:?}");
+            }
+        }
+    }
 }

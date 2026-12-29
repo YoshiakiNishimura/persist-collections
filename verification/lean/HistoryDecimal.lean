@@ -258,4 +258,13 @@ theorem directoryChunks {Entry Name : Type} (chunks : List (List Entry))
       exact same e (by simp [he])
     rw [h]
 
+-- The byte parser admits only ASCII digits before an exact ASCII suffix.
+theorem asciiStem (stem : Slice Std.U8) (g : K)
+    (parsed : history_gc.history_number Planner.Folding.source stem.val stem.len
+      (stem.val.headD 0#u8) = ok (some g)) :
+    ∀ x ∈ stem.val, x.val < 128 := by
+  intro x hx
+  have digit := ((recognized stem g).mp parsed).2.2.2.1 x hx
+  exact Nat.lt_of_le_of_lt digit.2 (by decide)
+
 end PersistCollectionsProofKernel.HistoryDecimal
