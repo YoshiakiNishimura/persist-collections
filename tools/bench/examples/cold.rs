@@ -28,11 +28,16 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         println!("{ns},{}", io_bytes() - before);
     }
     let changed = std::env::args().nth(3).as_deref() == Some("updated");
+    let count = match std::env::var("PC_PROBES") {
+        Ok(v) => v.parse::<usize>()?,
+        Err(_) => 2048,
+    };
+    assert!((1..=N as usize).contains(&count));
     for _ in 0..2 {
         let mut state = 17u64;
-        let mut times = Vec::with_capacity(2048);
+        let mut times = Vec::with_capacity(count);
         let before = io_bytes();
-        for _ in 0..2048 {
+        for _ in 0..count {
             state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
             let k = state >> 46;
             let t = Instant::now();
@@ -49,9 +54,9 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         println!(
             "{},{},{},{},{bytes}",
             times.iter().sum::<u128>(),
-            times[1023],
-            times[2027],
-            times[2045]
+            times[count.div_ceil(2) - 1],
+            times[(count * 99).div_ceil(100) - 1],
+            times[(count * 999).div_ceil(1000) - 1]
         );
     }
     Ok(())

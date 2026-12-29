@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -34,12 +35,15 @@ static U io_bytes(){
     throw runtime_error("no read_bytes");
 }
 template<class Get> void probe(Get get){
+    const char* probes=getenv("PC_PROBES");
+    const U count=probes?stoull(probes):2048;
+    if(!count || count>N)throw runtime_error("probe count out of range");
     for(int pass=0;pass<2;pass++){
         U state=17;
         vector<U> times;
-        times.reserve(2048);
+        times.reserve(count);
         U before=io_bytes();
-        for(int i=0;i<2048;i++){
+        for(U i=0;i<count;i++){
             state=state*6364136223846793005ULL+1;
             U k=state>>46;
             auto start=Clock::now();
@@ -49,7 +53,7 @@ template<class Get> void probe(Get get){
         }
         U bytes=io_bytes()-before;
         sort(times.begin(),times.end());
-        cout<<accumulate(times.begin(),times.end(),U{0})<<","<<times[1023]<<","<<times[2027]<<","<<times[2045]<<","<<bytes<<endl;
+        cout<<accumulate(times.begin(),times.end(),U{0})<<","<<times[(count-1)/2]<<","<<times[(count*99-1)/100]<<","<<times[(count*999-1)/1000]<<","<<bytes<<endl;
     }
 }
 static string key(U k){
