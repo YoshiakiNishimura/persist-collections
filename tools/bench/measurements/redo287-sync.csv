@@ -1,0 +1,3 @@
+engine,fsync,fdatasync,write_bytes
+pc,2048,0,731276
+redo,48,1024,385317
