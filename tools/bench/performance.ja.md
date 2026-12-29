@@ -1164,3 +1164,25 @@ WSL ネイティブ release、Postcard、history_latency の delta_index_io で 
 
 ![競合なし](measurements/interval-false.svg)
 ![競合あり](measurements/interval-true.svg)
+
+### 214. 範囲走査のバッファを呼び出し側で再利用
+
+6734c29 → [21674d6](https://github.com/YoshiakiNishimura/persist-collections/commit/21674d612bdc0017393ae3dbf6e6d6951c38f928)。固定幅は `ScanBuffers::dual(256 * 1024, 16384)?`、段階的な先読みは `ScanBuffers::streaming(256 * 1024, 16384)?` を一度作り、`session.try_visit_range_buffered(&lo, &hi, &mut buffers, emit)?` に渡す。容量は固定し、走査ごとに両方の有効範囲をリセット。以前のバイトを安全消去する機能はない。
+
+WSL ネイティブ release、range_io の dual → reuse と stream → grow を別々に比較。Postcard 1,600万件、プロセスのアドレス空間32 MiB、主窓上限256 KiB、副窓16 KiB。アプリキャッシュ無効、cold は対象ファイルに DONTNEED、warm は事前全走査。100件×256走査または100万件×16走査、全キーと値を照合。総時間には初回確保を含む。前後交互7組の中央値（最小–最大）。
+
+|方式・件数|合計 ms 前→後|百万件/秒 前→後|先頭行 p99 µs 前→後|比較図・生データ|
+|---|---:|---:|---:|---|
+|固定 cold100|222.462 (195.970–243.516) → 219.767 (203.537–241.999)|0.115→0.116|805.323→744.961|[図](measurements/reuse-cold100.svg)・[CSV](measurements/reuse-cold100.csv)|
+|固定 warm100|8.728 (8.234–9.191) → 7.899 (7.432–9.523)|2.933→3.241|10.580→14.959|[図](measurements/reuse-warm100.svg)・[CSV](measurements/reuse-warm100.csv)|
+|固定 cold 100万|214.092 (205.784–219.118) → 215.022 (209.576–221.867)|74.734→74.411|904.771→985.308|[図](measurements/reuse-cold1000000.svg)・[CSV](measurements/reuse-cold1000000.csv)|
+|固定 warm 100万|164.520 (160.194–170.893) → 165.971 (159.937–180.422)|97.253→96.403|18.878→7.067|[図](measurements/reuse-warm1000000.svg)・[CSV](measurements/reuse-warm1000000.csv)|
+|段階 cold100|123.052 (106.716–152.498) → 125.388 (109.045–132.638)|0.208→0.204|641.692→642.589|[図](measurements/grow-cold100.svg)・[CSV](measurements/grow-cold100.csv)|
+|段階 warm100|1.477 (1.456–1.954) → 1.413 (1.294–1.563)|17.330→18.111|8.128→4.916|[図](measurements/grow-warm100.svg)・[CSV](measurements/grow-warm100.csv)|
+|段階 cold 100万|206.116 (191.141–216.415) → 199.069 (191.456–205.828)|77.626→80.374|921.103→588.107|[図](measurements/grow-cold1000000.svg)・[CSV](measurements/grow-cold1000000.csv)|
+|段階 warm 100万|155.131 (152.182–162.637) → 158.223 (152.302–168.825)|103.139→101.123|17.358→9.736|[図](measurements/grow-warm1000000.svg)・[CSV](measurements/grow-warm1000000.csv)|
+
+暖機後100件の総時間中央値は固定幅で9.5%、段階式で4.3%短縮。ただし固定幅の先頭行 p99 は悪化した。暖機後100万件はそれぞれ0.9%、2.0%増加し、長距離の総時間短縮は確認できなかった。16走査の p99 は最大値。Lean の reusePrefix はリセット時と短い読み込み後に古い末尾が有効範囲に入らないことを示す。別ファイルやコールバック失敗後の再利用は Rust でも検査した。
+
+![固定幅・暖機後100件](measurements/reuse-warm100.svg)
+![段階式・暖機後100万件](measurements/grow-warm1000000.svg)
