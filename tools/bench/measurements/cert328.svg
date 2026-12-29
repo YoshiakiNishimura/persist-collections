@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="558">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#203753">
+<text x="20" y="28">Range updates/s · direct (blue), fixed (green), adaptive + defer (orange)</text>
+<text x="5" y="78">partition × 4</text>
+<rect x="110" y="45" width="71.73838677140586" height="18" fill="#325999"/><text x="189.73838677140586" y="60">593</text>
+<rect x="110" y="67" width="261.34365998028477" height="18" fill="#118075"/><text x="379.34365998028477" y="82">2161</text>
+<rect x="110" y="89" width="270.1787162567835" height="18" fill="#bd642c"/><text x="388.1787162567835" y="104">2235</text>
+<text x="5" y="202">partition × 8</text>
+<rect x="110" y="169" width="67.99469922790793" height="18" fill="#325999"/><text x="185.99469922790792" y="184">562</text>
+<rect x="110" y="191" width="487.7865766517013" height="18" fill="#118075"/><text x="605.7865766517014" y="206">4034</text>
+<rect x="110" y="213" width="475.5359419190878" height="18" fill="#bd642c"/><text x="593.5359419190878" y="228">3933</text>
+<text x="5" y="326">shared × 4</text>
+<rect x="110" y="293" width="68.46119318160292" height="18" fill="#325999"/><text x="186.46119318160294" y="308">566</text>
+<rect x="110" y="315" width="59.13738491006444" height="18" fill="#118075"/><text x="177.13738491006444" y="330">489</text>
+<rect x="110" y="337" width="62.40839892283475" height="18" fill="#bd642c"/><text x="180.40839892283475" y="352">516</text>
+<text x="5" y="450">shared × 8</text>
+<rect x="110" y="417" width="63.746531051842226" height="18" fill="#325999"/><text x="181.74653105184223" y="432">527</text>
+<rect x="110" y="439" width="57.00651659495751" height="18" fill="#118075"/><text x="175.0065165949575" y="454">471</text>
+<rect x="110" y="461" width="62.77353325271037" height="18" fill="#bd642c"/><text x="180.77353325271037" y="476">519</text>
+</g></svg>
