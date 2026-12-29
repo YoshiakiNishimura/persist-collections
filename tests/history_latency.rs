@@ -352,10 +352,20 @@ fn retained_gc_latency() -> io::Result<()> {
         for i in 0..files {
             std::fs::File::create(path.join(format!("{i}.delta")))?;
         }
+        let mut auto = std::env::var_os("GC_ADAPTIVE")
+            .map(|_| persist_collections::Auto.adaptive_history_gc());
         let mut times = Vec::new();
         for i in 0..33 {
             let t = Instant::now();
-            let result = gc.collect_history_paced(Watermark, 0, 16)?;
+            let result = if let Some(controller) = &mut auto {
+                let d = controller.tick(&gc)?;
+                assert_eq!(d.sample.files, files as u64);
+                assert_eq!(d.sample.pins, 1);
+                assert_eq!(d.sample.bytes, 0);
+                d.result
+            } else {
+                gc.collect_history_paced(Watermark, 0, 16)?
+            };
             if i != 0 {
                 times.push(t.elapsed().as_nanos() as u64);
             }

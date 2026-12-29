@@ -119,6 +119,23 @@ theorem directory_spec (w : Window) (xs : List FileObservation) (s : State K)
   rw [directoryTick,read_spec]
   rw [bind_ok,measured_spec]
 
+-- Both metadata adapters see the same locked regular files. Sampling
+-- deltas and stages separately preserves the input to the controller.
+theorem relativeSample {α : Type} (w : Window) (ds ts : List (Option K × α))
+    (relative full : α → K)
+    (same : ∀ e ∈ ds ++ ts, relative e.2 = full e.2)
+    (s : State K) (x : Measurement) (budget : K) (success : Bool) :
+    directoryTick w (ds.map (fun e => (e.1, relative e.2)) ++
+      ts.map (fun e => (e.1, relative e.2))) s x budget success =
+    controllerTick s (nextInput x
+      (sampleOf w ((ds ++ ts).map (fun e => (e.1, full e.2)))) budget) success := by
+  have eq : (ds ++ ts).map (fun e => (e.1, relative e.2)) =
+      (ds ++ ts).map (fun e => (e.1, full e.2)) := by
+    apply List.map_congr_left
+    intro e he
+    simp [same e he]
+  rw [← List.map_append, eq, directory_spec]
+
 theorem directory_failure (w : Window) (xs : List FileObservation) (s : State K)
     (x : Measurement) (budget : K) :
     directoryTick w xs s x budget false = ok (s,none) := by

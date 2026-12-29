@@ -871,6 +871,31 @@ impl HistoryGcStrategy {
     }
 }
 
+// Only directory-entry basenames or canonical delta names are passed here.
+fn sample_size(
+    #[cfg(target_os = "linux")] directory: Option<&File>,
+    path: &mut PathBuf,
+    name: &std::ffi::OsStr,
+) -> io::Result<u64> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = directory {
+        use rustix::fs::{AtFlags, FileType, statat};
+        let stat = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(invalid("history candidate is not a regular file"));
+        }
+        return u64::try_from(stat.st_size).map_err(|_| invalid("negative history size"));
+    }
+    path.push(name);
+    let result = fs::symlink_metadata(&*path);
+    path.pop();
+    let meta = result?;
+    if !meta.is_file() {
+        return Err(invalid("history candidate is not a regular file"));
+    }
+    Ok(meta.len())
+}
+
 // Keep planning samples separate from deletion accounting. The anchor
 // serializes cooperating writers until both operations have finished.
 enum UnlinkCandidate<'a> {
@@ -1117,23 +1142,25 @@ where
             use persist_collections_proof_kernel::history_gc as kernel;
             let oldest = stats.oldest_active.unwrap_or(current);
             let mut totals = (0, 0, 0, 0);
-            for (generation, entry) in deltas
-                .iter()
-                .map(|(g, ())| (Some(*g), UnlinkCandidate::Delta(&path, *g)))
-                .chain(
-                    stages
-                        .iter()
-                        .map(|e| (None, UnlinkCandidate::Stage(e.path()))),
-                )
-            {
-                totals = kernel::sample_file(
-                    totals,
-                    generation,
-                    entry.file_size()?,
-                    oldest,
-                    current,
-                    no_pins,
-                );
+            // Resolve canonical names relative to one open directory.
+            // If the extra descriptor is unavailable, retain path lookup.
+            #[cfg(target_os = "linux")]
+            let directory = File::open(&path).ok();
+            let mut sample = |generation, name: &std::ffi::OsStr| -> io::Result<()> {
+                let size = sample_size(
+                    #[cfg(target_os = "linux")]
+                    directory.as_ref(),
+                    &mut pin_path,
+                    name,
+                )?;
+                totals = kernel::sample_file(totals, generation, size, oldest, current, no_pins);
+                Ok(())
+            };
+            for &(g, ()) in &deltas {
+                sample(Some(g), HistoryFile::Delta.name(g, &mut [0; 26]).as_ref())?;
+            }
+            for stage in &stages {
+                sample(None, &stage.file_name())?;
             }
             let (files, bytes, eligible, covered) = totals;
             let sample = HistorySample {
@@ -2091,5 +2118,32 @@ fn reconstructed_delta_rejects_symlink_before_unlink() -> io::Result<()> {
     );
     assert!(link.is_symlink());
     assert_eq!(fs::read(target)?, b"protected");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn relative_and_fallback_samples_match_without_following_links() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let fd = File::open(dir.path())?;
+    let mut path = dir.path().to_owned();
+    fs::write(path.join("7.delta"), b"payload")?;
+    std::os::unix::fs::symlink("7.delta", path.join("8.delta"))?;
+    for directory in [Some(&fd), None] {
+        for (name, expected) in [
+            ("8.delta", io::ErrorKind::InvalidData),
+            ("9.delta", io::ErrorKind::NotFound),
+        ] {
+            assert_eq!(
+                sample_size(directory, &mut path, name.as_ref())
+                    .unwrap_err()
+                    .kind(),
+                expected
+            );
+            assert_eq!(path, dir.path());
+        }
+        assert_eq!(sample_size(directory, &mut path, "7.delta".as_ref())?, 7);
+        assert_eq!(path, dir.path());
+    }
     Ok(())
 }
