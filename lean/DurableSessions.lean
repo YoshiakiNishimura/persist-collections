@@ -2881,3 +2881,18 @@ theorem sharedPinReads (pin : Bool) (a : Arenas) (ops : List Action)
   exact (pinned_cache pin a ops lim reads).trans (pinned_cache pin a ops other more).symm
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Under exclusive ownership a base is a function of owner and generation.
+    Misses reload it. Hits may still have a different pending suffix. -/
+theorem baseReuseExact (image : Nat × Nat → Values) (old current : Nat × Nat)
+    (pending : List Change) :
+    frozenRedo (if old = current then image old else image current) pending =
+      run (image current) pending := by
+  have h : (if old = current then image old else image current) = image current := by
+    split <;> simp_all
+  rw [h]
+  exact funext fun k => overlayRun k _ _
+
+end PersistCollections.BPlusTree.Cow.Sessions

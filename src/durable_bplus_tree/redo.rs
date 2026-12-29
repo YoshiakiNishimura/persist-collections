@@ -526,14 +526,18 @@ type Frozen<K, V, F> = (BTreeMap<K, V>, ReadSession<K, V, F>, Arc<()>);
 type CachedLayer<K, V> = (Arc<()>, Arc<BTreeMap<K, V>>);
 
 /// Optional one-entry cache for [PipelinedRedo::shared_read_session].
-/// Drop it to release the cached sealed layer. Existing views retain their
+/// Drop it to release the cached sealed layer or base file pins. Existing views retain their
 /// own references. Safe to reuse across rotations, reopen and other stores.
 pub struct RedoLayerCache<K, V> {
+    base: Option<super::session::BaseHandles>,
     entry: Option<CachedLayer<K, V>>,
 }
 impl<K, V> Default for RedoLayerCache<K, V> {
     fn default() -> Self {
-        Self { entry: None }
+        Self {
+            base: None,
+            entry: None,
+        }
     }
 }
 
@@ -591,6 +595,7 @@ impl<
 /// Drop joins without reporting errors. Call checkpoint to observe failures.
 /// Acknowledged active records remain recoverable after worker failure.
 pub struct PipelinedRedo<K, V, F> {
+    owner: Arc<()>,
     active: RedoTree<K, V, F>,
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
@@ -664,6 +669,7 @@ impl<
         }
         let active = open(epoch, epochs.is_empty())?;
         Ok(Self {
+            owner: Arc::new(()),
             active,
             frozen: None,
             worker: None,
@@ -827,6 +833,8 @@ impl<
 
     /// Like [Self::read_session], but copy the sealed segment only once
     /// per cache and rotation. Active puts are cloned on every capture.
+    /// Without a sealed layer the cache retains the current generation’s
+    /// page file and shared guard. Each view has its own decoded page cache.
     /// Prefer this for many simultaneous views of large immutable values.
     pub fn shared_read_session(
         &self,
@@ -835,6 +843,7 @@ impl<
     ) -> io::Result<SharedRedoReadSession<K, V, F>> {
         self.active.ready()?;
         let (base, sealed) = if let Some((map, pin, id)) = &self.frozen {
+            cache.base = None;
             let base = DurableBPlusTree::share_redo_pin(pin, policy);
             let layer = match &cache.entry {
                 Some((tag, layer)) if Arc::ptr_eq(tag, id) => Arc::clone(layer),
@@ -847,7 +856,12 @@ impl<
             (base, Some(layer))
         } else {
             cache.entry = None;
-            (self.active.tree.read_session(policy)?, None)
+            (
+                self.active
+                    .tree
+                    .share_current_base(&self.owner, &mut cache.base, policy)?,
+                None,
+            )
         };
         Ok(SharedRedoReadSession {
             base,

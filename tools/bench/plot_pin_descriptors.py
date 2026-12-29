@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 from statistics import median
 
-path=Path("measurements/fd352.csv")
+import sys
+path=Path("measurements/fd353.csv" if sys.argv[1:]==["base"] else "measurements/fd352.csv")
 rows=list(csv.DictReader(path.open()))
 assert len(rows)==48
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="988" height="436">',

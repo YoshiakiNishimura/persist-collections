@@ -481,6 +481,14 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
 
 type Capture<K, V, F> = (ReadSession<K, V, F>, Option<(File, File)>);
 
+#[cfg(target_os = "linux")]
+pub(super) struct BaseHandles {
+    owner: std::sync::Arc<()>,
+    generation: u64,
+    file: std::sync::Arc<File>,
+    guard: std::sync::Arc<File>,
+}
+
 /// A stable root and page prefix. Normal snapshots allow concurrent publication.
 pub struct ReadSession<K, V, F> {
     state: State<K>,
@@ -589,6 +597,48 @@ where
             policy,
             pin._lock.clone(),
         )
+    }
+
+    // Only the exclusive redo owner can advance this base. Never reuse
+    // these handles for an ordinary tree with independent writers.
+    #[cfg(target_os = "linux")]
+    pub(super) fn share_current_base(
+        &self,
+        owner: &std::sync::Arc<()>,
+        cache: &mut Option<BaseHandles>,
+        policy: CachePolicy,
+    ) -> io::Result<ReadSession<K, V, F>> {
+        if let Some(hit) = cache.as_ref().filter(|h| {
+            std::sync::Arc::ptr_eq(owner, &h.owner) && h.generation == self.generation()
+        }) {
+            let pages = Some(PageReader {
+                file: hit.file.clone(),
+                end: self.state.end,
+                format: PhantomData,
+                #[cfg(feature = "mmap")]
+                mapping: None,
+            });
+            return Ok(Self::session_from_snapshot(
+                LoadedSnapshot {
+                    state: self.state.clone(),
+                    pages,
+                    root: None,
+                },
+                policy,
+                Some(hit.guard.clone()),
+            ));
+        }
+        *cache = None;
+        let view = self.read_session(policy)?;
+        if let (Some(pages), Some(guard)) = (&view.pages, &view._lock) {
+            *cache = Some(BaseHandles {
+                owner: owner.clone(),
+                generation: view.state.generation,
+                file: pages.file.clone(),
+                guard: guard.clone(),
+            });
+        }
+        Ok(view)
     }
 
     /// Pin this handle's generation. A stale handle returns WouldBlock.

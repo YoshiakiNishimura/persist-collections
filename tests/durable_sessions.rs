@@ -4821,3 +4821,47 @@ fn streaming_abort_still_protects_unvisited_gap() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn base_handles_follow_owner_generation_and_private_puts() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayerCache, RedoLimits};
+    let mut cache = RedoLayerCache::default();
+    let mut views = Vec::new();
+    let dirs = [tempfile::tempdir()?, tempfile::tempdir()?];
+    for (i, dir) in dirs.iter().enumerate() {
+        let mut db = PipelinedRedo::<u64, u64, Postcard>::open(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 8,
+                bytes: 4096,
+            },
+        )?;
+        let v = i as u64 * 10;
+        db.load_sorted([(1, v)])?;
+        views.push((
+            v,
+            db.shared_read_session(CachePolicy::Disabled, &mut cache)?,
+        ));
+        db.put(1, v + 1)?;
+        views.push((
+            v + 1,
+            db.shared_read_session(CachePolicy::Disabled, &mut cache)?,
+        ));
+        db.checkpoint()?;
+        views.push((
+            v + 1,
+            db.shared_read_session(CachePolicy::Disabled, &mut cache)?,
+        ));
+        views.push((
+            v + 1,
+            db.shared_read_session(CachePolicy::Disabled, &mut cache)?,
+        ));
+    }
+    drop(cache);
+    for (v, mut view) in views {
+        assert_eq!(view.get(&1)?, Some(v));
+    }
+    Ok(())
+}
