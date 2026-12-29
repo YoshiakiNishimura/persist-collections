@@ -1430,3 +1430,19 @@ WSL ネイティブ release、JSON、順序交互7組の中央値（合計の最
 |16件 ×64|524.779 (469–607)→517.995 (466–681)|1951→1977|10.404→10.860|[図](measurements/framecrc-16.svg)・[CSV](measurements/framecrc-16.csv)|
 
 32 B入力の本文生成時間は77.2%短縮。16 KiBでは本文生成はほぼ同じ。同期込みで合計中央値の差は単件2.6%、16件1.3%とばらつきに比べ小さく、両方でp95は悪化。小さい入力の確定性能は未測定。
+
+### 229. MVCC の履歴レコードをスライスから直接デコード
+
+c841a3f → [bdffb53](https://github.com/YoshiakiNishimura/persist-collections/commit/bdffb536873b51dfd5c6f9a2b1876e2afaabf960)。`SnapshotFormat::decode_slice` の既定は従来のdecode。Postcardはヘッダと末尾検査を共有し、本文を一時Vecにコピーする処理を省いた。対象外のキーも値まで検証し、破損を見逃さない。Lean の sliceDecode は一括取得した区間内のレコードと同じバイト列を分割コピーした場合のデコーダ入力・結果の一致を証明する。Postcard内部やOSの実装は対象外。
+
+第224節と同条件、WSLネイティブ release、delta_index_io、131,072キー、点と範囲各2,048、4スレッド計64件の読み取り専用検証。交互7組の中央値（最小–最大）。
+
+|競合と生データ|合計 ms 旧→新|検証/秒|p95 ms|read系呼び出し|
+|---|---|---|---|---|
+|[なし](measurements/postcard-slice-false.csv)|261.416 (258.85–268.42)→223.905 (219.49–236.35)|244.8→285.8|16.421→14.036|5445→5445|
+|[あり](measurements/postcard-slice-true.csv)|265.842 (259.80–275.55)→223.909 (218.99–227.04)|240.7→285.8|16.711→14.322|5444→5444|
+
+合計時間は14.3%・15.8%短縮。競合は拒否まで、再試行なし。書き込みの確定性能や他の形式への効果は未測定。
+
+![非競合](measurements/postcard-slice-false.svg)
+![競合](measurements/postcard-slice-true.svg)
