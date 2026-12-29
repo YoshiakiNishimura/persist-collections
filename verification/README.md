@@ -4663,3 +4663,17 @@ qualify. This avoids retaining and partitioning the eligible vector.
 same preparation contract as the full and partial sorts. Vector indices,
 handle movement and truncation are tested, not extracted by this proof.
 Already sorted and sparse paths still enforce the limit in the sweep.
+
+`HistoryWinner.prepared` refines the single-slot proof to indexed pairs
+with arbitrary handles. The winning index is in bounds, and two modeled
+writes followed by truncation retain the associated handle. The empty
+case returns no entry. This is a list model of enumeration and vector
+operations, not an extraction of Rust standard library internals.
+
+A local WSL microbenchmark compared the preparation functions before
+and after 50d35d2 (rustc -O, shuffled dense keys 0..65536, 32-byte rows,
+budget 1, 40 timed runs alternating order, median, input cloning excluded).
+With all rows eligible the median fell from 379 to 215 microseconds.
+With half eligible it fell from 503 to 429 microseconds. With no eligible
+rows it rose from 117 to 120 microseconds. These single-machine numbers
+include the uniqueness check but no filesystem I/O or end-to-end GC.
