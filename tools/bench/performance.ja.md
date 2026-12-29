@@ -8,6 +8,7 @@
 | WALの256件挿入 | 16件ずつローカル同期を共有 | 2,467.332 ms | 142.471 ms | 94.2% |
 | MVCC・異なるキー | 確定時の読み取りを再利用 | 173.218 ms | 132.822 ms | 23.3% |
 | MVCC・同じキー | 同上 | 78.775 ms | 45.579 ms | 42.1% |
+| 1,600万件の範囲検索 | 16 KiBの先読み | 138.55 ms | 128.75 ms | 7.1% |
 
 ## 1,000万件のB+木でキャッシュする階層を変える
 
@@ -96,4 +97,30 @@ WSLのLinux領域、Postcard、8,192件。4つの独立したハンドルを同�
 
 ```sh
 cargo test --release --locked --test history_latency contended_key_range -- --ignored --nocapture
+```
+
+## 32 MiBのアドレス空間で146 MiBのデータを範囲検索
+
+![64区間の合計時間は10組中7組で先読みが短縮](measurements/range-io.svg)
+
+[実装 1fa4b04](https://github.com/YoshiakiNishimura/persist-collections/commit/1fa4b04) · [生データ](measurements/range-io.csv)
+
+`ReadSession::range_with_read_ahead` は連続した葉ページを検出すると16 KiBずつ読みます。離れた分岐ページは個別に読み、各ページを使用時に検証します。既定の `range` は変更していません。
+
+| 64区間の集計 | 通常 | 先読み |
+|---|---:|---:|
+| 合計時間の中央値（最小〜最大、ms） | 138.55（115〜160） | 128.75（111〜205） |
+| 処理量の中央値（万件/秒） | 757 | 815 |
+| 各回の区間別p95の中央値（ms） | 2.94 | 2.74 |
+| 最も遅い回の区間別p95（ms） | 4.35 | 6.97 |
+
+先読みが速かったのは10組中7組です。最も遅い回は悪化しているため、断片化したデータや応答時間の上限を重視する用途では個別に比較してください。返却する行はメモリに載るため、広い範囲は分割してください。
+
+WSL上のLinux領域に整数キーと値を1,600万件昇順で登録し、各プロセスで64か所から16,384件ずつ読みました。合計時間は全行の検算を含み、区間時間は検索だけです。各組で実行順を交互に変え、読み取りプロセスの仮想アドレス空間を32 MiBに制限しました。作成時には制限していません。試験ファイルに限り毎回OSにキャッシュ破棄を依頼しました。OSやホストのキャッシュ容量は制限しておらず、物理ディスクから毎回読み込んだ保証はありません。
+
+```sh
+cd tools/bench
+cargo build --locked --release --example range_io
+python3 range_io.py "${CARGO_TARGET_DIR:-target}/release/examples/range_io" > measurements/range-io.csv
+python3 plot_pairs.py measurements/range-io.csv total_ms direct window '16M rows / 64 range scans / 32 MiB address limit' ms
 ```

@@ -4782,3 +4782,8 @@ from two accepted page reads detects the same differences as using empty
 caches, even at equal addresses. Each cache must be certified and sound
 for its own snapshot. The result is local to page reads. It does not
 establish the OS lock protocol or full transaction serializability.
+
+`SessionRead.offsetWindow` proves that a record decoded from a suffix of
+a bounded 16 KiB prefix, falling back when incomplete, agrees with direct
+decoding. It assumes bytes from the same pinned extent. File I/O, window
+selection and the mapping from Rust slices remain outside extraction.
