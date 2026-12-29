@@ -501,6 +501,24 @@ where
     Ok(())
 }
 
+fn sparse_blocks<'a, K: Ord>(
+    mut rest: &'a [Block<K>],
+    points: &'a BTreeSet<K>,
+) -> impl Iterator<Item = &'a Block<K>> {
+    points.iter().filter_map(move |key| {
+        let start = rest.partition_point(|b| &b.hi < key);
+        rest = &rest[start..];
+        let (block, tail) = rest.split_first()?;
+        if key < &block.lo {
+            // A later key can still fall inside this block.
+            return None;
+        }
+        // fold_block checks all queried keys in the block in one pass.
+        rest = tail;
+        Some(block)
+    })
+}
+
 pub(super) fn validate<K, V, F>(
     tree: &DurableBPlusTree<K, V, F>,
     base: &State<K>,
@@ -578,23 +596,7 @@ where
 
             // Traverse generations backwards but replay repeated writes within
             // each generation forwards to retain the first before and last after.
-            // Directory validation established strictly separated fences.
-            // For one point only the first block ending at or above the key
-            // can intersect. The usual lower-fence test still rejects gaps.
-            let candidates = if intervals.is_empty() && points.len() == 1 {
-                let key = points.first().expect("one point");
-                let start = blocks.partition_point(|b| &b.hi < key);
-                blocks.get(start).map_or(&[][..], std::slice::from_ref)
-            } else {
-                blocks.as_slice()
-            };
-            for block in candidates {
-                let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
-                if !(n > 0 && *intervals[n - 1].1 >= block.lo)
-                    && points.range(&block.lo..=&block.hi).next().is_none()
-                {
-                    continue;
-                }
+            let mut visit = |block: &Block<K>| -> io::Result<()> {
                 fold_block::<K, V, F>(block, reader.payload(block)?, |k, old, new| {
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
                     if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
@@ -611,7 +613,25 @@ where
                             net.entry(k).or_insert((None, new)).0 = old;
                         }
                     }
-                })?;
+                })
+            };
+            // The directory is validated before either plan. For sparse
+            // points only, search the remaining suffix in ascending order.
+            let probes = blocks.len().checked_ilog2().map_or(1, |n| n as usize + 1);
+            if intervals.is_empty() && (points.len() == 1 || points.len() <= blocks.len() / probes)
+            {
+                for block in sparse_blocks(&blocks, points) {
+                    visit(block)?;
+                }
+            } else {
+                for block in &blocks {
+                    let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
+                    if n > 0 && *intervals[n - 1].1 >= block.lo
+                        || points.range(&block.lo..=&block.hi).next().is_some()
+                    {
+                        visit(block)?;
+                    }
+                }
             }
             Ok(())
         },
@@ -1940,5 +1960,31 @@ fn descending_probes_match_membership_across_missing_links() {
             end = next;
             assert_eq!(end, keys.partition_point(|&k| k <= g));
         }
+    }
+}
+
+#[test]
+fn sparse_candidates_match_full_directory_without_duplicates() {
+    let blocks: Vec<_> = (0..256u64)
+        .map(|i| Block {
+            lo: i * 10 + 2,
+            hi: i * 10 + 8,
+            offset: i,
+            len: 8,
+            crc: 0,
+        })
+        .collect();
+    for stride in [1, 2, 5, 7, 8, 11, 100, 256, 257, 2048, 4096] {
+        let points: BTreeSet<_> = (0..2570)
+            .step_by(stride)
+            .chain([1, 2, 3, 8, 9, 10, 11, 12, 18, u64::MAX])
+            .collect();
+        let expected: Vec<_> = blocks
+            .iter()
+            .filter(|b| points.range(b.lo..=b.hi).next().is_some())
+            .map(|b| b.offset)
+            .collect();
+        let got: Vec<_> = sparse_blocks(&blocks, &points).map(|b| b.offset).collect();
+        assert_eq!(got, expected);
     }
 }

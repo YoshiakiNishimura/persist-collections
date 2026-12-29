@@ -140,6 +140,51 @@ theorem singletonBlocks (k : Nat) (left right : List Range)
       simp [includesKey, Nat.not_le.mpr lt]
     simp [List.filter_cons, gone]
 
+-- Each step assumes the partition boundary on a validated suffix and
+-- ascending points. A gap retains the candidate; a hit consumes it once.
+def selected (keys : List Nat) (b : Range) :=
+  keys.any (fun k => includesKey k b)
+
+inductive Sparse : List Nat → List Range → List Range → Prop where
+  | done (bs) : Sparse [] bs []
+  | step {k : Nat} {ks : List Nat} {left right out : List Range}
+      (asc : ∀ j ∈ ks, k ≤ j)
+      (low : ∀ b ∈ left, b.2 < k)
+      (next : Sparse ks right out)
+      (gap : ∀ b ∈ right, k < b.1) :
+      Sparse (k::ks) (left ++ right) out
+  | found {k : Nat} {ks : List Nat} {left : List Range} {b : Range} {right out : List Range}
+      (asc : ∀ j ∈ ks, k ≤ j)
+      (low : ∀ a ∈ left, a.2 < k)
+      (inside : includesKey k b = true)
+      (next : Sparse ks right out)
+      (afterKey : ∀ a ∈ right, k < a.1) :
+      Sparse (k::ks) (left ++ b::right) (b::out)
+
+theorem sparseExact {ks bs result} (run : Sparse ks bs result) :
+    bs.filter (selected ks) = result := by
+  have skip {k : Nat} {js : List Nat} {xs : List Range}
+      (asc : ∀ j ∈ js, k ≤ j) (low : ∀ a ∈ xs, a.2 < k) :
+      xs.filter (selected (k::js)) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro a ha
+    have lt := low a ha
+    simp [selected, includesKey, List.any_eq_true]
+    grind
+  have rest {k : Nat} {js : List Nat} {xs : List Range}
+      (high : ∀ a ∈ xs, k < a.1) :
+      xs.filter (selected (k::js)) = xs.filter (selected js) := by
+    apply List.filter_congr
+    intro a ha
+    simp [selected, includesKey, Nat.not_le.mpr (high a ha)]
+  induction run with
+  | done => simp [selected]
+  | step asc low _ gap ih =>
+    rw [List.filter_append, skip asc low, List.nil_append, rest gap, ih]
+  | found asc low inside _ high ih =>
+    rw [List.filter_append, skip asc low, List.nil_append,List.filter_cons,rest high,ih]
+    simp [selected,inside]
+
 def requests (ranges : List Range) (points : List Nat) :=
   ranges ++ points.map (fun k => (k,k))
 

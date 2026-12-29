@@ -246,6 +246,8 @@ fn delta_index_io() -> io::Result<()> {
             .unwrap())
     };
     let wide = std::env::var_os("WIDE_DELTA").is_some();
+    let sparse = std::env::var_os("SPARSE_DELTA").is_some();
+    assert!(!sparse || wide);
     for conflict in [false, true] {
         let dir = tempfile::tempdir()?;
         let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
@@ -264,6 +266,11 @@ fn delta_index_io() -> io::Result<()> {
                 )?,
                 None
             );
+            if sparse {
+                for j in 0..15 {
+                    assert_eq!(tx.get(&(j * 8192 + 1))?, None);
+                }
+            }
             pending.push(tx);
         }
         if wide {
