@@ -1575,3 +1575,18 @@ WSL ネイティブ release、wal_queue の window_wal_latency、JSON、Rebuild�
 |20 ms・8|143.326 (134–149)→140.736 (120–275)|893→910|28.516→28.946|[図](measurements/prompt-20-128.svg)・[CSV](measurements/prompt-20-128.csv)|
 
 単独クライアントで合計5.3%・11.2%短縮。16件のp95は最大値で初回待ちの影響が大きい。8並列・20 msでは最遅回が大幅に悪化した。急な負荷増加で同期回数が増える可能性があり、定常時の改善率には換算できない。
+
+### 239. MVCCで選択した履歴ブロック間の短い隙間をまとめて読む
+
+0f05248 → [5deb671](https://github.com/YoshiakiNishimura/persist-collections/commit/5deb6718e84f56b8fb6e7388d195b7374d4eaf6e)。密な検索経路で隙間が次の選択ブロック長以下かつ4 KiB以下なら、合計16 KiBまで一括取得する。選択部分だけを個別にCRC検証して処理し、短い読み取りで失敗した場合は個別取得する。CRC不一致は再試行しない。Lean の gapSlice は隙間をまたいだ次の選択区間の一致と、一括要求量が選択量の2倍以下に収まる帰納ステップを示す。再試行や物理I/O量はこの上限の対象外。
+
+WSLネイティブ release、delta_index_io、Postcard、偶数131,072キー、4スレッドで読み取り専用検証64件。飛び石はWIDE_DELTA・SPARSE_DELTA・STRIDED_POINTSを1にし128刻みの1,024点と競合判定用の1点。連続は第224節の点と範囲の混合。交互7組の中央値（最小–最大）。
+
+|入力・競合|合計 ms|検証/秒|p95 ms|read系呼び出し|比較|
+|---|---|---|---|---|---|
+|飛び石・なし|146.327 (141–149)→122.914 (122–130)|437→521|9.238→7.732|65989→5445|[図](measurements/gap-read-false.svg)・[CSV](measurements/gap-read-false.csv)|
+|飛び石・あり|145.555 (141–149)→122.977 (122–125)|440→520|9.033→7.654|65988→5444|[図](measurements/gap-read-true.svg)・[CSV](measurements/gap-read-true.csv)|
+|連続・なし|223.967 (220–238)→224.344 (220–240)|286→285|14.062→14.172|5444→5444|[図](measurements/gap-dense-false.svg)・[CSV](measurements/gap-dense-false.csv)|
+|連続・あり|223.638 (220–231)→227.137 (222–232)|286→282|14.072→14.282|5444→5444|[図](measurements/gap-dense-true.svg)・[CSV](measurements/gap-dense-true.csv)|
+
+飛び石は合計16.0%・15.5%短縮。連続は0.2%・1.6%悪化。読み取り回数の減少と引き換えに不要なバイトも取得するため、低帯域環境での効果は未確認。競合は拒否までで、再試行や書き込みの確定を含まない。
