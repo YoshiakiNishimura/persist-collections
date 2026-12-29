@@ -4715,3 +4715,9 @@ with the extracted scan and yields the full pin list's eligibility decision,
 including the empty case. Only pin storage is constant here. Adaptive
 selection and mark-and-sweep still retain all roots. The scan model assumes
 the supplied lock outcomes and does not verify OS locks or Vec internals.
+
+`HistoryFirst.manualPrefix` connects that compressed context to an arbitrary
+prefix of successful unlinks after a completed probe scan. For every busy
+generation, even one omitted from the summary, the necessary history survives
+and filtered conflict validation agrees with the full scan. This requires
+no sorted or complete chain witness for reference counting.

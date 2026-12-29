@@ -140,4 +140,35 @@ theorem manual {xs pins o} (scan : HistoryPins.Scan xs pins o)
   · cases threshold pins <;> simp
   · simp only [unsorted,(compact pins).1,(compact pins).2]
 
+open HistorySweep
+open PersistCollections.BPlusTree.Cow.Sessions (Values)
+open PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+def summarized (xs : List HistoryPins.Probe) (s : Settings) : Context :=
+  ⟨s.budget,s.auto,s.cut,s.current,
+   fun g => (threshold (online xs).toList).any fun p => decide (p ≤ g),
+   (online xs).toList.isEmpty⟩
+
+theorem manualPrefix {xs pins o} (scan : HistoryPins.Scan xs pins o)
+    {b : K} (busy : (b,false) ∈ xs) {cfg : Settings} {c final : Counts} {events}
+    (run : Prefix (summarized xs cfg) c events final)
+    (log : List Segment) (s : Values) (t : Trace) (q : Query t) :
+    HistoryValid s (((needed b.val (remaining events log)).filter (intersects q)).map Segment.rows) t ↔
+      Valid s (current s ((needed b.val log).map Segment.rows)) t := by
+  have safe : needed b.val (remaining events log) = needed b.val log := by
+    induction log with
+    | nil => rfl
+    | cons x xs' ih =>
+      unfold remaining needed at *
+      by_cases h : b.val ≤ x.base
+      · have mem := (HistoryPins.membership scan b).mpr busy
+        have pos : 0 < references pins x.base :=
+          List.length_pos_of_mem (List.mem_filter.mpr ⟨mem,decide_eq_true h⟩)
+        have keep := preserved run x.base (by
+          simp only [summarized,stream scan,(compact pins).1,positiveCount,decide_eq_true pos])
+        simp [keep,h,ih]
+      · cases e : deleted events x.base <;> simp [h,e,ih]
+  rw [safe]
+  exact adaptive_iff_scan (.start log : Adaptive b.val log log) s t q
+
 end PersistCollectionsProofKernel.HistoryFirst
