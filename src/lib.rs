@@ -46,6 +46,8 @@ pub use replication::{
 mod cost;
 mod database;
 mod durable_bplus_tree;
+#[cfg(target_os = "linux")]
+pub use durable_bplus_tree::RedoTree;
 pub mod egraph;
 mod folding;
 mod hash_index;

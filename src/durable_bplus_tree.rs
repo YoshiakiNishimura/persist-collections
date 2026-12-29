@@ -720,6 +720,10 @@ pub use history::{
     AdaptiveHistoryGc, HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp,
     HistorySample,
 };
+#[cfg(target_os = "linux")]
+mod redo;
+#[cfg(target_os = "linux")]
+pub use redo::RedoTree;
 mod session;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, ReadSession, ScanBuffers,

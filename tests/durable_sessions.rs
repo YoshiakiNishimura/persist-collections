@@ -3276,3 +3276,81 @@ fn data_barrier_overwrites_only_one_slot_and_reopens_torn_prefixes() -> io::Resu
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+mod redo {
+    use super::*;
+    type Store = persist_collections::RedoTree<u64, u64, Postcard>;
+    fn read(store: &Store, key: u64) -> io::Result<Option<u64>> {
+        store.lookup(CachePolicy::Disabled)?(&key)
+    }
+
+    #[test]
+    fn exclusive_replay_before_and_after_checkpoint() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("puts.redo");
+        let open = || Store::open(dir.path(), 17);
+        let mut db = open()?;
+        assert!(open().is_err());
+        db.load_sorted([(1, 10), (2, 20)])?;
+        for (k, v) in [(1, 11), (3, 30), (1, 12)] {
+            db.put(k, v)?;
+        }
+        assert_eq!(read(&db, 1)?, Some(12));
+        drop(db);
+        let log = std::fs::read(&path)?;
+        let mut db = open()?;
+        db.checkpoint()?;
+        assert!(db.load_sorted([(1, 999)]).is_err());
+        assert_eq!(std::fs::metadata(&path)?.len(), 0);
+        drop(db);
+        // Root durable, old log not retired yet.
+        std::fs::write(&path, &log)?;
+        let mut db = open()?;
+        for (k, v) in [(1, 12), (2, 20), (3, 30)] {
+            assert_eq!(read(&db, k)?, Some(v));
+        }
+        db.put(1, 13)?;
+        db.checkpoint()?;
+        assert!(db.load_sorted([(1, 999)]).is_err());
+        db.put(4, 40)?;
+        drop(db);
+        let db = open()?;
+        assert_eq!(read(&db, 1)?, Some(13));
+        assert_eq!(read(&db, 4)?, Some(40));
+        drop(db);
+        std::fs::remove_file(path)?;
+        assert!(open().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn recover_every_partial_append_and_reject_corruption() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("puts.redo");
+        let open = || Store::open(dir.path(), 17);
+        let mut db = open()?;
+        db.put(1, 11)?;
+        let first = std::fs::metadata(&path)?.len() as usize;
+        db.put(1, 12)?;
+        drop(db);
+        let log = std::fs::read(&path)?;
+        assert!(Store::open(dir.path(), 18).is_err());
+        for n in first..=log.len() {
+            std::fs::write(&path, &log[..n])?;
+            let mut db = open()?;
+            assert_eq!(read(&db, 1)?, Some(if n == log.len() { 12 } else { 11 }));
+            db.put(3, 33)?;
+            drop(db);
+            assert_eq!(read(&open()?, 3)?, Some(33));
+        }
+        for n in [0, 20, 28, log.len() - 1] {
+            let mut corrupt = log.clone();
+            corrupt[n] ^= 1;
+            std::fs::write(&path, &corrupt)?;
+            assert!(open().is_err());
+            assert_eq!(std::fs::read(&path)?, corrupt);
+        }
+        Ok(())
+    }
+}

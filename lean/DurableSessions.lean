@@ -1041,3 +1041,35 @@ theorem slotRestart {depth : Nat} {codec : String} {s next : History}
   exact restart_from_empty depth codec (.snoc trace (.confirm s)) (persisted b r)
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem redoIdempotent (s : Values) (xs : List Change) :
+    run (run s xs) xs = run s xs := by
+  funext k
+  have effect : (∀ a : Values, run a xs k = a k) ∨
+      (∀ a b : Values, run a xs k = run b xs k) := by
+    induction xs with
+    | nil => exact .inl (fun _ => rfl)
+    | cons e tail ih =>
+      have step (a : Values) : run a (e :: tail) = run (put a e) tail := rfl
+      rcases ih with h | h
+      · by_cases hit : k = e.1
+        · right; intro a b; rw [step, step, h, h]; simp [put, hit]
+        · left; intro a; rw [step, h]; simp [put, hit]
+      · right; intro a b; exact h (put a e) (put b e)
+  exact effect.elim (fun h => h _) (fun h => h _ _)
+
+-- Before publication the full log is required. After publication either
+-- the full log or an empty one can survive atomic length retirement.
+theorem redoCheckpoint (s : Values) (xs later : List Change)
+    (published retired : Bool) (order : retired = true → published = true) :
+    let base := if published then run s (grouped xs) else s
+    let log := if retired then [] else xs
+    run base (log ++ later) = run s (xs ++ later) := by
+  have append (a : Values) (ys : List Change) :
+      run a (ys ++ later) = run (run a ys) later := List.foldl_append
+  cases published <;> cases retired <;>
+    simp_all [grouped_eq, redoIdempotent]
+
+end PersistCollections.BPlusTree.Cow.Sessions
