@@ -1070,8 +1070,56 @@ def history_gc.trace_contains
     else ok false
   else ok false
 
+/-- [persist_collections_proof_kernel::history_gc::trace_accepts]: loop body 0:
+    Source: 'src/history_gc.rs', lines 475:4-483:1
+    Visibility: public -/
+@[rust_loop_body]
+def history_gc.trace_accepts_loop.body
+  (stop : Std.U64) (current : Std.U64) (gaps : Slice Std.U64)
+  (pins : Slice Std.U64) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len pins
+  if i < i1
+  then
+    let g ← Slice.index_usize pins i
+    if g != current
+    then
+      let b ← history_gc.trace_contains stop current gaps g
+      if b
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done true)
+
+/-- [persist_collections_proof_kernel::history_gc::trace_accepts]: loop 0:
+    Source: 'src/history_gc.rs', lines 475:4-483:1
+    Visibility: public -/
+@[rust_loop]
+def history_gc.trace_accepts_loop
+  (stop : Std.U64) (current : Std.U64) (gaps : Slice Std.U64)
+  (pins : Slice Std.U64) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => history_gc.trace_accepts_loop.body stop current gaps pins i1)
+    i
+
+/-- [persist_collections_proof_kernel::history_gc::trace_accepts]:
+    Source: 'src/history_gc.rs', lines 473:0-483:1
+    Visibility: public -/
+@[reducible]
+def history_gc.trace_accepts
+  (stop : Std.U64) (current : Std.U64) (gaps : Slice Std.U64)
+  (pins : Slice Std.U64) :
+  Result Bool
+  := do
+  history_gc.trace_accepts_loop stop current gaps pins 0#usize
+
 /-- [persist_collections_proof_kernel::history_gc::record_gap]:
-    Source: 'src/history_gc.rs', lines 474:0-478:1
+    Source: 'src/history_gc.rs', lines 487:0-491:1
     Visibility: public -/
 def history_gc.record_gap
   (gaps : alloc.vec.Vec Std.U64) (upper : Std.U64) (lower : Std.U64) :
@@ -1084,7 +1132,7 @@ def history_gc.record_gap
                 alloc.vec.Vec.push gaps i
 
 /-- [persist_collections_proof_kernel::history_gc::try_record_gap]:
-    Source: 'src/history_gc.rs', lines 483:0-489:1
+    Source: 'src/history_gc.rs', lines 496:0-502:1
     Visibility: public -/
 def history_gc.try_record_gap
   (gaps : alloc.vec.Vec Std.U64) (upper : Std.U64) (lower : Std.U64)
@@ -1097,7 +1145,7 @@ def history_gc.try_record_gap
   else ok (false, gaps)
 
 /-- [persist_collections_proof_kernel::history_gc::push_if_ready]:
-    Source: 'src/history_gc.rs', lines 493:0-499:1
+    Source: 'src/history_gc.rs', lines 506:0-512:1
     Visibility: public -/
 def history_gc.push_if_ready
   {T : Type _} (out : alloc.vec.Vec T) (entry : T) (ready : Bool) :
@@ -1109,7 +1157,7 @@ def history_gc.push_if_ready
   else ok (false, out)
 
 /-- [persist_collections_proof_kernel::history_gc::unlink]:
-    Source: 'src/history_gc.rs', lines 509:0-513:1
+    Source: 'src/history_gc.rs', lines 522:0-526:1
     Visibility: public -/
 def history_gc.unlink
   {C : Type _} {Clause0_Error : Type _} (CandidateInst : history_gc.Candidate C
@@ -1134,7 +1182,7 @@ def history_gc.unlink
       (Std.U64 × Std.U64) (core.convert.FromSame Clause0_Error) residual
 
 /-- [persist_collections_proof_kernel::history_gc::sweep]: loop body 0:
-    Source: 'src/history_gc.rs', lines 528:4-537:1
+    Source: 'src/history_gc.rs', lines 541:4-550:1
     Visibility: public -/
 @[rust_loop_body]
 def history_gc.sweep_loop.body
@@ -1172,7 +1220,7 @@ def history_gc.sweep_loop.body
       else ok (cont (source1, counts))
 
 /-- [persist_collections_proof_kernel::history_gc::sweep]: loop 0:
-    Source: 'src/history_gc.rs', lines 528:4-537:1
+    Source: 'src/history_gc.rs', lines 541:4-550:1
     Visibility: public -/
 @[rust_loop]
 def history_gc.sweep_loop
@@ -1188,7 +1236,7 @@ def history_gc.sweep_loop
     (source, counts)
 
 /-- [persist_collections_proof_kernel::history_gc::sweep]:
-    Source: 'src/history_gc.rs', lines 522:0-537:1
+    Source: 'src/history_gc.rs', lines 535:0-550:1
     Visibility: public -/
 @[reducible]
 def history_gc.sweep
@@ -1202,7 +1250,7 @@ def history_gc.sweep
     (0#u64, 0#u64)
 
 /-- [persist_collections_proof_kernel::history_gc::finish_sweep]:
-    Source: 'src/history_gc.rs', lines 545:0-552:1
+    Source: 'src/history_gc.rs', lines 558:0-565:1
     Visibility: public -/
 def history_gc.finish_sweep
   {E : Type _} {B : Type _} (SweepBarrierInst : history_gc.SweepBarrier B E)

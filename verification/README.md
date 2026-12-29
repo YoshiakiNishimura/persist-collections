@@ -4728,3 +4728,10 @@ walk and buffer build under the reserve and size bounds, acceptance is
 equivalent to every root being current or on that walk. The Rust adapter
 drops the pin vector after protection, before candidate partitioning.
 Iterator plumbing and allocation lifetimes remain outside extraction.
+
+The production root check now runs the extracted `history_gc::trace_accepts`
+loop. `HistoryGapReserve.suffix` proves its indexing, increment and early
+return agree with validation of the remaining slice. `extractedRoots`
+discharges lookup totality from the successful compressed walk and proves
+the exact Boolean result, including rejection. Supplying the complete pin
+slice from real directory locks remains an adapter obligation.

@@ -103,4 +103,60 @@ theorem admittedRoots {read : Node → Option Node} {stop : K} {x last : Node}
   subst v
   simp [rootsSpec lookup,List.all_eq_true]
 
+open Maintenance.Allocator.Mutation.Recursive.Routing
+
+theorem suffix (stop now : K) (w : Buffer) (pins : Slice K)
+    (total : ∀ g, ∃ hit, history_gc.trace_contains stop now (asSlice w) g = ok hit)
+    (i : Std.Usize) (n : Nat) (size : i.val + n = pins.val.length) :
+    history_gc.trace_accepts_loop stop now (asSlice w) pins i =
+      validateRoots stop now w (pins.val.drop i.val) := by
+  induction n generalizing i with
+  | zero =>
+    have endAt : i.val = pins.val.length := by omega
+    have no : ¬ i < Slice.len pins := by change ¬ i.val < pins.val.length; omega
+    unfold history_gc.trace_accepts_loop
+    rw [loop]
+    simp [history_gc.trace_accepts_loop.body,no,endAt,validateRoots]
+  | succ n ih =>
+    have lt : i.val < pins.val.length := by omega
+    have yes : i < Slice.len pins := lt
+    obtain ⟨j,add,hj⟩ := plus i 1#usize (Slice.len pins) (by
+      change i.val + 1 ≤ pins.val.length; omega)
+    change j.val = i.val + 1 at hj
+    have next := ih j (by omega)
+    rw [hj] at next
+    unfold history_gc.trace_accepts_loop at next ⊢
+    rw [loop,List.drop_eq_getElem_cons lt]
+    have get : Slice.index_usize pins i = ok pins.val[i.val] := by
+      simp [Slice.index_usize,List.getElem?_eq_getElem lt]; rfl
+    rw [history_gc.trace_accepts_loop.body]
+    simp only [yes,ite_true,get,bind_ok,
+      bne_iff_ne,add,validateRoots]
+    by_cases eq : pins.val[i.val] = now
+    · rw [ite_eq_right (not_not.mpr eq),ite_eq_left (by scalar_tac)]
+      rw [bind_ok]
+      exact next
+    · rw [ite_eq_left eq,ite_eq_right (by scalar_tac)]
+      obtain ⟨hit,h⟩ := total pins.val[i.val]
+      erw [h]
+      cases hit <;> simp only [bind_ok,Bool.false_eq_true,ite_false,ite_true,next]
+
+theorem extractedRoots {read : Node → Option Node} {stop : K} {x last : Node}
+    (reserve : Reserve) (honest : ∀ v, reserve v = true → v.val.length < Usize.max)
+    (ls : List K) (done : walk read stop x = some (last,ls.map UScalar.val))
+    (empty : Buffer) (init : empty.val = [])
+    (space : (gaps x.generation.val (ls.map UScalar.val)).length + 1 <
+      2 ^ UScalarTy.Usize.numBits) (w : Buffer)
+    (built : attempt reserve ls x.generation empty = ok (some w)) (pins : Slice K) :
+    history_gc.trace_accepts stop x.generation (asSlice w) pins =
+      ok (pins.val.all fun g => decide (g.val = x.generation.val ∨ g.val ∈ ls.map UScalar.val)) := by
+  rcases protectedOrAbort reserve honest ls done empty init space with abort | ⟨v,h,lookup⟩
+  · simp [built] at abort
+  rw [built] at h
+  have eq : w = v := by simpa using h
+  subst v
+  rw [history_gc.trace_accepts,suffix _ _ _ _ (fun g => ⟨_,lookup g⟩) _ pins.val.length
+    (by simp),rootsSpec lookup]
+  simp
+
 end PersistCollectionsProofKernel.HistoryGapReserve

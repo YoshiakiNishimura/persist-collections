@@ -789,10 +789,12 @@ impl HistoryGcStrategy {
                     current: state.generation,
                     gaps,
                 };
-                if pins
-                    .iter()
-                    .any(|g| *g != state.generation && !marks.contains(*g))
-                {
+                if !persist_collections_proof_kernel::history_gc::trace_accepts(
+                    marks.stop,
+                    marks.current,
+                    &marks.gaps,
+                    pins,
+                ) {
                     return Err(invalid("pinned generation outside published chain"));
                 }
                 Protection::Marks(marks)
@@ -1510,6 +1512,15 @@ fn compressed_trace_matches_all_short_bridge_patterns() {
             assert_eq!(marks.gaps.len(), mask.count_ones() as usize);
             for g in current - 16..=current {
                 assert_eq!(marks.contains(g), visited.contains(&g));
+                assert_eq!(
+                    persist_collections_proof_kernel::history_gc::trace_accepts(
+                        upper,
+                        current,
+                        &marks.gaps,
+                        &[current, upper, g, current],
+                    ),
+                    g == current || visited.contains(&g)
+                );
             }
         }
     }

@@ -469,6 +469,19 @@ pub fn trace_contains(stop: u64, current: u64, gaps: &[u64], generation: u64) ->
     stop <= generation && generation < current && !marked(gaps, gap_key(generation))
 }
 
+/// Reject a trace missing any active root except the current generation.
+pub fn trace_accepts(stop: u64, current: u64, gaps: &[u64], pins: &[u64]) -> bool {
+    let mut i = 0;
+    while i < pins.len() {
+        let g = pins[i];
+        if g != current && !trace_contains(stop, current, gaps, g) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Record the skipped generation, if any, after validating the visited link.
 #[inline]
 pub fn record_gap(gaps: &mut Vec<u64>, upper: u64, lower: u64) {

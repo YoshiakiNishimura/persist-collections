@@ -137,14 +137,14 @@ inductive history_gc.Retention where
 | Incremental : Std.U64 → history_gc.Retention
 
 /-- Trait declaration: [persist_collections_proof_kernel::history_gc::Candidate]
-    Source: 'src/history_gc.rs', lines 502:0-506:1
+    Source: 'src/history_gc.rs', lines 515:0-519:1
     Visibility: public -/
 structure history_gc.Candidate (Self : Type _) (Self_Error : Type _) where
   size : Self → Result (core.result.Result Std.U64 Self_Error)
   remove : Self → Result (core.result.Result Unit Self_Error)
 
 /-- Trait declaration: [persist_collections_proof_kernel::history_gc::SweepSource]
-    Source: 'src/history_gc.rs', lines 517:0-520:1
+    Source: 'src/history_gc.rs', lines 530:0-533:1
     Visibility: public -/
 structure history_gc.SweepSource (Self : Type _) (C : Type _) where
   next : Self → Std.U64 → Result ((Option ((Option Std.U64) × C ×
@@ -152,7 +152,7 @@ structure history_gc.SweepSource (Self : Type _) (C : Type _) where
   eligible : Self → Option Std.U64 → Result Bool
 
 /-- Trait declaration: [persist_collections_proof_kernel::history_gc::SweepBarrier]
-    Source: 'src/history_gc.rs', lines 540:0-542:1
+    Source: 'src/history_gc.rs', lines 553:0-555:1
     Visibility: public -/
 structure history_gc.SweepBarrier (Self : Type _) (E : Type _) where
   sync : Self → Result ((core.result.Result Unit E) × Self)
