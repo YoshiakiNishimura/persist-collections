@@ -4770,3 +4770,9 @@ and sorting remain adapter obligations.
 the attempted prefix, including a failed read, and counts deeper probes
 as misses. `depthBudget` applies the FIFO bounds to eligible admissions.
 These are trace properties. The depth adapter is not extracted.
+
+`ByteWrite.groupWrite` lifts the extracted exact-write loop to a buffer
+of concatenated WAL frames. Under the reported-progress model a short
+write leaves complete frames followed by at most one fragment. Encoding,
+the group adapter and filesystem durability are outside this theorem.
+The Rust tests compare bytes with single inserts and reopen every tail cut.

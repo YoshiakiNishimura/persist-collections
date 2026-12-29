@@ -5,6 +5,7 @@
 | 対象 | 変更 | 比較の基準 | 変更後 | 時間の短縮 |
 |---|---|---:|---:|---:|
 | B+木の1万件検索 | キャッシュ対象を上位4階層に限定 | 23.348 ms | 18.662 ms | 20.1% |
+| WALの256件挿入 | 16件ずつローカル同期を共有 | 2,467.332 ms | 142.471 ms | 94.2% |
 
 ## 1,000万件のB+木でキャッシュする階層を変える
 
@@ -39,3 +40,34 @@ python3 plot_pairs.py measurements/cache-depth.csv get_10k_ms pc-fast pc-top4 '1
 ```
 
 計測は標準出力に時間、標準エラーにキャッシュ統計を出します。最後のコマンドは保存済みCSVから図を再生成します。
+
+## WALの同期を16件で共有する
+
+![256件の総所要時間は7組すべてで短縮](measurements/wal-group.svg)
+
+[実装 8f0f923](https://github.com/YoshiakiNishimura/persist-collections/commit/8f0f923) · [生データ](measurements/wal-group.csv)
+
+WSLのLinux領域で `IndexedWal<Json>` と `Rebuild` を使用。1件書いて初期化後、同じ7バイトの値を256件追加し、再オープン後に採番を確認しました。初期化と再オープンは時間に含めていません。7組の実行順は交互です。
+
+| 指標 | 1件ずつ | 16件ずつ |
+|---|---:|---:|
+| 総時間の最小〜最大（ms） | 2,033〜2,689 | 125〜256 |
+| 中央処理量（件/秒） | 103.8 | 1,796.9 |
+| 呼び出し時間の中央値の中央値（ms） | 8.735 | 9.056 |
+
+**まとめて渡せる場合の処理量**が約17倍になりました。1件だけ届いたときの応答短縮は示していません。呼び出し側が要求を集める待ち時間も測定外です。
+
+`db.insert_group(["red".to_owned(), "blue".to_owned()])?` は入力順にIDを返します。ヘッダー込み16 MiBまでの独立したフレームを一緒に同期します。グループ全体の原子性や他ノードの確定は保証しません。書き込み中に失敗したら再オープンして結果を照合し、重複挿入を避けてください。
+
+リポジトリのルートで以下を実行します。
+
+```sh
+for i in 1 2 3 4 5 6 7; do
+  if [ $((i % 2)) = 1 ]; then set -- 1 16; else set -- 16 1; fi
+  for width do
+    GROUP_SIZE=$width cargo test --release --locked --all-features --test index_recovery local_group_latency -- --ignored --nocapture
+  done
+done
+cd tools/bench
+python3 plot_pairs.py measurements/wal-group.csv total_ms wal-1 wal-16 '256 WAL inserts / local durability' ms
+```
