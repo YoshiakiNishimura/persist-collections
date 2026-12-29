@@ -2896,3 +2896,22 @@ theorem baseReuseExact (image : Nat × Nat → Values) (old current : Nat × Nat
   exact funext fun k => overlayRun k _ _
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Each entry is a fully acknowledged frame split into successful writes.
+    The flag selects synchronous writes or one final data barrier. -/
+def barrierTrace (stable : List UInt8) : List (Bool × List (List UInt8)) → List UInt8
+  | [] => stable
+  | (onWrite, parts) :: rest =>
+    barrierTrace (if onWrite then syncedChunks stable parts else stable ++ parts.flatten) rest
+
+theorem barrierTraceExact (stable : List UInt8) (frames : List (Bool × List (List UInt8))) :
+    barrierTrace stable frames = stable ++ frames.flatMap (fun f => f.2.flatten) := by
+  induction frames generalizing stable with
+  | nil => simp [barrierTrace]
+  | cons f fs ih =>
+    obtain ⟨mode, parts⟩ := f
+    simp [barrierTrace, syncedPrefix, ih, List.append_assoc]
+
+end PersistCollections.BPlusTree.Cow.Sessions

@@ -55,16 +55,22 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
     let t;
     match engine {
         #[cfg(target_os = "linux")]
-        "pipe32" | "prepared32" | "prepared64" | "shared32" => {
-            use persist_collections::{PipelinedRedo, RedoLimits};
-            let keys = if engine == "prepared64" { 64 } else { 32 };
+        "pipe32" | "prepared32" | "prepared64" | "shared32" | "sync32" | "syncPlain32"
+        | "shared64" | "sync64" => {
+            use persist_collections::{PipelinedRedo, RedoLimits, RedoSync};
+            let keys = if engine.ends_with("64") { 64 } else { 32 };
             let open = || {
-                PipelinedRedo::<u64, u64, Postcard>::open(
+                PipelinedRedo::<u64, u64, Postcard>::open_with_sync(
                     dir,
                     1,
                     RedoLimits {
                         keys,
                         bytes: 64 * 1024,
+                    },
+                    if engine.starts_with("sync") {
+                        RedoSync::FileOnWrite
+                    } else {
+                        RedoSync::Data
                     },
                 )
             };
@@ -95,7 +101,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
                     );
                 }};
             }
-            if engine == "shared32" {
+            if matches!(engine, "shared32" | "sync32" | "shared64" | "sync64") {
                 let mut cache = persist_collections::RedoLayerCache::default();
                 run_views!(db.shared_read_session(CachePolicy::Disabled, &mut cache)?);
             } else {

@@ -27,6 +27,33 @@ pub enum RedoSync {
     FileOnWrite,
 }
 
+impl RedoSync {
+    fn open_log(self, path: PathBuf, create: bool, exclusive: bool) -> io::Result<File> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = OpenOptions::new();
+        if self == RedoSync::FileOnWrite {
+            options.custom_flags(rustix::fs::OFlags::SYNC.bits() as i32);
+        }
+        let log = options
+            .create(create)
+            .create_new(exclusive)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        if self == RedoSync::FileOnWrite
+            && !rustix::fs::fcntl_getfl(&log)?.contains(rustix::fs::OFlags::SYNC)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "O_SYNC unavailable",
+            ));
+        }
+        log.try_lock()?;
+        Ok(log)
+    }
+}
+
 /// Single-owner Linux redo overlay. Use an existing, dedicated durable
 /// directory. Never access its private base tree directly or mix files
 /// between stores. The schema identifies K, V and the deterministic codec.
@@ -109,26 +136,7 @@ impl<
             ));
         }
         let base = dir.join("base");
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut options = OpenOptions::new();
-        if sync == RedoSync::FileOnWrite {
-            options.custom_flags(rustix::fs::OFlags::SYNC.bits() as i32);
-        }
-        let mut log = options
-            .create(create)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(path)?;
-        if sync == RedoSync::FileOnWrite
-            && !rustix::fs::fcntl_getfl(&log)?.contains(rustix::fs::OFlags::SYNC)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "O_SYNC unavailable",
-            ));
-        }
-        log.try_lock()?;
+        let mut log = sync.open_log(path, create, false)?;
         if !base.try_exists()? && log.metadata()?.len() != 0 {
             return Err(invalid("missing redo base"));
         }
@@ -626,6 +634,17 @@ impl<
 {
     /// On restart finish the older segment before accepting newer writes.
     pub fn open(dir: impl AsRef<Path>, schema: u64, limits: RedoLimits) -> io::Result<Self> {
+        Self::open_with_sync(dir, schema, limits, RedoSync::Data)
+    }
+
+    /// Choose the local acknowledgment barrier for all segments, including
+    /// recovered logs and prepared successors. The choice is per open.
+    pub fn open_with_sync(
+        dir: impl AsRef<Path>,
+        schema: u64,
+        limits: RedoLimits,
+        sync: RedoSync,
+    ) -> io::Result<Self> {
         let dir = dir.as_ref().canonicalize()?;
         let guard = File::open(&dir)?;
         guard.try_lock()?;
@@ -652,14 +671,7 @@ impl<
         }
         let epoch = epochs.last().copied().unwrap_or(0);
         let open = |e, create| {
-            RedoTree::<K, V, F>::segment(
-                &dir,
-                schema,
-                limits,
-                RedoSync::Data,
-                segment_path(&dir, e),
-                create,
-            )
+            RedoTree::<K, V, F>::segment(&dir, schema, limits, sync, segment_path(&dir, e), create)
         };
         if epochs.len() == 2 {
             let mut old = open(epochs[0], false)?;
@@ -718,13 +730,14 @@ impl<
             .ok_or_else(|| invalid("redo epoch exhausted"))?;
         let view = self.active.tree.read_session(CachePolicy::Disabled)?;
         self.active.stopped = true;
+        let sync = self.active.sync;
         let newer = if let Some(log) = self.spare.take() {
             // The current tree can have advanced via an explicit checkpoint
             // since the worker prepared the file. Capture its current root.
             RedoTree {
                 tree: DurableBPlusTree::open(self.dir.join("base"), self.active.tree.schema)?,
                 log,
-                sync: RedoSync::Data,
+                sync,
                 checkpoint_buffer: None,
                 retained: None,
                 pending: BTreeMap::new(),
@@ -737,7 +750,7 @@ impl<
                 &self.dir,
                 self.active.tree.schema,
                 self.active.limits,
-                RedoSync::Data,
+                sync,
                 segment_path(&self.dir, next),
                 true,
             )?
@@ -756,12 +769,7 @@ impl<
             // filesystem reorders unrelated directory updates.
             sync_directory(&dir)?;
             if prepare && let Some(epoch) = next.checked_add(1) {
-                let file = OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create_new(true)
-                    .open(segment_path(&dir, epoch))?;
-                file.try_lock()?;
+                let file = sync.open_log(segment_path(&dir, epoch), true, true)?;
                 file.sync_all()?;
                 sync_directory(&dir)?;
                 return Ok(Some(file));
@@ -901,4 +909,44 @@ impl<
         self.finish()?;
         self.active.checkpoint()
     }
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn pipeline_preserves_log_flags_across_spares_and_reopen() -> io::Result<()> {
+    use rustix::fs::{OFlags, fcntl_getfl};
+    for prepare in [false, true] {
+        let dir = tempfile::tempdir()?;
+        for (round, sync) in [RedoSync::FileOnWrite, RedoSync::Data, RedoSync::FileOnWrite]
+            .into_iter()
+            .enumerate()
+        {
+            let mut db = PipelinedRedo::<u64, u64, crate::Postcard>::open_with_sync(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 1,
+                    bytes: 4096,
+                },
+                sync,
+            )?;
+            if prepare {
+                db = db.with_preparation();
+            }
+            for i in 0..4 {
+                let k = round as u64 * 4 + i;
+                db.put(k, k)?;
+                db.finish()?;
+                assert_eq!(db.active.sync, sync);
+                for file in std::iter::once(&db.active.log).chain(db.spare.iter()) {
+                    assert_eq!(
+                        fcntl_getfl(file)?.contains(OFlags::SYNC),
+                        sync == RedoSync::FileOnWrite
+                    );
+                }
+                assert_eq!(db.lookup(CachePolicy::Disabled)?(&0)?, Some(0));
+            }
+        }
+    }
+    Ok(())
 }
