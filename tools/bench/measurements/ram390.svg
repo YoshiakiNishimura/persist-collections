@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="550" font-family="sans-serif" fill="#12364b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="16" y="28">Launch through verification and exit (ms) · median of six · lower is better</text>
+<text x="15" y="66">pread / clustered / lazy</text><rect x="265" y="50" width="277.2103430733034" height="20" fill="#647585"/><text x="552.2103430733034" y="66">936.8</text>
+<text x="15" y="104">pread / clustered / full</text><rect x="265" y="88" width="207.17037587098514" height="20" fill="#b44f20"/><text x="482.17037587098514" y="104">700.1</text>
+<text x="15" y="142">pread / clustered / bounded</text><rect x="265" y="126" width="152.83674873091348" height="20" fill="#00746c"/><text x="427.8367487309135" y="142">516.5</text>
+<text x="15" y="190">pread / scattered / lazy</text><rect x="265" y="174" width="283.02768463938344" height="20" fill="#647585"/><text x="558.0276846393834" y="190">956.4</text>
+<text x="15" y="228">pread / scattered / full</text><rect x="265" y="212" width="238.20396081628238" height="20" fill="#b44f20"/><text x="513.2039608162823" y="228">804.9</text>
+<text x="15" y="266">pread / scattered / bounded</text><rect x="265" y="250" width="160.88936380102263" height="20" fill="#00746c"/><text x="435.8893638010226" y="266">543.7</text>
+<text x="15" y="314">mapped / clustered / lazy</text><rect x="265" y="298" width="291.5920226192053" height="20" fill="#647585"/><text x="566.5920226192053" y="314">985.4</text>
+<text x="15" y="352">mapped / clustered / full</text><rect x="265" y="336" width="207.5424740403353" height="20" fill="#b44f20"/><text x="482.54247404033526" y="352">701.3</text>
+<text x="15" y="390">mapped / clustered / bounded</text><rect x="265" y="374" width="155.6942398692342" height="20" fill="#00746c"/><text x="430.6942398692342" y="390">526.1</text>
+<text x="15" y="438">mapped / scattered / lazy</text><rect x="265" y="422" width="313.9390138940292" height="20" fill="#647585"/><text x="588.9390138940291" y="438">1060.9</text>
+<text x="15" y="476">mapped / scattered / full</text><rect x="265" y="460" width="256.2373633620647" height="20" fill="#b44f20"/><text x="531.2373633620647" y="476">865.9</text>
+<text x="15" y="514">mapped / scattered / bounded</text><rect x="265" y="498" width="153.68267477760855" height="20" fill="#00746c"/><text x="428.68267477760855" y="514">519.3</text>
+</svg>
