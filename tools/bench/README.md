@@ -274,3 +274,17 @@ files inside the cgroup. Pass two inherits the state of pass one. The last
 two table columns count runs with nonzero guest read_bytes in each direction.
 Keep all runs including residual I/O. The warm and cold series are separate
 runs, so host drift may affect cross-series comparisons.
+
+### Include launch and preload costs
+
+Use --startup instead of --warm-map (1024 MiB, 32768 probes per pass,
+CPU 3). For every plan and trace the runner evicts the private database
+before each arm and reverses demand/preload order on alternating rounds.
+Run python3 -B plot_startup.py /tmp/ram374.csv to validate the matrix
+and produce a table and SVG (Python 3.11+). Each two-row pair repeats
+the same process totals. Count those times once. The timer starts inside
+the pinned cgroup helper before enumerating files, includes optional cat,
+engine process creation, both verified passes and shutdown, and excludes
+database creation, eviction, systemd setup and Python helper startup.
+Preload reads all database files, not just reachable pages. The OS decides
+how long to keep them. Neither measurement evicts the host page cache.

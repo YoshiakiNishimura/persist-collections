@@ -14,7 +14,8 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-mapped_phase = sys.argv[7:] in (["--warm-map"], ["--cold-map"])
+startup = sys.argv[7:]==["--startup"]
+mapped_phase = startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
 five_phase = mapped_phase or warm or sys.argv[7:]==["--five-phase"]
 handoff = sys.argv[7:]==["--handoff"]
@@ -160,7 +161,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []))
     paths = {}
     if locality:
         if len(caps)!=1:
@@ -195,6 +196,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
+        if startup:
+            trial = [(*arm, flag) for arm in trial for flag in ((0,1) if i%2==0 else (1,0))]
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
             name = "pread" if uses_pc(plan) else plan
@@ -211,7 +214,15 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
                    "bash", "-c", wrapper, "probe", str(limit), str(d) if warm else "-", "taskset", "-c", cpu,
                    *command(plan, d, "profile", second, trace)]
+            if startup:
+                start_at = cmd.index("/usr/bin/env")
+                cmd[start_at:start_at] = [sys.executable, "-B", str(Path(__file__).resolve().with_name("timed_probe.py")),
+                                          str(d) if variant[1] else "-"]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
+            if startup:
+                touched, warm_ns, process_ns, total_ns = map(int,lines.pop(3).split(","))
+                if touched != size*variant[1] or warm_ns+process_ns != total_ns or int(lines[4]):
+                    raise RuntimeError("invalid timing or memory pressure")
             if values:
                 counters = lines.pop(3).split(",") if plan in budgets else ["","","",""]
                 if plan in budgets and sum(map(int,counters[:3])) != 2*int(probes):
@@ -219,6 +230,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 details = details + counters
                 if phase_change:
                     details += [lines.pop(3) if plan in budgets else ""]
+            if startup: details += [variant[1],warm_ns,process_ns,total_ns]
             if handoff: details += [lines.pop(3)]
             if warm:
                 if int(lines[4]) or int(lines[3]) >= limit:

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="492">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#183348" font-size="14">
+<text x="24" y="32" font-size="20">Total time · 65,536 verified point reads · median of 12 runs</text>
+<text x="24" y="60" fill="#aa481e">On demand</text>
+<text x="164" y="60" fill="#007462">Preload + process</text>
+<text x="24" y="108">pread</text>
+<rect x="160" y="83" width="316.43" height="18" fill="#aa481e"/>
+<text x="486.4" y="97">4,516 ms</text>
+<rect x="160" y="105" width="15.38" height="18" fill="#007462"/>
+<text x="185.4" y="119">220 ms</text>
+<text x="24" y="168">mapped</text>
+<rect x="160" y="143" width="316.85" height="18" fill="#aa481e"/>
+<text x="486.9" y="157">4,523 ms</text>
+<rect x="160" y="165" width="13.53" height="18" fill="#007462"/>
+<text x="183.5" y="179">193 ms</text>
+<text x="24" y="228">lmdb-random</text>
+<rect x="160" y="203" width="371.48" height="18" fill="#aa481e"/>
+<text x="541.5" y="217">5,302 ms</text>
+<rect x="160" y="225" width="14.44" height="18" fill="#007462"/>
+<text x="184.4" y="239">206 ms</text>
+<text x="24" y="288">redb</text>
+<rect x="160" y="263" width="308.05" height="18" fill="#aa481e"/>
+<text x="478.0" y="277">4,397 ms</text>
+<rect x="160" y="285" width="25.50" height="18" fill="#007462"/>
+<text x="195.5" y="299">364 ms</text>
+<text x="24" y="348">sqlite</text>
+<rect x="160" y="323" width="262.82" height="18" fill="#aa481e"/>
+<text x="432.8" y="337">3,751 ms</text>
+<rect x="160" y="345" width="17.23" height="18" fill="#007462"/>
+<text x="187.2" y="359">246 ms</text>
+<text x="24" y="408">rocksdb</text>
+<rect x="160" y="383" width="301.70" height="18" fill="#aa481e"/>
+<text x="471.7" y="397">4,306 ms</text>
+<rect x="160" y="405" width="25.09" height="18" fill="#007462"/>
+<text x="195.1" y="419">358 ms</text>
+<text x="24" y="467">Both phase directions pooled. Includes launch, open, trace parsing, verification and exit. Excludes cgroup setup.</text></g></svg>
