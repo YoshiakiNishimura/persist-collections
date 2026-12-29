@@ -10,12 +10,23 @@ const MAGIC: &[u8; 8] = b"PCDELTA1";
 const FOOTER: usize = 52;
 const BLOCK_KEYS: usize = 32;
 
+#[derive(Debug, PartialEq, Eq)]
 enum HistoryFile {
     Pin,
     Delta,
 }
 
 impl HistoryFile {
+    fn parse(name: &str) -> Option<(Self, u64)> {
+        let (id, kind) = name.split_once('.')?;
+        let file = match kind {
+            "pin" => Self::Pin,
+            "delta" => Self::Delta,
+            _ => return None,
+        };
+        Some((file, history_id(id)?))
+    }
+
     // At most 20 decimal digits, followed by the longer of the two suffixes.
     fn name(self, mut generation: u64, buf: &mut [u8; 26]) -> &str {
         let suffix: &[u8] = match self {
@@ -909,12 +920,11 @@ where
                 push_entry(&mut stages, entry)?;
                 continue;
             }
-            let Some((id, kind)) = name.split_once('.') else {
+            let Some((kind, g)) = HistoryFile::parse(name) else {
                 continue;
             };
-            let Some(g) = history_id(id) else { continue };
             match kind {
-                "pin" => {
+                HistoryFile::Pin => {
                     let f = OpenOptions::new()
                         .read(true)
                         .write(true)
@@ -939,8 +949,7 @@ where
                         push_entry(&mut pins, g)?;
                     }
                 }
-                "delta" => push_entry(&mut deltas, (g, entry))?,
-                _ => {}
+                HistoryFile::Delta => push_entry(&mut deltas, (g, entry))?,
             }
         }
         // Keep the directory stable during enumeration. The exclusive anchor
@@ -1125,10 +1134,31 @@ fn history_names_match_standard_decimal_at_width_boundaries() {
     for n in boundaries.chain([u64::MAX - 1, u64::MAX, 0]) {
         let pin = HistoryFile::Pin.name(n, &mut buf);
         assert_eq!(pin, format!("{n}.pin"));
-        assert_eq!(history_id(pin.strip_suffix(".pin").unwrap()), Some(n));
+        assert_eq!(HistoryFile::parse(pin), Some((HistoryFile::Pin, n)));
         let delta = HistoryFile::Delta.name(n, &mut buf);
         assert_eq!(delta, format!("{n}.delta"));
-        assert_eq!(history_id(delta.strip_suffix(".delta").unwrap()), Some(n));
+        assert_eq!(HistoryFile::parse(delta), Some((HistoryFile::Delta, n)));
+    }
+}
+
+#[test]
+fn history_names_reject_aliases_and_other_files() {
+    for name in [
+        "0",
+        ".pin",
+        "1.",
+        "1..pin",
+        "1.pin.delta",
+        "1.delta.pin",
+        "1.PIN",
+        "1.pin ",
+        "00.delta",
+        "+4.pin",
+        "３.delta",
+        "18446744073709551616.pin",
+        "stage-2.delta.tmp",
+    ] {
+        assert_eq!(HistoryFile::parse(name), None, "{name}");
     }
 }
 

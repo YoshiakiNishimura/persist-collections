@@ -4592,3 +4592,11 @@ suffix and cursor of the right-to-left loop. `fileName` proves both suffixes
 fit for all generations, and `parsedFile` connects the initialized stem to
 the extracted parser and pin trace. The digit step is extracted. The
 slice writes, suffix split, and UTF-8 conversion are modeled or tested.
+
+`HistoryFile::parse` separates the first dot and checks the exact kind
+before parsing the generation. `HistoryDecimal.exactName` characterizes
+successful parses in the byte model by equality with the rendered name.
+`unambiguous` excludes two kinds or generation IDs for one name. The pin
+trace uses this check. The first-dot split is modeled by recursion over
+bytes, with the suffix including the dot. The Rust string library and OS
+name conversion are outside the extraction.

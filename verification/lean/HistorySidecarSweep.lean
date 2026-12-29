@@ -169,7 +169,7 @@ open HistoryPins (Probe Scan)
 abbrev Stem := Slice Std.U8
 
 def parse (n : Stem) :=
-  history_gc.history_number source n.val n.len (n.val.headD 0#u8)
+  HistoryDecimal.parseName (n.val ++ HistoryDecimal.suffix true) true n
 
 -- Only ordinary .pin files are represented. Reopening a shared file
 -- changes the count but leaves the set of names unchanged.
@@ -200,7 +200,7 @@ theorem present {g c bs f} (trace : Trace g c bs f) :
     rcases h with old | rfl
     · obtain ⟨m,mem,id⟩ := ih.2 k old
       exact ⟨m,.inl mem,id⟩
-    · exact ⟨n,.inr rfl,HistoryDecimal.parsedFile _ true n i rendered⟩
+    · exact ⟨n,.inr rfl,(HistoryDecimal.exactName _ true n _).mpr ⟨rfl,i,rendered⟩⟩
   | release _ k held ih =>
     refine ⟨.release ih.1 k held,?_⟩
     intro j h

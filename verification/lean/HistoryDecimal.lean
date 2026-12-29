@@ -1,5 +1,5 @@
 import Aeneas
-import HistoryNames
+import HistoryUnique
 
 namespace PersistCollectionsProofKernel.HistoryDecimal
 open Aeneas Aeneas.Std Result
@@ -139,5 +139,67 @@ theorem parsedFile (g : K) (pin : Bool) (ds : Slice Std.U8) (i : Nat)
   rw [out] at call
   simp at call
   exact (recognized ds g).mpr (call.2.symm ▸ canon)
+
+-- Keep the first dot with the suffix, so a missing dot leaves an empty suffix.
+def splitName : List Std.U8 → List Std.U8 × List Std.U8
+  | [] => ([],[])
+  | b::bs => if b = 46#u8 then ([],b::bs)
+    else (b::(splitName bs).1,(splitName bs).2)
+
+theorem reassemble (xs : List Std.U8) :
+    (splitName xs).1 ++ (splitName xs).2 = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => rw [splitName]; split <;> simp [ih]
+
+theorem separate (ds : List Std.U8) (legalDigits : ∀ d ∈ ds, legal d) (pin : Bool) :
+    splitName (ds ++ suffix pin) = (ds,suffix pin) := by
+  induction ds with
+  | nil => cases pin <;> rfl
+  | cons d ds ih =>
+    have ne : d ≠ 46#u8 := by
+      intro h
+      have lo := (legalDigits d (by simp)).1
+      rw [h] at lo
+      exact (by decide : ¬ 48 ≤ (46#u8).val) lo
+    simp [splitName,ne,ih (fun x hx => legalDigits x (by simp [hx]))]
+
+def parseName (bytes : List Std.U8) (pin : Bool) (stem : Slice Std.U8) :=
+  if splitName bytes = (stem.val,suffix pin) then
+    history_gc.history_number Planner.Folding.source stem.val stem.len (stem.val.headD 0#u8)
+  else ok none
+
+theorem exactName (bytes : List Std.U8) (pin : Bool) (stem : Slice Std.U8) (g : K) :
+    parseName bytes pin stem = ok (some g) ↔
+      bytes = stem.val ++ suffix pin ∧
+      ∃ i, fill 20 g (26 - (suffix pin).length) (suffix pin) = ok (some (i,bytes)) := by
+  constructor
+  · unfold parseName
+    split
+    next h =>
+      intro parsed
+      have canon := (recognized stem g).mp parsed
+      obtain ⟨xs,i,other,_,call⟩ := fileName g pin
+      have eq := reassemble bytes
+      rw [h] at eq
+      refine ⟨eq.symm,i,?_⟩
+      rw [HistoryUnique.unique other canon] at call
+      exact eq ▸ call
+    next => simp
+  · rintro ⟨rfl,i,out⟩
+    have parsed := parsedFile g pin stem i out
+    have canon := (recognized stem g).mp parsed
+    rw [parseName,ite_eq_left (separate _ canon.2.2.2.1 pin),parsed]
+
+theorem unambiguous {bytes p q a b g h}
+    (x : parseName bytes p a = ok (some g)) (y : parseName bytes q b = ok (some h)) :
+    p = q ∧ g = h := by
+  unfold parseName at x y
+  split at x <;> split at y <;> simp_all only [recognized] <;> try grind
+  apply And.intro
+  · cases p <;> cases q <;> simp_all [suffix]
+  · apply UScalar.eq_of_val_eq
+    unfold canonical at *
+    grind
 
 end PersistCollectionsProofKernel.HistoryDecimal
