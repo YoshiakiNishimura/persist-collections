@@ -554,3 +554,25 @@ WSL Linux 領域の release、history_latency / delta_index_io に WIDE_DELTA=1�
 ![存在しないキー](measurements/index-point-gap.svg)
 ![競合キー](measurements/index-point-hit.svg)
 [存在しないキー CSV](measurements/index-point-gap.csv) · [競合キー CSV](measurements/index-point-hit.csv)
+
+### 179　連続読み取りで先読み幅を段階的に増やす
+
+[変更 dd45efc](https://github.com/YoshiakiNishimura/persist-collections/commit/dd45efc)。try_visit_range_adaptive は指定上限までメモリを予約し、初回の先読みを最大4 KiBとする。連続して窓の末尾に達すると前回の読み取り量を倍増し、上限で止める。既存APIは固定幅を維持。Lean の adaptiveWindow は飽和演算の影響が上限内で消えることと、短い読み取りを含め同一版から取得するレコードが固定幅と一致することを確認した。OSのI/O成功と読み取ったバイト列の正しさは前提。
+
+WSL Linux 領域の release で grow_scan を使用。空の一時ディレクトリと build を引数に1,600万件を作成。続いて同じディレクトリ、fixed または grow、上限KiBの順に指定。読み手を仮想アドレス空間32 MiBに制限し各方式を1回予熱後、交互に7組比較した。アプリのページキャッシュは無効。4,096の倍数を始点に全キーと値を照合。4〜64件の区間は4,096回、4,096件の区間は256回走査。表は固定→適応の中央値。読み取り量は /proc/self/io の rchar 差分で計測処理を含み、物理ディスクの転送量ではない。
+
+|上限 KiB・件数|総時間 ms（最小〜最大）|走査数/秒|p95 µs|読取 MB|比較図|
+|---|---|---|---|---|---|
+|[16・4](measurements/grow-default-4.csv)|12.68（12.4〜16.4）→12.96（12.3〜13.3）|322927→316123|3.72→3.77|11.0→11.0|[図](measurements/grow-default-4.svg)|
+|[16・32](measurements/grow-default-32.csv)|25.97（24.9〜27.0）→17.22（16.7〜18.7）|157695→237859|7.28→4.87|78.2→27.8|[図](measurements/grow-default-32.svg)|
+|[16・64](measurements/grow-default-64.csv)|27.64（26.1〜28.2）→18.43（17.8〜19.7）|148176→222215|7.68→5.18|78.2→27.8|[図](measurements/grow-default-64.svg)|
+|[16・4096](measurements/grow-default-4096.csv)|13.50（12.9〜14.5）→13.39（12.7〜13.7）|18962→19116|63.00→62.64|14.7→14.2|[図](measurements/grow-default-4096.svg)|
+|[256・4](measurements/grow-4.csv)|15.85（13.1〜18.2）→14.33（13.1〜15.1）|258422→285875|4.30→3.85|11.0→11.0|[図](measurements/grow-4.svg)|
+|[256・32](measurements/grow-32.csv)|228.70（207.4〜313.1）→18.75（17.4〜22.2）|17910→218470|74.55→5.01|1084.8→27.8|[図](measurements/grow-32.svg)|
+|[256・64](measurements/grow-64.csv)|246.34（210.6〜285.1）→20.16（18.7〜22.0）|16628→203222|93.02→5.31|1084.8→27.8|[図](measurements/grow-64.svg)|
+|[256・4096](measurements/grow-4096.csv)|25.63（23.2〜31.0）→14.83（13.7〜19.5）|9988→17259|130.08→67.08|69.8→18.4|[図](measurements/grow-4096.svg)|
+
+16 KiB上限で32件は33.7%、64件は33.3%短縮。4件では先読みが発生せず、総時間は2.2%悪化した。4,096件では時間差が1%未満で、読み取り呼び出しは6,116→6,403回へ増加。256 KiB固定幅は短い走査で余分な読み取りが大きい。OSキャッシュが冷たい場合や高遅延ストレージでは別途検証が必要。
+
+![32件・16 KiB](measurements/grow-default-32.svg)
+![4096件・16 KiB](measurements/grow-default-4096.svg)
