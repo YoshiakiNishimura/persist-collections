@@ -9,19 +9,28 @@ path = Path("measurements/fold334.csv" if gather else "measurements/fold333.csv"
 summary = sys.argv[1:] == ["summary"]
 if summary:
     path = Path("measurements/fold335.csv")
+plan = sys.argv[1:] == ["plan"]
+if plan:
+    path = Path("measurements/fold336.csv")
 rows = list(csv.DictReader(path.open()))
-assert len(rows)==(48 if summary else 54)
+assert len(rows)==(108 if plan else 48 if summary else 54)
 data = []
 for width in [4,4096,65536]:
-    for method in (["before","summary"] if summary else ["during","drain","before"] if gather else ["vec","direct","ahead"]):
+    for method in (["scan","delta","auto"] if plan else ["before","summary"] if summary else ["during","drain","before"] if gather else ["vec","direct","ahead"]):
         g = [r for r in rows if (int(r["width"]),r["method"]) == (width,method)]
-        assert [int(r["round"]) for r in g]==list(range(1,9 if summary else 7))
+        assert [int(r["round"]) for r in g]==list(range(1,13 if plan else 9 if summary else 7))
         rates = [256e9/int(r["wall_ns"]) for r in g]
-        if method in ("vec","during") or (summary and method=="before"):
+        if method in ("vec","during","scan") or (summary and method=="before"):
             base = rates
         ratio = median(x/y for x,y in zip(rates,base))
         tail = median(int(r["p99_ns"]) for r in g)/1e6
         groups = median(int(r["groups"]) for r in g)
+        if plan:
+            scans,inc,changes=[median(int(r[field]) for r in g) for field in ["scans","incremental","switches"]]
+            data.append((f"{width:,} / {method}",median(rates),scans))
+            print(f"|{width:,}|{method}|{median(rates):.0f} ({min(rates):.0f}–{max(rates):.0f})|"
+                  f"{ratio:.2f}×|{tail:.2f}|{groups:g}|{scans:g}|{inc:g}|{changes:g}|")
+            continue
         if summary:
             scans = groups if method=="summary" else 256
             data.append((f"{width:,} / {method}",median(rates),scans))
@@ -39,6 +48,9 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="840" height="510">',
 if summary:
     svg[0] = svg[0].replace("510","370")
     svg[3] = svg[3].replace("six","eight")
+    svg[4] = svg[4].replace("Publications","Full scans")
+if plan:
+    svg[3] = svg[3].replace("six","twelve")
     svg[4] = svg[4].replace("Publications","Full scans")
 for i,(label,rate,groups) in enumerate(data):
     y = 76+i*46+(i//(2 if summary else 3))*8

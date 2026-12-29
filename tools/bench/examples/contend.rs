@@ -317,7 +317,35 @@ fn main() {
             let window =
                 Duration::from_micros(std::env::var("PC_CERTIFY_US").unwrap().parse().unwrap());
             let server = thread::spawn(move || {
-                if std::env::var_os("PC_SUMMARY").is_some() {
+                if let Ok(plan) = std::env::var("PC_PLAN") {
+                    use persist_collections::{SummaryPlanner, SummaryStrategy::*};
+                    let bytes = ahead.unwrap();
+                    let mut planner = match plan.as_str() {
+                        "scan" => SummaryPlanner::fixed(bytes, Rescan),
+                        "delta" => SummaryPlanner::fixed(bytes, Incremental),
+                        _ => SummaryPlanner::adaptive(bytes, plan.parse().unwrap()),
+                    };
+                    let scans = std::cell::Cell::new(0);
+                    rx.serve_planned_summary(
+                        &mut db,
+                        n.try_into().unwrap(),
+                        window,
+                        inline,
+                        &mut planner,
+                        CountSummary(size, &scans),
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        planner.groups(Rescan) + planner.groups(Incremental),
+                        db.generation() - 1
+                    );
+                    eprint!(
+                        "{},{},{},",
+                        scans.get(),
+                        planner.groups(Incremental),
+                        planner.switches()
+                    );
+                } else if std::env::var_os("PC_SUMMARY").is_some() {
                     let scans = std::cell::Cell::new(0);
                     rx.serve_summary(
                         &mut db,

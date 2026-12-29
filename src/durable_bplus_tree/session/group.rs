@@ -264,7 +264,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         limit: NonZeroUsize,
         window: Duration,
         bytes: Option<NonZeroUsize>,
-        stage: impl Fn(&mut S, &mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
+        mut stage: impl FnMut(&mut S, &mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
         let mut replies = Vec::new();
         let mut buffered = Vec::new();
@@ -394,6 +394,90 @@ pub trait IntervalSummary<K, V, A> {
     fn finish(&self, target: &K, old: Option<&V>, sum: &Self::Summary, arg: A) -> (V, Self::Reply);
 }
 
+/// How to evaluate an IntervalSummary in a publication.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SummaryStrategy {
+    Rescan,
+    Incremental,
+}
+
+/// Local staging-time planner. A group always starts without cached data.
+/// The controller compares the last observed mean staging cost per command
+/// for each path. Timing excludes queueing, publication and acknowledgement.
+pub struct SummaryPlanner {
+    read_ahead: usize,
+    probe: Option<NonZeroUsize>,
+    controller: crate::adaptive::Controller<SummaryStrategy>,
+    costs: [Option<u64>; 2],
+    groups: [u64; 2],
+    since_probe: usize,
+}
+impl SummaryPlanner {
+    pub fn fixed(read_ahead: usize, strategy: SummaryStrategy) -> Self {
+        let mut controller = crate::adaptive::Controller::new(strategy);
+        controller.set_objective(crate::Objective::Latency);
+        Self {
+            read_ahead,
+            probe: None,
+            controller,
+            costs: [None, None],
+            groups: [0, 0],
+            since_probe: 0,
+        }
+    }
+    /// Sample both strategies, then probe the alternative every supplied
+    /// number of groups. Probes do not force a controller switch.
+    pub fn adaptive(read_ahead: usize, probe_every: NonZeroUsize) -> Self {
+        Self {
+            probe: Some(probe_every),
+            ..Self::fixed(read_ahead, SummaryStrategy::Rescan)
+        }
+    }
+    pub fn groups(&self, strategy: SummaryStrategy) -> u64 {
+        self.groups[strategy as usize]
+    }
+    pub fn switches(&self) -> u64 {
+        self.controller.switches()
+    }
+    fn choose(&mut self) -> SummaryStrategy {
+        use SummaryStrategy::*;
+        let Some(probe) = self.probe else {
+            return self.controller.active();
+        };
+        let [Some(scan), Some(delta)] = self.costs else {
+            return if self.costs[0].is_some() {
+                Incremental
+            } else {
+                Rescan
+            };
+        };
+        let cost = |latency_units| crate::CostEstimate {
+            latency_units,
+            ..Default::default()
+        };
+        self.controller
+            .step_costs((Rescan, cost(scan)), [(Incremental, cost(delta))], |_| {
+                Ok::<_, std::convert::Infallible>(())
+            })
+            .unwrap();
+        self.since_probe += 1;
+        let plan = self.controller.active();
+        if self.since_probe >= probe.get() {
+            self.since_probe = 0;
+            if plan == Rescan { Incremental } else { Rescan }
+        } else {
+            plan
+        }
+    }
+}
+
+struct SummaryGroup<K, S> {
+    plan: SummaryStrategy,
+    cache: Option<(K, K, S)>,
+    elapsed: u128,
+    commands: u128,
+}
+
 impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K, A, R> {
     /// Reuse only the immediately preceding inclusive interval, within one
     /// publication. A different interval always scans the current overlay.
@@ -412,30 +496,86 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
         read_ahead_bytes: usize,
         summary: S,
     ) -> io::Result<()> {
+        self.serve_planned_summary(
+            tree,
+            limit,
+            window,
+            inline,
+            &mut SummaryPlanner::fixed(read_ahead_bytes, SummaryStrategy::Incremental),
+            summary,
+        )
+    }
+
+    /// Choose a fixed or adaptive strategy independently of group formation.
+    /// Measurements affect future plans only. Group counters include attempts.
+    pub fn serve_planned_summary<
+        V: Clone + Serialize + DeserializeOwned,
+        F: SnapshotFormat,
+        S: IntervalSummary<K, V, A, Reply = R>,
+    >(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        inline: Option<NonZeroUsize>,
+        planner: &mut SummaryPlanner,
+        summary: S,
+    ) -> io::Result<()> {
         self.0.serve_state(
             tree,
             limit,
             window,
             inline,
-            |cached: &mut Option<(K, K, S::Summary)>, batch, key, (lo, hi, arg)| {
-                let mut sum = match cached.take() {
-                    Some((a, b, s)) if a == lo && b == hi => s,
+            |group: &mut Option<SummaryGroup<K, S::Summary>>, batch, key, (lo, hi, arg)| {
+                let state = group.get_or_insert_with(|| {
+                    let plan = planner.choose();
+                    let count = &mut planner.groups[plan as usize];
+                    *count = count.saturating_add(1);
+                    SummaryGroup {
+                        plan,
+                        cache: None,
+                        elapsed: 0,
+                        commands: 0,
+                    }
+                });
+                let started = planner.probe.map(|_| Instant::now());
+                let (mut sum, old) = match state.cache.take() {
+                    Some((a, b, s)) if a == lo && b == hi => (s, batch.get(key)?),
                     _ => {
                         let mut s = summary.empty();
-                        batch.try_visit_range_with_window(&lo, &hi, read_ahead_bytes, |k, v| {
-                            summary.add(&mut s, &k, &v);
-                            Ok(())
-                        })?;
-                        s
+                        let mut old = None;
+                        batch.try_visit_range_with_window(
+                            &lo,
+                            &hi,
+                            planner.read_ahead,
+                            |k, v| {
+                                summary.add(&mut s, &k, &v);
+                                if old.is_none() && &k == key {
+                                    old = Some(v);
+                                }
+                                Ok(())
+                            },
+                        )?;
+                        (s, old)
                     }
                 };
-                let old = batch.get(key)?;
                 let (value, result) = summary.finish(key, old.as_ref(), &sum, arg);
-                if let Some(v) = old.as_ref() {
-                    summary.remove(&mut sum, key, v);
+                if state.plan == SummaryStrategy::Incremental {
+                    if let Some(v) = old.as_ref() {
+                        summary.remove(&mut sum, key, v);
+                    }
+                    summary.add(&mut sum, key, &value);
+                    state.cache = Some((lo, hi, sum));
                 }
-                summary.add(&mut sum, key, &value);
-                *cached = Some((lo, hi, sum));
+                if let Some(start) = started {
+                    state.elapsed += start.elapsed().as_nanos();
+                    state.commands += 1;
+                    planner.costs[state.plan as usize] = Some(
+                        (state.elapsed / state.commands)
+                            .try_into()
+                            .unwrap_or(u64::MAX),
+                    );
+                }
                 Ok((value, result))
             },
         )
@@ -958,82 +1098,131 @@ mod tests {
                 (arg, (*sum, old.copied()))
             }
         }
-        for limit in [1usize, 2, 7] {
-            for policy in [
-                UpdateGathering::BeforeStaging,
-                UpdateGathering::DuringStaging,
-            ] {
-                let dir = tempfile::tempdir()?;
-                let mut db = Tree::open(dir.path(), 1)?;
-                db.load_sorted(0, [(1, 10), (5, 50)])?;
-                let mut reader = Tree::open(dir.path(), 1)?;
-                let mut pin = reader.begin_transaction(
-                    crate::ConcurrencyControl::VersionHistory,
-                    crate::CachePolicy::Disabled,
-                )?;
-                assert!(pin.range(&2, &4)?.is_empty());
-                let mut oracle = std::collections::BTreeMap::from([(1u64, 10u64), (5, 50)]);
-                let commands = [
-                    (2, 4, 2, 9),
-                    (2, 4, 2, u64::MAX),
-                    (2, 4, 4, 8),
-                    (1, 4, 1, 1),
-                    (2, 4, 2, 3),
-                    (2, 5, 5, 2),
-                    (2, 5, 3, 8),
-                ];
-                let (tx, rx) =
-                    CowRangeUpdates::<u64, u64, (u64, Option<u64>)>::channel(commands.len());
-                let mut replies = Vec::new();
-                for (lo, hi, key, arg) in commands {
-                    let sum = oracle
-                        .range(lo..=hi)
-                        .fold(0u64, |s, (k, v)| s.wrapping_add(k.wrapping_mul(*v)));
-                    let old = oracle.insert(key, arg);
-                    let (sender, r) = mpsc::channel();
-                    tx.0.0
-                        .send((
-                            key,
-                            (lo, hi, arg),
-                            Reply {
-                                tx: sender,
-                                attempted: false,
-                            },
-                        ))
-                        .unwrap();
-                    replies.push((r, (sum, old)));
+        for mode in 0..3 {
+            for limit in [1usize, 2, 7] {
+                for policy in [
+                    UpdateGathering::BeforeStaging,
+                    UpdateGathering::DuringStaging,
+                ] {
+                    let dir = tempfile::tempdir()?;
+                    let mut db = Tree::open(dir.path(), 1)?;
+                    db.load_sorted(0, [(1, 10), (5, 50)])?;
+                    let mut reader = Tree::open(dir.path(), 1)?;
+                    let mut pin = reader.begin_transaction(
+                        crate::ConcurrencyControl::VersionHistory,
+                        crate::CachePolicy::Disabled,
+                    )?;
+                    assert!(pin.range(&2, &4)?.is_empty());
+                    let mut oracle = std::collections::BTreeMap::from([(1u64, 10u64), (5, 50)]);
+                    let commands = [
+                        (2, 4, 2, 9),
+                        (2, 4, 2, u64::MAX),
+                        (2, 4, 4, 8),
+                        (1, 4, 1, 1),
+                        (2, 4, 2, 3),
+                        (2, 5, 5, 2),
+                        (2, 5, 3, 8),
+                    ];
+                    let (tx, rx) =
+                        CowRangeUpdates::<u64, u64, (u64, Option<u64>)>::channel(commands.len());
+                    let mut replies = Vec::new();
+                    for (lo, hi, key, arg) in commands {
+                        let sum = oracle
+                            .range(lo..=hi)
+                            .fold(0u64, |s, (k, v)| s.wrapping_add(k.wrapping_mul(*v)));
+                        let old = oracle.insert(key, arg);
+                        let (sender, r) = mpsc::channel();
+                        tx.0.0
+                            .send((
+                                key,
+                                (lo, hi, arg),
+                                Reply {
+                                    tx: sender,
+                                    attempted: false,
+                                },
+                            ))
+                            .unwrap();
+                        replies.push((r, (sum, old)));
+                    }
+                    drop(tx);
+                    let scans = Cell::new(0);
+                    let inbox = rx.with_gathering(policy);
+                    let cap = limit.try_into().unwrap();
+                    let inline = Some(4096.try_into().unwrap());
+                    if mode == 0 {
+                        inbox.serve_summary(
+                            &mut db,
+                            cap,
+                            Duration::ZERO,
+                            inline,
+                            0,
+                            Sum(&scans),
+                        )?;
+                    } else {
+                        let mut planner = if mode == 1 {
+                            SummaryPlanner::fixed(0, SummaryStrategy::Rescan)
+                        } else {
+                            SummaryPlanner::adaptive(0, 2.try_into().unwrap())
+                        };
+                        inbox.serve_planned_summary(
+                            &mut db,
+                            cap,
+                            Duration::ZERO,
+                            inline,
+                            &mut planner,
+                            Sum(&scans),
+                        )?;
+                        assert_eq!(
+                            planner.groups(SummaryStrategy::Rescan)
+                                + planner.groups(SummaryStrategy::Incremental),
+                            commands.len().div_ceil(limit) as u64
+                        );
+                    }
+                    let expected = commands
+                        .chunks(limit)
+                        .map(|chunk| {
+                            1 + chunk
+                                .windows(2)
+                                .filter(|p| p[0].0 != p[1].0 || p[0].1 != p[1].1)
+                                .count()
+                        })
+                        .sum::<usize>();
+                    match mode {
+                        0 => assert_eq!(scans.get(), expected),
+                        1 => assert_eq!(scans.get(), commands.len()),
+                        _ => assert!((expected..=commands.len()).contains(&scans.get())),
+                    }
+                    for (i, (r, expected)) in replies.into_iter().enumerate() {
+                        assert_eq!(r.recv().unwrap()?, (2 + (i / limit) as u64, expected));
+                    }
+                    assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                    assert_eq!(
+                        Tree::open(dir.path(), 1)?.range(&0, &6)?,
+                        oracle.into_iter().collect::<Vec<_>>()
+                    );
                 }
-                drop(tx);
-                let scans = Cell::new(0);
-                rx.with_gathering(policy).serve_summary(
-                    &mut db,
-                    limit.try_into().unwrap(),
-                    Duration::ZERO,
-                    Some(4096.try_into().unwrap()),
-                    0,
-                    Sum(&scans),
-                )?;
-                let expected = commands
-                    .chunks(limit)
-                    .map(|chunk| {
-                        1 + chunk
-                            .windows(2)
-                            .filter(|p| p[0].0 != p[1].0 || p[0].1 != p[1].1)
-                            .count()
-                    })
-                    .sum::<usize>();
-                assert_eq!(scans.get(), expected);
-                for (i, (r, expected)) in replies.into_iter().enumerate() {
-                    assert_eq!(r.recv().unwrap()?, (2 + (i / limit) as u64, expected));
-                }
-                assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
-                assert_eq!(
-                    Tree::open(dir.path(), 1)?.range(&0, &6)?,
-                    oracle.into_iter().collect::<Vec<_>>()
-                );
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn summary_controller_probes_and_reverses_after_cost_change() {
+        use SummaryStrategy::*;
+        let mut planner = SummaryPlanner::adaptive(0, 4.try_into().unwrap());
+        assert_eq!(planner.choose(), Rescan);
+        planner.costs = [Some(100), None];
+        assert_eq!(planner.choose(), Incremental);
+        planner.costs[1] = Some(10);
+        assert_eq!(planner.choose(), Rescan);
+        assert_eq!(planner.choose(), Incremental);
+        assert_eq!(planner.choose(), Incremental);
+        assert_eq!(planner.choose(), Rescan);
+        assert_eq!(planner.switches(), 1);
+        planner.costs = [Some(1), Some(100)];
+        assert_eq!(planner.choose(), Incremental);
+        assert_eq!(planner.choose(), Rescan);
+        assert_eq!(planner.switches(), 2);
     }
 
     struct Digits;

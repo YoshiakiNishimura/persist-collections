@@ -821,8 +821,8 @@ pub use session::BinaryBatch;
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
     CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,
-    CowUpdateInbox, CowUpdates, IntervalSummary, RangeFold, ReadSession, ScanBuffers, Transaction,
-    UpdateGathering, WriteBatch,
+    CowUpdateInbox, CowUpdates, IntervalSummary, RangeFold, ReadSession, ScanBuffers,
+    SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{

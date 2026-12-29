@@ -2468,3 +2468,41 @@ theorem summaryGroup (d : DeltaSummary S)
   simpa using incrementalRangeExact d f s none (by simp [cacheExact]) qs
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+variable {A R S : Type}
+
+-- Decisions can come from noisy or stale timing samples. Only the plan,
+-- never cached values, crosses the publication boundary.
+def plannedRanges (d : DeltaSummary S)
+    (f : Nat → Option String → S → A → String × R) (s : Values) :
+    List (Bool × List (RangeCommand A)) → Values × List R
+  | [] => (s, [])
+  | (incremental,qs) :: rest =>
+    let group := if incremental then incrementalRange d f s none qs else
+      rangeSerial (fun k v => f k (v k) (d.scan v)) s qs
+    let tail := plannedRanges d f group.1 rest
+    (tail.1,group.2 ++ tail.2)
+
+theorem plannedSerial (d : DeltaSummary S)
+    (f : Nat → Option String → S → A → String × R) (s : Values)
+    (plans : List (Bool × List (RangeCommand A))) :
+    plannedRanges d f s plans =
+      rangeSerial (fun k v => f k (v k) (d.scan v)) s (plans.map Prod.snd).flatten := by
+  let ref := fun k (v : Values) => f k (v k) (d.scan v)
+  have append (v : Values) (xs ys : List (RangeCommand A)) :
+      rangeSerial ref v (xs ++ ys) =
+        ((rangeSerial ref (rangeSerial ref v xs).1 ys).1,
+         (rangeSerial ref v xs).2 ++ (rangeSerial ref (rangeSerial ref v xs).1 ys).2) := by
+    induction xs generalizing v with
+    | nil => simp [rangeSerial]
+    | cons x xs ih => simp [rangeSerial, ih]
+  induction plans generalizing s with
+  | nil => rfl
+  | cons p ps ih =>
+    rcases p with ⟨mode,qs⟩
+    have eq := incrementalRangeExact d f s none (by simp [cacheExact]) qs
+    simp only [plannedRanges, eq, ite_self, ih, List.map_cons, List.flatten_cons]
+    exact (append _ _ _).symm
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

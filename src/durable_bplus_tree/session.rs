@@ -6,7 +6,7 @@ mod group;
 pub use group::{
     CertificationWindow, ConflictReply, CowPutInbox, CowPuts, CowRangeUpdateInbox, CowRangeUpdates,
     CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates, IntervalSummary, RangeFold,
-    UpdateGathering,
+    SummaryPlanner, SummaryStrategy, UpdateGathering,
 };
 #[cfg(target_os = "linux")]
 pub use group::{RedoUpdateInbox, RedoUpdates};
