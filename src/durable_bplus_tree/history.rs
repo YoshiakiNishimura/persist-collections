@@ -895,9 +895,9 @@ where
         let start = std::time::Instant::now();
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
         let current = state.generation;
-        // Adaptive planning needs the count and may choose a strategy
-        // requiring every root. Manual watermark only needs the minimum.
-        let retain_pins = !matches!(manual, Some((HistoryGcStrategy::Watermark, _)));
+        // Adaptive planning and tracing need the full list. Manual
+        // reference counting only needs an independent zero-test summary.
+        let mut reference_min: Option<u64> = None;
         let mut pins = Vec::new();
         let path = self.directory.join("history");
         let mut stats = HistoryGc::default();
@@ -947,8 +947,16 @@ where
                     stats.oldest_active = oldest;
                     if !live {
                         push_entry(&mut stale_pins, entry)?;
-                    } else if retain_pins {
-                        push_entry(&mut pins, g)?;
+                    } else {
+                        match manual {
+                            Some((HistoryGcStrategy::Watermark, _)) => {}
+                            Some((HistoryGcStrategy::ReferenceCounting, _)) => {
+                                reference_min = Some(reference_min.unwrap_or(g).min(g));
+                            }
+                            Some((HistoryGcStrategy::MarkAndSweep, _)) | None => {
+                                push_entry(&mut pins, g)?;
+                            }
+                        }
                     }
                 }
                 HistoryFile::Delta => push_entry(&mut deltas, (g, entry))?,
@@ -993,8 +1001,12 @@ where
             };
             pair
         };
+        let roots = match manual {
+            Some((HistoryGcStrategy::ReferenceCounting, _)) => reference_min.as_slice(),
+            _ => pins.as_slice(),
+        };
         let protected =
-            strategy.protect(&self.directory, &state, &pins, stats.oldest_active, &deltas)?;
+            strategy.protect(&self.directory, &state, roots, stats.oldest_active, &deltas)?;
         use persist_collections_proof_kernel::history_gc as kernel;
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         if oldest_first {

@@ -102,4 +102,42 @@ theorem direct (pins : List Nat) (s : Settings) (g : Option K) :
   | none => rfl
   | some k => simp [unsorted,allowed,positiveCount,protect]
 
+-- The manual adapter retains only a running minimum. Probe observations
+-- and the list of active generations are in opposite orders.
+def online (xs : List HistoryPins.Probe) : Option Nat :=
+  xs.foldr (fun p m => if p.2 then m else includePin m p.1.val) none
+
+theorem stream {xs pins o} (scan : HistoryPins.Scan xs pins o) :
+    online xs = threshold pins := by
+  induction scan with
+  | empty => rfl
+  | step prior g free active z probe ih =>
+    have flag := (HistoryPins.probe_spec _ _ _ _ _ probe).1
+    cases free <;> simp [online,threshold,flag,List.foldl_append] at ih ⊢ <;> rw [ih]
+
+theorem compact (pins : List Nat) :
+    threshold (threshold pins).toList = threshold pins ∧
+    (threshold pins).toList.isEmpty = pins.isEmpty := by
+  have missing : threshold pins = none ↔ pins = [] := by
+    induction pins using List.reverseRecOn with
+    | nil => simp [threshold]
+    | append_singleton xs x ih => simp [threshold,List.foldl_append,includePin]
+  cases h : threshold pins with
+  | none => simp [missing.mp h,threshold]
+  | some g =>
+    have ne : pins ≠ [] := fun e => by rw [e] at h; contradiction
+    simp [threshold,includePin,ne]
+
+theorem manual {xs pins o} (scan : HistoryPins.Scan xs pins o)
+    (s : Settings) (g : Option K) :
+    online xs = o.map UScalar.val ∧
+    (online xs).toList.length ≤ 1 ∧
+    unsorted (online xs).toList s g =
+      allowed ⟨s.budget,s.auto,s.cut,s.current,protect .references s.current.val pins [],
+        pins.isEmpty⟩ g := by
+  rw [stream scan,← direct pins s g]
+  refine ⟨agrees scan,?_,?_⟩
+  · cases threshold pins <;> simp
+  · simp only [unsorted,(compact pins).1,(compact pins).2]
+
 end PersistCollectionsProofKernel.HistoryFirst

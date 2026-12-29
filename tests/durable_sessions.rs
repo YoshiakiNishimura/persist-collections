@@ -785,6 +785,31 @@ fn extracted_history_guard_matches_checked_subtraction() {
 }
 
 #[test]
+fn manual_reference_scan_keeps_the_oldest_of_many_pins() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    let mut handles = [const { None }; 32];
+    let mut readers = Vec::new();
+    let start = tree.generation();
+    for (i, handle) in (0u64..).zip(&mut handles) {
+        let reader = handle.insert(Tree::open(dir.path(), 1)?);
+        readers.push(reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?);
+        let mut tx = tree.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.put(i, i);
+        tx.commit()?;
+    }
+    for i in 0..=32 {
+        let stats = tree.collect_history_with(ReferenceCounting, Eager)?;
+        assert_eq!(stats.oldest_active, (i < 32).then_some(start + i));
+        assert_eq!(stats.files_removed, u64::from(i > 0));
+        if !readers.is_empty() {
+            drop(readers.remove(0));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn stale_cleanup_waits_for_the_last_shared_holder() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let tree = Tree::open(dir.path(), 1)?;

@@ -4708,3 +4708,10 @@ boundary test with Watermark. Watermark reuses the scan minimum directly.
 to the reference-count predicate without sorting or a virtual slot.
 The physical sweep theorem now takes the scanned list directly. The
 exact count helper still expects sorted inputs when used independently.
+
+Manual reference counting streams the minimum active generation during lock
+probing. `HistoryFirst.manual` proves the zero-or-one entry summary agrees
+with the extracted scan and yields the full pin list's eligibility decision,
+including the empty case. Only pin storage is constant here. Adaptive
+selection and mark-and-sweep still retain all roots. The scan model assumes
+the supplied lock outcomes and does not verify OS locks or Vec internals.
