@@ -1,4 +1,4 @@
-//! Four concurrent clients. See contend.cc and contention.py.
+//! 256 operations shared by 1, 4 or 8 concurrent clients. See contend.cc and contention.py.
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,
 };
@@ -15,7 +15,8 @@ type Tree = DurableBPlusTree<u64, u64, Postcard>;
 const TABLE: TableDefinition<u64, u64> = TableDefinition::new("counts");
 
 fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + Sync) {
-    let gate = Barrier::new(5);
+    let gate = Barrier::new(clients.len() + 1);
+    let steps = 256 / clients.len();
     let (elapsed, mut times, retries) = thread::scope(|scope| {
         let jobs: Vec<_> = clients
             .into_iter()
@@ -26,10 +27,10 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
                 scope.spawn(move || {
                     let k = if hot { 0 } else { id as u64 };
                     let mut seed = 17 + id as u64;
-                    let mut times = Vec::with_capacity(64);
+                    let mut times = Vec::with_capacity(steps);
                     let mut retries = 0;
                     gate.wait();
-                    for _ in 0..64 {
+                    for _ in 0..steps {
                         let t = Instant::now();
                         let mut n = 0;
                         while !inc(&mut db, k) {
@@ -69,11 +70,13 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
     let hot = args[3] == "hot";
+    let n: usize = args.get(4).map_or(4, |x| x.parse().unwrap());
+    assert!(matches!(n, 1 | 4 | 8));
     let expected = |k: u64| {
         if hot {
             if k == 0 { 256 } else { 0 }
         } else {
-            64
+            256 / n as u64
         }
     };
     let path = dir.join("db");
@@ -85,8 +88,8 @@ fn main() {
                     .with_anchor_sync(AnchorSync::Data)
             };
             let mut db = open();
-            db.load_sorted(0, (0..4).map(|k| (k, 0))).unwrap();
-            let (tx, rx) = persist_collections::CowUpdates::<u64, u64, u64>::channel(4);
+            db.load_sorted(0, (0..n as u64).map(|k| (k, 0))).unwrap();
+            let (tx, rx) = persist_collections::CowUpdates::<u64, u64, u64>::channel(n);
             let server = thread::spawn(move || {
                 rx.serve(
                     &mut db,
@@ -100,7 +103,7 @@ fn main() {
                 .unwrap();
                 db.generation()
             });
-            run(vec![tx; 4], hot, |tx, k| {
+            run(vec![tx; n], hot, |tx, k| {
                 let (_, next) = tx.apply(k, 1).unwrap();
                 assert!((1..=expected(k)).contains(&next));
                 true
@@ -108,7 +111,7 @@ fn main() {
             let generations = server.join().unwrap() - 1;
             eprintln!("{generations}");
             let db = open();
-            for k in 0..4 {
+            for k in 0..n as u64 {
                 assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
             }
         }
@@ -124,8 +127,10 @@ fn main() {
                     .with_anchor_sync(AnchorSync::Data)
             };
             let latest = std::env::var("PC_CAPTURE").as_deref() == Ok("one");
-            open().load_sorted(0, (0..4).map(|k| (k, 0))).unwrap();
-            run((0..4).map(|_| open()).collect(), hot, |db, k| {
+            open()
+                .load_sorted(0, (0..n as u64).map(|k| (k, 0)))
+                .unwrap();
+            run((0..n as u64).map(|_| open()).collect(), hot, |db, k| {
                 let attempt = if latest {
                     db.begin_latest_transaction(strategy, CachePolicy::Disabled)
                 } else {
@@ -146,7 +151,7 @@ fn main() {
                 }
             });
             let db = open();
-            for k in 0..4 {
+            for k in 0..n as u64 {
                 assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
             }
         }
@@ -157,8 +162,16 @@ fn main() {
                 db.execute_batch("PRAGMA synchronous=FULL;").unwrap();
                 db
             };
-            open().execute_batch("PRAGMA journal_mode=DELETE; BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER); INSERT INTO counts VALUES (0,0),(1,0),(2,0),(3,0); COMMIT;").unwrap();
-            run((0..4).map(|_| open()).collect(), hot, |db, k| {
+            {
+                let db = open();
+                db.execute_batch("PRAGMA journal_mode=DELETE; BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER);").unwrap();
+                for k in 0..n {
+                    db.execute("INSERT INTO counts VALUES (?1,0)", [k as i64])
+                        .unwrap();
+                }
+                db.execute_batch("COMMIT;").unwrap();
+            }
+            run((0..n as u64).map(|_| open()).collect(), hot, |db, k| {
                 let tx = db
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .unwrap();
@@ -175,7 +188,7 @@ fn main() {
                 true
             });
             let db = open();
-            for k in 0..4 {
+            for k in 0..n as u64 {
                 assert_eq!(
                     db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
                         .get::<_, i64>(0))
@@ -189,12 +202,12 @@ fn main() {
             let tx = db.begin_write().unwrap();
             {
                 let mut tab = tx.open_table(TABLE).unwrap();
-                for k in 0..4 {
+                for k in 0..n as u64 {
                     tab.insert(k, 0).unwrap();
                 }
             }
             tx.commit().unwrap();
-            run(vec![db.clone(); 4], hot, |db, k| {
+            run(vec![db.clone(); n], hot, |db, k| {
                 let mut tx = db.begin_write().unwrap();
                 tx.set_durability(Durability::Immediate).unwrap();
                 {
@@ -209,7 +222,7 @@ fn main() {
             let db = Database::open(&path).unwrap();
             let tx = db.begin_read().unwrap();
             let tab = tx.open_table(TABLE).unwrap();
-            for k in 0..4 {
+            for k in 0..n as u64 {
                 assert_eq!(tab.get_owned(k).unwrap().unwrap().value(), expected(k));
             }
         }

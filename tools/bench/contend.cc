@@ -1,4 +1,4 @@
-// Same 4 x 64 read-modify-write trace as examples/contend.rs.
+// Same 256-operation read-modify-write trace as examples/contend.rs.
 #include <rocksdb/utilities/optimistic_transaction_db.h>
 #include <rocksdb/utilities/transaction.h>
 #include <lmdb.h>
@@ -15,6 +15,7 @@
 #include <vector>
 using namespace std;
 using U = uint64_t;
+static U clients=4;
 using Clock = chrono::steady_clock;
 static void check(int code) { if(code) throw runtime_error(mdb_strerror(code)); }
 static void check(const rocksdb::Status& s) { if(!s.ok()) throw runtime_error(s.ToString()); }
@@ -35,7 +36,7 @@ struct Lmdb {
         MDB_txn* tx;
         check(mdb_txn_begin(env,nullptr,0,&tx));
         check(mdb_dbi_open(tx,nullptr,0,&db));
-        if(create) for(U i=0;i<4;i++)put(tx,i,0);
+        if(create) for(U i=0;i<clients;i++)put(tx,i,0);
         check(mdb_txn_commit(tx));
     }
     ~Lmdb(){mdb_env_close(env);}
@@ -83,7 +84,7 @@ template<bool serial> struct Rocks {
         wo.sync=true;
         if(create) {
             rocksdb::WriteBatch batch;
-            for(U k=0;k<4;k++)check(batch.Put(encode(k),encode(0)));
+            for(U k=0;k<clients;k++)check(batch.Put(encode(k),encode(0)));
             check(db->Write(wo,&batch));
         }
     }
@@ -108,16 +109,16 @@ template<bool serial> struct Rocks {
 };
 template<class DB> void run(const char* path,bool hot) {
     auto db=make_unique<DB>(path,true);
-    barrier gate(5);
-    array<vector<U>,4> times;
-    array<U,4> retries{};
-    array<Clock::time_point,4> ends;
+    barrier gate(clients+1);
+    vector<vector<U>> times(clients);
+    vector<U> retries(clients);
+    vector<Clock::time_point> ends(clients);
     vector<thread> jobs;
-    for(U id=0;id<4;id++)jobs.emplace_back([&,id]{
+    for(U id=0;id<clients;id++)jobs.emplace_back([&,id]{
         U seed=17+id;
-        times[id].reserve(64);
+        times[id].reserve(256/clients);
         gate.arrive_and_wait();
-        for(int j=0;j<64;j++){
+        for(U j=0;j<256/clients;j++){
             auto start=Clock::now();
             U n=0;
             while(!db->inc(hot?0:id)){
@@ -139,8 +140,8 @@ template<class DB> void run(const char* path,bool hot) {
     db=make_unique<DB>(path,false);
     vector<U> all;
     U count=0;
-    for(U k=0;k<4;k++){
-        require(db->get(k)==(hot?(k==0?256:0):64));
+    for(U k=0;k<clients;k++){
+        require(db->get(k)==(hot?(k==0?256:0):256/clients));
         all.insert(all.end(),times[k].begin(),times[k].end());
         count+=retries[k];
     }
@@ -148,7 +149,9 @@ template<class DB> void run(const char* path,bool hot) {
     cout<<elapsed<<","<<count<<","<<all[127]<<","<<all[253]<<","<<all[255]<<endl;
 }
 int main(int argc,char** argv){
-    require(argc==4);
+    require(argc==4 || argc==5);
+    if(argc==5) clients=stoul(argv[4]);
+    require(clients==1 || clients==4 || clients==8);
     string engine=argv[1];
     bool hot=string(argv[3])=="hot";
     if(engine=="lmdb")run<Lmdb>(argv[2],hot);
