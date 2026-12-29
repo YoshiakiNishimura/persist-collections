@@ -425,3 +425,27 @@ WSL release、index_recovery の frame_io_latency。ecdbedf に同じテスト�
 ![単件](measurements/frames-1.svg)
 ![16件](measurements/frames-16.svg)
 [単件 CSV](measurements/frames-1.csv) · [16件 CSV](measurements/frames-16.csv)
+
+### 172　CPUのSIMDとGPUによる範囲集計の実験
+
+[測定コードと証明 1398532](https://github.com/YoshiakiNishimura/persist-collections/commit/1398532)。連続した u32 列の範囲条件を満たす件数を求める。範囲は両端を含む。通常のRustとAVX2で同じ比較と加算を使用し、restrict と count の合成に照合。通常版も自動ベクトル化を許す。WSLのCore i7-1355Uで[実行時検出](https://doc.rust-lang.org/std/macro.is_x86_feature_detected.html)後にAVX2版を呼び、生成コードのYMM命令を確認した。AVX-512とRISC-V Vは未測定。
+
+WindowsのIntel Iris Xe（32.0.101.7088）ではOpenCLで128要素ずつ並列に比較して部分和を計算。末尾の無効レーンは0にし、CPUで部分和をu64に集約してNumPyと照合した。常駐時も起動・部分和の読み戻し・最終集計を含む。転送込みは入力コピーも毎回実行。統合GPUのため専用GPUのPCIe転送コストは測っていない。
+
+|行数|通常Rust µs|AVX2 µs|GPU常駐 µs|GPU入力転送込み µs|
+|---|---:|---:|---:|---:|
+|65,539|19.14（17.48〜19.69）|10.79（10.56〜11.21）|81（69〜116）|234（186〜262）|
+|4,194,307|1904（1789〜2025）|1519（1388〜1621）|635（589〜1072）|2476（2101〜2611）|
+
+7組交互の1走査あたり中央値（最小〜最大）。CPUは小規模512回・大規模8回の平均、GPUは予熱後に各1回。大規模の中央値は通常CPU 22.0億行/秒、AVX2 27.6億、GPU常駐66.1億、転送込み16.9億。GPUカーネル単体は常駐時428 µs。実行環境・言語・計測方法に差があるため、固定の切り替え閾値には使わない。DBファイル読み取り、デコード、初回コンパイルは含まない。
+
+Lean の Folding.partitionCount は行列を任意のグループに分割したときの合計件数と抽出済み count の一致を示す。命令やGPUの同期そのものは未証明。実験はベンチ内に限定し、本体にGPU依存を追加していない。将来の選択では列の配置、データ量、転送と再利用回数を考慮する。RISC-V Vでは固定幅を前提にせず、実際の処理レーン数に従って進める。
+
+再現は tools/bench で CPU は cargo run --release --locked --example simd_count、GPU は OpenCL GPU と NumPy 2.6.0、PyOpenCL 2026.1.5 のある環境で python gpu_count.py を実行する。
+
+![CPU小規模](measurements/simd-65539.svg)
+![CPU大規模](measurements/simd-4194307.svg)
+![GPU小規模](measurements/gpu-65539.svg)
+![GPU大規模](measurements/gpu-4194307.svg)
+
+[CPU小規模 CSV](measurements/simd-65539.csv) · [CPU大規模 CSV](measurements/simd-4194307.csv) · [GPU CSV](measurements/gpu-count.csv)
