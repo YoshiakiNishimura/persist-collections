@@ -1218,3 +1218,21 @@ WSL ネイティブ release、retained_gc_latency、世代0の読者1人、空�
 
 ![2048件](measurements/byte-name-2048.svg)
 ![8192件](measurements/byte-name-8192.svg)
+
+### 217. 子が16個ある分岐を4回の比較で選択する
+
+af8792d → [c7562d8](https://github.com/YoshiakiNishimura/persist-collections/commit/c7562d89f74eaa5af1c4d9fe1af27f5df88bb1c9)。満杯の分岐だけ8、4、2、1の順で候補位置を進める。先頭キー未満は従来どおり位置0。その他の分岐では既存の partition_point を使用し、ページの境界と整列の検査は維持した。
+
+WSL ネイティブ release、cached_keys、Postcard、16,384件。8,192ページ・16 MiB の上限で暖機後、歩幅7,919で32周524,288件を全件照合。ヒット2,097,152回、追加ミスなし。交互7組の中央値（最小–最大）。遅延は各周平均の中央値。
+
+|キー|合計 ms 前→後|百万件/秒 前→後|ns/件 前→後|生データ|
+|---|---:|---:|---:|---|
+|u64|26.796 (26.288–29.252) → 23.920 (22.967–26.014)|19.57→21.92|50.21→44.18|[CSV](measurements/four-csv-0.csv)|
+|64桁文字列|131.239 (127.383–133.872) → 122.098 (117.799–129.613)|3.99→4.29|237.47→218.39|[CSV](measurements/four-csv-64.csv)|
+
+総時間中央値は数値で10.7%、文字列で7.0%短縮。キャッシュミスや更新への効果は未測定。Lean の fullRoute は昇順の16個の境界に対する4段の選択と既存の論理位置の一致を示す。Rust のテストでは子数0～16と各境界の前後を比較した。
+
+![数値](measurements/four-csv-0.svg)
+![文字列](measurements/four-csv-64.svg)
+
+先頭を除くスライス全体に partition_point を使う予備案も別に計測した。数値27.181→27.240 ms、文字列130.006→136.618 ms と改善が見られず不採用。 [数値の図](measurements/four-tail-0.svg)・[CSV](measurements/four-tail-0.csv)・[文字列の図](measurements/four-tail-64.svg)・[CSV](measurements/four-tail-64.csv)
