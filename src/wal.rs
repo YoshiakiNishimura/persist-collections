@@ -49,6 +49,7 @@ pub struct Wal<F> {
     initialized: bool,
     sequence: u64,
     log_bytes: u64,
+    scratch: Vec<u8>,
     format: PhantomData<fn() -> F>,
 }
 
@@ -119,6 +120,7 @@ impl<F: SnapshotFormat> Wal<F> {
                 initialized,
                 sequence,
                 log_bytes,
+                scratch: Vec::new(),
                 format: PhantomData,
             },
             records,
@@ -134,33 +136,37 @@ impl<F: SnapshotFormat> Wal<F> {
             .sequence
             .checked_add(1)
             .ok_or_else(|| io::Error::other("WAL sequence exhausted"))?;
-        let (header, payload) = Self::frame(sequence, change)?;
-        self.persist_frames(sequence, &header, &payload)
+        let mut frames = std::mem::take(&mut self.scratch);
+        Self::push_frame(&mut frames, sequence, change)?;
+        self.persist_frames(sequence, frames)
     }
 
-    fn frame(sequence: u64, change: Change<&str>) -> io::Result<([u8; HEADER_LEN], Vec<u8>)> {
-        let mut payload = Vec::new();
-        Checked::<F>::encode(&mut payload, &Entry { sequence, change })?;
-        if payload.len() > MAX_PAYLOAD {
+    // Reserve the fixed header and encode directly into the unpublished
+    // batch. On any preflight error the caller drops the entire buffer.
+    fn push_frame(frames: &mut Vec<u8>, sequence: u64, change: Change<&str>) -> io::Result<()> {
+        let start = frames.len();
+        let body = start + HEADER_LEN;
+        frames.resize(body, 0);
+        Checked::<F>::encode(&mut *frames, &Entry { sequence, change })?;
+        let size = frames.len() - body;
+        if size > MAX_PAYLOAD {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "WAL record exceeds 16 MiB",
             ));
         }
-        let len = payload.len() as u32;
-        let mut header = [0; HEADER_LEN];
+        let len = size as u32;
+        let header = &mut frames[start..body];
         header[..4].copy_from_slice(FRAME_MAGIC);
         header[4..8].copy_from_slice(&len.to_le_bytes());
         header[8..12].copy_from_slice(&(!len).to_le_bytes());
-
-        Ok((header, payload))
+        Ok(())
     }
 
-    fn persist_frames(&mut self, sequence: u64, header: &[u8], payload: &[u8]) -> io::Result<()> {
+    fn persist_frames(&mut self, sequence: u64, mut frames: Vec<u8>) -> io::Result<()> {
         let end = self
             .log_bytes
-            .checked_add(header.len() as u64)
-            .and_then(|offset| offset.checked_add(payload.len() as u64))
+            .checked_add(frames.len() as u64)
             .ok_or_else(|| io::Error::other("WAL offset exhausted"))?;
         self.initialize()?;
         let mut file = OpenOptions::new()
@@ -176,8 +182,7 @@ impl<F: SnapshotFormat> Wal<F> {
         }
         file.seek(SeekFrom::Start(self.log_bytes))?;
         let result = (|| {
-            crate::byte_writer::exact(&mut file, header)?;
-            crate::byte_writer::exact(&mut file, payload)?;
+            crate::byte_writer::exact(&mut file, &frames)?;
             file.sync_all()?;
             sync_directory(&self.directory)?;
             #[cfg(unix)]
@@ -187,6 +192,10 @@ impl<F: SnapshotFormat> Wal<F> {
         result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
         self.sequence = sequence;
         self.log_bytes = end;
+        if frames.capacity() <= 512 * 1024 {
+            frames.clear();
+            self.scratch = frames;
+        }
         Ok(())
     }
 
@@ -520,7 +529,7 @@ impl<F: WalFormat> IndexedWal<F> {
     ) -> io::Result<Vec<u64>> {
         let mut id = self.records()?.source().next_id();
         let mut sequence = self.wal.sequence;
-        let mut frames = Vec::new();
+        let mut frames = std::mem::take(&mut self.wal.scratch);
         let mut ops = Vec::new();
         let mut ids = Vec::new();
         for text in texts {
@@ -530,7 +539,8 @@ impl<F: WalFormat> IndexedWal<F> {
             sequence = sequence
                 .checked_add(1)
                 .ok_or_else(|| io::Error::other("WAL sequence exhausted"))?;
-            let (header, payload) = Wal::<F>::frame(
+            Wal::<F>::push_frame(
+                &mut frames,
                 sequence,
                 Change::Insert {
                     id,
@@ -538,14 +548,12 @@ impl<F: WalFormat> IndexedWal<F> {
                     next_id,
                 },
             )?;
-            if HEADER_LEN + payload.len() > MAX_PAYLOAD - frames.len() {
+            if frames.len() > MAX_PAYLOAD {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "WAL group exceeds 16 MiB",
                 ));
             }
-            frames.extend_from_slice(&header);
-            frames.extend_from_slice(&payload);
             ids.push(id);
             ops.push((id, text, next_id));
             id = next_id;
@@ -554,7 +562,7 @@ impl<F: WalFormat> IndexedWal<F> {
             return Ok(ids);
         }
         self.failed = true;
-        self.wal.persist_frames(sequence, &[], &frames)?;
+        self.wal.persist_frames(sequence, frames)?;
         for (id, text, next_id) in ops {
             self.rows
                 .apply(Change::Insert {

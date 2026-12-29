@@ -262,3 +262,57 @@ fn rejected_group_does_not_consume_ids_or_publish_a_prefix() -> io::Result<()> {
     assert_eq!(db.insert("blue".into())?, 1);
     Ok(())
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "release: synced WAL write calls"]
+fn frame_io_latency() -> io::Result<()> {
+    let writes = || -> io::Result<u64> {
+        Ok(fs::read_to_string("/proc/self/io")?
+            .lines()
+            .find_map(|s| s.strip_prefix("syscw: "))
+            .unwrap()
+            .parse()
+            .unwrap())
+    };
+    for width in [1, 16] {
+        let dir = tempfile::tempdir()?;
+        let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+        db.insert("warm".into())?;
+        let text = "x".repeat(16384);
+        let mut times = Vec::new();
+        let before = writes()?;
+        for _ in 0..64 {
+            let start = std::time::Instant::now();
+            if width == 1 {
+                db.insert(text.clone())?;
+            } else {
+                assert_eq!(
+                    db.insert_group((0..width).map(|_| text.clone()))?.len(),
+                    width
+                );
+            }
+            times.push(start.elapsed().as_nanos() as u64);
+        }
+        let calls = writes()? - before;
+        let total = times.iter().sum::<u64>() as f64;
+        times.sort_unstable();
+        drop(db);
+        let db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+        let rows = db.records()?.source().restrict(..);
+        assert_eq!(rows.len(), 1 + 64 * width);
+        for (i, r) in rows[1..].iter().enumerate() {
+            assert_eq!((r.id(), r.text()), (i as u64 + 2, text.as_str()));
+        }
+        println!(
+            "frame,{width},{},{:.3},{:.1},{},{},{},{calls}",
+            64 * width,
+            total / 1e6,
+            (64 * width) as f64 * 1e9 / total,
+            times[31] / 1000,
+            times[60] / 1000,
+            times[63] / 1000
+        );
+    }
+    Ok(())
+}
