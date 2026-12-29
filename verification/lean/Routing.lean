@@ -267,4 +267,24 @@ theorem fullRoute (key : Nat) (cs : List Link)
   simp only [List.foldl_cons, List.foldl_nil]
   exact Nat.le_antisymm d.1 (Nat.le_of_lt_succ d.2.1)
 
+-- Interpret the second component as a payload identifier. An exact
+-- equality check is necessary because routing alone returns a predecessor.
+theorem fullLeaf (key : Nat) (rows : List Link)
+    (sorted : rows.Pairwise (fun a b => a.1 < b.1)) (size : rows.length = 16)
+    (value : Address) :
+    rows[[8,4,2,1].foldl (advanceSlot key rows) 0]? = some (key, value) ↔
+      (key, value) ∈ rows := by
+  rw [fullRoute key rows sorted size]
+  constructor
+  · exact List.mem_of_getElem?
+  · intro mem
+    obtain ⟨i, hi, eq⟩ := List.mem_iff_getElem.mp mem
+    have found : Correct key rows i := by
+      refine ⟨hi, Or.inr ?_, ?_⟩
+      · simp [eq]
+      · intro j gt hj
+        have lt := List.pairwise_iff_getElem.mp sorted i j hi hj gt
+        simpa [eq] using lt
+    rw [← ((unique_slot key rows sorted i).mp found).2, List.getElem?_eq_getElem hi, eq]
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Routing

@@ -744,6 +744,31 @@ where
         self.get_with_cache_depth(key, usize::MAX)
     }
 
+    /// Opt into four routing probes followed by an exact key check on
+    /// 16-row leaves. Shorter leaves use the standard binary search.
+    /// This may help warm integer lookups. Benchmark with your key type.
+    pub fn get_with_full_leaf_search(&mut self, key: &K) -> io::Result<Option<V>> {
+        if self
+            .state
+            .root
+            .as_ref()
+            .is_none_or(|root| key < &root.first)
+        {
+            return Ok(None);
+        }
+        self.descend::<512, _>(None, usize::MAX, |_, page| {
+            if let Page::Leaf(rows) = page
+                && let Ok(full) = <&[(K, V); 16]>::try_from(rows.as_slice())
+            {
+                let slot = full_slot(|i| full[i].0.cmp(key).is_le());
+                let (candidate, value) = &full[slot];
+                Route::Value(candidate.cmp(key).is_eq().then(|| value.clone()))
+            } else {
+                route_validated(page, key)
+            }
+        })
+    }
+
     /// Consult and populate the session cache only for the first `levels`
     /// pages of this lookup, counting the root as level one. Deeper reads
     /// count as misses and leave the FIFO untouched, even on a warm path.

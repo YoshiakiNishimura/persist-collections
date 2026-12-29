@@ -1144,18 +1144,23 @@ fn write_branch<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     Ok(Link { first, address })
 }
 
+#[inline]
+fn full_slot(at_or_before: impl Fn(usize) -> bool) -> usize {
+    let mut slot = 0;
+    for step in [8, 4, 2, 1] {
+        let probe = slot + step;
+        if at_or_before(probe) {
+            slot = probe;
+        }
+    }
+    slot
+}
+
 fn child_index<K: Ord>(children: &[Link<K>], key: &K) -> usize {
     // On a full branch the four decisions select one of 16 slots.
     // Slot zero is the fallback even below the first fence.
     if let Ok(full) = <&[Link<K>; 16]>::try_from(children) {
-        let mut slot = 0;
-        for step in [8, 4, 2, 1] {
-            let probe = slot + step;
-            if &full[probe].first <= key {
-                slot = probe;
-            }
-        }
-        return slot;
+        return full_slot(|i| &full[i].first <= key);
     }
     children
         .partition_point(|child| &child.first <= key)

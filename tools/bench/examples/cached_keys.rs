@@ -16,13 +16,19 @@ fn main() -> io::Result<()> {
                 for k in &keys {
                     view.get(k)?;
                 }
+                let full = std::env::var("FULL_LEAF").as_deref() == Ok("new");
                 let before = view.stats();
                 let mut times = Vec::new();
                 for b in 0..32 {
                     let t = Instant::now();
                     for i in 0..16384 {
                         let j = (i * 7919 + b * 17) % 16384;
-                        assert_eq!(view.get(&keys[j])?, Some(j as u64));
+                        let hit = if full {
+                            view.get_with_full_leaf_search(&keys[j])?
+                        } else {
+                            view.get(&keys[j])?
+                        };
+                        assert_eq!(hit, Some(j as u64));
                     }
                     times.push(t.elapsed().as_nanos() as u64);
                 }

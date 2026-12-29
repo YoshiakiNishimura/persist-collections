@@ -2811,3 +2811,27 @@ fn paced_stages_use_full_count_and_preserve_long_basenames() -> io::Result<()> {
     assert_eq!(std::fs::read_dir(history)?.count(), 8);
     Ok(())
 }
+
+#[test]
+fn full_leaf_search_preserves_hits_gaps_and_snapshot() -> io::Result<()> {
+    for len in [0, 1, 15, 16, 17, 256, 513] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        if len > 0 {
+            db.load_sorted(0, (1..=len).map(|i| (i * 3, i)))?;
+        }
+        let mut view = db.read_session(CachePolicy::All {
+            pages: 128,
+            bytes: 65536,
+        })?;
+        let mut writer = db.begin_write();
+        writer.put(3, 999);
+        writer.commit()?;
+        for key in (0..=3 * len + 1).chain([u64::MAX]) {
+            let want = (key >= 3 && key <= 3 * len && key % 3 == 0).then_some(key / 3);
+            assert_eq!(view.get_with_full_leaf_search(&key)?, want);
+            assert_eq!(view.get(&key)?, want);
+        }
+    }
+    Ok(())
+}
