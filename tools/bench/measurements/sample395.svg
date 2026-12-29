@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="650" font-family="sans-serif" fill="#162f46">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="32">Boundary layout · signed error (%) · 10th to 90th percentile and median</text>
+<text x="20" y="77">fixed / stride</text><line x1="457.74651375655293" x2="457.74651375655293" y1="72" y2="72" stroke="#b34e25" stroke-width="4"/><circle cx="457.74651375655293" cy="72" r="6" fill="#b34e25"/><text x="760" y="77">+1.1%</text>
+<text x="20" y="113">fixed / jitter</text><line x1="457.74651375655293" x2="457.74651375655293" y1="108" y2="108" stroke="#3173b2" stroke-width="4"/><circle cx="457.74651375655293" cy="108" r="6" fill="#3173b2"/><text x="760" y="113">+1.1%</text>
+<text x="20" y="149">fixed / block</text><line x1="457.74651375655293" x2="457.74651375655293" y1="144" y2="144" stroke="#007963" stroke-width="4"/><circle cx="457.74651375655293" cy="144" r="6" fill="#007963"/><text x="760" y="149">+1.1%</text>
+<text x="20" y="185">periodic / stride</text><line x1="265.0658237797843" x2="265.0658237797843" y1="180" y2="180" stroke="#b34e25" stroke-width="4"/><circle cx="265.0658237797843" cy="180" r="6" fill="#b34e25"/><text x="760" y="185">-76.0%</text>
+<text x="20" y="221">periodic / jitter</text><line x1="485.6151181168739" x2="506.64402674298765" y1="216" y2="216" stroke="#3173b2" stroke-width="4"/><circle cx="496.3849206010815" cy="216" r="6" fill="#3173b2"/><text x="760" y="221">+16.6%</text>
+<text x="20" y="257">periodic / block</text><line x1="460.1207720340259" x2="463.71307702322383" y1="252" y2="252" stroke="#007963" stroke-width="4"/><circle cx="461.3004425179298" cy="252" r="6" fill="#007963"/><text x="760" y="257">+2.5%</text>
+<text x="20" y="293">cluster / stride</text><line x1="458.2418355433006" x2="458.2418355433006" y1="288" y2="288" stroke="#b34e25" stroke-width="4"/><circle cx="458.2418355433006" cy="288" r="6" fill="#b34e25"/><text x="760" y="293">+1.3%</text>
+<text x="20" y="329">cluster / jitter</text><line x1="458.2418355433006" x2="458.2418355433006" y1="324" y2="324" stroke="#3173b2" stroke-width="4"/><circle cx="458.2418355433006" cy="324" r="6" fill="#3173b2"/><text x="760" y="329">+1.3%</text>
+<text x="20" y="365">cluster / block</text><line x1="458.2418355433006" x2="458.2418355433006" y1="360" y2="360" stroke="#007963" stroke-width="4"/><circle cx="458.2418355433006" cy="360" r="6" fill="#007963"/><text x="760" y="365">+1.3%</text>
+<text x="20" y="401">bimodal / stride</text><line x1="456.6001568848776" x2="456.6001568848776" y1="396" y2="396" stroke="#b34e25" stroke-width="4"/><circle cx="456.6001568848776" cy="396" r="6" fill="#b34e25"/><text x="760" y="401">+0.6%</text>
+<text x="20" y="437">bimodal / jitter</text><line x1="453.4808237111011" x2="465.6490082077345" y1="432" y2="432" stroke="#3173b2" stroke-width="4"/><circle cx="459.54124244872395" cy="432" r="6" fill="#3173b2"/><text x="760" y="437">+1.8%</text>
+<text x="20" y="473">bimodal / block</text><line x1="452.00941057952" x2="463.77740830346863" y1="468" y2="468" stroke="#007963" stroke-width="4"/><circle cx="459.6986016668654" cy="468" r="6" fill="#007963"/><text x="760" y="473">+1.9%</text>
+<text x="20" y="509">tail / stride</text><line x1="507.3192121003345" x2="507.3192121003345" y1="504" y2="504" stroke="#b34e25" stroke-width="4"/><circle cx="507.3192121003345" cy="504" r="6" fill="#b34e25"/><text x="760" y="509">+20.9%</text>
+<text x="20" y="545">tail / jitter</text><line x1="422.6948472813337" x2="492.5367395759486" y1="540" y2="540" stroke="#3173b2" stroke-width="4"/><circle cx="457.78517188579974" cy="540" r="6" fill="#3173b2"/><text x="760" y="545">+1.1%</text>
+<text x="20" y="581">tail / block</text><line x1="422.8062577932306" x2="486.3580892914039" y1="576" y2="576" stroke="#007963" stroke-width="4"/><circle cx="457.9522876536452" cy="576" r="6" fill="#007963"/><text x="760" y="581">+1.2%</text>
+<path d="M205.0 47 V600" stroke="#153d5d" opacity=".26"/><text x="205.0" y="630" text-anchor="middle">-100</text>
+<path d="M330.0 47 V600" stroke="#153d5d" opacity=".26"/><text x="330.0" y="630" text-anchor="middle">-50</text>
+<path d="M455.0 47 V600" stroke="#153d5d" opacity=".26"/><text x="455.0" y="630" text-anchor="middle">0</text>
+<path d="M580.0 47 V600" stroke="#153d5d" opacity=".26"/><text x="580.0" y="630" text-anchor="middle">50</text>
+<path d="M705.0 47 V600" stroke="#153d5d" opacity=".26"/><text x="705.0" y="630" text-anchor="middle">100</text>
+</svg>
