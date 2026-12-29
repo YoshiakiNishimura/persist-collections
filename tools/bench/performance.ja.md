@@ -1590,3 +1590,22 @@ WSLネイティブ release、delta_index_io、Postcard、偶数131,072キー、4
 |連続・あり|223.638 (220–231)→227.137 (222–232)|286→282|14.072→14.282|5444→5444|[図](measurements/gap-dense-true.svg)・[CSV](measurements/gap-dense-true.csv)|
 
 飛び石は合計16.0%・15.5%短縮。連続は0.2%・1.6%悪化。読み取り回数の減少と引き換えに不要なバイトも取得するため、低帯域環境での効果は未確認。競合は拒否までで、再試行や書き込みの確定を含まない。
+
+### 240. 読み取り終端の4 KiB整列と主窓の拡大を個別比較
+
+7511060 → [実験差分と証明 88422c1](https://github.com/YoshiakiNishimura/persist-collections/commit/88422c152bd26657abe280bfd372345cc41f44b5)。Aは主窓上限256 KiBで[終端を切り下げる案](measurements/aligned-end.patch)。Bは整列せず主窓上限を256 KiBから1 MiBに変更。Lean の alignedEnd は保持中の接頭辞より先まで読める場合に限って境界を調整し、短縮量が4096バイト未満でレコード取得結果が一致することを示す。
+
+WSLネイティブ release、range_io、Postcard 1,600万件、アドレス空間32 MiB、adaptive、初期幅・副窓とも4 KiB。100件×256回または100万件×16回、全件照合。cold は DONTNEED 依頼、warm は事前走査。各案交互7組の中央値（最小–最大）。
+
+|案・条件|合計 ms|百万件/秒|走査中央値 µs|read系回数|比較|
+|---|---|---|---|---|---|
+|A cold100|122.079 (111.977–138.434)→114.104 (96.797–160.183)|0.210→0.224|452.439→429.059|1898→1898|[図](measurements/aligned-end-cold100.svg)・[CSV](measurements/aligned-end-cold100.csv)|
+|A warm100|1.383 (1.147–1.969)→1.300 (1.220–1.373)|18.510→19.699|5.063→4.936|1898→1898|[図](measurements/aligned-end-warm100.svg)・[CSV](measurements/aligned-end-warm100.csv)|
+|A cold1000000|186.266 (182.464–210.140)→188.380 (182.840–207.106)|85.899→84.935|11292.622→11719.830|8822→8830|[図](measurements/aligned-end-cold1000000.svg)・[CSV](measurements/aligned-end-cold1000000.csv)|
+|A warm1000000|144.927 (141.809–146.177)→141.467 (136.898–153.234)|110.401→113.101|9010.031→8743.993|8822→8830|[図](measurements/aligned-end-warm1000000.svg)・[CSV](measurements/aligned-end-warm1000000.csv)|
+|B cold100|115.864 (109.051–132.035)→123.446 (106.900–150.065)|0.221→0.207|422.998→434.263|1898→1898|[図](measurements/primary1m-cold100.svg)・[CSV](measurements/primary1m-cold100.csv)|
+|B warm100|1.279 (1.132–1.658)→1.262 (1.111–1.313)|20.013→20.290|4.785→4.682|1898→1898|[図](measurements/primary1m-warm100.svg)・[CSV](measurements/primary1m-warm100.csv)|
+|B cold1000000|192.032 (186.767–216.313)→191.150 (190.481–193.547)|83.319→83.704|11557.838→11557.574|8822→8446|[図](measurements/primary1m-cold1000000.svg)・[CSV](measurements/primary1m-cold1000000.csv)|
+|B warm1000000|143.208 (141.576–153.303)→146.913 (141.653–148.548)|111.726→108.908|8992.606→9004.288|8822→8446|[図](measurements/primary1m-warm1000000.svg)・[CSV](measurements/primary1m-warm1000000.csv)|
+
+100万件でAはwarmで2.4%短縮したがcoldでは1.1%悪化し、読み取り回数も8回増えた。100件では上限に達せず整列の効果は判別できない。Bは読み取り回数が4.3%減る一方、warmの時間が2.6%増え、最大常駐メモリの中央値も2,728→3,476 KiBに増加した。両案とも既定には採用せず、Bは既存APIで選択可能。OSキャッシュは制限外。
