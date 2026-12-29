@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="465" viewBox="0 0 880 465">
+<rect width="100%" height="100%" rx="12" fill="#f6f8fa"/>
+<g font-family="sans-serif" font-size="16" fill="#162e44">
+<text x="24" y="36" font-size="23" fill="#162e44">MVCC repeated ranges / 8true</text>
+<text x="24" y="63" font-size="16" fill="#162e44">Median · ms · lower is better</text>
+<text x="710" y="43" font-size="30" fill="#006b56">-5.9%</text>
+<text x="24" y="96" font-size="18" fill="#2854a1">old</text>
+<rect x="166" y="79" width="309.38786454472324" height="20" rx="3" fill="#2854a1"/>
+<text x="485.38786454472324" y="96" font-size="16" fill="#162e44">36.325</text>
+<text x="24" y="132" font-size="18" fill="#006b56">new</text>
+<rect x="166" y="115" width="291.22916042333713" height="20" rx="3" fill="#006b56"/>
+<text x="467.22916042333713" y="132" font-size="16" fill="#162e44">34.193</text>
+<text x="24" y="173" font-size="16" fill="#162e44">Paired runs</text>
+<text x="160.0" y="173" font-size="14" fill="#162e44">0.0</text>
+<text x="295.0" y="173" font-size="14" fill="#162e44">15.9</text>
+<text x="430.0" y="173" font-size="14" fill="#162e44">31.7</text>
+<text x="565.0" y="173" font-size="14" fill="#162e44">47.6</text>
+<text x="700.0" y="173" font-size="14" fill="#162e44">63.4</text>
+<text x="24" y="210" font-size="16" fill="#162e44">Run 1</text>
+<path d="M166 205 H706" stroke="#d6dce4"/>
+<path d="M501.19502846958244 205 H457.22916042333713" stroke="#8493a6" stroke-width="3"/>
+<circle cx="501.19502846958244" cy="205" r="6" fill="#2854a1"/>
+<rect x="452.22916042333713" y="200" width="10" height="10" fill="#006b56"/>
+<text x="740" y="210" font-size="16" fill="#006b56">-13.1%</text>
+<text x="24" y="245" font-size="16" fill="#162e44">Run 2</text>
+<path d="M166 240 H706" stroke="#d6dce4"/>
+<path d="M466.1807542467784 240 H455.1850286273087" stroke="#8493a6" stroke-width="3"/>
+<circle cx="466.1807542467784" cy="240" r="6" fill="#2854a1"/>
+<rect x="450.1850286273087" y="235" width="10" height="10" fill="#006b56"/>
+<text x="740" y="245" font-size="16" fill="#006b56">-3.7%</text>
+<text x="24" y="280" font-size="16" fill="#162e44">Run 3</text>
+<path d="M166 275 H706" stroke="#d6dce4"/>
+<path d="M511.39013580227436 275 H450.8242141291147" stroke="#8493a6" stroke-width="3"/>
+<circle cx="511.39013580227436" cy="275" r="6" fill="#2854a1"/>
+<rect x="445.8242141291147" y="270" width="10" height="10" fill="#006b56"/>
+<text x="740" y="280" font-size="16" fill="#006b56">-17.5%</text>
+<text x="24" y="315" font-size="16" fill="#162e44">Run 4</text>
+<path d="M166 310 H706" stroke="#d6dce4"/>
+<path d="M465.92523777227484 310 H466.8110282172205" stroke="#8493a6" stroke-width="3"/>
+<circle cx="465.92523777227484" cy="310" r="6" fill="#2854a1"/>
+<rect x="461.8110282172205" y="305" width="10" height="10" fill="#006b56"/>
+<text x="740" y="315" font-size="16" fill="#2854a1">+0.3%</text>
+<text x="24" y="350" font-size="16" fill="#162e44">Run 5</text>
+<path d="M166 345 H706" stroke="#d6dce4"/>
+<path d="M467.90123184176906 345 H486.3750729483762" stroke="#8493a6" stroke-width="3"/>
+<circle cx="467.90123184176906" cy="345" r="6" fill="#2854a1"/>
+<rect x="481.3750729483762" y="340" width="10" height="10" fill="#006b56"/>
+<text x="740" y="350" font-size="16" fill="#2854a1">+6.1%</text>
+<text x="24" y="385" font-size="16" fill="#162e44">Run 6</text>
+<path d="M166 380 H706" stroke="#d6dce4"/>
+<path d="M706.0 380 H441.4212078673838" stroke="#8493a6" stroke-width="3"/>
+<circle cx="706.0" cy="380" r="6" fill="#2854a1"/>
+<rect x="436.4212078673838" y="375" width="10" height="10" fill="#006b56"/>
+<text x="740" y="385" font-size="16" fill="#006b56">-49.0%</text>
+<text x="24" y="420" font-size="16" fill="#162e44">Run 7</text>
+<path d="M166 415 H706" stroke="#d6dce4"/>
+<path d="M475.38786454472324 415 H525.0006466774971" stroke="#8493a6" stroke-width="3"/>
+<circle cx="475.38786454472324" cy="415" r="6" fill="#2854a1"/>
+<rect x="520.0006466774971" y="410" width="10" height="10" fill="#006b56"/>
+<text x="740" y="420" font-size="16" fill="#2854a1">+16.0%</text>
+</g></svg>

@@ -1819,3 +1819,18 @@ WSLネイティブ release、Postcard、整数131,072行、全ページ予熱、
 |8|130.76（125–205）→143.65（110–188）|978.9→891.1|11.09→14.30|[図](measurements/burst255-128.svg)・[CSV](measurements/burst255-128.csv)|
 
 単独は待機条件が変わらない対照群。8クライアントでは総時間が9.9%延びた。変更条件の成立回数は未計測で、ばらつきも大きく、改善を確認できないため不採用。[LeanのburstDrain](https://github.com/YoshiakiNishimura/persist-collections/commit/322c473172fda20e97b6573e8e193c7ced59e13b)は待機予算と受信数の条件下での順序・件数を検証。実時間の上限は保証しない。Rust関連40件合格、Aeneasカーネル再抽出一致。
+
+### 256. MVCCで同じ範囲の連続した検証をまとめる
+
+b6f6245 → [実装と証明 61b526dcb35b67d136adb6bbbc3871cf418ce081](https://github.com/YoshiakiNishimura/persist-collections/commit/61b526dcb35b67d136adb6bbbc3871cf418ce081)。KeyRangeの点検証が済んでから、範囲リストで隣り合う同一閉区間を1回だけ検証する。利用者の読み取りでは毎回トランザクション内の変更を反映。LeanのduplicateScanは固定した2版で判定が一定なら重複を1つ除いても最初の競合が同じことを証明。I/OエラーやRustのdedup自体は対象外。範囲端への挿入と未確定変更を含むRust関連142件合格、Aeneasカーネル再抽出一致。
+
+WSLネイティブ release、Postcard、contended_key_range、MVCC_OVERLAP=1 TRACK_WIDTH=256 TRACK_MODE=new MVCC_REPEAT=1 または8。8,192件中の先頭256件を指定回数走査し、同じ256点を読み、範囲外の1点を更新。4スレッド×12回、別キーは48件確定、同じキーは12件確定・36件拒否、再試行なし。交互7組の中央値（最小–最大）。総時間は読み取りと待機込み、確定呼び出しの中央値には拒否も含む。
+
+|走査回数・更新先|合計 ms|確定/秒|確定呼び出し µs|比較|
+|---|---|---|---|---|
+|1・別|130.60（112–194）→123.78（102–276）|368→388|6364→5622|[図](measurements/repeat256-1false.svg)・[CSV](measurements/repeat256-1false.csv)|
+|1・同|39.16（34–112）→38.28（31–76）|306→314|2495→2406|[図](measurements/repeat256-1true.svg)・[CSV](measurements/repeat256-1true.csv)|
+|8・別|125.67（117–143）→111.84（108–125）|382→429|6162→5516|[図](measurements/repeat256-8false.svg)・[CSV](measurements/repeat256-8false.csv)|
+|8・同|36.33（35–63）→34.19（32–42）|330→351|2376→1986|[図](measurements/repeat256-8true.svg)・[CSV](measurements/repeat256-8true.csv)|
+
+8回走査の総時間は別キーで11.0%、同じキーで5.9%短縮。1回の対照群でも変動があり、重複の少ない負荷には一般化できない。同じキーでは点競合で早期終了した処理に範囲の省略は効かない。
