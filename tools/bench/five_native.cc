@@ -136,6 +136,38 @@ template<class DB> void run(const char* path,U width) {
     auto read=elapsed(t);
     vector<U> times;
     U total=0;
+    if(width==9){
+        times.reserve(1024);
+        U views=0,reads=0;
+        auto start=Clock::now();
+        for(U i=0;i<1024;i++){
+            U k=key(i);
+            t=Clock::now();
+            db->transaction(true,[&](auto op){op(k,k*31+8);});
+            auto ns=elapsed(t);
+            times.push_back(ns);
+            total+=ns;
+            t=Clock::now();
+            db->transaction(false,[&](auto op){
+                auto r=Clock::now();
+                for(U j=0;j<9;j++){
+                    U n=(i+j*12347)%100000;
+                    op(key(n),key(n)*31+7+(n<=i));
+                }
+                reads+=elapsed(r);
+            });
+            views+=elapsed(t);
+        }
+        auto wall=elapsed(start);
+        db.reset();
+        db=make_unique<DB>(path);
+        db->transaction(false,[&](auto op){
+            for(U i=0;i<100000;i++)op(key(i),key(i)*31+7+(i<1024));
+        });
+        sort(times.begin(),times.end());
+        cout<<wall<<","<<views-reads<<","<<reads<<","<<total<<","<<times[511]<<","<<times[1013]<<endl;
+        return;
+    }
     cerr<<"BEGIN-UPDATES\n";
     for(U start=0;start<1024;start+=width){
         t=Clock::now();
@@ -156,7 +188,7 @@ template<class DB> void run(const char* path,U width) {
 }
 int main(int argc,char** argv){
     require(argc==4);
-    U w=stoull(argv[3]);require(w==0||w==1||w==128);
+    U w=stoull(argv[3]);require(w==9||w==0||w==1||w==128);
     if(string(argv[1])=="lmdb")run<Lmdb>(argv[2],w);
     else {require(string(argv[1])=="rocksdb");run<Rocks>(argv[2],w);}
 }

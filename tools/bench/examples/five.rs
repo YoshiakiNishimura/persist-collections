@@ -38,7 +38,7 @@ fn ranges(mut scan: impl FnMut(u64, u64, &mut Vec<(u64, u64)>) -> Result<()>) ->
 trait Store: Sized {
     fn open(dir: &Path, create: bool) -> Result<Self>;
     fn write(&mut self, load: bool, rows: impl Iterator<Item = (u64, u64)>) -> Result<()>;
-    fn check(&mut self, updated: bool) -> Result<()>;
+    fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128>;
     fn ranges(&mut self) -> Result<()>;
 }
 impl Store for Tree {
@@ -82,15 +82,16 @@ impl Store for Tree {
         }
         Ok(())
     }
-    fn check(&mut self, updated: bool) -> Result<()> {
+    fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128> {
         let mut session = self.read_session(CachePolicy::Branches {
             pages: 4096,
             bytes: 4 << 20,
         })?;
-        for (k, v) in checks(updated) {
+        let t = Instant::now();
+        for (k, v) in rows {
             assert_eq!(session.get(&k)?, Some(v));
         }
-        Ok(())
+        Ok(t.elapsed().as_nanos())
     }
 }
 impl Store for Connection {
@@ -127,16 +128,17 @@ impl Store for Connection {
         tx.commit()?;
         Ok(())
     }
-    fn check(&mut self, updated: bool) -> Result<()> {
+    fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128> {
         let tx = self.transaction()?;
         let mut stmt = tx.prepare("SELECT v FROM items WHERE k=?1")?;
-        for (k, v) in checks(updated) {
+        let t = Instant::now();
+        for (k, v) in rows {
             assert_eq!(
                 stmt.query_row([k as i64], |r| r.get::<_, i64>(0))?,
                 v as i64
             );
         }
-        Ok(())
+        Ok(t.elapsed().as_nanos())
     }
 }
 impl Store for Database {
@@ -174,13 +176,14 @@ impl Store for Database {
         tx.commit()?;
         Ok(())
     }
-    fn check(&mut self, updated: bool) -> Result<()> {
+    fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128> {
         let tx = self.begin_read()?;
         let table = tx.open_table(TABLE)?;
-        for (k, v) in checks(updated) {
+        let t = Instant::now();
+        for (k, v) in rows {
             assert_eq!(table.get_owned(k)?.unwrap().value(), v);
         }
-        Ok(())
+        Ok(t.elapsed().as_nanos())
     }
 }
 fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
@@ -192,8 +195,38 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     }
     let load = t.elapsed().as_nanos();
     let t = Instant::now();
-    db.check(false)?;
+    db.probe(checks(false))?;
     let read = t.elapsed().as_nanos();
+    if width == 9 {
+        let mut writes = Vec::with_capacity(1024);
+        let mut views = 0;
+        let mut reads = 0;
+        let start = Instant::now();
+        for i in 0..1024 {
+            let k = key(i);
+            let t = Instant::now();
+            db.write(false, std::iter::once((k, k * 31 + 8)))?;
+            writes.push(t.elapsed().as_nanos());
+            let t = Instant::now();
+            reads += db.probe((0..9).map(|j| {
+                let n = (i + j * 12347) % 100000;
+                (key(n), key(n) * 31 + 7 + u64::from(n <= i))
+            }))?;
+            views += t.elapsed().as_nanos();
+        }
+        let total = start.elapsed().as_nanos();
+        drop(db);
+        S::open(dir, false)?.probe(checks(true))?;
+        writes.sort_unstable();
+        println!(
+            "{total},{},{reads},{},{},{}",
+            views - reads,
+            writes.iter().sum::<u128>(),
+            writes[511],
+            writes[1013]
+        );
+        return Ok(());
+    }
     let mut times = Vec::new();
     eprintln!("BEGIN-UPDATES");
     for start in (0..1024).step_by(width) {
@@ -206,7 +239,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     }
     eprintln!("END-UPDATES");
     drop(db);
-    S::open(dir, false)?.check(true)?;
+    S::open(dir, false)?.probe(checks(true))?;
     times.sort_unstable();
     let n = times.len();
     println!(
@@ -221,7 +254,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
     let width = args[3].parse()?;
-    assert!(matches!(width, 0 | 1 | 128));
+    assert!(matches!(width, 9 | 0 | 1 | 128));
     match args[1].as_str() {
         "pc" => run::<Tree>(dir, width),
         "sqlite" => run::<Connection>(dir, width),

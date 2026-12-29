@@ -17,9 +17,14 @@ def label(x, y, s, size=14, weight=400):
     svg.append(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}">{s}</text>')
 
 label(36, 44, 'Durable ordered maps   /   100,000 integer pairs', 25, 700)
+mixed = 'wall_ns' in rows[0]
 scan = 'scan_ns' in rows[0]
 label(36, 72, 'WSL ext4     •     single client     •     10 runs     •     lower is better     •     line = min to max' if scan else 'WSL ext4     •     single client     •     5 runs     •     elapsed ms, lower is better     •     line = min to max')
 for j, (title, field, width) in enumerate([
+    ('1,024 cycles  /  total ms', 'wall_ns', '9'),
+    ('Synchronous writes  /  total ms', 'write_ns', '9'),
+    ('Open + close read views  /  total ms', 'view_ns', '9'),
+    ('9,216 point reads  /  total ms', 'probe_ns', '9')] if mixed else [
     ('100 ranges of 1,000 rows  /  ms', 'scan_ns', '0'),
     ('Range p50  /  µs', 'p50_ns', '0'),
     ('Range p99  /  µs', 'p99_ns', '0'),
@@ -45,5 +50,5 @@ for j, (title, field, width) in enumerate([
         svg.append(f'<rect x="{start}" y="{cy-10}" width="{mid*scale}" height="20" fill="{color}" rx="3"/>')
         svg.append(f'<path d="M{start+min(values)*scale} {cy}H{start+max(values)*scale}" stroke="#142d41" stroke-width="2"/>')
         label(x+429, cy+5, f'{mid:,.2f}', 14, 600)
-label(36, 722, 'Independent scales. Warm scans, reusable output vector. All keys and values checked outside timing.' if scan else 'Independent scales. Load and lookup use the single-update runs. Clean reopen verifies all 100k keys outside timing.')
+label(36, 722, 'Independent scales. One durable update then nine checked reads per cycle. All 100k keys checked on reopen.' if mixed else 'Independent scales. Warm scans, reusable output vector. All keys and values checked outside timing.' if scan else 'Independent scales. Load and lookup use the single-update runs. Clean reopen verifies all 100k keys outside timing.')
 source.with_suffix('.svg').write_text('\n'.join(svg+['</g></svg>'])+'\n')

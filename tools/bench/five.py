@@ -4,15 +4,17 @@ rust, native, output = sys.argv[1:4]
 engines = ['pc','redb','rocksdb','sqlite','lmdb']
 trace = '--trace' in sys.argv
 scan = '--ranges' in sys.argv
-if trace and scan:
-    raise ValueError('trace only supports updates')
+mixed = '--mixed' in sys.argv
+if sum((trace,scan,mixed))>1:
+    raise ValueError('choose only one workload')
 with open(output, 'w') as f:
     w = csv.writer(f, lineterminator='\n')
-    w.writerow(['engine','width','run','scan_ns','p50_ns','p99_ns','bytes'] if scan else
+    w.writerow(['engine','width','run','wall_ns','view_ns','probe_ns','write_ns','p50_ns','p99_ns','bytes'] if mixed else
+               ['engine','width','run','scan_ns','p50_ns','p99_ns','bytes'] if scan else
                ['engine','width','run','load_ns','get_ns','update_ns','commit50_ns','commit99_ns','bytes'] if not trace else ['engine','width','syncs','writes','renames','opens','write_bytes'])
     for i in range(1 if trace else 10 if scan else 5):
         for engine in (['pc'] if '--pc' in sys.argv else engines[i%5:] + engines[:i%5]):
-            for width in [0] if scan else ([128,1] if i%2 else [1,128]):
+            for width in [9] if mixed else [0] if scan else ([128,1] if i%2 else [1,128]):
                 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
                     binary = native if engine in ('rocksdb','lmdb') else rust
                     cmd = [binary, engine, d, str(width)]
