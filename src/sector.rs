@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
-    io::{self, Read, Seek, SeekFrom},
-    os::unix::fs::MetadataExt,
+    io::{self, Seek, SeekFrom},
+    os::unix::fs::{FileExt, MetadataExt},
     path::Path,
 };
 
@@ -38,10 +38,22 @@ pub(super) fn begin(
     len: u64,
     boundaries: impl IntoIterator<Item = u64>,
 ) -> io::Result<()> {
+    let file = File::open(dir.join(target))?;
+    begin_with(&file, dir, target, len, boundaries).map(|_| ())
+}
+
+// The caller holds the exclusive store lock and has opened target.
+// Return the observed length for tail repair on this same descriptor.
+pub(super) fn begin_with(
+    file: &File,
+    dir: &Path,
+    target: &str,
+    len: u64,
+    boundaries: impl IntoIterator<Item = u64>,
+) -> io::Result<u64> {
     // Pin the selected generation and even a newly created empty file
     // before any crash can expose a journal naming its inode.
     File::open(dir)?.sync_all()?;
-    let mut file = File::open(dir.join(target))?;
     let meta = file.metadata()?;
     if meta.len() < len {
         return Err(invalid());
@@ -64,11 +76,11 @@ pub(super) fn begin(
     };
     for start in offsets {
         let mut bytes = vec![0; SIZE.min(len - start) as usize];
-        file.seek(SeekFrom::Start(start))?;
-        file.read_exact(&mut bytes)?;
+        file.read_exact_at(&mut bytes, start)?;
         undo.sectors.push((start, bytes));
     }
-    replicas::publish(dir, &dir.join(name(target)), &undo)
+    replicas::publish(dir, &dir.join(name(target)), &undo)?;
+    Ok(meta.len())
 }
 
 pub(super) fn finish(dir: &Path, target: &str) -> io::Result<()> {
@@ -120,6 +132,26 @@ pub(super) fn recover(dir: &Path, target: &str) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::{Collection, IndexRecovery, IndexedWal};
+    #[test]
+    fn shared_capture_preserves_cursor_and_excludes_torn_tail() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let target = "changes.wal";
+        let path = dir.path().join(target);
+        fs::write(&path, vec![7; 4100])?;
+        let mut file = File::options().read(true).write(true).open(&path)?;
+        file.seek(SeekFrom::Start(11))?;
+        assert!(begin_with(&file, dir.path(), target, 4101, []).is_err());
+        assert!(!dir.path().join(name(target)).try_exists()?);
+        assert_eq!(begin_with(&file, dir.path(), target, 4098, [])?, 4100);
+        assert_eq!(file.stream_position()?, 11);
+        let undo = replicas::read(&dir.path().join(name(target)))?;
+        assert_eq!(undo.sectors, [(4096, vec![7, 7])]);
+        fs::write(&path, [vec![7; 4096], vec![0; 4]].concat())?;
+        recover(dir.path(), target)?;
+        assert_eq!(fs::read(path)?, vec![7; 4098]);
+        Ok(())
+    }
+
     #[test]
     fn wal_sector_recovery() -> io::Result<()> {
         for mode in 0..3 {

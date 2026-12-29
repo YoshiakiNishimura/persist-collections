@@ -219,6 +219,18 @@ theorem savedRange (n i b : Nat) (lt : i < n) :
   dsimp
   omega
 
+-- A shared descriptor may include a torn suffix beyond the replayed
+-- prefix. A bounded positional capture never includes those extra bytes.
+theorem sharedCapture (old tail : Physical.Bytes) (start count : Nat)
+    (bound : start + count ≤ old.length) :
+    ((old ++ tail).drop start).take count = (old.drop start).take count ∧
+      (old ++ tail).take old.length = old := by
+  have eq : (old ++ tail).take old.length = old := by simp
+  refine ⟨?_, eq⟩
+  have h := congrArg (fun xs => (xs.drop start).take count) eq
+  simp only [List.drop_take, List.take_take, Nat.min_eq_left (show count ≤ old.length - start by omega)] at h
+  exact h
+
 /-- Root publication is ordered after journal retirement. For the dirty
     branch use the repaired file, including any abandoned suffix. Once
     the root can change, the existing tree window supplies its durable

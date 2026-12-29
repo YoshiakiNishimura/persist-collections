@@ -170,13 +170,16 @@ impl<F: SnapshotFormat> Wal<F> {
             .ok_or_else(|| io::Error::other("WAL offset exhausted"))?;
         self.initialize()?;
         let mut file = OpenOptions::new()
+            .read(cfg!(unix))
             .create(true)
             .write(true)
             .truncate(false)
             .open(self.directory.join(LOG))?;
         #[cfg(unix)]
-        crate::sector::begin(&self.directory, LOG, self.log_bytes, [])?;
-        if file.metadata()?.len() != self.log_bytes {
+        let physical = crate::sector::begin_with(&file, &self.directory, LOG, self.log_bytes, [])?;
+        #[cfg(not(unix))]
+        let physical = file.metadata()?.len();
+        if physical != self.log_bytes {
             file.set_len(self.log_bytes)?;
             file.sync_all()?;
         }
