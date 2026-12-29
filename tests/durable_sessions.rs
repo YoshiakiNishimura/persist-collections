@@ -2551,3 +2551,32 @@ fn singleton_history_search_checks_fences_and_gaps() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn page_prefix_preserves_lookup_and_cache_charges() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, String, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(
+        0,
+        (0..1024).map(|i| (2 * i, "q".repeat((i / 64 * 40) as usize))),
+    )?;
+    let policy = CachePolicy::All {
+        pages: 5,
+        bytes: 8192,
+    };
+    let mut normal = db.read_session(policy)?;
+    let mut varied = db.read_session(policy)?;
+    for i in 0..2049 {
+        let k = i * 7919 % 2049;
+        let depth = i as usize % 5;
+        let expected = normal.get_with_cache_depth(&k, depth)?;
+        let got = match i % 3 {
+            0 => varied.get_with_read_prefix::<4>(&k, depth)?,
+            1 => varied.get_with_read_prefix::<2048>(&k, depth)?,
+            _ => varied.get_with_read_prefix::<4096>(&k, depth)?,
+        };
+        assert_eq!(got, expected);
+        assert_eq!(normal.stats(), varied.stats());
+    }
+    Ok(())
+}

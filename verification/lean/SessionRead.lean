@@ -57,6 +57,12 @@ theorem offsetWindow (size : Bytes → Nat) (bytes : Bytes) (n offset : Nat)
     sized size (bytes.drop offset) (n - offset) = record size (bytes.drop offset) :=
   ⟨List.drop_take .., boundedWindow _ _ _ (by omega)⟩
 
+theorem prefixCharge {α : Type} (size : Bytes → Nat) (bytes : Bytes)
+    (decode : Bytes → Option α) (first second : Nat) :
+    (sized size bytes first).bind (fun p => (decode p.1).map (fun page => (page,p.2))) =
+    (sized size bytes second).bind (fun p => (decode p.1).map (fun page => (page,p.2))) := by
+  rw [anyWindow,anyWindow]
+
 theorem cacheHit {α : Type} (size : Bytes → Nat) (bytes : Bytes)
     (decode : Bytes → Option α) (first second : Nat)
     (small : first ≤ 512) (again : second ≤ 512) :

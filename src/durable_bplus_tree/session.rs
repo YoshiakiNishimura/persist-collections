@@ -93,10 +93,20 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
+        self.read_prefix::<512, K, V>(link)
+    }
+
+    fn read_prefix<const N: usize, K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        &mut self,
+        link: &Link<K>,
+    ) -> io::Result<(Page<K, V>, usize)> {
+        const {
+            assert!(N >= 4 && N <= 4096);
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::FileExt;
-            let mut buf = [0u8; 512];
+            let mut buf = [0u8; N];
             let available = self.end.saturating_sub(link.address).min(buf.len() as u64) as usize;
             if available >= 4 {
                 let n = self.file.read_at(&mut buf[..available], link.address)?;
@@ -487,7 +497,19 @@ where
     /// pages of this lookup, counting the root as level one. Deeper reads
     /// count as misses and leave the FIFO untouched, even on a warm path.
     /// Zero bypasses the cache. The session policy still limits admission.
-    pub fn get_with_cache_depth(&mut self, key: &K, mut levels: usize) -> io::Result<Option<V>> {
+    pub fn get_with_cache_depth(&mut self, key: &K, levels: usize) -> io::Result<Option<V>> {
+        self.get_with_read_prefix::<512>(key, levels)
+    }
+
+    /// Same cache depth rules as get_with_cache_depth. On Unix, read up to
+    /// N bytes on a page miss before fetching any missing suffix. Larger
+    /// prefixes trade extra bytes and stack space for fewer system calls.
+    /// N must be 4..=4096. Other platforms keep their normal read path.
+    pub fn get_with_read_prefix<const N: usize>(
+        &mut self,
+        key: &K,
+        mut levels: usize,
+    ) -> io::Result<Option<V>> {
         let Some(mut current) = self.state.root.as_ref() else {
             return Ok(None);
         };
@@ -516,7 +538,7 @@ where
                     Route::Value(value) => return Ok(value),
                 }
             } else {
-                let (page, size) = reader.read_sized(current)?;
+                let (page, size) = reader.read_prefix::<N, K, V>(current)?;
                 let step = match route_validated(&page, key) {
                     Route::Next(child) => Route::Next(child.clone()),
                     Route::Value(value) => Route::Value(value),
