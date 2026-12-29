@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="550" font-family="sans-serif" fill="#12364b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="16" y="28">Launch through verification and exit (ms) · median of six · lower is better</text>
+<text x="15" y="66">pread / clustered / lazy</text><rect x="265" y="50" width="277.36956271955904" height="20" fill="#647585"/><text x="552.3695627195591" y="66">871.0</text>
+<text x="15" y="104">pread / clustered / tail</text><rect x="265" y="88" width="147.8913332362718" height="20" fill="#b44f20"/><text x="422.8913332362718" y="104">464.4</text>
+<text x="15" y="142">pread / clustered / prefix</text><rect x="265" y="126" width="291.3585385576988" height="20" fill="#00746c"/><text x="566.3585385576988" y="142">914.9</text>
+<text x="15" y="190">pread / scattered / lazy</text><rect x="265" y="174" width="320.43472664010517" height="20" fill="#647585"/><text x="595.4347266401052" y="190">1006.3</text>
+<text x="15" y="228">pread / scattered / tail</text><rect x="265" y="212" width="127.86636482711013" height="20" fill="#b44f20"/><text x="402.86636482711015" y="228">401.5</text>
+<text x="15" y="266">pread / scattered / prefix</text><rect x="265" y="250" width="260.8124029597611" height="20" fill="#00746c"/><text x="535.8124029597611" y="266">819.0</text>
+<text x="15" y="314">mapped / clustered / lazy</text><rect x="265" y="298" width="272.40156924494005" height="20" fill="#647585"/><text x="547.40156924494" y="314">855.4</text>
+<text x="15" y="352">mapped / clustered / tail</text><rect x="265" y="336" width="150.31843720482618" height="20" fill="#b44f20"/><text x="425.3184372048262" y="352">472.0</text>
+<text x="15" y="390">mapped / clustered / prefix</text><rect x="265" y="374" width="242.39501439240965" height="20" fill="#00746c"/><text x="517.3950143924096" y="390">761.2</text>
+<text x="15" y="438">mapped / scattered / lazy</text><rect x="265" y="422" width="279.00268697158566" height="20" fill="#647585"/><text x="554.0026869715857" y="438">876.1</text>
+<text x="15" y="476">mapped / scattered / tail</text><rect x="265" y="460" width="139.5757651274428" height="20" fill="#b44f20"/><text x="414.57576512744276" y="476">438.3</text>
+<text x="15" y="514">mapped / scattered / prefix</text><rect x="265" y="498" width="283.15058168845275" height="20" fill="#00746c"/><text x="558.1505816884528" y="514">889.2</text>
+</svg>
