@@ -723,7 +723,7 @@ pub use history::{
 #[cfg(target_os = "linux")]
 mod redo;
 #[cfg(target_os = "linux")]
-pub use redo::RedoTree;
+pub use redo::{RedoLimits, RedoTree};
 mod session;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, ReadSession, ScanBuffers,

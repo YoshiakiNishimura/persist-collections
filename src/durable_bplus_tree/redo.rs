@@ -4,6 +4,15 @@ use std::collections::BTreeMap;
 
 const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 
+/// Hard bounds on distinct pending keys and encoded redo file length.
+/// These are not process memory limits. Decoder allocations and scratch
+/// space for encoding a candidate record are additional.
+#[derive(Debug, Clone, Copy)]
+pub struct RedoLimits {
+    pub keys: usize,
+    pub bytes: u64,
+}
+
 /// Single-owner Linux redo overlay. Use an existing, dedicated durable
 /// directory. Never access its private base tree directly or mix files
 /// between stores. The schema identifies K, V and the deterministic codec.
@@ -15,6 +24,8 @@ pub struct RedoTree<K, V, F> {
     log: File,
     pending: BTreeMap<K, V>,
     stopped: bool,
+    limits: RedoLimits,
+    end: u64,
 }
 
 impl<
@@ -25,6 +36,30 @@ impl<
 {
     /// Hold the log lock until drop. A second opener fails without waiting.
     pub fn open(dir: impl AsRef<Path>, schema: u64) -> io::Result<Self> {
+        Self::open_bounded(
+            dir,
+            schema,
+            RedoLimits {
+                keys: usize::MAX,
+                bytes: u64::MAX,
+            },
+        )
+    }
+
+    /// Checkpoint before a put would exceed either bound. If the existing
+    /// log exceeds the requested bounds, reopen with larger limits and
+    /// checkpoint first. No existing entries are discarded on rejection.
+    pub fn open_bounded(
+        dir: impl AsRef<Path>,
+        schema: u64,
+        limits: RedoLimits,
+    ) -> io::Result<Self> {
+        if limits.keys == 0 || limits.bytes < (HEADER + 4) as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid redo bounds",
+            ));
+        }
         let dir = dir.as_ref();
         let base = dir.join("base");
         let path = dir.join("puts.redo");
@@ -41,6 +76,9 @@ impl<
         let tree = DurableBPlusTree::open(base, schema)?;
         let mut pending = BTreeMap::new();
         let end = log.metadata()?.len();
+        if end > limits.bytes {
+            return Err(invalid("existing redo exceeds byte limit"));
+        }
         let mut pos = 0;
         while end - pos >= HEADER as u64 {
             let mut h = [0; HEADER];
@@ -68,6 +106,9 @@ impl<
                 return Err(invalid("invalid redo checksum"));
             }
             let (k, v) = F::decode_slice::<(K, V)>(&payload)?;
+            if pending.len() == limits.keys && !pending.contains_key(&k) {
+                return Err(invalid("existing redo exceeds key limit"));
+            }
             pending.insert(k, v);
             pos += size;
         }
@@ -82,7 +123,15 @@ impl<
             log,
             pending,
             stopped: false,
+            limits,
+            end: pos,
         })
+    }
+
+    /// Distinct keys and encoded bytes since the last checkpoint.
+    pub fn pending_usage(&self) -> io::Result<(usize, u64)> {
+        self.ready()?;
+        Ok((self.pending.len(), self.end))
     }
 
     /// Seed an empty store before any put.
@@ -113,9 +162,21 @@ impl<
         if n > MAX_RECORD_BYTES {
             return Err(invalid("oversized redo frame"));
         }
+        let size = (frame.len() + 4) as u64;
+        if size > self.limits.bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "single put exceeds redo byte limit",
+            ));
+        }
+        if size > self.limits.bytes - self.end
+            || (self.pending.len() == self.limits.keys && !self.pending.contains_key(&key))
+        {
+            self.checkpoint()?;
+        }
         frame[..4].copy_from_slice(b"PCR1");
         frame[4..12].copy_from_slice(&self.tree.schema.to_le_bytes());
-        frame[12..20].copy_from_slice(&self.log.stream_position()?.to_le_bytes());
+        frame[12..20].copy_from_slice(&self.end.to_le_bytes());
         frame[20..24].copy_from_slice(&(n as u32).to_le_bytes());
         let header_crc = crc32(&frame[..24]);
         frame[24..28].copy_from_slice(&header_crc.to_le_bytes());
@@ -125,6 +186,7 @@ impl<
             .write_all(&frame)
             .and_then(|_| self.log.sync_data())
             .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
+        self.end += size;
         self.pending.insert(key, value);
         self.stopped = false;
         Ok(())
@@ -151,14 +213,14 @@ impl<
         }
         self.stopped = true;
         let mut batch = self.tree.begin_write();
-        for (k, v) in &self.pending {
-            batch.put(k.clone(), v.clone());
+        for (k, v) in std::mem::take(&mut self.pending) {
+            batch.put(k, v);
         }
         batch.commit()?;
         self.log.set_len(0)?;
         self.log.rewind()?;
         self.log.sync_all()?;
-        self.pending.clear();
+        self.end = 0;
         self.stopped = false;
         Ok(())
     }

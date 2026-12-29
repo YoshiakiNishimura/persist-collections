@@ -36,6 +36,10 @@ fn ranges(mut scan: impl FnMut(u64, u64, &mut Vec<(u64, u64)>) -> Result<()>) ->
     Ok(())
 }
 trait Store: Sized {
+    fn drain(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn open(dir: &Path, create: bool) -> Result<Self>;
     fn write(&mut self, load: bool, rows: impl Iterator<Item = (u64, u64)>) -> Result<()>;
     fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128>;
@@ -44,7 +48,22 @@ trait Store: Sized {
 #[cfg(target_os = "linux")]
 impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
     fn open(dir: &Path, _: bool) -> Result<Self> {
+        if let Ok(keys) = std::env::var("PC_REDO_KEYS") {
+            return Ok(Self::open_bounded(
+                dir,
+                1,
+                persist_collections::RedoLimits {
+                    keys: keys.parse()?,
+                    bytes: 65536,
+                },
+            )?);
+        }
         Ok(Self::open(dir, 1)?)
+    }
+    fn drain(&mut self) -> Result<()> {
+        self.checkpoint()?;
+        assert_eq!(self.pending_usage()?, (0, 0));
+        Ok(())
     }
     fn ranges(&mut self) -> Result<()> {
         Err("redo benchmark requires mixed mode".into())
@@ -233,6 +252,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     db.probe(checks(false))?;
     let read = t.elapsed().as_nanos();
     if width == 9 {
+        let sustained = std::env::var_os("PC_REDO_KEYS").is_some();
         let mut writes = Vec::with_capacity(1024);
         let mut views = 0;
         let mut reads = 0;
@@ -249,10 +269,21 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
             }))?;
             views += t.elapsed().as_nanos();
         }
+        let finish = Instant::now();
+        if sustained {
+            db.drain()?;
+        }
+        let drain = finish.elapsed().as_nanos();
         let total = start.elapsed().as_nanos();
         drop(db);
-        S::open(dir, false)?.probe(checks(true))?;
+        let t = Instant::now();
+        let mut reopened = S::open(dir, false)?;
+        let open = t.elapsed().as_nanos();
+        reopened.probe(checks(true))?;
         writes.sort_unstable();
+        if sustained {
+            print!("{drain},{open},{},", writes[1023]);
+        }
         println!(
             "{total},{},{reads},{},{},{}",
             views - reads,

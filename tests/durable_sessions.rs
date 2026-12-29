@@ -3353,4 +3353,43 @@ mod redo {
         }
         Ok(())
     }
+
+    #[test]
+    fn bounded_replay_and_preflight_preserve_every_acknowledged_put() -> io::Result<()> {
+        use persist_collections::RedoLimits;
+        let dir = tempfile::tempdir()?;
+        let open = |keys, bytes| Store::open_bounded(dir.path(), 17, RedoLimits { keys, bytes });
+        let mut db = open(2, 1024)?;
+        db.put(1, 1)?;
+        let frame = std::fs::metadata(dir.path().join("puts.redo"))?.len();
+        db.put(1, 2)?;
+        assert_eq!(db.pending_usage()?, (1, 2 * frame));
+        db.put(2, 3)?;
+        drop(db);
+        let log = dir.path().join("puts.redo");
+        let before = std::fs::read(&log)?;
+        assert!(open(1, 1024).is_err());
+        assert!(open(2, 3 * frame - 1).is_err());
+        assert_eq!(std::fs::read(&log)?, before);
+        let mut db = open(2, 1024)?;
+        db.put(3, 4)?;
+        assert_eq!(db.pending_usage()?, (1, frame));
+        db.checkpoint()?;
+        drop(db);
+        let mut db = open(2, frame)?;
+        db.put(1, 5)?;
+        assert!(db.put(1, u64::MAX).is_err());
+        assert_eq!(read(&db, 1)?, Some(5));
+        for v in 6..22 {
+            db.put(1, v)?;
+            assert_eq!(db.pending_usage()?, (1, frame));
+            assert_eq!(std::fs::metadata(&log)?.len(), frame);
+        }
+        drop(db);
+        let db = open(2, frame)?;
+        for (k, v) in [(1, 21), (2, 3), (3, 4)] {
+            assert_eq!(read(&db, k)?, Some(v));
+        }
+        Ok(())
+    }
 }

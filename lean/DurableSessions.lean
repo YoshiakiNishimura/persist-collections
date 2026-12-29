@@ -1073,3 +1073,34 @@ theorem redoCheckpoint (s : Values) (xs later : List Change)
     simp_all [grouped_eq, redoIdempotent]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- A new key costs one slot. A replacement still occupies one slot if
+-- pressure on bytes required flushing the old overlay first.
+theorem redoBounds (keys bytes k b size : Nat) (fresh : Bool)
+    (positive : 0 < keys) (fits : size ≤ bytes)
+    (hk : k ≤ keys) (hb : b ≤ bytes) :
+    let flush := size > bytes - b ∨ (k = keys ∧ fresh = true)
+    (if flush then 1 else k + (if fresh then 1 else 0)) ≤ keys ∧
+    (if flush then size else b + size) ≤ bytes := by
+  cases fresh <;> simp <;> split <;> omega
+
+-- Any sequence of completed checkpoints, followed by a possible crash
+-- during one more checkpoint and then further writes.
+theorem boundedCycles (s : Values) (chunks : List (List Change)) (tail later : List Change)
+    (published retired : Bool) (order : retired = true → published = true) :
+    let current := chunks.foldl (fun a xs => run a (grouped xs)) s
+    let base := if published then run current (grouped tail) else current
+    let log := if retired then [] else tail
+    run base (log ++ later) = run s (chunks.flatten ++ (tail ++ later)) := by
+  induction chunks generalizing s with
+  | nil => exact redoCheckpoint s tail later published retired order
+  | cons xs rest ih =>
+    simp only [List.foldl_cons, List.flatten_cons, List.append_assoc]
+    rw [grouped_eq s xs]
+    have step (ys : List Change) : run s (xs ++ ys) = run (run s xs) ys := List.foldl_append
+    rw [step]
+    exact ih (run s xs)
+
+end PersistCollections.BPlusTree.Cow.Sessions
