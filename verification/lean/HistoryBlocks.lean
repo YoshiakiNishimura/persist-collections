@@ -186,26 +186,27 @@ theorem pointCursor (ps : List Nat) (sorted : ps.Pairwise (· < ·)) (k : Nat) :
     · have absent : k ∉ ps := fun mem => h (first k mem)
       simp [h, absent, eq_comm]
 
-def rangeHit (xs : List (Nat × Nat)) (k : Nat) : Prop :=
-  ∃ x ∈ xs, x.1 ≤ k ∧ k ≤ x.2
+def blockHit (xs : List (Nat × Nat)) (lo hi : Nat) : Prop :=
+  ∃ x ∈ xs, x.1 ≤ hi ∧ lo ≤ x.2
 
-theorem intervalCursor (xs : List (Nat × Nat))
-    (ordered : xs.Pairwise (fun a b => a.1 ≤ b.1)) (k : Nat) :
+-- Only the lower fences are ordered. Nested intervals are allowed.
+theorem denseCursor (xs : List (Nat × Nat))
+    (ordered : xs.Pairwise (fun a b => a.1 ≤ b.1)) (k high : Nat) :
     let rest := xs.dropWhile (fun x => x.2 < k)
-    ((∃ x, rest.head? = some x ∧ x.1 ≤ k) ↔ rangeHit xs k) ∧
-      ∀ j ≥ k, (rangeHit rest j ↔ rangeHit xs j) := by
+    ((∃ x, rest.head? = some x ∧ x.1 ≤ high) ↔ blockHit xs k high) ∧
+      ∀ j ≥ k, ∀ upper, (blockHit rest j upper ↔ blockHit xs j upper) := by
   induction xs with
-  | nil => simp [rangeHit]
+  | nil => simp [blockHit]
   | cons p xs ih =>
     obtain ⟨first, tail⟩ := List.pairwise_cons.mp ordered
     by_cases expired : p.2 < k
-    · have skip (j : Nat) (hj : k ≤ j) : rangeHit (p :: xs) j ↔ rangeHit xs j := by
-        simp [rangeHit, show ¬ j ≤ p.2 by omega]
+    · have skip (j : Nat) (hj : k ≤ j) (u : Nat) : blockHit (p :: xs) j u ↔ blockHit xs j u := by
+        simp [blockHit, show ¬ j ≤ p.2 by omega]
       simp only [List.dropWhile_cons, decide_eq_true_eq, expired, ite_true]
-      exact ⟨(ih tail).1.trans (skip k (by omega)).symm,
-        fun j hj => ((ih tail).2 j hj).trans (skip j hj).symm⟩
+      exact ⟨(ih tail).1.trans (skip k (by omega) high).symm,
+        fun j hj u => ((ih tail).2 j hj u).trans (skip j hj u).symm⟩
     · simp only [List.dropWhile_cons, decide_eq_true_eq, expired, ite_false]
-      refine ⟨?_, fun _ _ => True.intro⟩
+      refine ⟨?_, fun _ _ _ => True.intro⟩
       simp only [List.head?_cons, Option.some.injEq]
       constructor
       · rintro ⟨x, rfl, h⟩
@@ -215,5 +216,15 @@ theorem intervalCursor (xs : List (Nat × Nat))
         rcases List.mem_cons.mp hx with rfl | mem
         · exact h
         · exact Nat.le_trans (first x mem) h
+
+def rangeHit (xs : List (Nat × Nat)) (k : Nat) : Prop := blockHit xs k k
+
+theorem intervalCursor (xs : List (Nat × Nat))
+    (ordered : xs.Pairwise (fun a b => a.1 ≤ b.1)) (k : Nat) :
+    let rest := xs.dropWhile (fun x => x.2 < k)
+    ((∃ x, rest.head? = some x ∧ x.1 ≤ k) ↔ rangeHit xs k) ∧
+      ∀ j ≥ k, (rangeHit rest j ↔ rangeHit xs j) := by
+  obtain ⟨hit, keep⟩ := denseCursor xs ordered k k
+  exact ⟨hit, fun j hj => keep j hj j⟩
 
 end PersistCollectionsProofKernel.HistoryBlocks

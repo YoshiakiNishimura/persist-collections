@@ -515,6 +515,20 @@ fn mixed_ranges<'a, K: Ord>(
     })
 }
 
+// Dense probes share one forward pass through the validated directory.
+// Only lower bounds must be ordered: a long range can hide expired points
+// until it expires itself, but it already covers each intervening block.
+fn dense_blocks<'a, K: Ord>(
+    blocks: &'a [Block<K>],
+    ranges: impl Iterator<Item = (&'a K, &'a K)> + 'a,
+) -> impl Iterator<Item = &'a Block<K>> {
+    let mut rest = ranges.peekable();
+    blocks.iter().filter(move |block| {
+        while rest.next_if(|(_, hi)| *hi < &block.lo).is_some() {}
+        rest.peek().is_some_and(|(lo, _)| *lo <= &block.hi)
+    })
+}
+
 // Only called after validating strict separation of block fences.
 fn range_blocks<'a, K: Ord>(
     mut rest: &'a [Block<K>],
@@ -707,6 +721,10 @@ where
                 && points.len().saturating_add(intervals.len()) <= blocks.len() / (2 * probes)
             {
                 for block in range_blocks(&blocks, mixed_ranges(points, &intervals)) {
+                    visit(block)?;
+                }
+            } else if points.len().saturating_add(intervals.len()) <= blocks.len() {
+                for block in dense_blocks(&blocks, mixed_ranges(points, &intervals)) {
                     visit(block)?;
                 }
             } else {
@@ -2411,5 +2429,43 @@ fn byte_names_match_utf8_decimal_reference() {
                 assert_eq!(HistoryFile::parse(&raw), expected, "{raw:?}");
             }
         }
+    }
+}
+
+#[test]
+fn dense_directory_matches_naive_mixed_intersections() {
+    let blocks: Vec<_> = (0..64u64)
+        .map(|i| Block {
+            lo: i * 8,
+            hi: i * 8 + 5,
+            offset: i,
+            len: 1,
+            crc: 0,
+        })
+        .collect();
+    let mut seed = 17u64;
+    let mut draw = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        seed >> 55
+    };
+    for n in 0..256 {
+        let points: BTreeSet<_> = (0..n % 61).map(|_| draw()).collect();
+        let mut ranges: Vec<_> = (0..n % 29)
+            .map(|_| {
+                let lo = draw();
+                (lo, lo + draw() % 53)
+            })
+            .collect();
+        ranges.sort_unstable();
+        let refs: Vec<_> = ranges.iter().map(|(a, b)| (a, b)).collect();
+        let want = blocks.iter().filter(|b| {
+            points.iter().any(|&p| b.lo <= p && p <= b.hi)
+                || ranges.iter().any(|&(l, h)| l <= b.hi && b.lo <= h)
+        });
+        assert!(
+            dense_blocks(&blocks, mixed_ranges(&points, &refs))
+                .map(|b| b.offset)
+                .eq(want.map(|b| b.offset))
+        );
     }
 }
