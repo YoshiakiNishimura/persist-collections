@@ -1175,7 +1175,12 @@ fn incremental_front<T>(
     if deltas.is_sorted_by(|a, b| a.0 < b.0) {
         return Ok(());
     }
-    if deltas.len() >= 4096 && limit <= deltas.len() / 4 && dense_unique(deltas)? {
+    // With no deletion budget the sweep stops before its first eligibility
+    // check. Still validate every generation; sparse IDs fall back to sorting.
+    if (limit == 0 || deltas.len() >= 4096 && limit <= deltas.len() / 4) && dense_unique(deltas)? {
+        if limit == 0 {
+            return Ok(());
+        }
         // For a single slot, move only the winner. The bitmap above must
         // still reject duplicate generations, even among ineligible files.
         if limit == 1 {
@@ -1197,11 +1202,9 @@ fn incremental_front<T>(
         }
         deltas.retain(|(g, _)| eligible(*g));
         if limit < deltas.len() {
-            if limit != 0 {
-                let (front, pivot, tail) = deltas.select_nth_unstable_by_key(limit, |e| e.0);
-                if front.iter().any(|e| e.0 >= pivot.0) || tail.iter().any(|e| e.0 <= pivot.0) {
-                    return Err(invalid("unordered history partition"));
-                }
+            let (front, pivot, tail) = deltas.select_nth_unstable_by_key(limit, |e| e.0);
+            if front.iter().any(|e| e.0 >= pivot.0) || tail.iter().any(|e| e.0 <= pivot.0) {
+                return Err(invalid("unordered history partition"));
             }
             deltas.truncate(limit);
         }
@@ -1412,6 +1415,18 @@ fn incremental_front_matches_full_sort_and_filter() {
     let mut duplicate: Vec<_> = (0..4096).map(|i| (i, ())).collect();
     duplicate.push((999, ()));
     assert!(incremental_front(&mut duplicate, 1, |_| false).is_err());
+}
+
+#[test]
+fn zero_budget_checks_duplicates_without_retesting_protection() {
+    for n in [32, 4096] {
+        let mut rows: Vec<_> = (0..n).rev().map(|g| (g, ())).collect();
+        incremental_front(&mut rows, 0, |_| panic!("unexpected eligibility check")).unwrap();
+        rows.push((0, ()));
+        assert!(incremental_front(&mut rows, 0, |_| panic!()).is_err());
+    }
+    let mut sparse = vec![(u64::MAX, ()), (1, ()), (1, ())];
+    assert!(incremental_front(&mut sparse, 0, |_| panic!()).is_err());
 }
 
 #[test]

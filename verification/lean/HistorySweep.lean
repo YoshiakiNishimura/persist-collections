@@ -95,6 +95,15 @@ theorem totals {ctx : Context} {c final : Counts} {events}
     simp only [List.length_cons,List.map_cons,List.sum_cons]
     omega
 
+-- With no budget, even a reordered candidate stream cannot unlink a file.
+theorem zeroBudget {ctx : Context} {final : Counts} {events}
+    (zero : ctx.budget = 0#u64)
+    (run : Prefix ctx (0#u64,0#u64) events final) :
+    events = [] ∧ final = (0#u64,0#u64) := by
+  cases run with
+  | halt => exact ⟨rfl,rfl⟩
+  | unlink => simp_all [stop_spec]
+
 theorem preserved {ctx : Context} {c final : Counts} {events}
     (run : Prefix ctx c events final) (g : Nat) (live : ctx.live g = true) :
     deleted events g = false := by

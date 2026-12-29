@@ -319,3 +319,43 @@ fn delta_index_io() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: protected backlog with a live generation-zero reader"]
+fn retained_gc_latency() -> io::Result<()> {
+    use persist_collections::HistoryGcStrategy::Watermark;
+    for files in [2048, 8192] {
+        let dir = tempfile::tempdir()?;
+        let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+        let mut tx = db.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.get(&0)?;
+        let gc = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+        let path = dir.path().join("history");
+        for i in 0..files {
+            std::fs::File::create(path.join(format!("{i}.delta")))?;
+        }
+        let mut times = Vec::new();
+        for i in 0..33 {
+            let t = Instant::now();
+            let result = gc.collect_history_paced(Watermark, 0, 16)?;
+            if i != 0 {
+                times.push(t.elapsed().as_nanos() as u64);
+            }
+            assert_eq!(result.oldest_active, Some(0));
+            assert_eq!(result.files_removed, 0);
+        }
+        assert_eq!(std::fs::read_dir(&path)?.count(), files + 1);
+        tx.commit()?;
+        times.sort_unstable();
+        let total = times.iter().sum::<u64>() as f64;
+        println!(
+            "retained,{files},32,{:.3},{:.1},{},{},{}",
+            total / 1e6,
+            32e9 / total,
+            times[15] / 1000,
+            times[30] / 1000,
+            times[31] / 1000
+        );
+    }
+    Ok(())
+}
