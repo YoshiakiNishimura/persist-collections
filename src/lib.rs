@@ -101,8 +101,8 @@ pub use durable_bplus_tree::{
     CowPutInbox, CowPuts, CowUpdateInbox, CowUpdates, DurableBPlusTree, DurableCollectionFamily,
     DurableCollectionReader, DurableCollectionWriter, DurableDatabaseSystem,
     DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc, HistoryGcPolicy,
-    HistoryGcStrategy, HistoryRamp, HistorySample, ReadSession, ScanBuffers, StoredCollectionRoot,
-    Transaction, WholeValueDurableDatabaseSystem, WriteBatch,
+    HistoryGcStrategy, HistoryRamp, HistorySample, HistoryThrottle, ReadSession, ScanBuffers,
+    StoredCollectionRoot, Transaction, WholeValueDurableDatabaseSystem, WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

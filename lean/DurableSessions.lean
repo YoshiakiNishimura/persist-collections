@@ -1349,3 +1349,34 @@ theorem fragmentPacking {α : Type} (enc : α → List UInt8) (header : Nat → 
   simp only [codec, List.length_append]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- Only consecutive idle samples with the same live pin set a countdown.
+-- Reset, error, a changed pin or a productive sweep clears the countdown.
+def throttleDelay (limit previous : Nat) (sameIdle : Bool) :=
+  if sameIdle then min limit (max 1 (min (2^64 - 1) (previous * 2))) else 0
+
+inductive Skips : Nat → Nat → Prop where
+  | due : Skips 0 0
+  | wait {remaining n} (next : Skips remaining n) : Skips (remaining + 1) (n + 1)
+
+theorem throttleBound (limit previous : Nat) (sameIdle : Bool) :
+    ∃ n ≤ limit, Skips (throttleDelay limit previous sameIdle) n := by
+  have count : ∀ k, Skips k k := by
+    intro k
+    induction k with
+    | zero => exact .due
+    | succ _ ih => exact .wait ih
+  refine ⟨_, ?_, count _⟩
+  unfold throttleDelay
+  split <;> omega
+
+theorem throttleSafe {b : Nat} {full kept : List Segment} {remaining n : Nat}
+    (prior : Adaptive b full kept) (ticks : Skips remaining n) :
+    n = remaining ∧ needed b kept = needed b full := by
+  induction ticks with
+  | due => exact ⟨rfl, adaptive_safe prior⟩
+  | wait _ ih => exact ⟨congrArg Nat.succ ih.1, adaptive_safe (.defer prior)⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

@@ -1200,6 +1200,58 @@ impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
     }
 }
 
+/// Per-store scheduling for optional maintenance. After two empty sweeps
+/// observing the same live watermark, skip 1, 2, 4, ... calls up to the
+/// caller's limit. This bounds calls, not wall time or retained bytes.
+/// A skipped call does no I/O and cannot discover a pin release or an error.
+/// Use reset on release, policy change or storage pressure, and continue
+/// scheduling ticks even when writes stop. Never gate a mandatory barrier.
+#[derive(Debug, Default)]
+pub struct HistoryThrottle {
+    limit: u64,
+    pin: Option<u64>,
+    delay: u64,
+    remaining: u64,
+}
+
+impl HistoryThrottle {
+    /// Zero runs every sweep.
+    pub fn new(max_skips: u64) -> Self {
+        Self {
+            limit: max_skips,
+            ..Self::default()
+        }
+    }
+
+    /// Force the next tick and forget all idle observations.
+    pub fn reset(&mut self) {
+        *self = Self::new(self.limit);
+    }
+
+    /// None denotes a deferred sweep. Supply a fresh collection operation,
+    /// e.g. a paced sweep, HistoryRamp, or an adaptive tick's result.
+    pub fn tick(
+        &mut self,
+        sweep: impl FnOnce() -> io::Result<HistoryGc>,
+    ) -> io::Result<Option<HistoryGc>> {
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            return Ok(None);
+        }
+        let previous = (self.pin, self.delay);
+        self.reset();
+        let stats = sweep()?;
+        if stats.files_removed == 0 && stats.oldest_active.is_some() {
+            self.pin = stats.oldest_active;
+            if previous.0 == self.pin {
+                self.delay = previous.1.saturating_mul(2).max(1).min(self.limit);
+                self.remaining = self.delay;
+            }
+        }
+        Ok(Some(stats))
+    }
+}
+
 /// Caller-owned, per-store ramp for paced collection. By default a successful sweep
 /// permits growth by a quarter of the number of history files removed
 /// (at least one), with an immediate reset to the floor after an idle sweep.
@@ -2773,4 +2825,42 @@ fn additive_ramp_bounds_and_idle_reset() {
     let mut zero = HistoryRamp::new(16, 0).with_additive_step(16);
     zero.observe(0);
     assert_eq!(zero.next_limit(), 0);
+}
+
+#[test]
+fn throttle_bounds_and_resets() -> io::Result<()> {
+    let mut gate = HistoryThrottle::new(2);
+    let idle = |pin| {
+        Ok(HistoryGc {
+            oldest_active: Some(pin),
+            files_removed: 0,
+            bytes_reclaimed: 0,
+        })
+    };
+    for skip in [0, 1, 2, 2] {
+        assert!(gate.tick(|| idle(1))?.is_some());
+        for _ in 0..skip {
+            assert!(gate.tick(|| panic!())?.is_none());
+        }
+    }
+    assert!(gate.tick(|| idle(2))?.is_some());
+    assert!(gate.tick(|| idle(2))?.is_some());
+    gate.reset();
+    assert!(gate.tick(|| idle(2))?.is_some());
+    assert!(gate.tick(|| Err(io::Error::other("failed"))).is_err());
+    assert!(gate.tick(|| idle(2))?.is_some());
+    assert!(
+        gate.tick(|| Ok(HistoryGc {
+            files_removed: 1,
+            ..idle(2)?
+        }))?
+        .is_some()
+    );
+    assert!(gate.tick(|| idle(2))?.is_some());
+    assert!(gate.tick(|| idle(2))?.is_some());
+    let mut disabled = HistoryThrottle::default();
+    for _ in 0..5 {
+        assert!(disabled.tick(|| idle(1))?.is_some());
+    }
+    Ok(())
 }

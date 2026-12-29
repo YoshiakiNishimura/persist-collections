@@ -853,6 +853,8 @@ fn pin_cycles() -> io::Result<()> {
     const HOLD: u64 = CAP * 8;
     const CYCLES: u64 = 8;
     let defer = std::env::var_os("GC_DEFER").is_some();
+    let throttle = std::env::var_os("GC_THROTTLE").is_some();
+    let mut gate = persist_collections::HistoryThrottle::new(CAP);
     let dir = tempfile::tempdir()?;
     let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
     let mut writer = open()?;
@@ -865,6 +867,7 @@ fn pin_cycles() -> io::Result<()> {
         let before = (value != 0).then_some(value);
         assert_eq!(pin.get(&0)?, before);
         let mut samples = Vec::new();
+        let mut skipped = 0;
         for _ in 0..HOLD {
             value += 1;
             let start = Instant::now();
@@ -873,9 +876,18 @@ fn pin_cycles() -> io::Result<()> {
             batch.commit()?;
             let write = start.elapsed().as_nanos();
             if !defer {
-                let stats = gc.collect_history_paced(Watermark, 0, CAP)?;
-                assert_eq!(stats.files_removed, 0);
-                assert_eq!(stats.oldest_active, Some(cycle * HOLD));
+                let sweep = || gc.collect_history_paced(Watermark, 0, CAP);
+                let result = if throttle {
+                    gate.tick(sweep)?
+                } else {
+                    Some(sweep()?)
+                };
+                if let Some(stats) = result {
+                    assert_eq!(stats.files_removed, 0);
+                    assert_eq!(stats.oldest_active, Some(cycle * HOLD));
+                } else {
+                    skipped += 1;
+                }
             }
             samples.push((write, start.elapsed().as_nanos()));
         }
@@ -884,6 +896,7 @@ fn pin_cycles() -> io::Result<()> {
         let release = Instant::now();
         assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
         let validation = release.elapsed().as_nanos();
+        gate.reset();
         let mut removed = 0;
         let mut bytes = 0;
         while removed < HOLD {
@@ -897,6 +910,7 @@ fn pin_cycles() -> io::Result<()> {
         assert_eq!(std::fs::read_dir(&history)?.count(), 0);
         assert_eq!(open()?.get(&0)?, Some(value));
         if cycle > 0 {
+            println!("skipped,{skipped}");
             println!("cycle,{cycle},{validation},{drain},{removed},{bytes}");
             for (write, total) in samples {
                 println!("step,{cycle},{write},{total}");

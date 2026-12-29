@@ -790,7 +790,7 @@ where
 mod history;
 pub use history::{
     AdaptiveHistoryGc, HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp,
-    HistorySample,
+    HistorySample, HistoryThrottle,
 };
 #[cfg(target_os = "linux")]
 mod redo;
