@@ -3393,3 +3393,90 @@ mod redo {
         Ok(())
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pipeline_prioritizes_current_puts_and_replays_sealed_first() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        PipelinedRedo::<u64, u64, Postcard>::open(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 2,
+                bytes: 1024,
+            },
+        )
+    };
+    let mut db = open()?;
+    assert!(open().is_err());
+    db.load_sorted([(1, 1), (2, 2), (3, 3), (4, 4)])?;
+    db.put(1, 10)?;
+    db.put(2, 20)?;
+    let old = dir.path().join("segment-00000000000000000000");
+    let sealed = std::fs::read(&old)?;
+    db.put(3, 30)?;
+    db.put(1, 11)?;
+    {
+        let mut get = db.lookup(CachePolicy::Disabled)?;
+        for (k, v) in [(1, 11), (2, 20), (3, 30), (4, 4)] {
+            assert_eq!(get(&k)?, Some(v));
+        }
+    }
+    drop(db);
+    // Simulate a durable root with retirement of the prior segment lost.
+    std::fs::write(&old, sealed)?;
+    let mut db = open()?;
+    assert!(!old.exists());
+    for i in 0..32 {
+        db.put(i % 4, i + 100)?;
+        assert_eq!(db.lookup(CachePolicy::Disabled)?(&(i % 4))?, Some(i + 100));
+    }
+    db.checkpoint()?;
+    drop(db);
+    let mut db = open()?;
+    let mut get = db.lookup(CachePolicy::Disabled)?;
+    for k in 0..4 {
+        assert_eq!(get(&k)?, Some(k + 128));
+    }
+    assert_eq!(get(&4)?, Some(4));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pipeline_recovers_unpublished_segment_before_partial_active_tail() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    let limits = RedoLimits {
+        keys: 3,
+        bytes: 1024,
+    };
+    let open = |path: &std::path::Path| PipelinedRedo::<u64, u64, Postcard>::open(path, 17, limits);
+    let first = "segment-00000000000000000000";
+    let second = "segment-00000000000000000001";
+    let source = tempfile::tempdir()?;
+    let mut writer = open(source.path())?;
+    writer.put(1, 11)?;
+    let prefix = std::fs::metadata(source.path().join(first))?.len() as usize;
+    writer.put(2, 22)?;
+    drop(writer);
+    let image = std::fs::read(source.path().join(first))?;
+    for cut in [0, prefix - 1, prefix, image.len() - 1, image.len()] {
+        let dir = tempfile::tempdir()?;
+        let mut old = open(dir.path())?;
+        old.put(1, 10)?;
+        old.put(2, 20)?;
+        old.put(3, 30)?;
+        drop(old);
+        // Both epochs exist, but no worker has published the older one.
+        std::fs::write(dir.path().join(second), &image[..cut])?;
+        let mut db = open(dir.path())?;
+        assert!(!dir.path().join(first).exists());
+        let mut get = db.lookup(CachePolicy::Disabled)?;
+        assert_eq!(get(&1)?, Some(if cut >= prefix { 11 } else { 10 }));
+        assert_eq!(get(&2)?, Some(if cut == image.len() { 22 } else { 20 }));
+        assert_eq!(get(&3)?, Some(30));
+    }
+    Ok(())
+}

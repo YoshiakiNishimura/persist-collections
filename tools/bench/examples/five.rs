@@ -90,6 +90,51 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
         Ok(t.elapsed().as_nanos())
     }
 }
+#[cfg(target_os = "linux")]
+impl Store for persist_collections::PipelinedRedo<u64, u64, Postcard> {
+    fn open(dir: &Path, _: bool) -> Result<Self> {
+        if let Ok(keys) = std::env::var("PC_REDO_KEYS") {
+            return Ok(Self::open(
+                dir,
+                1,
+                persist_collections::RedoLimits {
+                    keys: keys.parse()?,
+                    bytes: 65536,
+                },
+            )?);
+        }
+        Err("set PC_REDO_KEYS".into())
+    }
+    fn drain(&mut self) -> Result<()> {
+        self.checkpoint()?;
+
+        Ok(())
+    }
+    fn ranges(&mut self) -> Result<()> {
+        Err("redo benchmark requires mixed mode".into())
+    }
+    fn write(&mut self, load: bool, mut rows: impl Iterator<Item = (u64, u64)>) -> Result<()> {
+        if load {
+            self.load_sorted(rows)?;
+        } else {
+            let (k, v) = rows.next().unwrap();
+            assert!(rows.next().is_none());
+            self.put(k, v)?;
+        }
+        Ok(())
+    }
+    fn probe(&mut self, rows: impl Iterator<Item = (u64, u64)>) -> Result<u128> {
+        let mut get = self.lookup(CachePolicy::Branches {
+            pages: 4096,
+            bytes: 4 << 20,
+        })?;
+        let t = Instant::now();
+        for (k, v) in rows {
+            assert_eq!(get(&k)?, Some(v));
+        }
+        Ok(t.elapsed().as_nanos())
+    }
+}
 impl Store for Tree {
     fn ranges(&mut self) -> Result<()> {
         let cached = std::env::var_os("PC_SCAN_CACHE").is_some();
@@ -322,6 +367,10 @@ fn main() -> Result<()> {
     let width = args[3].parse()?;
     assert!(matches!(width, 9 | 0 | 1 | 128));
     match args[1].as_str() {
+        #[cfg(target_os = "linux")]
+        "pipeline" if width == 9 => {
+            run::<persist_collections::PipelinedRedo<u64, u64, Postcard>>(dir, width)
+        }
         #[cfg(target_os = "linux")]
         "redo" if width == 9 => {
             run::<persist_collections::RedoTree<u64, u64, Postcard>>(dir, width)

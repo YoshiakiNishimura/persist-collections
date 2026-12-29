@@ -54,17 +54,32 @@ impl<
         schema: u64,
         limits: RedoLimits,
     ) -> io::Result<Self> {
+        let dir = dir.as_ref();
+        Self::segment(
+            dir,
+            schema,
+            limits,
+            dir.join("puts.redo"),
+            !dir.join("base").try_exists()?,
+        )
+    }
+
+    fn segment(
+        dir: &Path,
+        schema: u64,
+        limits: RedoLimits,
+        path: PathBuf,
+        create: bool,
+    ) -> io::Result<Self> {
         if limits.keys == 0 || limits.bytes < (HEADER + 4) as u64 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid redo bounds",
             ));
         }
-        let dir = dir.as_ref();
         let base = dir.join("base");
-        let path = dir.join("puts.redo");
         let mut log = OpenOptions::new()
-            .create(!base.try_exists()?)
+            .create(create)
             .read(true)
             .write(true)
             .truncate(false)
@@ -156,8 +171,16 @@ impl<
     /// One local sync per put. Never retry automatically after uncertain I/O.
     pub fn put(&mut self, key: K, value: V) -> io::Result<()> {
         self.ready()?;
+        let frame = self.encode(&key, &value)?;
+        if self.full(&key, &frame) {
+            self.checkpoint()?;
+        }
+        self.append(key, value, frame)
+    }
+
+    fn encode(&self, key: &K, value: &V) -> io::Result<Vec<u8>> {
         let mut frame = vec![0; HEADER];
-        F::encode(&mut frame, &(&key, &value))?;
+        F::encode(&mut frame, &(key, value))?;
         let n = frame.len() - HEADER;
         if n > MAX_RECORD_BYTES {
             return Err(invalid("oversized redo frame"));
@@ -169,11 +192,17 @@ impl<
                 "single put exceeds redo byte limit",
             ));
         }
-        if size > self.limits.bytes - self.end
-            || (self.pending.len() == self.limits.keys && !self.pending.contains_key(&key))
-        {
-            self.checkpoint()?;
-        }
+        Ok(frame)
+    }
+
+    fn full(&self, key: &K, frame: &[u8]) -> bool {
+        (frame.len() + 4) as u64 > self.limits.bytes - self.end
+            || (self.pending.len() == self.limits.keys && !self.pending.contains_key(key))
+    }
+
+    fn append(&mut self, key: K, value: V, mut frame: Vec<u8>) -> io::Result<()> {
+        let n = frame.len() - HEADER;
+        let size = (frame.len() + 4) as u64;
         frame[..4].copy_from_slice(b"PCR1");
         frame[4..12].copy_from_slice(&self.tree.schema.to_le_bytes());
         frame[12..20].copy_from_slice(&self.end.to_le_bytes());
@@ -223,5 +252,184 @@ impl<
         self.end = 0;
         self.stopped = false;
         Ok(())
+    }
+}
+
+type Frozen<K, V, F> = (BTreeMap<K, V>, ReadSession<K, V, F>);
+
+/// Experimental Linux single-owner redo with two bounded segments. Use a
+/// separate, existing, durable directory exclusively with this API. Limits
+/// apply per segment; one sealed map is additionally cloned for publication.
+/// A second rotation waits for the first. Recovery assumes atomic directory
+/// operations plus the same storage contract as RedoTree.
+/// A worker error surfaces on the next rotation or explicit checkpoint.
+/// Drop joins without reporting errors. Call checkpoint to observe failures.
+/// Acknowledged active records remain recoverable after worker failure.
+pub struct PipelinedRedo<K, V, F> {
+    active: RedoTree<K, V, F>,
+    frozen: Option<Frozen<K, V, F>>,
+    worker: Option<std::thread::JoinHandle<io::Result<()>>>,
+    epoch: u64,
+    dir: PathBuf,
+    _guard: File,
+}
+
+impl<K, V, F> Drop for PipelinedRedo<K, V, F> {
+    fn drop(&mut self) {
+        if let Some(job) = self.worker.take() {
+            let _ = job.join();
+        }
+    }
+}
+
+fn segment_path(dir: &Path, epoch: u64) -> PathBuf {
+    dir.join(format!("segment-{epoch:020}"))
+}
+
+impl<
+    K: Clone + Ord + Serialize + DeserializeOwned + Send + 'static,
+    V: Clone + Serialize + DeserializeOwned + Send + 'static,
+    F: SnapshotFormat + Send + 'static,
+> PipelinedRedo<K, V, F>
+{
+    /// On restart finish the older segment before accepting newer writes.
+    pub fn open(dir: impl AsRef<Path>, schema: u64, limits: RedoLimits) -> io::Result<Self> {
+        let dir = dir.as_ref().canonicalize()?;
+        let guard = File::open(&dir)?;
+        guard.try_lock()?;
+        let mut epochs = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            if let Some(s) = entry.file_name().to_string_lossy().strip_prefix("segment-") {
+                let epoch = s
+                    .parse::<u64>()
+                    .map_err(|_| invalid("invalid segment number"))?;
+                if entry.path() != segment_path(&dir, epoch) {
+                    return Err(invalid("invalid segment path"));
+                }
+                epochs.push(epoch);
+            }
+        }
+        epochs.sort_unstable();
+        if dir.join("puts.redo").try_exists()?
+            || epochs.len() > 2
+            || (epochs.is_empty() && dir.join("base").try_exists()?)
+            || (epochs.len() == 2 && epochs[0].checked_add(1) != Some(epochs[1]))
+        {
+            return Err(invalid("invalid redo segment set"));
+        }
+        let epoch = epochs.last().copied().unwrap_or(0);
+        let open = |e, create| {
+            RedoTree::<K, V, F>::segment(&dir, schema, limits, segment_path(&dir, e), create)
+        };
+        if epochs.len() == 2 {
+            let mut old = open(epochs[0], false)?;
+            old.checkpoint()?;
+            fs::remove_file(segment_path(&dir, epochs[0]))?;
+            sync_directory(&dir)?;
+        }
+        let active = open(epoch, epochs.is_empty())?;
+        Ok(Self {
+            active,
+            frozen: None,
+            worker: None,
+            dir,
+            epoch,
+            _guard: guard,
+        })
+    }
+
+    /// Seed a fresh store.
+    pub fn load_sorted(&mut self, rows: impl IntoIterator<Item = (K, V)>) -> io::Result<()> {
+        if self.worker.is_some() {
+            return Err(invalid("checkpoint in flight"));
+        }
+        self.active.load_sorted(rows)
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        if let Some(job) = self.worker.take() {
+            self.active.stopped = true;
+            job.join()
+                .map_err(|_| io::Error::other("checkpoint panicked"))??;
+            self.active.tree.refresh()?;
+            self.frozen = None;
+            self.active.stopped = false;
+        }
+        Ok(())
+    }
+
+    fn rotate(&mut self) -> io::Result<()> {
+        self.finish()?;
+        let next = self
+            .epoch
+            .checked_add(1)
+            .ok_or_else(|| invalid("redo epoch exhausted"))?;
+        let view = self.active.tree.read_session(CachePolicy::Disabled)?;
+        self.active.stopped = true;
+        let newer = RedoTree::segment(
+            &self.dir,
+            self.active.tree.schema,
+            self.active.limits,
+            segment_path(&self.dir, next),
+            true,
+        )?;
+        let dir = self.dir.clone();
+        let sealed = segment_path(&dir, self.epoch);
+        let mut old = std::mem::replace(&mut self.active, newer);
+        self.active.stopped = true;
+        old.stopped = false;
+        self.frozen = Some((old.pending.clone(), view));
+        self.worker = Some(std::thread::Builder::new().spawn(move || {
+            old.checkpoint()?;
+            fs::remove_file(sealed)?;
+            sync_directory(&dir)
+        })?);
+        self.epoch = next;
+        self.active.stopped = false;
+        Ok(())
+    }
+
+    /// Success acknowledges the synced active log. It does not wait for
+    /// publication of the previous segment unless rotation needs its slot.
+    pub fn put(&mut self, key: K, value: V) -> io::Result<()> {
+        self.active.ready()?;
+        let frame = self.active.encode(&key, &value)?;
+        if self.active.full(&key, &frame) {
+            self.rotate()?;
+        }
+        self.active.append(key, value, frame)
+    }
+
+    /// Newest write wins even while the underlying root is changing.
+    pub fn lookup(
+        &mut self,
+        policy: CachePolicy,
+    ) -> io::Result<impl FnMut(&K) -> io::Result<Option<V>> + '_> {
+        self.active.ready()?;
+        let mut direct = if self.frozen.is_none() {
+            Some(self.active.tree.read_session(policy)?)
+        } else {
+            None
+        };
+        Ok(move |key: &K| {
+            if let Some(v) = self.active.pending.get(key) {
+                return Ok(Some(v.clone()));
+            }
+            if let Some((map, view)) = &mut self.frozen {
+                if let Some(v) = map.get(key) {
+                    return Ok(Some(v.clone()));
+                }
+                return view.get(key);
+            }
+            direct.as_mut().expect("unsealed session").get(key)
+        })
+    }
+
+    /// Join the previous publication and publish all remaining writes.
+    pub fn checkpoint(&mut self) -> io::Result<()> {
+        self.active.ready()?;
+        self.finish()?;
+        self.active.checkpoint()
     }
 }

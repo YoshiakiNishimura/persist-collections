@@ -47,7 +47,7 @@ mod cost;
 mod database;
 mod durable_bplus_tree;
 #[cfg(target_os = "linux")]
-pub use durable_bplus_tree::{RedoLimits, RedoTree};
+pub use durable_bplus_tree::{PipelinedRedo, RedoLimits, RedoTree};
 pub mod egraph;
 mod folding;
 mod hash_index;

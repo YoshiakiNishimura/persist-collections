@@ -1104,3 +1104,38 @@ theorem boundedCycles (s : Values) (chunks : List (List Change)) (tail later : L
     exact ih (run s xs)
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Later records take priority. Keep absence distinct from a deletion.
+def overlayAt (k : Nat) : List Change → Option (Option String)
+  | [] => none
+  | e :: rest => (overlayAt k rest).orElse fun _ =>
+      if e.1 = k then some e.2 else none
+
+theorem overlayRun (k : Nat) (base : Values) (xs : List Change) :
+    (overlayAt k xs).getD (base k) = run base xs k := by
+  induction xs generalizing base with
+  | nil => rfl
+  | cons e rest ih =>
+    change _ = run (put base e) rest k
+    rw [← ih, overlayAt]
+    cases overlayAt k rest <;> simp [put, eq_comm]
+    split <;> rfl
+
+theorem pipelineRead (k : Nat) (base : Values) (older newer : List Change) :
+    (overlayAt k newer).getD ((overlayAt k older).getD (base k)) =
+    run base (older ++ newer) k := by
+  rw [overlayRun, overlayRun]
+  simp [run]
+
+theorem pipelineRecover (k : Nat) (base : Values) (older newer : List Change)
+    (published retired : Bool) (order : retired = true → published = true) :
+    let disk := if published then run base (grouped older) else base
+    let surviving := if retired then [] else older
+    run disk (surviving ++ newer) k =
+      (overlayAt k newer).getD ((overlayAt k older).getD (base k)) := by
+  rw [pipelineRead]
+  exact congrFun (redoCheckpoint base older newer published retired order) k
+
+end PersistCollections.BPlusTree.Cow.Sessions
