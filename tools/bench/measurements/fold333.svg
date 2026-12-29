@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="510">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#143553">
+<text x="20" y="25">Ordered updates · four writers · median of six runs</text>
+<text x="202" y="55">Updates/s ↑</text><text x="540" y="55">Publications per 256 updates</text>
+<text x="20" y="93">4 / vec</text>
+<rect x="202" y="76" width="214.51373163339372" height="22" fill="#167569"/><text x="422.5137316333937" y="93">2456.8</text>
+<rect x="540" y="76" width="56.0" height="22" fill="#995321"/><text x="602.0" y="93">64.0</text>
+<text x="20" y="139">4 / direct</text>
+<rect x="202" y="122" width="223.99999999999997" height="22" fill="#167569"/><text x="432.0" y="139">2565.5</text>
+<rect x="540" y="122" width="56.0" height="22" fill="#995321"/><text x="602.0" y="139">64.0</text>
+<text x="20" y="185">4 / ahead</text>
+<rect x="202" y="168" width="218.0294821279087" height="22" fill="#167569"/><text x="426.0294821279087" y="185">2497.1</text>
+<rect x="540" y="168" width="56.0" height="22" fill="#995321"/><text x="602.0" y="185">64.0</text>
+<text x="20" y="239">4,096 / vec</text>
+<rect x="202" y="222" width="48.293108219568055" height="22" fill="#167569"/><text x="256.29310821956807" y="239">553.1</text>
+<rect x="540" y="222" width="224.0" height="22" fill="#995321"/><text x="770.0" y="239">256.0</text>
+<text x="20" y="285">4,096 / direct</text>
+<rect x="202" y="268" width="86.21609901726599" height="22" fill="#167569"/><text x="294.216099017266" y="285">987.4</text>
+<rect x="540" y="268" width="120.75" height="22" fill="#995321"/><text x="666.75" y="285">138.0</text>
+<text x="20" y="331">4,096 / ahead</text>
+<rect x="202" y="314" width="176.62371251265026" height="22" fill="#167569"/><text x="384.6237125126503" y="331">2022.9</text>
+<rect x="540" y="314" width="59.0625" height="22" fill="#995321"/><text x="605.0625" y="331">67.5</text>
+<text x="20" y="385">65,536 / vec</text>
+<rect x="202" y="368" width="18.288587943294786" height="22" fill="#167569"/><text x="226.28858794329477" y="385">209.5</text>
+<rect x="540" y="368" width="224.0" height="22" fill="#995321"/><text x="770.0" y="385">256.0</text>
+<text x="20" y="431">65,536 / direct</text>
+<rect x="202" y="414" width="20.63603362577256" height="22" fill="#167569"/><text x="228.63603362577257" y="431">236.3</text>
+<rect x="540" y="414" width="224.0" height="22" fill="#995321"/><text x="770.0" y="431">256.0</text>
+<text x="20" y="477">65,536 / ahead</text>
+<rect x="202" y="460" width="37.14696353290257" height="22" fill="#167569"/><text x="245.14696353290256" y="477">425.4</text>
+<rect x="540" y="460" width="224.0" height="22" fill="#995321"/><text x="770.0" y="477">256.0</text>
+</g></svg>
