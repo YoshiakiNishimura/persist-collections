@@ -1866,3 +1866,14 @@ WSLネイティブ release、Postcard、contended_key_range、MVCC_OVERLAP=1 TRA
 
 ![固定と比例](measurements/gc258-proportional.svg)
 ![固定と加算](measurements/gc258-additive.svg)
+
+### 259. 32ページのキャッシュをどの階層に使うか
+
+[測定コードと証明 e5826804b9bef5c3cdd96c202e1a7dc0543463ed](https://github.com/YoshiakiNishimura/persist-collections/commit/e5826804b9bef5c3cdd96c202e1a7dc0543463ed)。WSLネイティブ release、論理CPU 2固定、Postcard 16,384整数キー、CachePolicy::All（32ページ、64 KiB）。depth_skew all と top2 を交互7組。get_with_cache_depth の上限なしと上位2階層を比較。seed 17で全域から疑似乱数で選ぶ条件と、10件中9件を先頭64キーから選ぶ条件。各2,048件予熱後、65,536件を全件照合。中央値（最小–最大）、p95は2,048件単位の平均から算出。
+
+|分布|合計 ms|百万件/秒|p95 ns|ページヒット率|比較|
+|---|---|---|---|---|---|
+|全域|45.795（45.33–49.60）→41.051（39.42–42.94）|1.43→1.60|785→697|48.4%→50.0%|[図](measurements/depth259-false.svg)・[CSV](measurements/depth259-false.csv)|
+|集中|9.480（9.33–10.58）→38.295（37.04–41.47）|6.91→1.71|173→628|93.7%→50.0%|[図](measurements/depth259-true.svg)・[CSV](measurements/depth259-true.csv)|
+
+全域では上位2階層に絞ると退避回数が135,286から0になり総時間が10.4%短縮。集中時は葉の再利用を失い約4倍の時間がかかった。深さ制限によるバイパスはミスに含む。OSキャッシュは破棄していない。分布に応じた既存APIの使い分けであり既定は維持。LeanのdepthTraceは各アクセス時のキャッシュが同じ固定版と整合する前提で、深さ制限によらずページ列が一致することを示す。Rust関連181件合格、Aeneasカーネル再抽出一致。
