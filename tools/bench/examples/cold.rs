@@ -105,6 +105,9 @@ fn main() -> Result<()> {
                     pages: 4096,
                     bytes: 4 << 20,
                 })?;
+                if std::env::var_os("PC_RANDOM").is_some() {
+                    view.advise_access(persist_collections::AccessPattern::Random)?;
+                }
                 probe(|k| Ok(view.get(&k)?.unwrap()))?;
             }
         }

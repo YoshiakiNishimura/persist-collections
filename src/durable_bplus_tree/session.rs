@@ -591,6 +591,23 @@ where
     V: DeserializeOwned + Clone,
     F: SnapshotFormat,
 {
+    /// Ask Linux to tune readahead for this session's file description.
+    /// Applies to subsequent point and range reads. The kernel may ignore
+    /// the hint. Empty trees have no file to advise.
+    #[cfg(target_os = "linux")]
+    pub fn advise_access(&self, pattern: AccessPattern) -> io::Result<()> {
+        use rustix::fs::{Advice, fadvise};
+        if let Some(reader) = &self.pages {
+            let hint = match pattern {
+                AccessPattern::Normal => Advice::Normal,
+                AccessPattern::Random => Advice::Random,
+                AccessPattern::Sequential => Advice::Sequential,
+            };
+            fadvise(&reader.file, 0, None, hint)?;
+        }
+        Ok(())
+    }
+
     /// Generation captured when opening this view.
     pub fn generation(&self) -> u64 {
         self.state.generation
@@ -1992,4 +2009,17 @@ fn adaptive_start_is_bounded_even_at_extremes() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Linux file readahead policy, independent of decoded page caching.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AccessPattern {
+    /// Restore the kernel's default readahead.
+    #[default]
+    Normal,
+    /// Sparse, unrelated point reads.
+    Random,
+    /// Sequential scans of physically adjacent pages.
+    Sequential,
 }

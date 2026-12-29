@@ -797,6 +797,8 @@ mod redo;
 #[cfg(target_os = "linux")]
 pub use redo::{PipelinedRedo, RedoLimits, RedoTree};
 mod session;
+#[cfg(target_os = "linux")]
+pub use session::AccessPattern;
 pub use session::{
     CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, CowUpdateInbox, CowUpdates,
     ReadSession, ScanBuffers, Transaction, WriteBatch,

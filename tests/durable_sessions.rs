@@ -3601,3 +3601,27 @@ fn latest_capture_adopts_stale_handles_but_validates_changes_after_capture() -> 
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_access_hints_preserve_pinned_reads() -> io::Result<()> {
+    use persist_collections::AccessPattern::{Normal, Random, Sequential};
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    let empty = tree.read_session(CachePolicy::Disabled)?;
+    empty.advise_access(Random)?;
+    drop(empty);
+    tree.load_sorted(0, (0..256).map(|i| (i, i)))?;
+    let mut reader = tree.read_session(CachePolicy::Disabled)?;
+    let mut batch = tree.begin_write();
+    batch.put(7, 99);
+    batch.commit()?;
+    for hint in [Random, Sequential, Normal, Random] {
+        reader.advise_access(hint)?;
+        assert_eq!(reader.get(&7)?, Some(7));
+        assert_eq!(reader.get(&256)?, None);
+        assert_eq!(reader.range(&6, &8)?, [(6, 6), (7, 7), (8, 8)]);
+    }
+    assert_eq!(tree.get(&7)?, Some(99));
+    Ok(())
+}

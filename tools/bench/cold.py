@@ -53,16 +53,21 @@ parser.add_argument("--budget", help="os-page (default for --leaf/--repack), fs-
 parser.add_argument("--baseline", help="compare two Rust binaries with the same --repack budget")
 parser.add_argument("--fragments", action="store_true", help="compare bisection binaries without prediction")
 parser.add_argument("--five-page", action="store_true", help="compare OS-page leaf target with four other engines")
+parser.add_argument("--advice", action="store_true", help="compare Linux normal and random readahead")
 args = parser.parse_args()
+if args.advice and (args.five_page or args.repack or args.baseline):
+    parser.error("--advice requires point reads without --five-page")
 if args.five_page and (args.leaf or args.budget or args.repack or args.baseline):
     parser.error("--five-page is a standalone comparison")
 if args.fragments and not args.baseline:
     parser.error("--fragments requires --baseline")
 rust, native, output = args.rust, args.native, args.output
 repack = args.repack
-leaf = args.leaf or repack or args.budget is not None
+leaf = args.advice or args.leaf or repack or args.budget is not None
 policy = (args.budget if args.budget is not None else "os-page") if leaf else None
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
+if args.advice:
+    engines = ["normal", "random"]
 if args.five_page:
     policy = "os-page"
     engines[0] = "budget"
@@ -76,11 +81,14 @@ def invoke(engine, directory, mode):
     env = dict(os.environ)
     env.pop("PC_LEAF_BYTES", None)
     env.pop("PC_PREDICT", None)
+    env.pop("PC_RANDOM", None)
+    if engine == "random":
+        env["PC_RANDOM"] = "1"
     if engine == "hint":
         env["PC_PREDICT"] = "1"
     if engine == "bisect":
         binary = args.baseline
-    if engine in ("budget", "bisect", "hint", "fragments"):
+    if engine in ("budget", "bisect", "hint", "fragments", "normal", "random"):
         engine = "pc"
         env["PC_LEAF_BYTES"] = str(host["leaf_bytes"])
     return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)
