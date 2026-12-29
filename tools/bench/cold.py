@@ -1,4 +1,7 @@
 """WSL/Linux file-cache experiment, only on fresh private temporary files."""
+import argparse
+import json
+from host_layout import profile
 import csv
 import ctypes as ct
 import mmap
@@ -40,9 +43,18 @@ def evict(directory):
             after += left
     return size, pages, before, after
 
-rust, native, output = sys.argv[1:4]
-repack = "--repack" in sys.argv
-leaf = "--leaf" in sys.argv or repack
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("rust")
+parser.add_argument("native")
+parser.add_argument("output")
+parser.add_argument("--leaf", action="store_true")
+parser.add_argument("--repack", action="store_true")
+parser.add_argument("--budget", help="os-page (default for --leaf/--repack), fs-block or positive bytes")
+args = parser.parse_args()
+rust, native, output = args.rust, args.native, args.output
+repack = args.repack
+leaf = args.leaf or repack or args.budget is not None
+policy = (args.budget if args.budget is not None else "os-page") if leaf else None
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb") else rust
@@ -50,10 +62,12 @@ def invoke(engine, directory, mode):
     env.pop("PC_LEAF_BYTES", None)
     if engine == "budget":
         engine = "pc"
-        env["PC_LEAF_BYTES"] = "4096"
+        env["PC_LEAF_BYTES"] = str(host["leaf_bytes"])
     return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,"w") as f:
+    host = profile(root, policy)
+    Path(str(output) + ".host.json").write_text(json.dumps(host, indent=2) + "\n")
     w = csv.writer(f,lineterminator="\n")
     w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(",") + (["update_ns","compact_ns"] if repack else []))
     for e in engines:
