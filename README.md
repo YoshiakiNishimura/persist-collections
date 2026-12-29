@@ -1,6 +1,6 @@
 # persist-collections
 
-[日本語](README.ja.md)
+[日本語](README.ja.md) · [Performance charts (Japanese)](tools/bench/performance.ja.md)
 
 Version 0.1 provides a Rust library and a CLI for a single collection of small records. The CLI supports `insert`, `list`, `delete`, `backup`, and `restore`. Errors are written to standard error and return a nonzero exit status.
 
