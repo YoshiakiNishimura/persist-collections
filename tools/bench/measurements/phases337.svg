@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="475">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#162c43">
+<text x="20" y="28">Median durable updates/s · four writers · eight rounds</text>
+<text x="385" y="28" fill="#536981">■ scan</text>
+<text x="505" y="28" fill="#8864a4">■ delta</text>
+<text x="625" y="28" fill="#ba5525">■ auto</text>
+<text x="745" y="28" fill="#087861">■ stable</text>
+<text x="90" y="451" text-anchor="middle">small</text>
+<rect x="18" y="119.70290895392105" width="33" height="300.29709104607895" fill="#536981"/><text x="34" y="112.70290895392105" font-size="12" text-anchor="middle">2223</text>
+<rect x="56" y="123.69938203485344" width="33" height="296.30061796514656" fill="#8864a4"/><text x="72" y="116.69938203485344" font-size="12" text-anchor="middle">2194</text>
+<rect x="94" y="132.53465068501544" width="33" height="287.46534931498456" fill="#ba5525"/><text x="110" y="125.53465068501544" font-size="12" text-anchor="middle">2128</text>
+<rect x="132" y="134.67592089015182" width="33" height="285.3240791098482" fill="#087861"/><text x="148" y="127.67592089015182" font-size="12" text-anchor="middle">2113</text>
+<text x="270" y="451" text-anchor="middle">wide</text>
+<rect x="198" y="310.27256686742726" width="33" height="109.72743313257277" fill="#536981"/><text x="214" y="303.27256686742726" font-size="12" text-anchor="middle">812</text>
+<rect x="236" y="214.1951621122945" width="33" height="205.8048378877055" fill="#8864a4"/><text x="252" y="207.1951621122945" font-size="12" text-anchor="middle">1524</text>
+<rect x="274" y="232.57440950442947" width="33" height="187.42559049557053" fill="#ba5525"/><text x="290" y="225.57440950442947" font-size="12" text-anchor="middle">1388</text>
+<rect x="312" y="250.98841302989436" width="33" height="169.01158697010564" fill="#087861"/><text x="328" y="243.98841302989436" font-size="12" text-anchor="middle">1251</text>
+<text x="450" y="451" text-anchor="middle">changing</text>
+<rect x="378" y="310.0922726826167" width="33" height="109.90772731738333" fill="#536981"/><text x="394" y="303.0922726826167" font-size="12" text-anchor="middle">814</text>
+<rect x="416" y="312.95999123277056" width="33" height="107.04000876722941" fill="#8864a4"/><text x="432" y="305.95999123277056" font-size="12" text-anchor="middle">793</text>
+<rect x="454" y="313.2547640353292" width="33" height="106.74523596467083" fill="#ba5525"/><text x="470" y="306.2547640353292" font-size="12" text-anchor="middle">790</text>
+<rect x="492" y="308.8592740969451" width="33" height="111.14072590305486" fill="#087861"/><text x="508" y="301.8592740969451" font-size="12" text-anchor="middle">823</text>
+<text x="630" y="451" text-anchor="middle">wide_again</text>
+<rect x="558" y="304.30227829674163" width="33" height="115.69772170325834" fill="#536981"/><text x="574" y="297.30227829674163" font-size="12" text-anchor="middle">857</text>
+<rect x="596" y="211.06173050376628" width="33" height="208.93826949623372" fill="#8864a4"/><text x="612" y="204.06173050376628" font-size="12" text-anchor="middle">1547</text>
+<rect x="634" y="228.4045923096259" width="33" height="191.5954076903741" fill="#ba5525"/><text x="650" y="221.4045923096259" font-size="12" text-anchor="middle">1419</text>
+<rect x="672" y="235.38558685014848" width="33" height="184.61441314985152" fill="#087861"/><text x="688" y="228.38558685014848" font-size="12" text-anchor="middle">1367</text>
+<text x="810" y="451" text-anchor="middle">small_again</text>
+<rect x="738" y="124.68952744632082" width="33" height="295.3104725536792" fill="#536981"/><text x="754" y="117.68952744632082" font-size="12" text-anchor="middle">2187</text>
+<rect x="776" y="100.0" width="33" height="320.0" fill="#8864a4"/><text x="792" y="93.0" font-size="12" text-anchor="middle">2369</text>
+<rect x="814" y="122.02227615114168" width="33" height="297.9777238488583" fill="#ba5525"/><text x="830" y="115.02227615114168" font-size="12" text-anchor="middle">2206</text>
+<rect x="852" y="142.74563632668605" width="33" height="277.25436367331395" fill="#087861"/><text x="868" y="135.74563632668605" font-size="12" text-anchor="middle">2053</text>
+</g></svg>
