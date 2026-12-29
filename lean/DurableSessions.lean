@@ -236,6 +236,31 @@ theorem directTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}
     · simpa [eq] using (sound addr f h).symm
     · simp [eq, hit_or_miss valid]
 
+-- A collision may route to either tagged slot, even after the other
+-- has been evicted. Both slots must belong to this pinned file.
+theorem pairedTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}
+    (primary partner : Address → Option Frame)
+    (sound : ∀ a f, primary a = some f → file[f.addr]?.join = some f.page)
+    (other : ∀ a f, partner a = some f → file[f.addr]?.join = some f.page)
+    (valid : Good file lim overflow) (addr : Address) :
+    let choose := fun a => match primary a with
+      | some f => if f.addr = a then some f else partner a
+      | none => partner a
+    (match choose addr with
+      | some f => if f.addr = addr then some f.page else readAt file overflow addr
+      | none => readAt file overflow addr) = file[addr]?.join := by
+  intro choose
+  apply directTable_eq choose _ valid
+  intro a f h
+  unfold choose at h
+  split at h
+  · split at h
+    · cases h
+      apply sound
+      assumption
+    · exact other a f h
+  · exact other a f h
+
 def cachedFile (file : PageFile) (lim : Limit) (reads : List Access) : PageFile :=
   List.ofFn fun i : Fin file.length => readAt file (warm file lim reads) i.val
 

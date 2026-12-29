@@ -56,6 +56,24 @@ struct Pool<K, V> {
 }
 
 impl<K, V> Pool<K, V> {
+    // Check the partner even when eviction has emptied the primary.
+    #[inline]
+    fn resident_slot(&self, address: u64) -> Option<usize> {
+        let i = direct_slot(address, self.direct.len());
+        let matches = |index: usize| {
+            self.direct
+                .get(index)
+                .is_some_and(|s| s.as_ref().is_some_and(|p| p.address == address))
+        };
+        if matches(i) {
+            Some(i)
+        } else if self.direct.len() == 2048 && matches(i ^ 1) {
+            Some(i ^ 1)
+        } else {
+            None
+        }
+    }
+
     fn admit(&mut self, address: u64, page: Page<K, V>, charge: usize) {
         let (pages, bytes) = match self.policy {
             CachePolicy::Disabled => return,
@@ -69,8 +87,7 @@ impl<K, V> Pool<K, V> {
         debug_assert!(if address == self.root_address {
             self.root_entry.is_none()
         } else {
-            !self.entries.contains_key(&address)
-                && !matches!(self.direct.get(direct_slot(address, self.direct.len())), Some(Some(s)) if s.address == address)
+            !self.entries.contains_key(&address) && self.resident_slot(address).is_none()
         });
         loop {
             match cache_action(pages, bytes, self.fifo.len(), self.stats.bytes, charge) {
@@ -79,13 +96,10 @@ impl<K, V> Pool<K, V> {
                 CacheAction::Evict => {}
             }
             let oldest = self.fifo.pop_front().expect("nonempty FIFO");
-            let index = direct_slot(oldest, self.direct.len());
             let (_, size) = if oldest == self.root_address {
                 self.root_entry.take()
-            } else if let Some(slot) = self.direct.get_mut(index)
-                && slot.as_ref().is_some_and(|s| s.address == oldest)
-            {
-                slot.take().map(|s| s.entry)
+            } else if let Some(index) = self.resident_slot(oldest) {
+                self.direct[index].take().map(|s| s.entry)
             } else {
                 self.entries.remove(&oldest)
             }
@@ -107,6 +121,11 @@ impl<K, V> Pool<K, V> {
                         .resize_with(if wide { 2048 } else { 128 }, || None);
                 }
                 let index = direct_slot(address, self.direct.len());
+                let index = if wide && self.direct[index].is_some() {
+                    index ^ 1
+                } else {
+                    index
+                };
                 let slot = &mut self.direct[index];
                 if slot.is_none() {
                     *slot = Some(DirectSlot {
@@ -918,13 +937,8 @@ where
                 None
             } else if address == self.pool.root_address {
                 self.pool.root_entry.as_ref()
-            } else if let Some(Some(slot)) = self
-                .pool
-                .direct
-                .get(direct_slot(address, self.pool.direct.len()))
-                && slot.address == address
-            {
-                Some(&slot.entry)
+            } else if let Some(i) = self.pool.resident_slot(address) {
+                self.pool.direct[i].as_ref().map(|s| &s.entry)
             } else {
                 self.pool.entries.get(&address)
             };
@@ -1802,11 +1816,24 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
         pool.admit(a, page, 1 << 19);
     }
     assert_eq!(pool.direct[0].as_ref().unwrap().address, keys[2]);
-    assert_eq!(pool.entries.len(), 1);
-    assert!(pool.entries.contains_key(&keys[3]));
+    assert_eq!(pool.resident_slot(keys[3]), Some(1));
+    assert!(pool.entries.is_empty());
     assert_eq!(pool.stats.evictions, 2);
     assert_eq!(pool.stats.bytes, 1 << 20);
     assert!(pool.fifo.iter().eq(&keys[2..]));
+    // Evict slot zero by admitting an unrelated address; slot one
+    // must still be reachable. Then force a third collider to overflow.
+    let other = (1..).find(|&a| direct_slot(a, 2048) > 1).unwrap();
+    pool.admit(other, Page::Leaf(vec![(other, other)]), 1);
+    assert_eq!(pool.resident_slot(keys[3]), Some(1));
+    assert!(pool.direct[0].is_none());
+    pool.admit(keys[0], Page::Leaf(vec![(0, 0)]), 1);
+    pool.admit(keys[1], Page::Leaf(vec![(1, 1)]), 1);
+    assert!(pool.entries.contains_key(&keys[1]));
+    pool.admit(keys[2], Page::Leaf(vec![(2, 2)]), 1 << 20);
+    assert_eq!(pool.fifo.len(), 1);
+    assert!(pool.entries.is_empty());
+    assert_eq!(pool.stats.bytes, 1 << 20);
 }
 
 #[test]
