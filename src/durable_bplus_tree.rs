@@ -900,6 +900,17 @@ fn visit_with<K: Clone + Ord, V>(
 ) -> io::Result<()> {
     match read(&link)? {
         Page::Leaf(entries) => {
+            // Both readers validate strict leaf order in decode_page.
+            // Interior leaves need only two comparisons, even for strings.
+            if let (Some((lo, _)), Some((hi, _))) = (entries.first(), entries.last())
+                && first <= lo
+                && hi <= last
+            {
+                for (k, v) in entries {
+                    emit(k, v)?;
+                }
+                return Ok(());
+            }
             for (k, v) in entries {
                 if &k >= first && &k <= last {
                     emit(k, v)?;

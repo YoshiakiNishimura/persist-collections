@@ -223,4 +223,25 @@ theorem alignedEnd (size : Bytes → Nat) (bytes : Bytes) (addr count kept : Nat
   · exact ⟨by assumption, by unfold cut; omega, by unfold cut; omega, Or.inr aligned, rfl⟩
   · exact ⟨room, Nat.le_refl _, by omega, Or.inl rfl, rfl⟩
 
+-- Every row in a sorted nonempty leaf lies between its endpoints.
+theorem coveredLeaf {V : Type} (lo hi : Nat) (a : Nat × V) (xs : List (Nat × V))
+    (sorted : (a :: xs).Pairwise (fun x y => x.1 < y.1))
+    (low : lo ≤ a.1) (high : ((a :: xs).getLast (by simp)).1 ≤ hi) :
+    (a :: xs).filter (fun p => decide (lo ≤ p.1 ∧ p.1 ≤ hi)) = a :: xs := by
+  apply List.filter_eq_self.mpr
+  intro p hp
+  simp only [decide_eq_true_eq]
+  induction xs generalizing a p with
+  | nil =>
+    simp at hp
+    subst p
+    exact ⟨low,high⟩
+  | cons b xs ih =>
+    obtain ⟨head, tail⟩ := List.pairwise_cons.mp sorted
+    have ab := head b (by simp)
+    have next := ih b tail (Nat.le_trans low (Nat.le_of_lt ab)) high
+    rcases List.mem_cons.mp hp with rfl | mem
+    · exact ⟨low, Nat.le_trans (Nat.le_of_lt ab) (next b (by simp)).2⟩
+    · exact next p mem
+
 end PersistCollectionsProofKernel.SessionRead
