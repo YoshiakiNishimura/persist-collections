@@ -2869,3 +2869,15 @@ theorem sharedLayerExact (s : Values) (sealed active cached : List Change)
   simp [run]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Every live view can use its own history and cache on a shared pinned
+    prefix. Positional reads have no mutable file cursor in this model. -/
+theorem sharedPinReads (pin : Bool) (a : Arenas) (ops : List Action)
+    (lim : Limit) (reads : List Access) (other : Limit) (more : List Access) :
+    let image := (ops.foldl (advance pin) a pin).take (a pin).length
+    cachedFile image lim reads = cachedFile image other more := by
+  exact (pinned_cache pin a ops lim reads).trans (pinned_cache pin a ops other more).symm
+
+end PersistCollections.BPlusTree.Cow.Sessions

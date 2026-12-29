@@ -3630,6 +3630,61 @@ mod redo {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn shared_descriptors_keep_independent_offsets_and_last_pin() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayerCache, RedoLimits};
+    let dir = tempfile::tempdir()?;
+    let mut db = PipelinedRedo::<u64, u64, Postcard>::open(
+        dir.path(),
+        17,
+        RedoLimits {
+            keys: 2,
+            bytes: 4096,
+        },
+    )?;
+    db.load_sorted((0..8192).map(|i| (i, i)))?;
+    db.put_group(vec![(0, 88), (1, 99)])?;
+    db.put(2, 77)?;
+    let mut cache = RedoLayerCache::default();
+    let mut views = (0..8)
+        .map(|_| db.shared_read_session(CachePolicy::Disabled, &mut cache))
+        .collect::<io::Result<Vec<_>>>()?;
+    let mut last = views.pop().unwrap();
+    drop(cache);
+    db.put(3, 111)?;
+    db.checkpoint()?;
+    drop(db);
+    let guard = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.path().join("base/readers.0.lock"))?;
+    std::thread::scope(|scope| {
+        for (i, mut view) in views.into_iter().enumerate() {
+            scope.spawn(move || {
+                for j in 0..64 {
+                    let start = 3 + ((j * 181 + i * 991) % 8000) as u64;
+                    assert_eq!(view.get(&start).unwrap(), Some(start));
+                    assert!(
+                        view.range(&start, &(start + 127))
+                            .unwrap()
+                            .into_iter()
+                            .eq((start..start + 128).map(|k| (k, k)))
+                    );
+                }
+            });
+        }
+    });
+    assert!(matches!(
+        guard.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    assert_eq!(last.range(&0, &3)?, [(0, 88), (1, 99), (2, 77), (3, 3)]);
+    drop(last);
+    guard.try_lock()?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn shared_sessions_isolate_rotations_and_independent_stores() -> io::Result<()> {
     use persist_collections::{PipelinedRedo, RedoLayerCache, RedoLimits, RedoReadSession};
     fn is_send<T: Send>() {}

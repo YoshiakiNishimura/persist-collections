@@ -851,7 +851,7 @@ where
 struct PageReader<F> {
     #[cfg(all(feature = "mmap", target_os = "linux"))]
     mapping: Option<memmap2::Mmap>,
-    file: File,
+    file: std::sync::Arc<File>,
     end: u64,
     format: PhantomData<fn() -> F>,
 }
@@ -866,7 +866,7 @@ impl<F: SnapshotFormat> PageReader<F> {
             return Err(invalid("page file is shorter than the published root"));
         }
         Ok(Self {
-            file,
+            file: file.into(),
             end,
             #[cfg(all(feature = "mmap", target_os = "linux"))]
             mapping: None,
@@ -878,7 +878,7 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<Page<K, V>> {
-        let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
+        let (_, payload) = read_record_bytes(&self.file, link.address, self.end)?;
         Self::decode_page(link, &payload)
     }
 
@@ -973,7 +973,7 @@ impl<F: SnapshotFormat> PageWriter<F> {
 
     fn reader(&self) -> io::Result<PageReader<F>> {
         Ok(PageReader {
-            file: self.file.try_clone()?,
+            file: self.file.try_clone()?.into(),
             #[cfg(all(feature = "mmap", target_os = "linux"))]
             mapping: None,
             end: if self.pending.is_some() {
@@ -1632,7 +1632,7 @@ where
         return Err(invalid("invalid root anchor fields"));
     }
     let mut pages = PageReader::<F>::open(directory, anchor.arena, anchor.end)?;
-    let (length, payload) = read_record_bytes(&mut pages.file, anchor.manifest, anchor.end)?;
+    let (length, payload) = read_record_bytes(&pages.file, anchor.manifest, anchor.end)?;
     if length != anchor.manifest_len {
         return Err(invalid("root manifest length does not match the anchor"));
     }
@@ -1689,7 +1689,7 @@ fn validate_record_length(address: u64, end: u64, length: u32) -> io::Result<()>
     Ok(())
 }
 
-fn read_record_bytes(file: &mut File, address: u64, end: u64) -> io::Result<(u32, Vec<u8>)> {
+fn read_record_bytes(file: &File, address: u64, end: u64) -> io::Result<(u32, Vec<u8>)> {
     if address
         .checked_add(4)
         .is_none_or(|header_end| header_end > end)
@@ -1698,12 +1698,23 @@ fn read_record_bytes(file: &mut File, address: u64, end: u64) -> io::Result<(u32
             "record header is outside the published page region",
         ));
     }
+    #[cfg(unix)]
+    use std::os::unix::fs::FileExt;
+    #[cfg(not(unix))]
+    let mut file = file;
+    #[cfg(not(unix))]
     file.seek(SeekFrom::Start(address))?;
     let mut header = [0; 4];
+    #[cfg(unix)]
+    file.read_exact_at(&mut header, address)?;
+    #[cfg(not(unix))]
     file.read_exact(&mut header)?;
     let length = u32::from_le_bytes(header);
     validate_record_length(address, end, length)?;
     let mut payload = vec![0; length as usize];
+    #[cfg(unix)]
+    file.read_exact_at(&mut payload, address + 4)?;
+    #[cfg(not(unix))]
     file.read_exact(&mut payload)?;
     Ok((length, payload))
 }

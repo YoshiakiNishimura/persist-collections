@@ -835,7 +835,7 @@ impl<
     ) -> io::Result<SharedRedoReadSession<K, V, F>> {
         self.active.ready()?;
         let (base, sealed) = if let Some((map, pin, id)) = &self.frozen {
-            let base = self.active.tree.fork_redo_pin(pin, policy)?;
+            let base = DurableBPlusTree::share_redo_pin(pin, policy);
             let layer = match &cache.entry {
                 Some((tag, layer)) if Arc::ptr_eq(tag, id) => Arc::clone(layer),
                 _ => {

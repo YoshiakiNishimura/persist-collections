@@ -208,7 +208,7 @@ impl<F: SnapshotFormat> PageReader<F> {
         #[cfg(not(unix))]
         {
             let _ = boundary;
-            let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
+            let (_, payload) = read_record_bytes(&self.file, link.address, self.end)?;
             Ok((decode(&payload)?, payload.len() + 4))
         }
     }
@@ -321,7 +321,7 @@ struct RangeWindow<const PREFETCH: bool> {
 }
 
 // Speculative reads can be short. Only the returned prefix is valid.
-fn read_window(file: &mut std::fs::File, address: u64, buf: &mut [u8]) -> io::Result<usize> {
+fn read_window(file: &std::fs::File, address: u64, buf: &mut [u8]) -> io::Result<usize> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileExt;
@@ -329,6 +329,7 @@ fn read_window(file: &mut std::fs::File, address: u64, buf: &mut [u8]) -> io::Re
     }
     #[cfg(not(unix))]
     {
+        let mut file = file;
         file.seek(SeekFrom::Start(address))?;
         file.read(buf)
     }
@@ -380,7 +381,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         if count >= 4 {
             self.valid = 0;
             self.bytes.resize(count, 0);
-            if let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes) {
+            if let Ok(n) = read_window(&reader.file, link.address, &mut self.bytes) {
                 self.start = link.address;
                 self.valid = n;
                 if let Some(payload) = self.payload(link.address) {
@@ -452,7 +453,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         if count >= 4
             && kept < count
             && let Ok(read) = read_window(
-                &mut reader.file,
+                &reader.file,
                 link.address + kept as u64,
                 &mut self.bytes[kept..count],
             )
@@ -485,7 +486,7 @@ pub struct ReadSession<K, V, F> {
     state: State<K>,
     pages: Option<PageReader<F>>,
     pool: Pool<K, V>,
-    _lock: Option<File>,
+    _lock: Option<std::sync::Arc<File>>,
 }
 
 #[cfg(all(feature = "mmap", target_os = "linux"))]
@@ -504,7 +505,11 @@ impl<K, V, F> ReadSession<K, V, F> {
                 return Err(invalid("short page file"));
             }
             // SAFETY: caller guarantees immutability. pages drops before the session guard.
-            let map = unsafe { memmap2::MmapOptions::new().len(len).map(&reader.file)? };
+            let map = unsafe {
+                memmap2::MmapOptions::new()
+                    .len(len)
+                    .map(reader.file.as_ref())?
+            };
             map.advise(match pattern {
                 AccessPattern::Normal => memmap2::Advice::Normal,
                 AccessPattern::Random => memmap2::Advice::Random,
@@ -539,7 +544,12 @@ where
         policy: CachePolicy,
     ) -> io::Result<ReadSession<K, V, F>> {
         let state = pin.state.clone();
-        let guard = pin._lock.as_ref().map(File::try_clone).transpose()?;
+        let guard = pin
+            ._lock
+            .as_deref()
+            .map(File::try_clone)
+            .transpose()?
+            .map(Into::into);
         let pages = pin
             .pages
             .as_ref()
@@ -554,6 +564,31 @@ where
             policy,
             guard,
         ))
+    }
+
+    // Linux session reads use positional I/O only. Keep the same arena
+    // guard until the last view drops, with independent caches and no mmap.
+    #[cfg(target_os = "linux")]
+    pub(super) fn share_redo_pin(
+        pin: &ReadSession<K, V, F>,
+        policy: CachePolicy,
+    ) -> ReadSession<K, V, F> {
+        let pages = pin.pages.as_ref().map(|p| PageReader {
+            file: p.file.clone(),
+            end: p.end,
+            format: PhantomData,
+            #[cfg(feature = "mmap")]
+            mapping: None,
+        });
+        Self::session_from_snapshot(
+            LoadedSnapshot {
+                state: pin.state.clone(),
+                pages,
+                root: None,
+            },
+            policy,
+            pin._lock.clone(),
+        )
     }
 
     /// Pin this handle's generation. A stale handle returns WouldBlock.
@@ -628,7 +663,11 @@ where
             None
         };
         Ok((
-            Self::session_from_snapshot(LoadedSnapshot { state, pages, root }, policy, guard),
+            Self::session_from_snapshot(
+                LoadedSnapshot { state, pages, root },
+                policy,
+                guard.map(Into::into),
+            ),
             subscription,
         ))
     }
@@ -636,7 +675,7 @@ where
     fn session_from_snapshot(
         snapshot: LoadedSnapshot<K, V, F>,
         policy: CachePolicy,
-        guard: Option<File>,
+        guard: Option<std::sync::Arc<File>>,
     ) -> ReadSession<K, V, F> {
         let LoadedSnapshot { state, pages, root } = snapshot;
         let mut pool = Pool {
@@ -2344,7 +2383,7 @@ fn suffix_read_case(width: usize) -> io::Result<()> {
     let mut reader = PageReader::<Postcard> {
         #[cfg(all(feature = "mmap", target_os = "linux"))]
         mapping: None,
-        file,
+        file: file.into(),
         end,
         format: PhantomData,
     };
@@ -2417,7 +2456,7 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
     let mut reader = PageReader::<Postcard> {
         #[cfg(all(feature = "mmap", target_os = "linux"))]
         mapping: None,
-        file,
+        file: file.into(),
         end: bytes.len() as u64 + 64,
         format: PhantomData,
     };
@@ -2456,7 +2495,7 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
         #[cfg(all(feature = "mmap", target_os = "linux"))]
         mapping: None,
         end: file.metadata()?.len(),
-        file,
+        file: file.into(),
         format: PhantomData,
     };
     let link = Link {
@@ -2473,8 +2512,8 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     // The file can grow beyond the session's pinned extent.
     secondary.reset();
     secondary.bytes.resize(64, 0xff);
-    reader.file.seek(SeekFrom::End(0))?;
-    reader.file.write_all(&[42; 64])?;
+    reader.file.as_ref().seek(SeekFrom::End(0))?;
+    reader.file.as_ref().write_all(&[42; 64])?;
     let (_, size) = secondary.secondary::<u64, u64, _>(&mut reader, &link)?;
     assert_eq!(size, data.len() + 4);
     assert_eq!(secondary.valid, size);

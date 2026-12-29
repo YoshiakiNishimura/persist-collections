@@ -970,7 +970,7 @@ where
         return Err(invalid("invalid root anchor fields"));
     }
     let mut pages = PageReader::<F>::open(directory, anchor.arena, anchor.end)?;
-    let (length, payload) = read_record_bytes(&mut pages.file, anchor.manifest, anchor.end)?;
+    let (length, payload) = read_record_bytes(&pages.file, anchor.manifest, anchor.end)?;
     if length != anchor.manifest_len {
         return Err(invalid("root manifest length does not match the anchor"));
     }
