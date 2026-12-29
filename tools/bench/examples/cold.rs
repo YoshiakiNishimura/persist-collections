@@ -33,8 +33,11 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         Err(_) => 2048,
     };
     assert!((1..=N as usize).contains(&count));
-    for _ in 0..2 {
-        let mut state = 17u64;
+    let second_seed = match std::env::var("PC_SECOND_SEED") {
+        Ok(v) => v.parse::<u64>()?,
+        Err(_) => 17,
+    };
+    for mut state in [17u64, second_seed] {
         let mut times = Vec::with_capacity(count);
         let before = io_bytes();
         for _ in 0..count {

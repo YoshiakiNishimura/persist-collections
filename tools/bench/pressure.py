@@ -1,4 +1,4 @@
-"""Linux user-service cgroup cap per probe, two identical passes in one process."""
+"""Linux user-service cgroup cap per probe, two checked passes in one process."""
 import csv
 import os
 from pathlib import Path
@@ -8,7 +8,21 @@ import tempfile
 
 from private_cache import evict
 
-rust, native, output, mib, probes, cpu = sys.argv[1:]
+rust, native, output, mib, probes, cpu = sys.argv[1:7]
+fresh = sys.argv[7:] == ["--fresh"]
+if sys.argv[7:] and not fresh:
+    raise ValueError("unknown argument")
+if fresh and "," not in mib:
+    raise ValueError("fresh seeds supported only for PC capacity sweeps")
+
+
+def keys(seed):
+    result = set()
+    for _ in range(int(probes)):
+        seed = (seed * 6364136223846793005 + 1) % (1 << 64)
+        result.add(seed >> 46)
+    return result
+
 # One cap compares engines. A list compares physical access strategies.
 caps = [int(x) << 20 for x in mib.split(",")]
 if len(set(caps)) != len(caps) or min(caps) <= 0:
@@ -31,12 +45,13 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 """
 
 
-def command(plan, directory, mode):
+def command(plan, directory, mode, second=17):
     engine = "pc" if plan in ("pread", "mapped") else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
     env = dict(PC_PROBES=probes)
     if engine == "pc":
         env.update(settings)
+        env["PC_SECOND_SEED"] = str(second)
         if plan == "mapped":
             env["PC_MAPPING"] = "random"
     return ["/usr/bin/env", *[f"{k}={v}" for k, v in env.items()],
@@ -45,7 +60,7 @@ def command(plan, directory, mode):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after".split(","))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys".split(","))
     paths = {}
     if len(caps) == 1:
         schedule = [[(p, caps[0]) for p in plans[i:] + plans[:i]] for i in range(len(plans))]
@@ -54,6 +69,10 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                      for p in (["mapped", "pread"] if i % 2 else ["pread", "mapped"])]
                     for i in range(len(caps))]
     for i, trial in enumerate(schedule):
+        # Pair both access methods and every cap on the same deterministic trace.
+        second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
+        first_keys, second_keys = keys(17), keys(second)
+        summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         for plan, limit in trial:
             name = "pread" if plan == "mapped" else plan
             if name not in paths:
@@ -68,11 +87,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             cmd = ["systemd-run", "--user", "--quiet", "--pipe", "--wait",
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
                    "bash", "-c", wrapper, "probe", str(limit), "taskset", "-c", cpu,
-                   *command(plan, d, "profile")]
+                   *command(plan, d, "profile", second)]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):
                 w.writerow([plan, i+1, phase, probes, limit, size, left,
-                            *lines[0].split(","), *lines[phase].split(","), *lines[3:]])
+                            *lines[0].split(","), *lines[phase].split(","), *lines[3:], *summary])
             out.flush()

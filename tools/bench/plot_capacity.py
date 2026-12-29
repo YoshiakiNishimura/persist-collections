@@ -1,4 +1,4 @@
-"""Second pass of the identical key trace. Dots are medians, whiskers min/max."""
+"""Compare second passes. Dots are medians, whiskers min/max."""
 import csv
 import math
 from pathlib import Path
@@ -13,6 +13,15 @@ caps = sorted({int(r["cap_bytes"]) // unit for r in rows})
 assert len(caps) > 1 and len(rows) == 4 * len(caps)**2
 assert len({(r["count"], r["db_bytes"]) for r in rows}) == 1
 assert all(not int(r["oom_kill"]) and not int(r["resident_before"]) for r in rows)
+fresh = any(r.get("second_seed", "17") != "17" for r in rows)
+if fresh:
+    assert len({r["second_seed"] for r in rows}) == len(caps)
+    for trial in range(1, len(caps)+1):
+        sample = {(r["second_seed"], r["unique_first"], r["unique_second"], r["shared_keys"])
+                  for r in rows if int(r["round"]) == trial}
+        assert len(sample) == 1
+        seed, first, second, shared = map(int, sample.pop())
+        assert seed != 17 and 0 <= shared < min(first, second)
 plans = {"pread": "#125891", "mapped": "#b84917"}
 stats = {}
 for cap in caps:
@@ -38,14 +47,15 @@ def label(x, y, text, color="#19334c"):
     svg.append(f'<text x="{x}" y="{y}" fill="{color}">{text}</text>')
 
 
-label(22, 26, "Same keys, second pass · median and range · memory cap includes file cache")
+scenario = "New trace" if fresh else "Same keys"
+label(22, 26, f"{scenario}, second pass · median and range · memory cap includes file cache")
 label(720, 26, "● pread", plans["pread"])
 label(810, 26, "● mmap", plans["mapped"])
 for i, title in enumerate(["Lookups / second (log)", "p99 µs (log)", "Linux read volume (MiB)"]):
     top = 75 + i*205
-    label(22, top-19, title)
+    label(22, top-19, title.removesuffix(" (log)") if fresh else title)
     values = [v for cap in caps for p in plans for v in stats[cap, p, "2"][i]]
-    if i < 2:
+    if i < 2 and not fresh:
         ticks = [10**e for e in range(math.floor(math.log10(min(values))),
                                       math.ceil(math.log10(max(values)))+1)]
         transform = math.log10
