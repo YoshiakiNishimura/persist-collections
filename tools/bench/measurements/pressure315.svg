@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="514">
+<rect width="100%" height="100%" fill="#f8fafb"/>
+<g font-family="sans-serif" font-size="15" fill="#123047">
+<text x="18" y="28">64 MiB service limit · random 1 KiB reads · median and range over 6 runs</text>
+<text x="160" y="56">Lookups/s</text>
+<text x="655" y="56">p99 µs</text>
+<text x="762" y="56">Read MiB/pass</text>
+<text x="18" y="95">pread</text>
+<rect x="160" y="71" width="288.9173985215906" height="14" fill="#4878a3"/>
+<path d="M418.4064374088091 78 H473.5837650147085" stroke="#123047"/>
+<text x="574" y="84">9,645</text>
+<text x="655" y="84">285.7</text>
+<text x="762" y="84">111.9</text>
+<rect x="160" y="94" width="337.20490735062094" height="14" fill="#008276"/>
+<path d="M472.23882606337116 101 H560.0" stroke="#123047"/>
+<text x="574" y="107">11,257</text>
+<text x="655" y="107">280.2</text>
+<text x="762" y="107">87.9</text>
+<text x="18" y="161">mapped</text>
+<rect x="160" y="137" width="282.8801858395843" height="14" fill="#4878a3"/>
+<path d="M432.15189342131964 144 H475.035614841219" stroke="#123047"/>
+<text x="574" y="150">9,443</text>
+<text x="655" y="150">281.8</text>
+<text x="762" y="150">112.7</text>
+<rect x="160" y="160" width="284.42691064094515" height="14" fill="#008276"/>
+<path d="M414.318214507145 167 H473.6430746818078" stroke="#123047"/>
+<text x="574" y="173">9,495</text>
+<text x="655" y="173">319.5</text>
+<text x="762" y="173">108.0</text>
+<text x="18" y="227">lmdb-random</text>
+<rect x="160" y="203" width="272.878715704802" height="14" fill="#4878a3"/>
+<path d="M386.7642596554367 210 H473.4464398516156" stroke="#123047"/>
+<text x="574" y="216">9,110</text>
+<text x="655" y="216">311.1</text>
+<text x="762" y="216">114.2</text>
+<rect x="160" y="226" width="286.9556791650262" height="14" fill="#008276"/>
+<path d="M372.982188254731 233 H470.02955679982455" stroke="#123047"/>
+<text x="574" y="239">9,579</text>
+<text x="655" y="239">288.1</text>
+<text x="762" y="239">109.7</text>
+<text x="18" y="293">redb</text>
+<rect x="160" y="269" width="261.5738574357951" height="14" fill="#4878a3"/>
+<path d="M366.08017792177714 276 H458.6870043777755" stroke="#123047"/>
+<text x="574" y="282">8,732</text>
+<text x="655" y="282">319.1</text>
+<text x="762" y="282">123.6</text>
+<rect x="160" y="292" width="336.4084527663416" height="14" fill="#008276"/>
+<path d="M396.4305499100627 299 H526.8901747209802" stroke="#123047"/>
+<text x="574" y="305">11,230</text>
+<text x="655" y="305">259.5</text>
+<text x="762" y="305">98.7</text>
+<text x="18" y="359">sqlite</text>
+<rect x="160" y="335" width="262.12987074106434" height="14" fill="#4878a3"/>
+<path d="M390.86964908994673 342 H460.2347078959131" stroke="#123047"/>
+<text x="574" y="348">8,751</text>
+<text x="655" y="348">315.4</text>
+<text x="762" y="348">125.0</text>
+<rect x="160" y="358" width="329.40124013790364" height="14" fill="#008276"/>
+<path d="M413.00379974044137 365 H526.6723713119952" stroke="#123047"/>
+<text x="574" y="371">10,996</text>
+<text x="655" y="371">284.6</text>
+<text x="762" y="371">99.8</text>
+<text x="18" y="425">rocksdb</text>
+<rect x="160" y="401" width="244.19171564677944" height="14" fill="#4878a3"/>
+<path d="M373.07811331764367 408 H412.8510612512559" stroke="#123047"/>
+<text x="574" y="414">8,152</text>
+<text x="655" y="414">293.8</text>
+<text x="762" y="414">210.1</text>
+<rect x="160" y="424" width="257.3699754140467" height="14" fill="#008276"/>
+<path d="M380.9776640632642 431 H451.5442875492009" stroke="#123047"/>
+<text x="574" y="437">8,592</text>
+<text x="655" y="437">277.5</text>
+<text x="762" y="437">194.5</text>
+<text x="18" y="490">Blue = cold start · green = same key sequence again · reads from Linux process accounting</text>
+</g></svg>
