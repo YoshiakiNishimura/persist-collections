@@ -1415,3 +1415,46 @@ theorem gappedRecord (old gap record later : List UInt8) :
     simp
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Total padding in a contiguous run of encoded leaves. Sizes include
+-- framing. This excludes branches, manifests and other generations.
+def padding (unit tail : Nat) : List Nat → Nat
+  | [] => 0
+  | n :: ns =>
+    let gap := leafGap tail n unit
+    gap + padding unit (tail + gap + n) ns
+
+theorem paddingBound (unit tail : Nat) (u : 0 < unit) (sizes : List Nat)
+    (positive : ∀ n ∈ sizes, 0 < n) :
+    padding unit tail sizes + sizes.length ≤ sizes.sum := by
+  induction sizes generalizing tail with
+  | nil => simp [padding]
+  | cons n ns ih =>
+    have gap := (leafContained tail n unit u (positive n (by simp))).1
+    have rest := ih (tail + leafGap tail n unit + n) (fun x h => positive x (by simp [h]))
+    simp only [padding, List.length_cons, List.sum_cons]
+    omega
+
+theorem predictedLayout {α : Type} (size : List α → Nat) (unit tail : Nat)
+    (u : 0 < unit) (positive : ∀ l, 0 < size l)
+    {xs : List α} {out : List (List α)}
+    (run : Hinted (fun l => decide (size l ≤ unit)) xs out) :
+    out.flatten = xs ∧
+    padding unit tail (out.map size) + out.length ≤ (out.map size).sum ∧
+    ∀ l ∈ out, ∀ start, unit < size l → l.length = 1 ∧ leafGap start (size l) unit = 0 := by
+  obtain ⟨same, valid⟩ := hintedExact run
+  refine ⟨same, ?_, ?_⟩
+  · rw [← List.length_map (f := size)]
+    apply paddingBound unit tail u
+    intro n h
+    obtain ⟨l, _, rfl⟩ := List.mem_map.mp h
+    exact positive l
+  · intro l h start big
+    refine ⟨?_, (leafContained start (size l) unit u (positive l)).2.2 big⟩
+    rcases (valid l h).2.2 with one | fits
+    · exact one
+    · exact False.elim ((Nat.not_le_of_gt big) (of_decide_eq_true fits))
+
+end PersistCollections.BPlusTree.Cow.Sessions

@@ -55,7 +55,10 @@ parser.add_argument("--fragments", action="store_true", help="compare bisection 
 parser.add_argument("--five-page", action="store_true", help="compare OS-page leaf target with four other engines")
 parser.add_argument("--advice", action="store_true", help="compare Linux normal and random readahead")
 parser.add_argument("--align", action="store_true", help="packed vs OS-page-contained leaves, both with random advice")
+parser.add_argument("--layout-matrix", action="store_true", help="cross bisection/prediction with packed/page-contained placement")
 args = parser.parse_args()
+if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
+    parser.error("--layout-matrix cannot be combined with another comparison")
 if args.align and (args.advice or args.five_page or args.repack or args.baseline):
     parser.error("--align requires ordinary point reads")
 if args.advice and (args.five_page or args.repack or args.baseline):
@@ -66,9 +69,11 @@ if args.fragments and not args.baseline:
     parser.error("--fragments requires --baseline")
 rust, native, output = args.rust, args.native, args.output
 repack = args.repack
-leaf = args.align or args.advice or args.leaf or repack or args.budget is not None
+leaf = args.layout_matrix or args.align or args.advice or args.leaf or repack or args.budget is not None
 policy = (args.budget if args.budget is not None else "os-page") if leaf else None
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
+if args.layout_matrix:
+    engines = ["packed", "aligned", "predict", "both"]
 if args.align:
     engines = ["packed", "aligned"]
 if args.advice:
@@ -88,15 +93,15 @@ def invoke(engine, directory, mode):
     env.pop("PC_PREDICT", None)
     env.pop("PC_RANDOM", None)
     env.pop("PC_LEAF_BOUNDARY", None)
-    if engine == "aligned":
+    if engine in ("aligned", "both"):
         env["PC_LEAF_BOUNDARY"] = str(host["sysconf_page_bytes"])
-    if engine in ("random", "packed", "aligned"):
+    if engine in ("random", "packed", "aligned", "predict", "both"):
         env["PC_RANDOM"] = "1"
-    if engine == "hint":
+    if engine in ("hint", "predict", "both"):
         env["PC_PREDICT"] = "1"
     if engine == "bisect":
         binary = args.baseline
-    if engine in ("budget", "bisect", "hint", "fragments", "normal", "random", "packed", "aligned"):
+    if engine in ("budget", "bisect", "hint", "fragments", "normal", "random", "packed", "aligned", "predict", "both"):
         engine = "pc"
         env["PC_LEAF_BYTES"] = str(host["leaf_bytes"])
     return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)
@@ -112,7 +117,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         print("load",e)
         if not repack:
             invoke(e,d,"load")
-    for i in range(3 if repack else 7 if leaf else 5):
+    rounds = 3 if repack else 7 if leaf else 5
+    if args.layout_matrix:
+        # Every layout occupies every position once per block.
+        rounds = len(engines) * (1 if repack else 3)
+    for i in range(rounds):
         for e in engines[i%len(engines):]+engines[:i%len(engines)]:
             d = Path(root)/e
             extra = []

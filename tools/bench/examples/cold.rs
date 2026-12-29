@@ -99,7 +99,12 @@ fn main() -> Result<()> {
             } else if load {
                 let entries = (0..N).map(|k| (k, value(k)));
                 if let Ok(bytes) = std::env::var("PC_LEAF_BYTES") {
-                    tree.load_sorted_with_leaf_budget(0, entries, bytes.parse()?)?;
+                    if std::env::var_os("PC_PREDICT").is_some() {
+                        tree.with_predicted_leaf_budget(bytes.parse()?)
+                            .load_sorted(0, entries)?;
+                    } else {
+                        tree.load_sorted_with_leaf_budget(0, entries, bytes.parse()?)?;
+                    }
                 } else {
                     tree.load_sorted(0, entries)?;
                 }
