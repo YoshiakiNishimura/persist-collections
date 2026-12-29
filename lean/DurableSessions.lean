@@ -19,6 +19,24 @@ theorem batchExact {K V : Type} {get : K → Option V} {keys answers}
   | step leaf same rest ih =>
     rw [List.map_append, ih, List.map_congr_left same]
 
+-- A split saves the right suffix for the same ancestor, then descends
+-- through the selected child for the prefix. The subtree contract is
+-- required only for that prefix, including duplicate and missing keys.
+inductive Resume {K V : Type} :
+    (K → Option V) → List K → List (Option V) → Prop where
+  | leaf {get ks answers} (run : BatchRuns get ks answers) : Resume get ks answers
+  | split {get child : K → Option V} {ks : List K} {left right : List (Option V)}
+      (n : Nat) (same : ∀ k ∈ ks.take n, child k = get k)
+      (down : Resume child (ks.take n) left)
+      (later : Resume get (ks.drop n) right) : Resume get ks (left ++ right)
+
+theorem resumeExact {K V : Type} {get : K → Option V} {keys answers}
+    (r : Resume get keys answers) : answers = keys.map get := by
+  induction r with
+  | leaf run => exact batchExact run
+  | @split get child ks left right n same down later ih1 ih2 =>
+    rw [ih1, ih2, List.map_congr_left same, ← List.map_append, List.take_append_drop]
+
 structure Frame where
   addr : Address
   page : DiskPage

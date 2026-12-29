@@ -662,7 +662,7 @@ where
         if key < &root.first {
             return Ok(None);
         }
-        self.descend::<N, _>(levels, |page| route_validated(page, key))
+        self.descend::<N, _>(None, levels, |_, page| route_validated(page, key))
     }
 
     /// Look up nondecreasing keys in this pinned version. Keeps duplicates
@@ -677,15 +677,25 @@ where
             keys.partition_point(|key| key < &root.first)
         });
         out.resize_with(skip, || None);
+        // Each deferred suffix belongs to its saved ancestor. Store only
+        // links and exclusive key offsets: FIFO eviction can drop the pages.
+        let mut pending = Vec::new();
         while out.len() < keys.len() {
-            let mut run = &keys[out.len()..];
-            self.descend::<512, _>(usize::MAX, |page| match page {
+            let (resume, end) = pending
+                .pop()
+                .map_or((None, keys.len()), |(link, end)| (Some(link), end));
+            let start = out.len();
+            let mut run = &keys[start..end];
+            self.descend::<512, _>(resume.as_ref(), usize::MAX, |link, page| match page {
                 Page::Branch(children) => {
                     let i = child_index(children, &run[0]);
                     // Intersect every ancestor's exclusive upper fence.
                     if let Some(next) = children.get(i + 1) {
                         let end = 1 + run[1..].partition_point(|k| k < &next.first);
-                        run = &run[..end];
+                        if end < run.len() {
+                            pending.push((link.clone(), start + run.len()));
+                            run = &run[..end];
+                        }
                     }
                     Route::Next(&children[i])
                 }
@@ -706,10 +716,11 @@ where
 
     fn descend<const N: usize, R>(
         &mut self,
+        resume: Option<&Link<K>>,
         mut levels: usize,
-        mut step: impl for<'a> FnMut(&'a Page<K, V>) -> Route<&'a Link<K>, R>,
+        mut step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
     ) -> io::Result<R> {
-        let mut current = self.state.root.as_ref().expect("nonempty root");
+        let mut current = resume.or(self.state.root.as_ref()).expect("nonempty root");
         let reader = self.pages.as_mut().expect("nonempty root");
         let mut owned;
         loop {
@@ -732,13 +743,13 @@ where
             // cache admission can evict the parent.
             if let Some((page, _)) = entry {
                 check_fence(page, current)?;
-                match step(page) {
+                match step(current, page) {
                     Route::Next(child) => current = child,
                     Route::Value(value) => return Ok(value),
                 }
             } else {
                 let (page, size) = reader.read_prefix::<N, K, V>(current)?;
-                let step = match step(&page) {
+                let step = match step(current, &page) {
                     Route::Next(child) => Route::Next(child.clone()),
                     Route::Value(value) => Route::Value(value),
                 };

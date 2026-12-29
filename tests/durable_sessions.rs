@@ -2626,6 +2626,11 @@ fn sorted_batch_matches_get_across_fences_gaps_and_evictions() -> io::Result<()>
             .iter()
             .map(|k| view.get(k))
             .collect::<io::Result<Vec<_>>>()?;
+        for stride in [17, 32, 127, 257, 1025] {
+            let sparse: Vec<_> = keys.iter().copied().step_by(stride).collect();
+            let want: Vec<_> = expected.iter().copied().step_by(stride).collect();
+            assert_eq!(view.get_sorted_batch(&sparse)?, want);
+        }
         assert_eq!(got, expected);
     }
     Ok(())
