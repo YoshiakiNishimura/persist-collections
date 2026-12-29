@@ -1186,3 +1186,19 @@ WSL ネイティブ release、range_io の dual → reuse と stream → grow �
 
 ![固定幅・暖機後100件](measurements/reuse-warm100.svg)
 ![段階式・暖機後100万件](measurements/grow-warm1000000.svg)
+
+### 215. 保護対象しかない場合の GC 件数計算
+
+f564cd1 → [eca635f](https://github.com/YoshiakiNishimura/persist-collections/commit/eca635f81ebf593889ba5de0afc5b09ba7402b8f)。読者がいて保持期限の境界が0、または読者がいて世代境界方式の保護開始が0なら、回収可能な delta の件数は0と確定する。ステージファイルの件数は通常どおり加算し、世代の重複検査と削除前の検査を維持する。
+
+WSL ネイティブ release、retained_gc_latency、世代0に読者1人、空ファイル、Watermark、上限16件。暖機後32回、交互7組の中央値（最小–最大）。全試行で削除ゼロを確認した。
+
+|ファイル数|合計 ms 前→後|回/秒 前→後|1回の中央値 µs 前→後|生データ|
+|---|---:|---:|---:|---|
+|2048|10.314 (9.633–10.548) → 10.318 (9.408–11.253)|3103→3101|303→308|[CSV](measurements/zero-cut-2048.csv)|
+|8192|39.883 (38.844–42.166) → 39.802 (38.153–43.222)|802→804|1207→1236|[CSV](measurements/zero-cut-8192.csv)|
+
+合計中央値の差は+0.04%と−0.20%。高速化を確認できなかった。ディレクトリ列挙と重複検査は引き続き必要。Lean の zeroCandidates で抽出された削除判定に基づく候補数の一致を証明し、ステージが混在する場合の回収量とその後の競合検出を Rust テストで確認した。
+
+![2048件](measurements/zero-cut-2048.svg)
+![8192件](measurements/zero-cut-8192.svg)
