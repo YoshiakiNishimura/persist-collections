@@ -1,0 +1,44 @@
+"""Plot same-trace timing CSV. Bars show medians, lines show min to max."""
+import csv
+from pathlib import Path
+from statistics import median
+import sys
+
+source = Path(sys.argv[1])
+with source.open() as f:
+    rows = list(csv.DictReader(f))
+names = {'pc': 'persist COW', 'redb': 'redb', 'rocksdb': 'RocksDB',
+         'sqlite': 'SQLite', 'lmdb': 'LMDB'}
+svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="742" viewBox="0 0 1100 742">',
+       '<rect width="1100" height="742" rx="16" fill="#f4f7fb"/>',
+       '<g font-family="sans-serif" fill="#142d41">']
+
+def label(x, y, s, size=14, weight=400):
+    svg.append(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}">{s}</text>')
+
+label(36, 44, 'Durable ordered maps   /   100,000 integer pairs', 25, 700)
+label(36, 72, 'WSL ext4     •     single client     •     5 runs     •     elapsed ms, lower is better     •     line = min to max')
+for j, (title, field, width) in enumerate([
+    ('Ordered load  /  100k rows', 'load_ns', '1'),
+    ('Point lookups  /  10k keys', 'get_ns', '1'),
+    ('1,024 updates  /  1 per commit', 'update_ns', '1'),
+    ('1,024 updates  /  128 per commit', 'update_ns', '128')]):
+    x = 25 + j % 2 * 535
+    y = 98 + j // 2 * 300
+    svg.append(f'<rect x="{x}" y="{y}" width="515" height="282" rx="12" fill="white"/>')
+    label(x+18, y+32, title, 18, 700)
+    data = {k: [int(r[field])/1e6 for r in rows if r['engine']==k and r['width']==width] for k in names}
+    assert all(len(v)==5 for v in data.values())
+    scale = 300/max(map(max, data.values()))
+    for i, k in enumerate(sorted(names, key=lambda e: median(data[e]))):
+        values = data[k]
+        mid = median(values)
+        cy = y+67+i*44
+        label(x+18, cy+5, names[k])
+        start = x+117
+        color = '#10a78d' if k=='pc' else '#76a1cd'
+        svg.append(f'<rect x="{start}" y="{cy-10}" width="{mid*scale}" height="20" fill="{color}" rx="3"/>')
+        svg.append(f'<path d="M{start+min(values)*scale} {cy}H{start+max(values)*scale}" stroke="#142d41" stroke-width="2"/>')
+        label(x+429, cy+5, f'{mid:,.2f}', 14, 600)
+label(36, 722, 'Independent scales. Load and lookup use the single-update runs. Clean reopen verifies all 100k keys outside timing.')
+source.with_suffix('.svg').write_text('\n'.join(svg+['</g></svg>'])+'\n')
