@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 496">
+<rect width="940" height="496" rx="12" fill="#f3f7fa"/>
+<g font-family="sans-serif" font-size="16" fill="#132e41">
+<text x="30" y="42" font-size="26">Durable new keys per second</text>
+<text x="30" y="73" font-size="16">24 runs · 8 groups of 128 keys · median and middle 50%</text>
+<text x="730" y="108" font-size="16">puts/s</text>
+<text x="825" y="108" font-size="16">p99 ms</text>
+<text x="30" y="144" font-size="16">Worker</text>
+<rect x="150" y="126" width="510.90157929917723" height="26" rx="4" fill="#6596cc"/>
+<path d="M619.8231905115393 139H680.0" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="144" font-size="16">34186</text>
+<text x="825" y="144" font-size="16">16.81</text>
+<text x="30" y="196" font-size="16">Prepared</text>
+<rect x="150" y="178" width="485.28732358831564" height="26" rx="4" fill="#6596cc"/>
+<path d="M609.9153112599486 191H665.5991269367927" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="196" font-size="16">32472</text>
+<text x="825" y="196" font-size="16">8.62</text>
+<text x="30" y="248" font-size="16">Inline</text>
+<rect x="150" y="230" width="461.9433783349624" height="26" rx="4" fill="#108272"/>
+<path d="M581.5833573373017 243H646.9462885057882" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="248" font-size="16">30910</text>
+<text x="825" y="248" font-size="16">17.44</text>
+<text x="30" y="455" font-size="15">All plans include final drain. p99 measures responses per non-atomic group.</text>
+<text x="30" y="478" font-size="15">WSL2 · ext4 · one client · 100,000 existing keys · warm-up reads before writes</text>
+</g></svg>

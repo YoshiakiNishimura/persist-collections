@@ -2928,3 +2928,24 @@ WSL2 ext4、CPU 3、release、10万件の木に128件の未使用キーを挿入
 [交互比較](measurements/barrier304.csv)・[試行](measurements/group304.csv)・[組別応答](measurements/group304.puts.csv)・[区間別集計](measurements/group304.phases.csv)。RedoTreeの境界応答と最終処理は合計時間の約80%。通常組の中央値1.31 msに対し境界組は6.63 ms。単件時の第302節と異なり、まとめて同期するとチェックポイントの寄与が大きい。再現は `redo_barrier_pairs.py RUST OUT.csv` と `segment.py RUST NATIVE OUT.csv --keys 1024 --redo-keys 256 --width 128 --blocks 2`。
 
 Rustで単件列とのバイト一致、重複キー、各バイトで末尾を切った復旧、上限超過の事前拒否、両同期方式の区間切り替えを検査。対象386件成功、20件ignore、Clippy通過。Lean 4 の redoGroupPrefix は復号済みの任意の先頭部分が、区間公開と退役の順序条件下で順次適用と一致することを証明。物理破損全般や新規Rust経路自体の同値性までは含まない。既存Aeneasカーネル再抽出一致。
+
+### 305. グループ同期中に直前の区間を並行公開する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/be7fca9c5c9873f17a421167a8b225ca1d0aaf21)。第304節で時間の約80%を占めた境界応答と最終処理を調べた。Claudeとの検討に基づき、PipelinedRedoにも `put_group` を追加。既定のRedoTreeとサイズ検査・フレーム構築・追記を共通化。新しい組が収まらない場合、切り替え後の先頭位置からオフセットを計算し、切り替え前に全件を検査する。前区間の公開は最大1件。次の切り替えで必要なら完了を待つ。新しい組の成功応答は現行ログの同期を保証し、前区間の公開完了や遠隔複製は保証しない。ワーカーのエラーは切り替え時か明示的なcheckpointで確認する。組全体は非原子的で、障害時に完全な先頭部分まで復旧し得る。
+
+WSL2 ext4、release、CPU 2,3、送信元1本。10万件から128件×8組の独立した挿入を同期。上限256キー・64 KiB、最終checkpoint込み。各24試行、順逆巡回。再オープン後に毎回101024件を全照合。応答p99は各方式192組をプールし、最終処理は含めない。
+
+|方式|件/秒 中央値 (最小–最大)|組のp99 ms|境界組 中央値 ms|最終処理 中央値 ms|
+|---|---:|---:|---:|---:|
+|直列|30910 (11972–38096)|17.44|6.90|5.76|
+|並行公開|34186 (9470–37554)|16.81|5.33|8.27|
+|並行公開＋次区間の事前準備|32472 (18892–36926)|8.62|5.06|9.58|
+
+並行公開は直列より24組中17組、事前準備ありは19組で短縮した。境界応答を短縮できても、最終処理でワーカーを待つ時間が増える。p99は少数の遅い試行に敏感で、既定方式を変える判断には使っていない。
+
+![グループ同期の並行公開](measurements/pipe305.svg)
+
+[試行](measurements/pipe305.csv)・[応答](measurements/pipe305.puts.csv)・[区間別](measurements/pipe305.phases.csv)。再現は `taskset -c 2,3 python3 segment.py RUST NATIVE OUT.csv --keys 1024 --redo-keys 256 --width 128 --blocks 8 --pipeline`。全条件でRustバイナリを使用。
+
+Lean 4 pipelineGroupPrefix は、旧区間の公開後に削除し、削除後に予備を作る前提で、新しい組の復号済み先頭部分と後続更新が入力順の適用結果に一致することを示す。Rustで重複、上限超過、区間内追記、異なる区間にまたがる同じキー、成功直後のプロセス終了、2回の再起動を検査。実電源断やワーカースケジューリング、Rust全体の同値性は証明していない。
+Rust対象387件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
