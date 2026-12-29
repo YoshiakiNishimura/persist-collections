@@ -680,3 +680,26 @@ WSL ネイティブ領域、release、retained_gc_latency、世代0を保持、�
 ![8192件](measurements/suffix-8192.svg)
 
 合計の中央値は1.5%、1.6%短縮したが分布は重なり、2048件のp95は悪化。長時間の遅延抑制は未確認で、走査量は引き続きファイル数に比例する。
+
+### 186　B+木のページ読み取り用バッファ
+
+[変更 f791b36](https://github.com/YoshiakiNishimura/persist-collections/commit/f791b36dc26dfff0681259cce0df87036683df9a) と 62e3439 を比較。Unix で初回512 Bに収まらない場合、長さ検証後にペイロードが2 KiB以下ならスタック上で組み立てる。大きなページは従来のヒープを使う。追加のスタック領域に注意。Claude と短い読み込みと境界を確認し、両経路で公開末尾と物理EOFをテスト。Lean の suffixRead と prefixCharge はバイト列と課金サイズを扱い、メモリ配置は対象外。
+
+WSL ネイティブ領域 release、page_prefix 512、Postcard、65,536件、枝のみ1,024ページ・1 MiB、暖機後16,384検索、7組交互測定。中央値（最小〜最大）、p99は128件ごとの平均時間の分位点。
+
+|値 B|合計 ms 旧→新|検索/秒|p99 ns|比較図|
+|---|---|---|---|---|
+|[0](measurements/stack-leaf-0.csv)|8.058 (7.252–8.771) → 7.382 (7.171–8.530)|2033327 → 2219600|970 → 723|[図](measurements/stack-leaf-0.svg)|
+|[32](measurements/stack-leaf-32.csv)|17.820 (16.439–19.700) → 16.333 (15.145–17.698)|919412 → 1003112|1580 → 1527|[図](measurements/stack-leaf-32.svg)|
+|[96](measurements/stack-leaf-96.csv)|23.373 (21.312–28.533) → 21.954 (20.446–24.722)|700991 → 746304|2231 → 2315|[図](measurements/stack-leaf-96.svg)|
+|[256](measurements/stack-leaf-256.csv)|32.003 (30.515–35.336) → 34.050 (30.859–35.304)|511945 → 481176|2875 → 2846|[図](measurements/stack-leaf-256.svg)|
+
+![32 B](measurements/stack-leaf-32.svg)
+
+32 Bで8.3%、96 Bで6.1%短縮。対象外の0 Bでも差があり、256 Bでは6.4%悪化した。分布が重なり、差のすべてを確保削減に帰せない。読み取り回数・バイト数・ヒット数は同じ。
+
+別試行で、保持しない葉の値を clone から swap_remove に変更した案は全幅で中央値が悪化し不採用。基準は同じ62e3439。各図と生データを残す。
+- 0 B [図](measurements/move-leaf-0.svg) [CSV](measurements/move-leaf-0.csv)
+- 32 B [図](measurements/move-leaf-32.svg) [CSV](measurements/move-leaf-32.csv)
+- 96 B [図](measurements/move-leaf-96.svg) [CSV](measurements/move-leaf-96.csv)
+- 256 B [図](measurements/move-leaf-256.svg) [CSV](measurements/move-leaf-256.csv)
