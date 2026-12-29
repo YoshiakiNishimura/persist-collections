@@ -195,6 +195,7 @@ dependencies = [
  "persist-collections",
  "redb",
  "rusqlite",
+ "rustix",
  "tempfile",
 ]
 
