@@ -986,3 +986,23 @@ WSL ネイティブ領域 release、history_latency の delta_index_io（追加�
 ![全件競合](measurements/history-reuse-true.svg)
 
 合計時間は5.7%、11.2%短縮。競合なしのp95と全件競合の最も遅い試行は悪化した。syscr は各条件で8,452回、12,548回のまま。2つの変更の個別寄与は未測定。Lean の scratchJournal は完全に読めた有効部分だけを渡す前提で、余剰領域の古い内容に依存せず各世代のデコード結果が一致することを示す。OSのパス解決は証明対象外。
+
+### 204. 最初の葉を読むまで副窓の先読みを遅らせる
+
+f3e07b0 → [f106cf0](https://github.com/YoshiakiNishimura/persist-collections/commit/f106cf09a9bea2825958b992a02fa0ec7f3e085d)。最初の降下では必要なページだけを読み、葉の到着後に副窓を使う。両方のバッファは先に確保する。
+
+WSL ネイティブ release、range_io dual 256（主窓256 KiB、副窓16 KiB）、Postcard 1,600万件、アドレス空間32 MiB、アプリのページキャッシュ無効。全キー・値を検査。cold は対象ファイルに DONTNEED を依頼、warm は事前走査。交互7組の中央値、括弧内は最小–最大。図は各走査の先頭行までの p99（16走査では最大値）。
+
+|条件・件数×走査|先頭 p99 µs 前→後|合計 ms 前→後|万件/秒 前→後|生データ|
+|---|---:|---:|---:|---|
+|warm 100×256|25.925→8.792|10.111 (9.412–10.795) → 9.408 (8.397–10.961)|253→272|[CSV](measurements/defer-warm100.csv)|
+|cold 100×256|830.210→824.972|209.097 (202.861–248.819) → 215.155 (201.432–250.006)|12.24→11.90|[CSV](measurements/defer-cold100.csv)|
+|warm 100万×16|27.398→14.055|164.676 (160.652–170.160) → 163.431 (160.232–168.402)|9716→9790|[CSV](measurements/defer-warm1000000.csv)|
+|cold 100万×16|1248.717→1020.965|227.848 (219.046–252.537) → 220.065 (216.354–249.839)|7022→7271|[CSV](measurements/defer-cold1000000.csv)|
+
+warm の先頭 p99 は短距離で66.1%、長距離で48.7%短縮。cold 短距離の総時間は2.9%増加し、試行間の幅も大きい。Lean の deferredTrace は不変ファイル上の同一アドレス列で読み幅の選択が結果を保つことを示す。OS の先読み挙動は対象外。
+
+![短距離 warm](measurements/defer-warm100.svg)
+![短距離 cold](measurements/defer-cold100.svg)
+![長距離 warm](measurements/defer-warm1000000.svg)
+![長距離 cold](measurements/defer-cold1000000.svg)
