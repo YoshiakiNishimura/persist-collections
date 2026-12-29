@@ -1910,3 +1910,22 @@ LeanのcounterSequenceとequalQuotaは検証時に現値と一致する読み取
 
 ![合計時間](measurements/retry261.svg)
 ![再試行込みのp99](measurements/retry261-tail.svg)
+
+### 262. 大小の範囲検索を混ぜたときの初期読み取り幅
+
+[試験・証明 0d35bb05b39244782b3f493c17be8a6515dccda8](https://github.com/YoshiakiNishimura/persist-collections/commit/0d35bb05b39244782b3f493c17be8a6515dccda8)。WSLネイティブ release、Postcard 1,600万行、アドレス空間32 MiB。range_io mixed K は互いに離れた512区間で100行を7回、16,384行を1回の順に64組、計1,093,376行を照合する。主窓上限256 KiB、副窓4 KiB。K は初期KiB、0は要求ごとに短距離4・長距離256のバッファを使い分ける。順番を回して各7回。coldはファイルにDONTNEED依頼、warmは同じ負荷を256で予熱。OSのキャッシュ状態は保証しない。
+
+|初期 KiB|cold 合計 ms（範囲）|warm 合計 ms（範囲）|百万行/秒 cold・warm|warm p95 µs 短・長|読取 MB|
+|---|---|---|---|---|---|
+|4|163（142–231）|12.78（12.42–14.08）|6.70・85.57|7.0・189|21.8|
+|16|201（160–252）|13.04（12.86–13.46）|5.44・83.85|8.5・189|27.6|
+|64|241（196–257）|15.85（15.31–16.37）|4.54・68.98|17.6・200|46.5|
+|256|146（134–166）|27.44（26.70–28.73）|7.51・39.85|55.0・216|138.7|
+|使い分け|213（179–274）|12.96（12.37–13.86）|5.14・84.34|6.7・212|23.1|
+
+各列は中央値。読取量は /proc/self/io の rchar 差分で、計測用の読み取りも含み物理I/O量とは異なる。256は4に比べcoldで10.8%短縮したが、読み取り量は6.4倍、warmで総時間が2.15倍になった。使い分けでも一貫した短縮はなく、既定は維持。LeanのmixedWidthsは任意の要求別の幅でレコード復元結果が一致することを示す。Rust関連181件合格、Aeneasカーネル再抽出一致。
+
+[cold全試行](measurements/mixed262-cold.csv)・[warm全試行](measurements/mixed262-warm.csv)・[使い分け cold](measurements/mixed262-cold-pair.svg)・[使い分け warm](measurements/mixed262-warm-pair.svg)
+
+![cold](measurements/mixed262-cold-wide.svg)
+![warm](measurements/mixed262-warm-wide.svg)
