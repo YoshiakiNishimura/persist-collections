@@ -496,6 +496,83 @@ theorem statistics {now a bs f ns xs d pins low stale}
 
 end PinDirectory
 
+namespace Paths
+open Maintenance.Allocator.Mutation.Recursive.ReplicaCost (cap)
+
+-- Successful metadata observations in Rust iteration order. A later
+-- unlink may encounter a different size or an I/O error.
+structure Measured where
+  path : Name
+  generation : Option K
+  bytes : K
+  accepted : candidate path generation
+
+def samples (rows : List Measured) : List FileObservation :=
+  rows.reverse.map (fun r => (r.generation,r.bytes))
+
+theorem origin {rows : List Measured} {g : K}
+    (mem : g.val ∈ HistoryWindow.idsOf (samples rows)) :
+    ∃ r ∈ rows, ∃ stem, HistoryDecimal.parseName r.path false stem = ok (some g) := by
+  obtain ⟨e,inside,matched⟩ := List.mem_filterMap.mp mem
+  obtain ⟨r,hr,rfl⟩ := List.mem_map.mp inside
+  refine ⟨r,List.mem_reverse.mp hr,?_⟩
+  have h := r.accepted
+  unfold candidate classified at h
+  change r.generation.map UScalar.val = some g.val at matched
+  cases eq : r.generation with
+  | none => simp [eq] at matched
+  | some k =>
+    simp [eq] at matched
+    have same : k = g := UScalar.eq_of_val_eq matched
+    simpa [eq,same] using h
+
+theorem distinctIds (rows : List Measured) (nd : (rows.map Measured.path).Nodup) :
+    (HistoryWindow.idsOf (samples rows)).Nodup := by
+  induction rows with
+  | nil => simp [samples,HistoryWindow.idsOf]
+  | cons r rs ih =>
+    obtain ⟨fresh,rest⟩ := List.nodup_cons.mp nd
+    have prior := ih rest
+    have eq : samples (r::rs) = samples rs ++ [(r.generation,r.bytes)] := by
+      simp [samples]
+    rw [eq,HistoryWindow.idsOf,List.filterMap_append]
+    have h := r.accepted
+    unfold candidate classified at h
+    cases e : r.generation with
+    | none => simpa [HistoryWindow.idsOf] using prior
+    | some g =>
+      rw [e] at h
+      obtain ⟨stem,parsed⟩ := h
+      have missing : g.val ∉ HistoryWindow.idsOf (samples rs) := by
+        intro mem
+        obtain ⟨s,hs,d,read⟩ := origin mem
+        exact fresh (List.mem_map.mpr ⟨s,hs,same read parsed⟩)
+      rw [← List.nodup_reverse]
+      simp [HistoryWindow.idsOf] at prior missing ⊢
+      exact ⟨missing,prior⟩
+
+theorem totals (w : Window) (rows : List Measured) :
+    accumulate w (samples rows) = ok
+      (cap rows.length, cap (rows.map fun r => r.bytes.val).sum,
+        cap (rows.filter fun r => eligibleFile w (r.generation,r.bytes)).length,
+        cap (rows.filter fun r => coveredFile w (r.generation,r.bytes)).length) := by
+  rw [accumulated]
+  simp [totalsOf,samples,List.filter_map,Function.comp_def,List.filter_reverse]
+
+theorem sameForecast {xs ys : List Measured} (perm : xs.Perm ys)
+    (old : Runtime) (w : Window) (elapsed : Std.U128) :
+    planned old ⟨w,samples xs,0#u64,elapsed⟩ =
+      planned old ⟨w,samples ys,0#u64,elapsed⟩ := by
+  have p : (samples xs).Perm (samples ys) :=
+    ((List.reverse_perm xs).trans (perm.trans (List.reverse_perm ys).symm)).map (fun r : Measured => (r.generation,r.bytes))
+  have sample : sampleOf w (samples xs) = sampleOf w (samples ys) := by
+    unfold sampleOf totalsOf
+    rw [p.length_eq,(p.map fun e => e.2.val).sum_eq,
+      (p.filter (eligibleFile w)).length_eq,(p.filter (coveredFile w)).length_eq]
+  simp only [planned,sample]
+
+end Paths
+
 theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     {pin root : Node} {retained} (bs : List Batch)
     (path : HistoryRounds.Timeline pin.generation retained (journal (bs.map build)))
@@ -504,13 +581,14 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     (listing : ∀ n, files n ↔ n ∈ names)
     (pass : PinDirectory.Pass a names xs d pins low stale)
     (eq : pin.generation = low.getD root.generation)
-    (n : K) (size : n.val = pins.length) (samples : List FileObservation) (elapsed : Std.U128)
+    (n : K) (size : n.val = pins.length) (rows : List Paths.Measured) (elapsed : Std.U128)
     (orderedPins : List Nat) (perm : pins.Perm orderedPins)
     {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
     (s : Values)
     {c limit} (ds : List Directory)
     (steps : HistoryRetry.Run wire c pin.generation disk s pin (recent pin.generation.val bs) ds final root)
-    (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b)) :
+    (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (HistoryCheckedStream.rows b)) :
+    let samples := Paths.samples rows
     let o := PinDirectory.observation root.generation low n samples elapsed
     enabled (planned old o) →
     let ns := ((recent pin.generation.val bs).map Batch.base).reverse
@@ -521,7 +599,9 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
         some (i,code (selected (planned old o))) ∧
       configuredPlan (planned old o) root.generation = ok (settings,ordered (selected (planned old o))) ∧
       (planned old o).pins.val = (xs.filter fun p => !p.2).length ∧
-      (∀ stems, HistoryUnique.Entries stems samples → stems.Nodup →
+      (∀ reordered, rows.Perm reordered →
+        planned old o = planned old ⟨o.window,Paths.samples reordered,0#u64,elapsed⟩) ∧
+      ((rows.map Paths.Measured.path).Nodup →
         (planned old o).gaps.val =
           (HistoryWindow.missing pin.generation.val root.generation.val
             (HistoryWindow.idsOf samples)).length) ∧
@@ -555,7 +635,7 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
           g.val bases outputs ↔
           PersistCollections.BPlusTree.Cow.Sessions.MVCC.Valid state
             (run state ((recent g.val bs).flatMap Batch.edits)) t) := by
-  intro o go ns
+  intro samples o go ns
   obtain ⟨reg,present⟩ := PinDirectory.present trace
   obtain ⟨scan,ps,observed⟩ := PinDirectory.observed pass
   obtain ⟨start,_,pinCount,gaps⟩ := PinDirectory.statistics trace pass n size samples elapsed old
@@ -577,11 +657,11 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
   have sorted := (HistoryLinks.walk_spec _ _ _ _ _ walk).2.1
   obtain ⟨i,settings,choice,call,_,execute⟩ := HistoryAdaptiveConflicts.conflicts old valid o go
     root.generation scan orderedPins perm ns sorted
-  refine ⟨i,settings,walk,choice,call,pinCount,?_,
+  refine ⟨i,settings,walk,choice,call,pinCount,fun _ perm => Paths.sameForecast perm old o.window elapsed,?_,
     fun count => (PinDirectory.cleanup trace pass count).1,?_⟩
-  · intro stems accepted distinct
+  · intro distinct
     rw [floor]
-    exact gaps (HistoryUnique.generations accepted distinct)
+    exact gaps (Paths.distinctIds rows distinct)
   intro entries syncErr
   obtain ⟨events,counts,err,next,prior,sub,_,result,_⟩ := execute entries syncErr
   have kept := survives (events := events) ch (by

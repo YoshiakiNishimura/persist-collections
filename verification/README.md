@@ -4637,3 +4637,11 @@ length. Its pin count equals the busy probe count, even if readers
 release during enumeration. For distinct accepted delta stems the gap
 count equals the missing generations in the scanned half-open interval.
 The file sample and elapsed time remain inputs.
+
+`Paths.Measured` supplies classified names and observed metadata lengths
+in iteration order. `Paths.totals` connects these rows to the extracted
+sample accumulator. Distinct full names imply distinct delta generations,
+even with multiple staging files. `Paths.sameForecast` proves permutation
+invariance of the entire planner input for the same runtime and window.
+The sweep order can still affect which files are removed before a stop.
+Metadata reads are inputs and may differ from later unlink-time reads.
