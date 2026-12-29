@@ -2820,6 +2820,18 @@ impl<K, V, F> ReadSession<K, V, F> {
         self.warm_range(0, bytes, scratch)
     }
 
+    /// Read the entire published prefix once, starting at a byte offset
+    /// and wrapping at the pinned end. Use the first byte after a hot
+    /// prefix as the pivot to request that prefix last. Pivots beyond
+    /// the end reduce to forward order. Does not guarantee residency.
+    /// On error the OS may have cached part of the request.
+    pub fn warm_rotated(&self, pivot: u64, scratch: &mut [u8]) -> io::Result<u64> {
+        let split = pivot.min(self.page_file_len());
+        let suffix = self.warm_range(split, u64::MAX, scratch)?;
+        let prefix = self.warm_prefix(split, scratch)?;
+        Ok(suffix + prefix)
+    }
+
     /// Published end of this pinned page file, including obsolete pages.
     /// Physical offsets are specific to this file and layout.
     pub fn page_file_len(&self) -> u64 {

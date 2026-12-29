@@ -3422,3 +3422,21 @@ theorem payloadBudget (bytes total count reserve population sampled budget : Nat
   sampleScaleBudget _ _ _ _ _ h r
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem rotatedCoverage (capacity : Nat) (positive : 0 < capacity)
+    (pivot published : Nat) :
+    let cut := min pivot published
+    List.Perm (warmOffsets capacity positive cut (published - cut) ++
+      warmOffsets capacity positive 0 cut) (List.range' 0 published) := by
+  intro cut
+  rw [warmCoverage, warmCoverage]
+  apply List.Perm.trans List.perm_append_comm
+  have h : cut + (published - cut) = published := by unfold cut; omega
+  have eq : List.range' 0 cut ++ List.range' cut (published - cut) = List.range' 0 published := by
+    conv => lhs; rhs; arg 1; rw [← Nat.zero_add cut]
+    rw [List.range'_append_1, h]
+  rw [eq]
+
+end PersistCollections.BPlusTree.Cow.Sessions

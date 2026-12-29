@@ -265,6 +265,12 @@ fn warm_prefix_stays_inside_pinned_version() -> io::Result<()> {
     tx.commit()?;
     assert_eq!(view.warm_prefix(u64::MAX, &mut buf)?, end);
     assert_eq!(view.warm_range(end, 1, &mut [])?, 0);
+    for pivot in [0, 2, 37, end - 1, end, u64::MAX] {
+        assert_eq!(view.warm_rotated(pivot, &mut buf)?, end);
+    }
+    view.warm_rotated(37, &mut buf)?;
+    assert_eq!(buf, prefix[..37]);
+    assert!(view.warm_rotated(1, &mut []).is_err());
     assert_eq!(view.warm_range(end - 39, u64::MAX, &mut buf)?, 39);
     assert_eq!(view.get(&1)?, Some(2));
     assert_eq!(

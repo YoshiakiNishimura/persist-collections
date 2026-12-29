@@ -613,3 +613,20 @@ of --advice, with a single cap of 256 MiB. The native executable is
 unused. Pass --crossed to the plot script as well. File-normal only
 changes the file descriptor hint. Map-normal only changes the mapping
 hint. Both settings are issued before the first lookup.
+
+### Rotate warmup order on a pinned file
+
+Linux with memory cgroups as above, native TMPDIR, CPU 3. Forward and
+rotate both read the published page file once in the probe process.
+The pivot is one tenth of its length rounded down to the scratch width.
+The first and last physical bands are proxies for the two hot regions in
+this sorted bulk load, not key-to-page mappings for arbitrary trees.
+The process timer includes the mincore observation. Only run with private
+immutable files. After each run, the two consecutive CSV rows correspond
+to the two passes. Startup counters repeat.
+
+```sh
+cargo build --locked --release --example cold
+python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" rotate.csv 3 256
+python3 -B plot_rotated_warm.py rotate.csv rotate.svg
+```

@@ -143,6 +143,43 @@ fn faults() -> (u64, u64) {
         .collect();
     (fields[7].parse().unwrap(), fields[9].parse().unwrap())
 }
+// The harness exclusively owns a quiescent sorted load. Measure cache
+// residency without touching file bytes before the lookup probes.
+fn residency(dir: &Path, len: u64, split: usize) -> Result<()> {
+    let mut files = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    files.retain(|f| f.file_name().as_encoded_bytes().starts_with(b"pages."));
+    assert_eq!(files.len(), 1);
+    let file = std::fs::File::open(files[0].path())?;
+    // SAFETY: the benchmark owns the immutable file until this map drops.
+    let map = unsafe { memmap2::Mmap::map(&file)? };
+    assert_eq!(map.len() as u64, len);
+    // SAFETY: sysconf takes a valid constant, mincore receives a live
+    // aligned mapping and one output byte per page including the tail.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    let page = usize::try_from(page)?;
+    let mut bits = vec![0u8; map.len().div_ceil(page)];
+    if unsafe {
+        libc::mincore(
+            map.as_ptr().cast_mut().cast(),
+            map.len(),
+            bits.as_mut_ptr().cast(),
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let missing = |slice: &[u8]| slice.iter().filter(|b| **b & 1 == 0).count();
+    let n = split / page;
+    println!(
+        "{},{},{},{}",
+        bits.len(),
+        missing(&bits),
+        missing(&bits[..n]),
+        missing(&bits[bits.len() - n..])
+    );
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
@@ -196,7 +233,10 @@ fn main() -> Result<()> {
             if let Ok(width) = std::env::var("PC_WARM_SCRATCH") {
                 let started = Instant::now();
                 let mut scratch = vec![0; width.parse()?];
-                let bytes = if let Ok(costs) = std::env::var("PC_WARM_COSTS") {
+                let rotate = std::env::var("PC_ROTATE").ok();
+                let bytes = if let Some(pivot) = &rotate {
+                    view.warm_rotated(pivot.parse()?, &mut scratch)?
+                } else if let Ok(costs) = std::env::var("PC_WARM_COSTS") {
                     let field = |i: usize| -> Result<u64> {
                         Ok(costs
                             .split(',')
@@ -229,6 +269,9 @@ fn main() -> Result<()> {
                 };
                 drop(scratch);
                 println!("{bytes},{}", started.elapsed().as_nanos());
+                if rotate.is_some() {
+                    residency(dir, bytes, std::env::var("PC_BAND")?.parse()?)?;
+                }
             }
             let pattern = if std::env::var_os("PC_NORMAL").is_some()
                 || std::env::var("PC_MAPPING").as_deref() == Ok("normal")
