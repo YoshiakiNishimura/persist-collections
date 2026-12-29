@@ -1521,9 +1521,16 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         key: &K,
         unit: std::num::NonZeroU64,
     ) -> io::Result<Option<crate::BinaryValue>> {
-        if matches!(self.pool.policy, CachePolicy::All { .. }) {
-            return self.get_with_page_prefix(key, usize::MAX, unit);
-        }
+        self.binary_observed(key, unit, |_| {})
+    }
+
+    // The observer receives only the validated leaf address, never data.
+    pub(crate) fn binary_observed(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+        observe: impl Fn(u64),
+    ) -> io::Result<Option<crate::BinaryValue>> {
         if self
             .state
             .root
@@ -1532,21 +1539,43 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         {
             return Ok(None);
         }
+        let route = |link: &Link<K>, page: &Page<K, crate::BinaryValue>| {
+            if matches!(page, Page::Leaf(_)) {
+                observe(link.address);
+            }
+        };
+        if matches!(self.pool.policy, CachePolicy::All { .. }) {
+            return self.descend_with_boundary::<MAX_READ_PREFIX, _>(
+                None,
+                usize::MAX,
+                Some(unit),
+                |link, page| {
+                    route(link, page);
+                    route_validated(page, key)
+                },
+            );
+        }
         self.descend_decoded::<MAX_READ_PREFIX, _>(
             None,
             usize::MAX,
             Some(unit),
-            |_, page| route_validated(page, key),
+            |link, page| {
+                route(link, page);
+                route_validated(page, key)
+            },
             |link, mut bytes| {
                 crate::Postcard::read_header(&mut bytes)?;
                 let page: Page<K, &[u8]> = crate::Postcard::body(bytes)?;
                 match PageReader::<crate::Postcard>::validate_page(link, page)? {
                     Page::Branch(children) => Ok(Route::Next(Page::Branch(children))),
-                    Page::Leaf(rows) => Ok(Route::Value(
-                        rows.binary_search_by(|(k, _)| k.cmp(key))
-                            .ok()
-                            .map(|i| crate::BinaryValue(rows[i].1.to_vec())),
-                    )),
+                    Page::Leaf(rows) => {
+                        observe(link.address);
+                        Ok(Route::Value(
+                            rows.binary_search_by(|(k, _)| k.cmp(key))
+                                .ok()
+                                .map(|i| crate::BinaryValue(rows[i].1.to_vec())),
+                        ))
+                    }
                 }
             },
         )

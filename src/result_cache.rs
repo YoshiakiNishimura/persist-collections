@@ -315,3 +315,110 @@ impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate:
         self.fetch(key, |session| session.get_binary(key, unit))
     }
 }
+
+/// Sample reuse within one pinned binary snapshot. Discard the sample on
+/// a generation change. Storage grows with distinct sampled keys and pages.
+pub struct Locality<K> {
+    keys: BTreeMap<K, u64>,
+    pages: BTreeMap<u64, u64>,
+    key_pairs: u128,
+    page_pairs: u128,
+    count: u64,
+}
+impl<K> Default for Locality<K> {
+    fn default() -> Self {
+        Self {
+            keys: BTreeMap::new(),
+            pages: BTreeMap::new(),
+            key_pairs: 0,
+            page_pairs: 0,
+            count: 0,
+        }
+    }
+}
+impl<K: Ord + Clone> Locality<K> {
+    #[cfg(feature = "postcard")]
+    fn record(&mut self, key: &K, page: u64) {
+        if self.count == u64::MAX {
+            return;
+        }
+        let n = self.keys.entry(key.clone()).or_default();
+        self.key_pairs += u128::from(*n);
+        *n += 1;
+        let n = self.pages.entry(page).or_default();
+        self.page_pairs += u128::from(*n);
+        *n += 1;
+        self.count += 1;
+    }
+    /// Approximate useful hits by equal-pair probability times available
+    /// slots. Compare capped scores without rounding. The page model counts
+    /// the first page of each leaf; wide or unaligned leaves can skew it.
+    pub fn prefers_values(&self, page_slots: usize, value_slots: usize) -> bool {
+        let n = u128::from(self.count);
+        let pairs = n * n.saturating_sub(1) / 2;
+        let coverage =
+            |matches: u128, slots: usize| matches.saturating_mul(slots as u128).min(pairs);
+        coverage(self.key_pairs, value_slots) > coverage(self.page_pairs, page_slots)
+    }
+}
+
+#[cfg(feature = "postcard")]
+impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate::Postcard> {
+    /// Bypass the result store for this probe to observe page locality even
+    /// on repeated keys. No key representation or ordering density assumed.
+    pub fn sample_binary(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+        window: &mut Locality<K>,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        let leaf = std::cell::Cell::new(None);
+        let value = self.group.sources[self.lane]
+            .lock()
+            .map_err(|_| io::Error::other("snapshot poisoned"))?
+            .binary_observed(key, unit, |offset| leaf.set(Some(offset / unit)))?;
+        if let Some(page) = leaf.get() {
+            window.record(key, page);
+        }
+        self.sample.bypasses = self.sample.bypasses.saturating_add(1);
+        Ok(value)
+    }
+    /// Submit a completed window to the common controller. Use two consecutive
+    /// windows for confirmation. Pass the estimated OS page budget without
+    /// the result store. Ties favor bypass. This is a heuristic for equal-size
+    /// values and approximately stationary point reads, not a memory limit.
+    pub fn adapt_locality(
+        &mut self,
+        window: Locality<K>,
+        page_slots: usize,
+        replacement: Replacement,
+    ) -> Plan {
+        let preferred = if window.prefers_values(page_slots, self.local.capacity) {
+            Plan::Local(replacement)
+        } else {
+            Plan::Bypass
+        };
+        self.optimize(Objective::Latency, |p, _, _| CostEstimate {
+            latency_units: u64::from(p != preferred),
+            ..Default::default()
+        })
+    }
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn pair_coverage_depends_on_pages_even_with_identical_key_reuse() {
+    let mut dense = Locality::default();
+    let mut sparse = Locality::default();
+    assert!(!dense.prefers_values(1, 4));
+    for key in [1, 2, 3, 4, 1, 2, 3, 4] {
+        dense.record(&key, 0);
+        sparse.record(&key, key);
+    }
+    assert_eq!((dense.key_pairs, dense.page_pairs), (4, 28));
+    assert_eq!((sparse.key_pairs, sparse.page_pairs), (4, 4));
+    assert!(!dense.prefers_values(1, 4));
+    assert!(sparse.prefers_values(1, 4));
+    assert!(!sparse.prefers_values(1, 1));
+    assert!(!sparse.prefers_values(0, 0));
+}

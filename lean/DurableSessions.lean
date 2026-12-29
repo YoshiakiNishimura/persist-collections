@@ -3085,3 +3085,44 @@ theorem readsExact (source load : K → Option V) (same : ∀ k, load k = source
         ih _ (updateExact source load same c ok r)]
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- Count unordered pairs of positions whose observations agree. -/
+def equalPairs {A : Type} [DecidableEq A] : List A → Nat
+  | [] => 0
+  | x :: xs => xs.count x + equalPairs xs
+
+/-- The number added by recording a new key or page is exactly its
+    previous frequency. -/
+theorem equalPairsAppend {A : Type} [DecidableEq A] (xs : List A) (x : A) :
+    equalPairs (xs ++ [x]) = equalPairs xs + xs.count x := by
+  induction xs with
+  | nil => simp [equalPairs]
+  | cons y ys ih =>
+    by_cases h : x = y
+    · subst y
+      simp [equalPairs, List.count_append, ih]
+      omega
+    · have ne := Ne.symm h
+      simp [equalPairs, List.count_append, ih, h, ne]
+      omega
+
+/-- Saturating the two products before capping them at the number of
+    observed pairs does not affect the strict comparison. -/
+theorem localityScore (keys pages entries slots pairs limit : Nat)
+    (bounded : pairs ≤ limit) :
+    (min (min (keys * entries) limit) pairs >
+      min (min (pages * slots) limit) pairs) ↔
+    (min (keys * entries) pairs > min (pages * slots) pairs) := by
+  omega
+
+/-- Any sequence of locality decisions is transparent for a pinned source. -/
+theorem localityReads {K V : Type} [DecidableEq K] (source load : K → Option V)
+    (same : ∀ k, load k = source k) (rs : List (Request K × Bool)) :
+    reads load (fun _ => none) (rs.map fun r => {r.1 with bypass := r.2}) =
+      rs.map (fun r => source r.1.key) := by
+  rw [readsExact source load same _ (by intro k v h; contradiction)]
+  simp [Function.comp_def]
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

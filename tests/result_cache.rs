@@ -129,3 +129,47 @@ fn binary_and_owned_reads_share_one_pinned_value() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn locality_windows_choose_without_changing_pinned_answers() -> io::Result<()> {
+    use persist_collections::{BinaryValue, result_cache::Locality};
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 17)?;
+    tree.load_sorted(
+        0,
+        (0..256).map(|k| (2 * k, BinaryValue(vec![k as u8; 256]))),
+    )?;
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::Branches {
+            pages: 8,
+            bytes: 65536,
+        },
+        CachePolicy::All {
+            pages: 256,
+            bytes: 65536,
+        },
+    ] {
+        let group = Group::new(tree.read_session(policy)?, 0);
+        let mut r = group.reader(Bypass, 8);
+        let unit = std::num::NonZeroU64::new(4096).unwrap();
+        for (slots, expected) in [
+            (0, Bypass),
+            (0, Local(Fifo)),
+            (usize::MAX, Local(Fifo)),
+            (usize::MAX, Bypass),
+        ] {
+            let mut window = Locality::default();
+            for k in [2, 52, 256, 3, 2, 3, 52, 256] {
+                let want = (k % 2 == 0).then(|| BinaryValue(vec![(k / 2) as u8; 256]));
+                assert_eq!(r.sample_binary(&k, unit, &mut window)?, want);
+            }
+            assert!(window.prefers_values(0, 8));
+            assert!(!window.prefers_values(usize::MAX, 8));
+            assert_eq!(r.adapt_locality(window, slots, Fifo), expected);
+            assert_eq!(r.get_binary(&2, unit)?, Some(BinaryValue(vec![1; 256])));
+            assert_eq!(r.get_binary(&3, unit)?, None);
+        }
+    }
+    Ok(())
+}

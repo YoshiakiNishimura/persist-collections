@@ -195,3 +195,21 @@ this benchmark's 1 KiB values. The API limit counts entries. Indexes,
 allocator overhead and Linux file cache share the same process cap.
 The four result counters ending in _both cover the entire two-pass run
 and are repeated on both rows. Do not add them across passes.
+
+### Choosing a value cache from observed locality
+
+Run the value-cache command with --auto-cache in place of --value-cache.
+Use plot_ram_io.py on its CSV. Short, medium and long use two consecutive
+windows of 512, 2,048 and 8,192 probes respectively. These are experimental
+window sizes, not library defaults. The example estimates available page
+slots as the cgroup cap divided by the OS page size. This optimistic upper
+bound ignores other memory charges. It compares those slots with 32,768
+value entries. It receives no cluster label, hot-key set or future trace.
+
+Each probe in a sampling window skips the result store. For n observations
+the coverage score is min(n(n−1)/2, slots × matching pairs). A matching
+pair is two references to the same key for the result store, or the same
+leaf-start page for the OS cache. The reader proposes local FIFO only for
+a strictly higher value score. Both proposals must agree to leave bypass.
+The example holds the selected plan after these two windows. Window costs
+are included in the first pass. The result counters cover both passes.

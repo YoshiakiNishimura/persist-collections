@@ -11,6 +11,9 @@ plans = ["pread","mapped","lmdb-random","redb","sqlite","rocksdb"]
 values = "hits_both" in rows[0]
 if values:
     plans = ["pread","bypass","lru8","lru16","lru32","fifo32"]
+auto = any(r["plan"]=="medium" for r in rows)
+if auto:
+    plans = ["pread","bypass","fifo32","short","medium","long"]
 locality = "layout" in rows[0]
 def arm(row):
     return row["layout"] if locality else int(row["cap_bytes"])
@@ -64,6 +67,17 @@ for plan in plans:
             evictions = [median(int(r["evictions_both"]) for r in pair if arm(r)==c)
                          for c in caps]
             suffix = f"{ratios[0]:.1f}/{ratios[1]:.1f}|{evictions[0]:,.0f}/{evictions[1]:,.0f}"
+    if auto:
+        choices=[]
+        totals=[]
+        for c in caps:
+            runs=[r for r in pair if arm(r)==c]
+            choices.append(sum(int(r["hits_both"] or 0)+int(r["misses_both"] or 0)>0 for r in runs))
+            totals.append(median(
+                (int(r["read_ns"])+int(start["read_ns"]))/(2*int(r["count"])*1000)
+                for r in runs for start in rows if start["pass"]=="1" and
+                start["plan"]==plan and arm(start)==c and start["round"]==r["round"]))
+        suffix=f"{choices[0]}/{choices[1]}|{totals[0]:.1f}/{totals[1]:.1f}"
     print(f"|{plan}|{rate(lo)}|{rate(hi)}|{a[1]:.0f} / {b[1]:.0f}|"
           f"{a[2]:.2f} / {b[2]:.2f}|{suffix}|")
     data.append((plan,a,b))
@@ -72,7 +86,7 @@ heading = "Random point reads · new keys on pass 2"
 if locality:
     heading = f'90/10 hot keys · {int(rows[0]["cap_bytes"])>>20} MiB cap · pass 2'
 if values:
-    heading = "Value cache · " + heading
+    heading = ("Adaptive cache · " if auto else "Value cache · ") + heading
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">',
      '<rect width="100%" height="100%" fill="#f8fafc"/>',
      '<g font-family="sans-serif" font-size="14" fill="#17344f">',

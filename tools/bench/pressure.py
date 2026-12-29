@@ -14,7 +14,8 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-values = sys.argv[7:]==["--value-cache"]
+auto = sys.argv[7:]==["--auto-cache"]
+values = auto or sys.argv[7:]==["--value-cache"]
 locality = values or sys.argv[7:]==["--locality"]
 fresh = locality or capacity or batch or sys.argv[7:] == ["--fresh"]
 if batch:
@@ -44,6 +45,10 @@ budgets = {"bypass": ("bypass",0), "lru8": ("lru",8), "lru16": ("lru",16),
            "lru32": ("lru",32), "fifo32": ("fifo",32)}
 if values:
     plans = ["pread","lru16","fifo32","bypass","lru8","lru32"]
+if auto:
+    windows = {"short":512,"medium":2048,"long":8192}
+    budgets.update({name: ("bypass",32) for name in windows})
+    plans = ["pread","short","fifo32","medium","bypass","long"]
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
 # Keep the shell in the cgroup until after engine exit to read counters.
@@ -67,6 +72,8 @@ def command(plan, directory, mode, second=17, trace=None):
     if values and plan in budgets:
         policy, data_mib = budgets[plan]
         env.update(PC_VALUE_CACHE=policy,PC_VALUE_ENTRIES=str(data_mib*1024))
+    if auto and plan in windows:
+        env.update(PC_LOCALITY_WINDOW=str(windows[plan]),PC_PAGE_SLOTS=str(caps[0]//int(page)))
     if trace:
         env["PC_POINT_TRACE"]=str(trace)
     if batch:

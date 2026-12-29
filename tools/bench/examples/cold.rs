@@ -292,8 +292,33 @@ fn main() -> Result<()> {
                 };
                 let group = Group::new(view, 0);
                 let mut reader = group.reader(plan, entries);
-                probe(open, |k| Ok(reader.get_binary(&k, unit)?.unwrap().0))?;
-                let stats = reader.sample();
+                let mut sampled = 0;
+                if let Ok(window) = std::env::var("PC_LOCALITY_WINDOW") {
+                    let width = window.parse::<usize>()?;
+                    let slots = std::env::var("PC_PAGE_SLOTS")?.parse()?;
+                    let mut sample = Default::default();
+                    assert!(width > 0 && width <= std::env::var("PC_PROBES")?.parse::<usize>()?);
+                    probe(open, |k| {
+                        if sampled < 2 * width {
+                            let v = reader.sample_binary(&k, unit, &mut sample)?;
+                            sampled += 1;
+                            if sampled.is_multiple_of(width) {
+                                reader.adapt_locality(
+                                    std::mem::take(&mut sample),
+                                    slots,
+                                    Replacement::Fifo,
+                                );
+                            }
+                            Ok(v.unwrap().0)
+                        } else {
+                            Ok(reader.get_binary(&k, unit)?.unwrap().0)
+                        }
+                    })?;
+                } else {
+                    probe(open, |k| Ok(reader.get_binary(&k, unit)?.unwrap().0))?;
+                }
+                let mut stats = reader.sample();
+                stats.bypasses += sampled as u64;
                 println!(
                     "{},{},{},{}",
                     stats.hits, stats.misses, stats.bypasses, stats.evictions
