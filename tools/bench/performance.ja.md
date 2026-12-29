@@ -1690,3 +1690,20 @@ ca89171 → [163496f](https://github.com/YoshiakiNishimura/persist-collections/c
 |warm100万|149.084 (140–157)→142.545 (139–157)|107.32→112.24|9102→8890|[図](measurements/whole-leaf-warm1000000.svg)・[CSV](measurements/whole-leaf-warm1000000.csv)|
 
 100万件の合計はcoldで2.3%、warmで4.4%短縮し、read系呼び出し中央値は8,822回のまま。warm100は3.7%悪化した。各条件の時間分布は重なり、OSキャッシュは制限外。ディスク自体の高速化は示していない。
+
+### 246. 履歴GCの回収枠を一定数ずつ増やす
+
+1191b47 → [d69283de5c60c1fe3a15c6ae03b5271c670517b2](https://github.com/YoshiakiNishimura/persist-collections/commit/d69283de5c60c1fe3a15c6ae03b5271c670517b2)。
+WSLネイティブ領域、release の ramp_backlog で GC_RAMP=new（比例）と additive（加算）を交互順で7組比較。読み手なし、Watermark、保持0、空の履歴ファイルを1,024個ずつ4回投入し、各回アイドルまで回収した。初期16、上限256。加算は枠を使い切ると16増やし、一部回収時は実績と前回枠の半分の大きい方を採用。空振りで初期値に戻す。
+
+|方式|回数|総時間 ms 中央値（範囲）|ファイル/秒|1回 p50 / p95 / 最大 ms（各中央値）|
+|---|---:|---:|---:|---:|
+|比例|124|161.49（149.10–173.97）|25,364|1.258 / 1.988 / 2.403|
+|加算|112|152.56（134.44–162.08）|26,848|1.221 / 2.038 / 5.355|
+
+総時間は5.5%短縮したが、p95は2.5%増え、最大遅延も悪化した。滞留解消向けの選択肢 HistoryRamp::with_additive_step とし、既定は比例を維持する。長時間の競合負荷は未測定。Lean の additiveBound は回収数が枠内という条件で上下限と増減規則を証明。Aeneas再抽出は既存カーネルと一致し、新しい制御コード自体は手書きモデルで検証した。
+
+[生データ](measurements/gcadd.csv)
+
+![総時間](measurements/gcadd-total.svg)
+![回収遅延](measurements/gcadd.svg)
