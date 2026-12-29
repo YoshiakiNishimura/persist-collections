@@ -1202,3 +1202,19 @@ WSL ネイティブ release、retained_gc_latency、世代0に読者1人、空�
 
 ![2048件](measurements/zero-cut-2048.svg)
 ![8192件](measurements/zero-cut-8192.svg)
+
+### 216. Linux の履歴ファイル名をバイト列から判定
+
+2180381 → [4415c86](https://github.com/YoshiakiNishimura/persist-collections/commit/4415c86e9ae125a53011d5b47d54cfcd09b9e5e8)。delta の接尾辞と世代番号を直接バイト列で検査する。pin を開くときとステージ名を保持するときは UTF-8 検査を維持。Lean の asciiStem で抽出した数値処理が受理する桁は ASCII に限られることを証明。Rust では4,096通りの入力を UTF-8 と標準整数パーサーを使う参照実装と比較した。
+
+WSL ネイティブ release、retained_gc_latency、世代0の読者1人、空ファイル、Watermark、上限16件。暖機後32回、前後交互7組の中央値（最小–最大）。全試行で削除ゼロを確認。
+
+|ファイル数|合計 ms 前→後|回/秒 前→後|1回の中央値 µs 前→後|生データ|
+|---|---:|---:|---:|---|
+|2048|10.290 (9.955–12.026) → 10.013 (9.152–11.001)|3110→3196|309→296|[CSV](measurements/byte-name-2048.csv)|
+|8192|39.290 (37.935–47.630) → 37.312 (36.699–45.223)|815→858|1198→1126|[CSV](measurements/byte-name-8192.csv)|
+
+総時間中央値は2.7%、5.0%短縮したが試行間の幅は重なる。8,192件で32回中の最大時間の中央値は1.502→1.717 msに悪化。長時間運転の遅延改善は未確認。
+
+![2048件](measurements/byte-name-2048.svg)
+![8192件](measurements/byte-name-8192.svg)
