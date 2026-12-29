@@ -1062,3 +1062,19 @@ WSL release、wal_queue の window_wal_latency、WAL_POLICY=adaptive/demand、WA
 ![200 µs 8人](measurements/demand-200-128.svg)
 ![2 ms 1人](measurements/demand-2000-16.svg)
 ![2 ms 8人](measurements/demand-2000-128.svg)
+
+### 208. MVCC の点読み集合を変更キーと同じ順に進める
+
+945a6cf → [9dd1aac](https://github.com/YoshiakiNishimura/persist-collections/commit/9dd1aac)。点読みが2件以上かつブロック数以下のとき、世代ごとに昇順カーソルを作り、変更キーより小さい点だけを飛ばす。履歴の順序・境界・チェックサム検査は維持。範囲判定と世代間の変更の相殺も従来どおり。
+
+WSL release、Postcard、history_latency の delta_index_io に WIDE_DELTA=1 SPARSE_DELTA=1 STRIDED_POINTS=1。空の版で奇数キー1,024点と判定用1点を読み、その後に偶数キー131,072件を一括追加。4スレッドで64件の読み取りトランザクションを確定検査。交互7組の中央値（最小–最大）。競合時は全件が WouldBlock を返すことを検査。
+
+|条件|合計 ms 前→後|検査/秒 前→後|p95 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|競合なし|202.712 (196.831–207.803) → 171.838 (171.173–184.267)|315.7→372.4|12.830→10.753|[CSV](measurements/cursor-false.csv)|
+|競合あり|204.291 (197.014–209.376) → 176.072 (171.801–179.247)|313.3→363.5|12.752→11.119|[CSV](measurements/cursor-true.csv)|
+
+総時間は15.2%、13.8%短縮。読み取り呼び出し数の中央値は各条件で不変。競合時の数値は再試行を含む書き込み成功率ではない。Lean の pointCursor は整列済み自然数列で現在の一致判定と以後の所属判定の保存を証明。Rust のイテレータ実装との対応は仮定に残る。複数世代の巻き戻し忘れは回帰テストでも検査。
+
+![競合なし](measurements/cursor-false.svg)
+![競合あり](measurements/cursor-true.svg)
