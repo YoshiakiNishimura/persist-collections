@@ -1254,3 +1254,19 @@ Lean の allResponses は各仕事が一度だけ分類される前提で、応�
 
 ![単件](measurements/sync-pool-1.svg)
 ![16件](measurements/sync-pool-16.svg)
+
+### 219. MVCC の点と範囲をまとめて変更ブロックを選択する
+
+4ad7e26 → [805c35b](https://github.com/YoshiakiNishimura/persist-collections/commit/805c35bf7c3a6d9595ab2389827ce15b45947bb8)。疎な検索を除き、点と統合済み区間の合計がブロック数以下なら下端順に走査する。各ブロックの下端に届かない先頭区間だけを捨て、残りの先頭の下端がブロック上端以下なら候補とする。上端が昇順でなくても、先頭が届かない場合は後続の下端もブロック上端を超える。世代ごとに走査を再開する。
+
+WSL ネイティブ release、Postcard、delta_index_io。WIDE_DELTA、RANGE_DELTA、MULTI_DELTA、STRIDED_RANGES、MIXED_DELTA を1に設定。空の版で2,048点と2,048区間を読み、偶数キー131,072件を追加。4スレッドで64件を検査。前後交互7組の中央値（最小–最大）。
+
+|条件|合計 ms 前→後|検査/秒 前→後|p95 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|競合なし|308.124 (303.555–327.370) → 304.707 (290.031–315.676)|207.7→210.0|19.250→19.417|[CSV](measurements/dense-false.csv)|
+|競合あり|313.088 (303.509–338.357) → 298.113 (294.405–316.007)|204.4→214.7|19.554→18.771|[CSV](measurements/dense-true.csv)|
+
+総時間中央値は競合なしで1.1%、競合ありで4.8%短縮。試行間の幅が重なり、競合なしの p95 は微増。競合ありは WouldBlock を確認し、再試行時間は含まない。Lean の denseCursor は下端の整列だけを前提に現在と後続ブロックの重なり判定を証明した。Rust では入れ子の区間を含む256パターンを単純な全件照合と比較した。
+
+![競合なし](measurements/dense-false.svg)
+![競合あり](measurements/dense-true.svg)
