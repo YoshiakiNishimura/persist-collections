@@ -819,8 +819,8 @@ pub use session::AccessPattern;
 #[cfg(all(target_os = "linux", feature = "postcard"))]
 pub use session::BinaryBatch;
 pub use session::{
-    CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, CowUpdateInbox, CowUpdates,
-    ReadSession, ScanBuffers, Transaction, WriteBatch,
+    CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, CowTransactionInbox,
+    CowTransactions, CowUpdateInbox, CowUpdates, ReadSession, ScanBuffers, Transaction, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{

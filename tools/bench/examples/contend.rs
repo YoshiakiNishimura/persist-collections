@@ -233,6 +233,22 @@ fn main() {
                     assert_eq!(t.get(&k).unwrap(), Some(0));
                 }
             }
+            let window = std::env::var("PC_CERTIFY_US")
+                .ok()
+                .map(|v| Duration::from_micros(v.parse().unwrap()));
+            let (sender, server) = if let Some(window) = window {
+                let (sender, rx) = persist_collections::CowTransactions::channel(open(), n);
+                (
+                    Some(sender),
+                    Some(thread::spawn(move || {
+                        rx.serve(n.try_into().unwrap(), window, inline).unwrap()
+                    })),
+                )
+            } else {
+                (None, None)
+            };
+            let stats = std::env::var_os("PC_CERT_STATS")
+                .map(|_| std::sync::Mutex::new(std::collections::BTreeMap::new()));
             run((0..n as u64).map(|_| open()).collect(), hot, |db, k| {
                 let attempt = if latest {
                     db.begin_latest_transaction(strategy, CachePolicy::Disabled)
@@ -247,17 +263,37 @@ fn main() {
                 };
                 let next = tx.get(&k).unwrap().unwrap() + 1;
                 tx.put(k, next);
-                let outcome = if let Some(n) = inline {
+                let outcome = if let Some(client) = &sender {
+                    tx.commit_grouped(client)
+                } else if let Some(n) = inline {
                     tx.commit_inline_history(n)
                 } else {
                     tx.commit()
                 };
                 match outcome {
-                    Ok(_) => true,
+                    Ok(g) => {
+                        if let Some(stats) = &stats {
+                            *stats.lock().unwrap().entry(g).or_insert(0usize) += 1;
+                        }
+                        true
+                    }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
                     Err(e) => panic!("{e}"),
                 }
             });
+            drop(sender);
+            if let Some(server) = server {
+                server.join().unwrap();
+            }
+            if let Some(stats) = stats {
+                let groups = stats.into_inner().unwrap();
+                let mut hist = [0; 8];
+                for count in groups.values() {
+                    hist[*count - 1] += 1;
+                }
+                assert_eq!(groups.len() as u64, open().generation() - 1);
+                eprintln!("{}", hist.map(|v| v.to_string()).join(","));
+            }
             if let Some(mut t) = pin {
                 for k in 0..n as u64 {
                     assert_eq!(t.get(&k).unwrap(), Some(0));

@@ -1941,3 +1941,45 @@ theorem inlinePublication (encode : Segment → List UInt8 × List UInt8)
   exact ⟨eq, rfl⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+-- Only accepted requests enter the certificate. Every snapshot was
+-- validated against the same locked root, not a materialized prefix.
+inductive Certified (root : Values) : List Change → List Program → List Change → Prop where
+  | nil (prior) : Certified root prior [] prior
+  | step (base : Values) (prior final : List Change) (p : Program) (ps : List Program)
+      (checked : Valid base root (execute base p))
+      (clear : ∀ e ∈ prior, ¬ touches (execute base p) e.1)
+      (tail : Certified root (prior ++ (execute base p).edits) ps final) :
+      Certified root prior (p :: ps) final
+
+theorem certifiedHistory {root : Values} {prior final : List Change} {ps : List Program}
+    (h : Certified root prior ps final) :
+    History (run root prior) ps (run root final) := by
+  induction h with
+  | nil => exact .nil _
+  | step base prior final p ps checked clear tail ih =>
+    apply History.step base
+    · apply (valid_iff _ _ _).mpr
+      intro k hit
+      have skip (s : Values) (es : List Change) (sep : ∀ e ∈ es, k ≠ e.1) :
+          run s es k = s k := by
+        induction es generalizing s with
+        | nil => rfl
+        | cons e es rest =>
+          change run (put s e) es k = s k
+          rw [rest _ (fun x hx => sep x (by simp [hx]))]
+          simp [put, sep e (by simp)]
+      rw [skip root prior (fun e he eq => clear e he (eq ▸ hit))]
+      exact (valid_iff _ _ _).mp checked k hit
+    · rw [grouped_eq]
+      simpa only [run, List.foldl_append] using ih
+
+theorem certifiedSerial {root : Values} {final : List Change} {ps : List Program}
+    (h : Certified root [] ps final) :
+    run root (grouped final) = sequential root ps := by
+  rw [grouped_eq]
+  exact serializable (certifiedHistory h)
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

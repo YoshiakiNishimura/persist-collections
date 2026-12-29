@@ -4192,3 +4192,127 @@ fn transaction_history_layout_preserves_conflicts() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn certify_point_groups_and_reject_skew() -> io::Result<()> {
+    use persist_collections::CowTransactions;
+    use std::time::Duration;
+    for case in 0..4 {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        open()?.load_sorted(0, [(1, 1), (2, 2)])?;
+        let (mut a, mut b, mut c) = (open()?, open()?, open()?);
+        let mut pin = c.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        pin.range(&1, &4)?;
+        let mut x = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut y = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        match case {
+            0 => {
+                x.put(1, 11);
+                y.remove(2);
+            }
+            1 => {
+                x.put(1, 11);
+                y.remove(1);
+            }
+            2 => {
+                x.get(&2)?;
+                y.get(&1)?;
+                x.remove(1);
+                y.remove(2);
+            }
+            _ => {
+                assert_eq!(x.get(&3)?, None);
+                y.put(3, 30);
+                x.put(1, 11);
+                y.get(&1)?;
+            }
+        }
+        let (tx, rx) = CowTransactions::channel(open()?, 2);
+        let worker = std::thread::spawn(move || {
+            rx.serve(
+                2.try_into().unwrap(),
+                Duration::from_secs(10),
+                Some(4096.try_into().unwrap()),
+            )
+        });
+        let (p, q) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| x.commit_grouped(&tx));
+            let second = y.commit_grouped(&tx);
+            (first.join().unwrap(), second)
+        });
+        drop(tx);
+        worker.join().unwrap()?;
+        let results = [p, q];
+        assert_eq!(
+            results.iter().filter(|r| matches!(r, Ok(2))).count(),
+            if case == 0 { 2 } else { 1 }
+        );
+        for e in results.iter().filter_map(|r| r.as_ref().err()) {
+            assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+        }
+        let db = open()?;
+        assert_eq!(db.generation(), 2);
+        let first = results[0].is_ok();
+        let expected = match (case, first) {
+            (0, _) => vec![(1, 11)],
+            (1, true) | (3, true) => vec![(1, 11), (2, 2)],
+            (1, false) | (2, true) => vec![(2, 2)],
+            (2, false) => vec![(1, 1)],
+            _ => vec![(1, 1), (2, 2), (3, 30)],
+        };
+        assert_eq!(db.range(&1, &4)?, expected);
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
+    Ok(())
+}
+
+#[test]
+fn grouped_transactions_validate_stale_snapshots_and_queue_identity() -> io::Result<()> {
+    use persist_collections::{ConcurrencyControl::KeyRange, CowTransactions};
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    open()?.load_sorted(0, [(1, 10)])?;
+    let (tx, rx) = CowTransactions::channel(open()?, 2);
+    let other = tempfile::tempdir()?;
+    let mut foreign = Tree::open(other.path(), 1)?;
+    let wrong = foreign.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(
+        wrong.commit_grouped(&tx).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    let (mut a, mut b, mut c) = (open()?, open()?, open()?);
+    let wrong = a.begin_transaction(KeyRange, CachePolicy::Disabled)?;
+    assert_eq!(
+        wrong.commit_grouped(&tx).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+    let mut range = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    range.range(&1, &3)?;
+    assert_eq!(
+        range.commit_grouped(&tx).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+    let mut stale = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    stale.put(1, 40);
+    let mut independent = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    independent.put(2, 20);
+    let mut w = c.begin_write();
+    w.put(1, 11);
+    w.commit()?;
+    let worker = std::thread::spawn(move || {
+        rx.serve(2.try_into().unwrap(), std::time::Duration::ZERO, None)
+    });
+    assert_eq!(
+        stale.commit_grouped(&tx).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(independent.commit_grouped(&tx)?, 3);
+    assert_eq!(b.generation(), 3);
+    let read = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(read.commit_grouped(&tx)?, 3);
+    drop(tx);
+    worker.join().unwrap()?;
+    assert_eq!(open()?.range(&1, &3)?, [(1, 11), (2, 20)]);
+    Ok(())
+}

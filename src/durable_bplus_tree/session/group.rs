@@ -1,4 +1,5 @@
 //! One local consumer. Separate queues for blind puts and typed transformations.
+mod transactions;
 use super::{DurableBPlusTree, SnapshotFormat};
 use crate::SaveOutcomeUnknown;
 use serde::{Serialize, de::DeserializeOwned};
@@ -8,6 +9,7 @@ use std::{
     sync::mpsc::{self, Receiver, Sender, SyncSender},
     time::{Duration, Instant},
 };
+pub use transactions::{CowTransactionInbox, CowTransactions};
 
 type Request<K, V> = (K, V, Reply);
 
