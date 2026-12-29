@@ -1151,17 +1151,19 @@ where
         if self.changes.is_empty() {
             return self.tree.validate_noop(generation);
         }
+        let budget = self.tree.leaf_budget;
         self.tree.publish_with(generation, |pages, state, journal| {
-            apply_changes(pages, state, journal, self.changes)
+            apply_changes(pages, state, journal, self.changes, budget)
         })
     }
 }
 
-fn apply_changes<K, V, F>(
+pub(super) fn apply_changes<K, V, F>(
     pages: &mut PageWriter<F>,
     state: State<K>,
     journal: &mut history::Journal<K>,
     changes: BTreeMap<K, Option<V>>,
+    budget: Option<usize>,
 ) -> io::Result<(Option<Link<K>>, u64)>
 where
     K: Clone + Ord + DeserializeOwned + Serialize,
@@ -1171,9 +1173,17 @@ where
     let mut len = state.len;
     let mut edits = changes.into_iter().peekable();
     let mut level = if let Some(root) = state.root {
-        rewrite(pages, root, &mut edits, None, &mut len, journal)?
+        rewrite(pages, root, &mut edits, None, &mut len, journal, budget)?
     } else {
-        merge_leaf(pages, Vec::new(), &mut edits, None, &mut len, journal)?
+        merge_leaf(
+            pages,
+            Vec::new(),
+            &mut edits,
+            None,
+            &mut len,
+            journal,
+            budget,
+        )?
     };
     if edits.peek().is_some() {
         return Err(invalid("unconsumed edits"));
@@ -1202,6 +1212,7 @@ fn rewrite<K, V, F>(
     upper: Option<&K>,
     len: &mut u64,
     journal: &mut history::Journal<K>,
+    budget: Option<usize>,
 ) -> io::Result<Vec<Link<K>>>
 where
     K: Clone + Ord + Serialize + DeserializeOwned,
@@ -1209,14 +1220,14 @@ where
     F: SnapshotFormat,
 {
     match pages.read_page(&link)? {
-        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len, journal),
+        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len, journal, budget),
         Page::Branch(children) => {
             let mut next = Vec::with_capacity(children.len());
             let mut children = children.into_iter().peekable();
             while let Some(child) = children.next() {
                 let end = children.peek().map(|p| &p.first).or(upper);
                 if before(edits, end) {
-                    next.extend(rewrite(pages, child, edits, end, len, journal)?);
+                    next.extend(rewrite(pages, child, edits, end, len, journal, budget)?);
                 } else {
                     next.push(child);
                 }
@@ -1248,6 +1259,7 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     upper: Option<&K>,
     len: &mut u64,
     journal: &mut history::Journal<K>,
+    budget: Option<usize>,
 ) -> io::Result<Vec<Link<K>>> {
     let mut rows = rows.into_iter().peekable();
     let mut links = Vec::new();
@@ -1282,11 +1294,11 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         };
         block.push(entry);
         if block.len() == FANOUT {
-            links.push(write_leaf(pages, std::mem::take(&mut block))?);
+            emit_leaves(pages, std::mem::take(&mut block), budget, &mut links)?;
         }
     }
     if !block.is_empty() {
-        links.push(write_leaf(pages, block)?);
+        emit_leaves(pages, block, budget, &mut links)?;
     }
     Ok(links)
 }
@@ -1442,6 +1454,7 @@ where
                     directory: tree.directory.clone(),
                     schema: tree.schema,
                     anchor_sync: tree.anchor_sync,
+                    leaf_budget: tree.leaf_budget,
                     state,
                     format: PhantomData,
                 };
@@ -1496,8 +1509,9 @@ where
             tree.state = state;
             return Ok(generation);
         }
+        let budget = tree.leaf_budget;
         tree.publish_locked(lock, state, generation, |pages, state, journal| {
-            apply_changes(pages, state, journal, changes)
+            apply_changes(pages, state, journal, changes, budget)
         })
     }
 }

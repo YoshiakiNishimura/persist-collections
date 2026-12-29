@@ -108,6 +108,7 @@ pub struct DurableBPlusTree<K, V, F> {
     schema: u64,
     state: State<K>,
     anchor_sync: AnchorSync,
+    leaf_budget: Option<usize>,
     format: PhantomData<fn() -> (V, F)>,
 }
 
@@ -135,6 +136,7 @@ where
             schema,
             state,
             anchor_sync: AnchorSync::Full,
+            leaf_budget: None,
             format: PhantomData,
         })
     }
@@ -142,6 +144,15 @@ where
     /// Choose the local barrier for this handle only. Reopening restores Full.
     pub fn with_anchor_sync(mut self, policy: AnchorSync) -> Self {
         self.anchor_sync = policy;
+        self
+    }
+
+    /// Set the encoded leaf target for this handle only. Loading and
+    /// compaction repack all leaves; ordinary writes repack touched leaves.
+    /// An oversized singleton is allowed within the record limit. Readers
+    /// need no configuration. Reopening restores count-only packing.
+    pub fn with_leaf_budget(mut self, bytes: std::num::NonZeroUsize) -> Self {
+        self.leaf_budget = Some(bytes.get());
         self
     }
 
@@ -241,6 +252,25 @@ where
             return self.validate_noop(expected_generation);
         }
 
+        if let Some(budget) = self.leaf_budget {
+            return self.publish_with(expected_generation, |pages, mut state, journal| {
+                // Keep the input order, including remove/reinsert pairs.
+                for change in changes {
+                    let edit = match change {
+                        MapChange::Associate { key, value } => (key, Some(value)),
+                        MapChange::Remove { key } => (key, None),
+                    };
+                    (state.root, state.len) = session::apply_changes(
+                        pages,
+                        state.clone(),
+                        journal,
+                        std::collections::BTreeMap::from([edit]),
+                        Some(budget),
+                    )?;
+                }
+                Ok((state.root, state.len))
+            });
+        }
         self.publish_with(expected_generation, |pages, durable, journal| {
             let mut root = durable.root;
             let mut len = durable.len;
@@ -278,14 +308,13 @@ where
         expected_generation: u64,
         entries: impl IntoIterator<Item = (K, V)>,
     ) -> io::Result<u64> {
-        self.load_sorted_layout(expected_generation, entries, None)
+        self.load_sorted_layout(expected_generation, entries, self.leaf_budget)
     }
 
     /// Bulk-load with a target size for each encoded leaf, including its
     /// four-byte length. Bisect groups of up to 16 rows until they fit.
     /// A single row may exceed the target but not the record limit.
-    /// Branch fanout, subsequent writes and compaction retain their
-    /// original policies. Use a deterministic codec suitable for repeated
+    /// Overrides the handle target for this load only. Use a deterministic codec suitable for repeated
     /// encoding. The iterator runs under the same lock as load_sorted.
     pub fn load_sorted_with_leaf_budget(
         &mut self,
@@ -512,7 +541,11 @@ where
             tail: 0,
             format: PhantomData,
         };
-        let root = build_dense_tree(&mut pages, entries)?;
+        let root = if let Some(bytes) = self.leaf_budget {
+            pages.buffered(|pages| build_sorted(pages, entries.into_iter().map(Ok), Some(bytes)))?
+        } else {
+            build_dense_tree(&mut pages, entries)?
+        };
         history::Journal::start(&self.directory, &durable)?.finish(&mut pages)?;
         let (manifest, manifest_len) = pages.write_record(&Manifest {
             root: root.clone(),
@@ -637,6 +670,7 @@ where
             schema: self.tree.schema,
             state: self.tree.state.clone(),
             anchor_sync: self.tree.anchor_sync,
+            leaf_budget: self.tree.leaf_budget,
             format: PhantomData,
         }
     }
@@ -1068,6 +1102,20 @@ where
     build_sorted(pages, entries.into_iter().map(Ok), None)
 }
 
+fn emit_leaves<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    rows: Vec<(K, V)>,
+    budget: Option<usize>,
+    level: &mut Vec<Link<K>>,
+) -> io::Result<()> {
+    if let Some(bytes) = budget {
+        pack_leaf(pages, rows, bytes, level)
+    } else {
+        level.push(write_leaf(pages, rows)?);
+        Ok(())
+    }
+}
+
 fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     pages: &mut PageWriter<F>,
     rows: Vec<(K, V)>,
@@ -1106,11 +1154,7 @@ fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         if rows.is_empty() {
             break;
         }
-        if let Some(bytes) = budget {
-            pack_leaf(pages, rows, bytes, &mut level)?;
-        } else {
-            level.push(write_leaf(pages, rows)?);
-        }
+        emit_leaves(pages, rows, budget, &mut level)?;
     }
     if level.is_empty() {
         return Ok(None);
@@ -1793,6 +1837,70 @@ mod tests {
     use super::*;
     use crate::{Associate, Json, One, Postcard, restrict};
     use std::collections::BTreeMap;
+    #[test]
+    fn byte_layout_rewrites_touched_leaves_and_compacts_mixed_versions() -> io::Result<()> {
+        type Tree = DurableBPlusTree<u64, Vec<u8>, Postcard>;
+        fn oversized(tree: &Tree) -> io::Result<usize> {
+            let state = &tree.state;
+            let mut reader = PageReader::<Postcard>::open(&tree.directory, state.arena, state.end)?;
+            let mut todo = vec![state.root.clone().unwrap()];
+            let mut n = 0;
+            while let Some(link) = todo.pop() {
+                let (page, size) = reader.read_sized::<u64, Vec<u8>>(&link)?;
+                match page {
+                    Page::Leaf(rows) => {
+                        assert!(!rows.is_empty() && rows.len() <= FANOUT);
+                        n += usize::from(size > 256 && rows.len() > 1);
+                    }
+                    Page::Branch(children) => {
+                        assert!(!children.is_empty() && children.len() <= FANOUT);
+                        todo.extend(children);
+                    }
+                }
+            }
+            Ok(n)
+        }
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let target = std::num::NonZeroUsize::new(256).unwrap();
+        let mut model: BTreeMap<_, _> = (0..64).map(|k| (k, vec![1; 90])).collect();
+        let mut db = open()?;
+        db.load_sorted(0, model.clone())?;
+        assert_eq!(oversized(&db)?, 4);
+        let mut db = db.with_leaf_budget(target);
+        let mut batch = db.begin_write();
+        batch.put(1, vec![9; 500]);
+        batch.remove(2);
+        batch.commit()?;
+        model.insert(1, vec![9; 500]);
+        model.remove(&2);
+        assert_eq!(oversized(&db)?, 3);
+        let mut tx =
+            db.begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)?;
+        tx.put(17, vec![3; 100]);
+        tx.commit()?;
+        model.insert(17, vec![3; 100]);
+        assert_eq!(oversized(&db)?, 2);
+        db.publish(
+            db.generation(),
+            [
+                MapChange::Remove { key: 33 },
+                MapChange::Associate {
+                    key: 33,
+                    value: vec![4; 90],
+                },
+            ],
+        )?;
+        model.insert(33, vec![4; 90]);
+        assert_eq!(oversized(&db)?, 1);
+        let mut old = db.read_session(CachePolicy::Disabled)?;
+        db.compact(db.generation())?;
+        assert_eq!(oversized(&db)?, 0);
+        let rows = model.into_iter().collect::<Vec<_>>();
+        assert_eq!(old.range(&0, &64)?, rows);
+        assert_eq!(open()?.range(&0, &64)?, rows);
+        Ok(())
+    }
 
     #[test]
     fn two_anchor_slots_recover_the_last_complete_generation() -> io::Result<()> {

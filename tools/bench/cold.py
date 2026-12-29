@@ -41,7 +41,8 @@ def evict(directory):
     return size, pages, before, after
 
 rust, native, output = sys.argv[1:4]
-leaf = "--leaf" in sys.argv
+repack = "--repack" in sys.argv
+leaf = "--leaf" in sys.argv or repack
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb") else rust
@@ -54,18 +55,24 @@ def invoke(engine, directory, mode):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,"w") as f:
     w = csv.writer(f,lineterminator="\n")
-    w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(","))
+    w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(",") + (["update_ns","compact_ns"] if repack else []))
     for e in engines:
         d = Path(root)/e
         d.mkdir()
         print("load",e)
-        invoke(e,d,"load")
-    for i in range(7 if leaf else 5):
+        if not repack:
+            invoke(e,d,"load")
+    for i in range(3 if repack else 7 if leaf else 5):
         for e in engines[i%len(engines):]+engines[:i%len(engines)]:
             d = Path(root)/e
+            extra = []
+            if repack:
+                d = d / str(i)
+                d.mkdir()
+                extra = invoke(e,d,"repack").strip().split(",")
             stats = evict(d)
             print(i,e,stats)
-            results = invoke(e,d,"read").splitlines()
+            results = invoke(e,d,"updated" if repack else "read").splitlines()
             for phase,line in zip(["cold","repeat"],results,strict=True):
-                w.writerow([e,i+1,phase,*stats,*line.split(",")])
+                w.writerow([e,i+1,phase,*stats,*line.split(","),*extra])
             f.flush()

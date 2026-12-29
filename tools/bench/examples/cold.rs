@@ -23,6 +23,7 @@ fn io_bytes() -> u64 {
         .unwrap()
 }
 fn probe(mut get: impl FnMut(u64) -> Result<Vec<u8>>) -> Result<()> {
+    let changed = std::env::args().nth(3).as_deref() == Some("updated");
     for _ in 0..2 {
         let mut state = 17u64;
         let mut times = Vec::with_capacity(2048);
@@ -33,7 +34,11 @@ fn probe(mut get: impl FnMut(u64) -> Result<Vec<u8>>) -> Result<()> {
             let t = Instant::now();
             let got = get(k)?;
             times.push(t.elapsed().as_nanos());
-            assert_eq!(got, value(k));
+            let mut expected = value(k);
+            if changed && k % 64 == 0 {
+                expected[0] ^= 1;
+            }
+            assert_eq!(got, expected);
         }
         let bytes = io_bytes() - before;
         times.sort_unstable();
@@ -54,7 +59,37 @@ fn main() -> Result<()> {
     match args[1].as_str() {
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
-            if load {
+            if args[3] == "repack" {
+                tree.load_sorted(0, (0..N).map(|k| (k, value(k))))?;
+                if let Ok(bytes) = std::env::var("PC_LEAF_BYTES") {
+                    tree = tree.with_leaf_budget(bytes.parse()?);
+                }
+                let start = Instant::now();
+                let mut tx = tree.begin_write();
+                for k in (0..N).step_by(64) {
+                    let mut v = value(k);
+                    v[0] ^= 1;
+                    tx.put(k, v);
+                }
+                let generation = tx.commit()?;
+                let write = start.elapsed().as_nanos();
+                let start = Instant::now();
+                tree.compact(generation)?;
+                println!("{write},{}", start.elapsed().as_nanos());
+                let mut view = tree.read_session(CachePolicy::Disabled)?;
+                let mut n = 0;
+                view.try_visit_range(&0, &u64::MAX, |k, v| {
+                    assert_eq!(k, n);
+                    let mut expected = value(k);
+                    if k % 64 == 0 {
+                        expected[0] ^= 1;
+                    }
+                    assert_eq!(v, expected);
+                    n += 1;
+                    Ok(())
+                })?;
+                assert_eq!(n, N);
+            } else if load {
                 let entries = (0..N).map(|k| (k, value(k)));
                 if let Ok(bytes) = std::env::var("PC_LEAF_BYTES") {
                     tree.load_sorted_with_leaf_budget(0, entries, bytes.parse()?)?;

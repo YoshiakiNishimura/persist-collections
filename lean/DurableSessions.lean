@@ -1277,3 +1277,24 @@ theorem packExact {α : Type} (fits : List α → Bool) (fuel : Nat) (xs : List 
         exact ⟨p, Nat.le_trans b (by simp), f⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Blocks already contain the result of merging sorted edits. An untouched
+-- block retains its link. Compaction selects every block for repacking.
+def repack {α : Type} (fits : List α → Bool) (blocks : List (Bool × List α)) :=
+  blocks.flatMap fun b => if b.1 then packRows fits b.2.length b.2 else [b.2]
+
+theorem repackExact {α β : Type} (fits : List α → Bool) (blocks : List (Bool × List α))
+    (live : ∀ b ∈ blocks, 0 < b.2.length) (observe : List α → β) :
+    observe (repack fits blocks).flatten = observe (blocks.flatMap Prod.snd) := by
+  apply congrArg observe
+  induction blocks with
+  | nil => rfl
+  | cons b rest ih =>
+    have head := (packExact fits b.2.length b.2 (live b (by simp)) (Nat.le_refl _)).1
+    have tail := ih (fun x h => live x (by simp [h]))
+    unfold repack at *
+    cases h : b.1 <;> simp [h, head, tail]
+
+end PersistCollections.BPlusTree.Cow.Sessions
