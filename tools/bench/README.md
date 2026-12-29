@@ -347,3 +347,8 @@ then python3 -B plot_rotation.py. The profiler modifies only a temporary
 source copy and checks marker uniqueness. Timings are writer-side elapsed
 intervals. The helper emits a line after the rotating append, outside the
 last interval. Use the original binary for end-to-end results.
+
+Pass split after the output path to rotation_profile.py for per-put
+write_all and sync_data intervals. Use measurements/rotation380.csv
+and plot_rotation_io.py. Markers are emitted after the append; the split
+build is diagnostic only. Do not compare its wall time to a normal build.

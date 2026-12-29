@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="477">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#17344f" font-size="15">
+<text x="20" y="30">Writer latency · median µs · write (orange) + sync_data (green)</text>
+<text x="20" y="69">1 / initial</text>
+<rect x="160" y="52" width="3.825803351548963" height="22" fill="#ac5022"/>
+<rect x="163.82580335154896" y="52" width="460.33830718842216" height="22" fill="#087768"/>
+<text x="630.1641105399711" y="69">10.4 + 1251.0</text>
+<text x="20" y="114">1 / rotated</text>
+<rect x="160" y="97" width="3.698117118694535" height="22" fill="#ac5022"/>
+<rect x="163.69811711869454" y="97" width="522.6874578940542" height="22" fill="#087768"/>
+<text x="692.3855750127487" y="114">10.1 + 1420.5</text>
+<text x="20" y="159">1 / ordinary</text>
+<rect x="160" y="142" width="0.8847883195921401" height="22" fill="#ac5022"/>
+<rect x="160.88478831959213" y="142" width="168.94820458867036" height="22" fill="#087768"/>
+<text x="335.8329929082625" y="159">2.4 + 459.1</text>
+<text x="20" y="204">19 / initial</text>
+<rect x="160" y="187" width="5.133207343859578" height="22" fill="#ac5022"/>
+<rect x="165.13320734385957" y="187" width="443.3175851601859" height="22" fill="#087768"/>
+<text x="614.4507925040455" y="204">13.9 + 1204.8</text>
+<text x="20" y="249">19 / rotated</text>
+<rect x="160" y="232" width="4.739845433423313" height="22" fill="#ac5022"/>
+<rect x="164.7398454334233" y="232" width="556.5289092486353" height="22" fill="#087768"/>
+<text x="727.2687546820586" y="249">12.9 + 1512.4</text>
+<text x="20" y="294">19 / ordinary</text>
+<rect x="160" y="277" width="0.9420079426724385" height="22" fill="#ac5022"/>
+<rect x="160.94200794267243" y="277" width="184.22124430295247" height="22" fill="#087768"/>
+<text x="351.1632522456249" y="294">2.6 + 500.6</text>
+<text x="20" y="339">99 / initial</text>
+<rect x="160" y="322" width="6.148073713348087" height="22" fill="#ac5022"/>
+<rect x="166.14807371334808" y="322" width="547.5710024687846" height="22" fill="#087768"/>
+<text x="719.7190761821328" y="339">16.7 + 1488.1</text>
+<text x="20" y="384">99 / rotated</text>
+<rect x="160" y="367" width="5.223912405527061" height="22" fill="#ac5022"/>
+<rect x="165.22391240552707" y="367" width="594.776087594473" height="22" fill="#087768"/>
+<text x="766.0" y="384">14.2 + 1616.4</text>
+<text x="20" y="429">99 / ordinary</text>
+<rect x="160" y="412" width="0.8776128684663148" height="22" fill="#ac5022"/>
+<rect x="160.87761286846631" y="412" width="181.72124353634445" height="22" fill="#087768"/>
+<text x="348.59885640481076" y="429">2.4 + 493.8</text>
+</g></svg>
