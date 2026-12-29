@@ -4645,3 +4645,12 @@ even with multiple staging files. `Paths.sameForecast` proves permutation
 invariance of the entire planner input for the same runtime and window.
 The sweep order can still affect which files are removed before a stop.
 Metadata reads are inputs and may differ from later unlink-time reads.
+
+`Paths.referencePrefix` connects measured candidate IDs and the extracted
+sweep to the incremental partition proof. Under the preparation contract,
+k successful removals have the same IDs as the first k eligible candidates
+of a full sort, with staging entries after deltas. `Paths.oldestFirst`
+proves strict generation order in this branch. Non-incremental policies
+retain measurement order. This compares equal prefix lengths, not elapsed
+times. The partition and ordering contracts for Rust library calls remain
+assumptions. Protection and conflict safety do not require these contracts.

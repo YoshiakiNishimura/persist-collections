@@ -573,6 +573,72 @@ theorem sameForecast {xs ys : List Measured} (perm : xs.Perm ys)
 
 end Paths
 
+namespace Paths
+open HistoryOrder (accepts candidatesOf)
+
+-- The successful prefix determines the result even if a deadline or
+-- error stops the loop before it reaches the planned budget.
+theorem taken {cfg events ids} (sel : Selection cfg events ids) :
+    events.map Prod.fst = (ids.filter (accepts cfg)).take events.length := by
+  induction sel with
+  | halt => simp
+  | skip gate _ ih =>
+    rw [HistoryOrder.check] at gate
+    simp at gate
+    simpa [gate] using ih
+  | take gate _ ih =>
+    rw [HistoryOrder.check] at gate
+    simp at gate
+    simp [gate,ih]
+
+def deltas (rows : List Measured) := rows.filterMap Measured.generation
+def stages (rows : List Measured) := (rows.filter fun r => r.generation.isNone).length
+
+-- The non-incremental branch retains the measured iteration order.
+-- Incremental preparation can reorder or prune only the delta portion.
+def Prepared (cfg : Context) (rows : List Measured) (oldest : Bool) (ids : List (Option K)) :=
+  if oldest then
+    ∃ front, HistoryDispatch.Success cfg (deltas rows) front ∧
+      ids = candidatesOf front (stages rows)
+  else ids = rows.map Measured.generation
+
+def referenceIds (rows : List Measured) (oldest : Bool) :=
+  if oldest then candidatesOf (HistoryDispatch.reference (deltas rows)) (stages rows)
+  else rows.map Measured.generation
+
+theorem referencePrefix {cfg events ids counts rows oldest}
+    (sel : Selection cfg events ids)
+    (prior : Prefix cfg (0#u64,0#u64) events counts)
+    (prep : Prepared cfg rows oldest ids) :
+    events.map Prod.fst =
+      ((referenceIds rows oldest).filter (accepts cfg)).take events.length := by
+  rw [taken sel]
+  cases oldest with
+  | false =>
+    change ids = _ at prep
+    rw [prep]; rfl
+  | true =>
+    obtain ⟨front,success,rfl⟩ := prep
+    have eq := (HistoryDispatch.canonical (stages rows) success).2.2
+    have short := HistoryRetention.bounded prior
+    have h := congrArg (List.take events.length) eq
+    simp only [List.take_take,min_eq_left short] at h
+    exact h
+
+theorem oldestFirst {cfg events ids counts rows}
+    (sel : Selection cfg events ids)
+    (prior : Prefix cfg (0#u64,0#u64) events counts)
+    (prep : Prepared cfg rows true ids) :
+    (events.map Prod.fst).Pairwise HistoryOrder.before := by
+  rw [referencePrefix sel prior prep]
+  obtain ⟨front,success,_⟩ := prep
+  have nd := (HistoryDispatch.canonical (stages rows) success).1
+  have ordered := HistoryOrder.ordered _ (stages rows)
+    (HistoryDispatch.strict nd).isChain
+  exact (ordered.filter (accepts cfg)).take
+
+end Paths
+
 theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     {pin root : Node} {retained} (bs : List Batch)
     (path : HistoryRounds.Timeline pin.generation retained (journal (bs.map build)))
@@ -617,6 +683,13 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
              | some _ => (old,1)
              | none => (next,1)) ∧
         counts.1.val = events.length ∧
+        (Paths.Prepared cfg rows (ordered (selected (planned old o)))
+          (HistorySweepLoop.Directory.ids entries) →
+          events.map Prod.fst =
+            ((Paths.referenceIds rows (ordered (selected (planned old o)))).filter
+              (HistoryOrder.accepts cfg)).take events.length) ∧
+        (Paths.Prepared cfg rows true (HistorySweepLoop.Directory.ids entries) →
+          (events.map Prod.fst).Pairwise HistoryOrder.before) ∧
         Paths.Consistent final events ∧
         (∀ input, List.Forall₂ Paths.candidate input (HistorySweepLoop.Directory.ids entries) →
           let removed := (Paths.eligibleNames cfg input (HistorySweepLoop.Directory.ids entries)).take events.length
@@ -676,7 +749,8 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
     exact preserved prior _ (protected_live (mode i) root.generation.val pin.generation.val
       b.base orderedPins ns sorted (List.mem_reverse.mpr (List.mem_map.mpr ⟨b,hb,rfl⟩))
       livePin (of_decide_eq_true (List.mem_filter.mp hb).2)))
-  refine ⟨events,counts,err,next,prior,result,?_,Paths.consistent _ _,
+  refine ⟨events,counts,err,next,prior,result,?_,Paths.referencePrefix sub prior,
+    Paths.oldestFirst sub prior,Paths.consistent _ _,
     ?_,?_⟩
   · have h := (totals prior (Nat.zero_le _)).1
     change counts.1.val = 0 + events.length at h
