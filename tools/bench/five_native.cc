@@ -221,9 +221,15 @@ template<class DB> void run(const char* path,U width,U stride,U offset) {
     cout<<load<<","<<read<<","<<total<<","<<times[(times.size()-1)/2]<<","<<times[(times.size()*99-1)/100]<<"\n";
 }
 #include "pinned_mix.hpp"
+#include "point_mix.hpp"
 int main(int argc,char** argv){
     require(argc==4||argc==5);
     U w=stoull(argv[3]);
+    if(argc==5 && string(argv[4])=="points"){
+        if(string(argv[1])=="lmdb")pinned::points<pinned::LM>(argv[2],w);
+        else {require(string(argv[1])=="rocksdb");pinned::points<pinned::RD>(argv[2],w);}
+        return 0;
+    }
     if(argc==5 && string(argv[4])=="pinned"){
         if(string(argv[1])=="lmdb")pinned::run<pinned::LM>(argv[2],w);
         else {require(string(argv[1])=="rocksdb");pinned::run<pinned::RD>(argv[2],w);}

@@ -1,4 +1,7 @@
-//! See five_native.cc for the LMDB and RocksDB adapters.
+#[cfg(target_os = "linux")]
+#[path = "five/points.rs"]
+mod points;
+// See five_native.cc for the LMDB and RocksDB adapters.
 #[path = "five/pinned.rs"]
 mod pinned;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
@@ -479,6 +482,10 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
     let width = args[3].parse()?;
+    #[cfg(target_os = "linux")]
+    if args.get(4).is_some_and(|m| m == "points") {
+        return points::run(dir, &args[1], width);
+    }
     if args.get(4).is_some_and(|m| m == "pinned") {
         return pinned::run(dir, &args[1], width as u64);
     }

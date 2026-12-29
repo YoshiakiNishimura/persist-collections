@@ -1,0 +1,161 @@
+//! A single synchronous write, followed by a batch of independent point reads.
+use super::*;
+use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+
+const N: usize = 16384;
+const STEPS: usize = 128;
+
+pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
+    assert!(matches!(width, 19 | 99));
+    let trace: Vec<u64> = std::io::read_to_string(std::io::stdin())?
+        .split_whitespace()
+        .map(str::parse)
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(trace.len(), STEPS * (1 + width));
+    let initial = || (0..N as u64).map(|k| (k, 0));
+    let mut expected = vec![0u64; N];
+    let mut answers = vec![0; STEPS * width];
+    let mut times = vec![0; answers.len()];
+    let mut batch = Vec::with_capacity(STEPS);
+    macro_rules! measure {
+        ($db:ident,$open:expr,$setup:block,$key:ident,$value:ident,$write:block,$prepare:block,$end:block) => {{
+            let begin=Instant::now();
+            $setup
+            let startup=begin.elapsed().as_nanos();
+            for (i,line) in trace.chunks_exact(width+1).enumerate(){
+                let $key=line[0];
+                let $value=(i+1) as u64;
+                let start=Instant::now();
+                $write
+                let write=start.elapsed().as_nanos();
+                macro_rules! points {
+                    ($q:ident,$expr:expr)=>{{
+                        for (j,&$q) in line[1..].iter().enumerate(){
+                            let t=Instant::now();
+                            let result=$expr;
+                            times[i*width+j]=t.elapsed().as_nanos();
+                            answers[i*width+j]=result;
+                        }
+                    }}
+                }
+                let reads=Instant::now();
+                {
+                    $prepare
+                }
+                let read=reads.elapsed().as_nanos();
+                batch.push((write,read));
+                expected[$key as usize]=$value;
+                for (j,k) in line[1..].iter().enumerate(){assert_eq!(answers[i*width+j],expected[*k as usize]);}
+            }
+            let start=Instant::now();
+            $end
+            let drain=start.elapsed().as_nanos();
+            drop($db);
+            let mut reopened=$open;
+            reopened.probe(expected.iter().enumerate().map(|(k,v)|(k as u64,*v)))?;
+            println!("{startup},{drain}");
+        }}
+    }
+    match engine {
+        "plain" | "branch" => {
+            let open = || {
+                PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+                    dir,
+                    1,
+                    RedoLimits {
+                        keys: 32,
+                        bytes: 64 * 1024,
+                    },
+                    RedoSync::Data,
+                    RedoLayout::Fixed,
+                )
+            };
+            let mut db = open()?;
+            db.load_sorted(initial())?;
+            let policy = if engine == "plain" {
+                CachePolicy::Disabled
+            } else {
+                CachePolicy::Branches {
+                    pages: 4096,
+                    bytes: 4 << 20,
+                }
+            };
+            measure!(
+                db,
+                open()?,
+                {
+                    db.start_preparation()?;
+                    db.wait_for_preparation()?;
+                },
+                k,
+                v,
+                {
+                    db.put(k, v)?;
+                },
+                {
+                    let mut get = db.lookup(policy)?;
+                    points!(q, get(&q)?.unwrap());
+                },
+                {
+                    assert!(db.checkpoint_prepared()?);
+                }
+            );
+        }
+        "redb" => {
+            let mut db = <Database as Store>::open(dir, true)?;
+            db.write(true, initial())?;
+            measure!(
+                db,
+                <Database as Store>::open(dir, false)?,
+                {},
+                k,
+                v,
+                {
+                    db.write(false, std::iter::once((k, v)))?;
+                },
+                {
+                    let tx = db.begin_read()?;
+                    let table = tx.open_table(TABLE)?;
+                    points!(q, table.get_owned(q)?.unwrap().value());
+                },
+                {}
+            );
+        }
+        "sqlite" => {
+            let mut db = <Connection as Store>::open(dir, true)?;
+            assert_eq!(
+                db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0))?,
+                "wal"
+            );
+            db.write(true, initial())?;
+            measure!(
+                db,
+                <Connection as Store>::open(dir, false)?,
+                {},
+                k,
+                v,
+                {
+                    db.write(false, std::iter::once((k, v)))?;
+                },
+                {
+                    let tx = db.transaction()?;
+                    let mut stmt = tx.prepare_cached("SELECT v FROM items WHERE k=?1")?;
+                    points!(
+                        q,
+                        stmt.query_row([q as i64], |r| r.get::<_, i64>(0))? as u64
+                    );
+                },
+                {}
+            );
+        }
+        _ => panic!(),
+    }
+    for (i, (w, r)) in batch.into_iter().enumerate() {
+        print!("{w},{r}");
+        for t in &times[i * width..(i + 1) * width] {
+            print!(",{t}");
+        }
+        println!();
+    }
+    Ok(())
+}

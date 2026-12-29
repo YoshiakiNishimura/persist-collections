@@ -1,0 +1,48 @@
+"""Equal weight per run. Nearest-rank quantiles of write and point times."""
+import csv
+from collections import defaultdict
+from pathlib import Path
+from statistics import median
+
+path = Path("measurements/points360.csv")
+groups = defaultdict(list)
+for r in csv.DictReader(path.open()):
+    groups[int(r["width"]),r["engine"],int(r["round"])].append(r)
+assert len(groups)==144
+
+def q(xs, mil):
+    return sorted(xs)[(len(xs)*mil-1)//1000]/1000
+
+data = []
+for width in (19,99):
+    for engine in ("plain","branch","sqlite","lmdb","redb","rocksdb"):
+        stats = []
+        for i in range(1,13):
+            rows = groups[width,engine,i]
+            assert [int(r["step"]) for r in rows]==list(range(1,129))
+            w = [int(r["write_ns"]) for r in rows]
+            b = [int(r["batch_ns"]) for r in rows]
+            p = [int(t) for r in rows for t in r["points_ns"].split()]
+            assert len(p)==width*128
+            duration = sum(w)+sum(b)+int(rows[0]["setup_ns"])+int(rows[0]["drain_ns"])
+            stats.append((128*(width+1)*1e9/duration,q(w,500),q(w,990),q(p,500),
+                          q(p,990),q(p,999),sum(b)/128000,100*sum(b)/duration))
+        rate,wm,wt,pm,pt,px,batch,share = map(median,zip(*stats))
+        label = f"{width} / {engine}"
+        data.append((label,rate,wm,batch))
+        print(f"|{label}|{rate:,.0f} ({min(stats)[0]:,.0f}–{max(stats)[0]:,.0f})|"
+              f"{wm:.1f}/{wt:.1f}|{pm:.2f}/{pt:.2f}/{px:.2f}|{batch:.1f}|{share:.1f}%|")
+svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="964" height="500">',
+       '<rect width="100%" height="100%" fill="white"/>',
+       '<g font-family="sans-serif" font-size="14" fill="#16344c">',
+       '<text x="16" y="25">Reads / engine</text><text x="160" y="25">Operations/s</text>',
+       '<text x="425" y="25">Write median (µs)</text><text x="690" y="25">Read batch mean (µs)</text>']
+for i,row in enumerate(data):
+    y=45+i*36+(i//6)*12
+    svg.append(f'<text x="16" y="{y+15}">{row[0]}</text>')
+    for j,x in enumerate((160,425,690),1):
+        w=180*row[j]/max(r[j] for r in data)
+        color=("#38759c","#ac5022","#13765b")[min(i%6,2)]
+        svg.append(f'<rect x="{x}" y="{y}" width="{w:.1f}" height="20" fill="{color}"/>'
+                   f'<text x="{x+w+5:.1f}" y="{y+15}">{row[j]:.0f}</text>')
+path.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
