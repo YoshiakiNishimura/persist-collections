@@ -293,4 +293,15 @@ theorem batchExact (header : Bytes → Bytes) (frames : List (List Bytes)) (prio
   | cons chunks rest ih =>
     simp only [batch, bufferedExact, id_eq, ih]
 
+-- A saturated estimate can request only the missing part of the
+-- retention budget. The allocator itself can round the capacity up.
+theorem reserveBound (len capacity hint maxWord : Nat)
+    (fits : len ≤ capacity) (room : 524288 ≤ maxWord)
+    (grow : capacity < min (min ((len + 8) * hint) maxWord) 524288) :
+    let target := min (min ((len + 8) * hint) maxWord) 524288
+    target = min ((len + 8) * hint) 524288 ∧
+      0 < target - len ∧ len + (target - len) ≤ 524288 := by
+  dsimp
+  omega
+
 end PersistCollectionsProofKernel.Maintenance.PageWrite

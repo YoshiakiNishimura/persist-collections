@@ -15,6 +15,7 @@ use std::{
 
 const FRAME_MAGIC: &[u8; 4] = b"PCW\x01";
 const HEADER_LEN: usize = 12;
+const SCRATCH_LIMIT: usize = 512 * 1024;
 const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
 const LOG: &str = "changes.wal";
 const CHECKPOINT: &str = "checkpoint";
@@ -208,7 +209,7 @@ impl<F: SnapshotFormat> Wal<F> {
         result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
         self.sequence = sequence;
         self.log_bytes = end;
-        if frames.capacity() <= 512 * 1024 {
+        if frames.capacity() <= SCRATCH_LIMIT {
             frames.clear();
             self.scratch = frames;
         }
@@ -553,7 +554,8 @@ impl<F: WalFormat> IndexedWal<F> {
         let first = id;
         let texts = texts.into_iter();
         // Bound speculative reservation even for an unbounded input.
-        let mut pending = Vec::with_capacity(texts.size_hint().0.min(4096));
+        let hint = texts.size_hint().0.min(4096);
+        let mut pending = Vec::with_capacity(hint);
         for text in texts {
             let next_id = id
                 .checked_add(1)
@@ -575,6 +577,15 @@ impl<F: WalFormat> IndexedWal<F> {
                     io::ErrorKind::InvalidInput,
                     "WAL group exceeds 16 MiB",
                 ));
+            }
+            // Estimate from the first encoded frame, allowing small ID growth.
+            // Reserve only within the retention budget. Uneven records and
+            // failed hints fall back to normal Vec growth and size checks.
+            if pending.is_empty() && hint > 1 {
+                let target = (frames.len() + 8).saturating_mul(hint).min(SCRATCH_LIMIT);
+                if frames.capacity() < target {
+                    let _ = frames.try_reserve_exact(target - frames.len());
+                }
             }
             pending.push(text);
             id = next_id;
@@ -668,5 +679,20 @@ fn wal_body_latency() -> io::Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn group_reuses_medium_frame_buffer() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = IndexedWal::<crate::Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+    let text = "x".repeat(16384);
+    for _ in 0..2 {
+        db.insert_group((0..16).map(|_| text.clone()))?;
+        assert!(db.wal.scratch.is_empty());
+        assert!((16 * text.len()..=SCRATCH_LIMIT).contains(&db.wal.scratch.capacity()));
+    }
+    db.insert_group(["a".into(), "b".repeat(SCRATCH_LIMIT)])?;
+    assert_eq!(db.wal.scratch.capacity(), 0);
     Ok(())
 }
