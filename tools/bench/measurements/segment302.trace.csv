@@ -1,0 +1,4 @@
+engine,commits,fsync,fdatasync,writes,write_bytes,sync_open
+pc,512,1024,0,11964,356935,0
+redo,512,24,512,6000,189390,0
+lmdb,512,0,512,2531,8450048,1

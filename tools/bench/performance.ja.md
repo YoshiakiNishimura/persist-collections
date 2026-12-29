@@ -2858,3 +2858,26 @@ for keys in batches {
 
 [CSV](measurements/cold301.csv)・[環境](measurements/cold301.csv.host.json)・[作図](plot_prefetch.py)。遅延は64件単位。各周32標本のためp99とp999は最大値。Lean 4 SessionRead.adaptiveHintEquivalent は、固定版の検索写像が同じなら、異なる制御状態と分割であっても同じキー列から同じ順序の結果を得ることを証明。制御の最適性やRust全体との対応は証明対象外。
 Rust対象384件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
+
+### 302. 単件同期挿入を8区間継続し、同期回数と書き込み量を分離する
+
+[測定コード](https://github.com/YoshiakiNishimura/persist-collections/commit/bbc5bee289ad8ea0ace837ed808d4585c118354d)。Claudeと相談し第288節の試行長とRedoTreeの区間容量を独立化。WSL2 ext4、CPU 3、release、1クライアント。10万件を投入し1万件を読んだ後、未使用の奇数キー512件を1件ずつ同期確定。6構成を正逆巡回して12回ずつ、全36864応答。毎回再オープンして100512件を全照合。タイミングにはRedoTreeの最終チェックポイントを含め、再オープンを除く。512件は境界を7回またぐ比較で、長時間の定常性能は未確認。
+
+|構成|件/秒 中央値 (最小–最大)|前半6回 / 後半6回 中央値|応答p99 ms|
+|---|---:|---:|---:|
+|LMDB|980 (189–1043)|1030 / 195|11.45|
+|RedoTree|755 (176–939)|855 / 179|14.07|
+|RocksDB|748 (171–926)|838 / 186|12.41|
+|redb|592 (200–943)|772 / 202|11.07|
+|COW|316 (89–453)|428 / 94|21.18|
+|SQLite|263 (57–327)|315 / 63|33.38|
+
+後半は全構成で大幅に低下。原因は未特定。各構成の全体中央値の比は不安定。同じ周で比較したRedoTreeの件/秒はLMDBの中央値0.899倍（12周とも下回る）、RocksDBの0.998倍（6勝）。p99は各構成6144応答をプールした値。
+
+[区間別集計](measurements/segment302.phases.csv)。RedoTreeの64件上限を超える挿入84件の中央値は6.34 ms、通常6060件は1.32 ms、最終チェックポイント12回は5.59 ms。境界応答と最終処理の合計は全応答と最終処理の合計の約6.2%。境界の改善だけでは定常的な同期費用が残る。
+
+[別実行のstrace](measurements/segment302.trace.csv)。セットアップと再オープンを除く。COWはfsync 1024回、RedoTreeはfdatasync 512回とfsync 24回、LMDBはfdatasync 512回に加えて同期書き込み用のファイルオープンを観測。対象ファイルのwrite系システムコールの戻り値合計はそれぞれ356935、189390、8450048バイト。物理SSDへの書き込み量ではない。同期回数だけで耐久性や速度差は説明できない。
+
+![単件確定](measurements/segment302.svg)
+
+[72試行](measurements/segment302.csv)・[全応答](measurements/segment302.puts.csv)。再現は `taskset -c 3 python3 segment.py RUST NATIVE OUT.csv --keys 512 --redo-keys 64 --blocks 2`、`python3 segment_plot.py OUT.csv`、`taskset -c 3 python3 segment_trace.py RUST NATIVE --keys 512 --redo-keys 64`。NATIVEは第288節と同じバイナリ。Rust測定例のClippy通過。今回は比較ツールだけを変更し、Rustの確定経路・Leanモデル・抽出対象に変更なし。
