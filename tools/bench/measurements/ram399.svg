@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="290" font-family="sans-serif" fill="#17344b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="15" y="32">Median process time including warmup, residency probe and verification (ms)</text>
+<text x="15" y="83">low / forward</text><rect x="175" y="63" width="372.8227536500205" height="25" fill="#57789a"/><text x="557.8227536500206" y="83">393.5</text>
+<text x="15" y="137">low / rotate</text><rect x="175" y="117" width="105.17384107195569" height="25" fill="#007e70"/><text x="290.1738410719557" y="137">111.0</text>
+<text x="15" y="191">high / forward</text><rect x="175" y="171" width="98.55750068791441" height="25" fill="#57789a"/><text x="283.5575006879144" y="191">104.0</text>
+<text x="15" y="245">high / rotate</text><rect x="175" y="225" width="103.9767451568247" height="25" fill="#007e70"/><text x="288.9767451568247" y="245">109.7</text>
+</svg>
