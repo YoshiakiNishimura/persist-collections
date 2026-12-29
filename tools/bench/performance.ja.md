@@ -1461,3 +1461,16 @@ e8a53f8 → [1426ce0](https://github.com/YoshiakiNishimura/persist-collections/c
 |warm100万|158.034 (149–175)→151.343 (143–160)|101.24→105.72|9905→9339|[図](measurements/page-slice-warm1000000.svg)・[CSV](measurements/page-slice-warm1000000.csv)|
 
 100万件で2.3%・4.2%短縮したが、cold100は4.5%悪化。各条件の分布は重なる。OSキャッシュは制限外で、物理ディスクの速度差は測定していない。
+
+### 231. 回収枠が埋まった後のピン検査を選択式にする
+
+e70ee98 → [f70f176](https://github.com/YoshiakiNishimura/persist-collections/commit/f70f176c92d1cb7de1a125c61e4f94f3557a140b)。`collect_watermark_selective(keep_recent, max_files)` は古いピンの削除枠が埋まり、確認済みの最古の読者以上かつ現世代以下の場合に限りロック検査を省く。未来のピンは必ず検査する。省略先のI/Oエラーは観測しないので、全件検査が必要なら従来の collect_history_paced を使う。Lean の skipDominated は検査成功時のどちらのロック結果でも保護境界と満杯の削除予定リストが変わらないことを示す。
+
+WSL ネイティブ release、history_latency の mixed_pin_backlog。128更新、世代0の読者と8世代ごとの共有ロック、計129ピン。PIN_CAP は0または4、PIN_PROBE は old/new。同一バイナリで交互7組、16回分の中央値（最小–最大）。保護中の履歴削除0、残存ピン数と全共有ロックの名前を検査。
+
+|上限|合計 ms|回/秒|1回の中央値 µs|最大値の中央値 µs|比較|
+|---|---|---|---|---|---|
+|0|3.543 (3.39–5.22)→2.195 (1.76–3.00)|4517→7291|145→51|1278→1202|[図](measurements/selectpin-0.svg)・[CSV](measurements/selectpin-0.csv)|
+|4|21.884 (18.51–32.37)→17.012 (14.49–20.84)|731→941|1337→972|1654→1503|[図](measurements/selectpin-4.svg)・[CSV](measurements/selectpin-4.csv)|
+
+削除なしで38.0%、毎回4ピン削除で22.3%短縮。ただし別バイナリで既定動作を変更した[予備試験](measurements/selectpin-pilot.csv)では上限4で19.197→20.211 msと悪化した（[図](measurements/selectpin-pilot.svg)）。列挙順とI/Oの影響があり、継続負荷での効果は未確認。既定動作は維持した。
