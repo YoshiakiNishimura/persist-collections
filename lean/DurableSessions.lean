@@ -2626,3 +2626,36 @@ theorem laneSeparation {i j n w : Nat} (before : i < j) (client : j < n)
   exact ⟨by omega, first, last⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- Streaming count, sum and lookup on a dense interval with one target. -/
+def rangeStats (key : Nat) (acc : Nat × Nat × Option Nat) (row : Nat × Nat) :
+    Nat × Nat × Option Nat :=
+  (acc.1 + 1, acc.2.1 + row.2, if row.1 = key then some row.2 else acc.2.2)
+
+theorem statsTotals (key : Nat) (xs : List (Nat × Nat)) (acc : Nat × Nat × Option Nat) :
+    let out := xs.foldl (rangeStats key) acc
+    out.1 = acc.1 + xs.length ∧ out.2.1 = acc.2.1 + (xs.map Prod.snd).sum := by
+  induction xs generalizing acc with
+  | nil => simp
+  | cons x xs ih =>
+    obtain ⟨n,s⟩ := ih (rangeStats key acc x)
+    simp only [List.foldl_cons, n, s, List.length_cons, List.map_cons, List.sum_cons]
+    simp only [rangeStats]
+    omega
+
+theorem statsLookup (k v : Nat) (left right : List (Nat × Nat))
+    (unique : ∀ x ∈ right, x.1 ≠ k) (acc : Nat × Nat × Option Nat) :
+    ((left ++ (k,v) :: right).foldl (rangeStats k) acc).2.2 = some v := by
+  have keep (xs : List (Nat × Nat)) (h : ∀ x ∈ xs, x.1 ≠ k) (a : Nat × Nat × Option Nat) :
+      (xs.foldl (rangeStats k) a).2.2 = a.2.2 := by
+    induction xs generalizing a with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.foldl_cons, ih (fun y hy => h y (List.mem_cons_of_mem x hy))]
+      simp [rangeStats, h x (by simp)]
+  rw [List.foldl_append, List.foldl_cons, keep right unique]
+  simp [rangeStats]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

@@ -34,15 +34,17 @@ def trace(command, env, tmp):
     return [result.split(",")[1],*counts,flags,writes]
 
 audit = sys.argv[4:] == ["audit"]
-wide = audit or sys.argv[4:] == ["wide"]
+stream = sys.argv[4:] == ["stream"]
+wide = stream or audit or sys.argv[4:] == ["wide"]
 if wide or sys.argv[4:] == ["ordered"]:
     engines.append("ordered-range")
 with open(out, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
     fields = "retries,fsync,fdatasync,msync,sync_file_range,sync_opens,pwrite64" if audit else "wall_ns,retries,p50_ns,p99_ns,max_ns"
     writer.writerow(("engine,keys,round,"+fields).split(","))
-    for i in range(3 if audit else len(engines)):
-        for engine in engines[i:] + engines[:i]:
+    for i in range(3 if audit else 8 if stream else len(engines)):
+        j = i % len(engines)
+        for engine in engines[j:] + engines[:j]:
             binary = native if engine in ("lmdb", "rocksdb") else rust
             mode = "history" if engine == "grouped" else engine
             env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
@@ -56,12 +58,20 @@ with open(out, "w") as f:
             if engine == "grouped":
                 env.update(PC_CERTIFY_US="180", PC_ADAPT_WINDOW="1", PC_DEFER_CONFLICT="1")
             for keys in (["shared", "partition"] if i % 2 else ["partition", "shared"]):
-                with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
-                    command = [binary, mode, tmp, keys, "4"]
-                    if audit:
-                        values = trace(command, env, tmp)
-                    else:
-                        line = subprocess.check_output(command, text=True, env=env, timeout=120)
-                        values = line.strip().split(",")
-                    writer.writerow([engine, keys, i+1, *values])
-                    f.flush()
+                variants = [False]
+                if stream and engine in ("lmdb","sqlite-wal","redb"):
+                    variants = [False,True] if (i//2)%2 == 0 else [True,False]
+                for optimized in variants:
+                    env.pop("PC_STREAM",None)
+                    if optimized:
+                        env["PC_STREAM"]="1"
+                    label = engine+"-stream" if optimized else engine
+                    with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
+                        command = [binary, mode, tmp, keys, "4"]
+                        if audit:
+                            values = trace(command, env, tmp)
+                        else:
+                            line = subprocess.check_output(command, text=True, env=env, timeout=120)
+                            values = line.strip().split(",")
+                        writer.writerow([label, keys, i+1, *values])
+                        f.flush()

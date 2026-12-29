@@ -130,6 +130,7 @@ fn main() {
         }
     };
     let pinned = std::env::var_os("PC_PIN").is_some();
+    let streaming = std::env::var_os("PC_STREAM").is_some();
     let ranges = matches!(args[3].as_str(), "shared" | "partition");
     let shared = args[3] == "shared";
     let span = std::env::var("PC_RANGE_WIDTH").map_or(n as u64, |w| w.parse().unwrap());
@@ -650,7 +651,14 @@ fn main() {
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .unwrap();
                 let k = k * stride;
-                let (v, total) = if ranges {
+                let (v, total) = if ranges && streaming {
+                    let start = if shared { 0 } else { k };
+                    let (count,sum,value):(i64,i64,i64)=tx.query_row(
+                        "SELECT COUNT(*),SUM(v),MAX(CASE WHEN k=?3 THEN v END) FROM counts WHERE k BETWEEN ?1 AND ?2",
+                        [start,start+span-1,k].map(|x|i64::try_from(x).unwrap()),|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).unwrap();
+                    assert_eq!(count as u64, span);
+                    (value, u64::try_from(sum).unwrap())
+                } else if ranges {
                     let start = if shared { 0 } else { k };
                     let mut query = tx
                         .prepare("SELECT v FROM counts WHERE k BETWEEN ?1 AND ?2 ORDER BY k")
@@ -722,7 +730,22 @@ fn main() {
                 tx.set_durability(Durability::Immediate).unwrap();
                 {
                     let mut tab = tx.open_table(TABLE).unwrap();
-                    let v = if ranges {
+                    let v = if ranges && streaming {
+                        let start = if shared { 0 } else { k };
+                        let mut value = None;
+                        let mut next = start;
+                        for row in tab.range(start..=start + span - 1).unwrap() {
+                            let (key, v) = row.unwrap();
+                            assert_eq!(key.value(), next);
+                            total += v.value();
+                            if next == k {
+                                value = Some(v.value());
+                            }
+                            next += 1;
+                        }
+                        assert_eq!(next - start, span);
+                        value.unwrap()
+                    } else if ranges {
                         let start = if shared { 0 } else { k };
                         let rows = tab
                             .range(start..=start + span - 1)

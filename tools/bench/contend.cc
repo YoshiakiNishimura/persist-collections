@@ -17,7 +17,7 @@
 using namespace std;
 using U = uint64_t;
 static U clients=4, domain, stride, range_width;
-static bool intervals, common;
+static bool intervals, common, streaming;
 static U first(U k){return common?0:k;}
 static U width(){return intervals?range_width:1;}
 using Clock = chrono::steady_clock;
@@ -66,7 +66,23 @@ struct Lmdb {
         check(mdb_txn_begin(env,nullptr,0,&tx));
         sum=0;
         U value=0;
-        for(U i=first(k);i<first(k)+width();i++){
+        if(intervals && streaming){
+            MDB_cursor* cursor{};
+            check(mdb_cursor_open(tx,db,&cursor));
+            U start=first(k), raw=htobe64(start);
+            MDB_val key{8,&raw}, val{};
+            bool found=false;
+            for(U offset=0;offset<width();offset++){
+                check(mdb_cursor_get(cursor,&key,&val,offset?MDB_NEXT:MDB_SET_RANGE));
+                U i=decode(key.mv_data,key.mv_size);
+                require(i==start+offset);
+                U v=decode(val.mv_data,val.mv_size);
+                sum+=v;
+                if(i==k){value=v;found=true;}
+            }
+            require(found);
+            mdb_cursor_close(cursor);
+        } else for(U i=first(k);i<first(k)+width();i++){
             U v=read(tx,i);
             sum+=v;
             if(i==k)value=v;
@@ -220,6 +236,7 @@ int main(int argc,char** argv){
     require(clients==1 || clients==4 || clients==8);
     string engine=argv[1];
     bool hot=string(argv[3])=="hot";
+    streaming=getenv("PC_STREAM")!=nullptr;
     common=string(argv[3])=="shared";
     intervals=common||string(argv[3])=="partition";
     const char* w=getenv("PC_RANGE_WIDTH");
