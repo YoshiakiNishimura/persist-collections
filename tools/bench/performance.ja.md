@@ -389,3 +389,22 @@ WSL Linux 領域、release の history_latency / orphan_delta_budget。2c9ad73 �
 ![前半p95](measurements/count-prefix-0.svg)
 ![後半p95](measurements/count-prefix-8.svg)
 [前半CSV](measurements/count-prefix-0.csv) · [後半CSV](measurements/count-prefix-8.csv)
+
+### 170　B+木のページ先頭を再利用して不足分だけ読む
+
+[変更 b967bcb](https://github.com/YoshiakiNishimura/persist-collections/commit/b967bcb)。Unix の固定版検索で、最初の512バイトにヘッダーが収まれば、長さと公開済み領域の境界を確認したうえで残りだけを位置指定で読み込む。ヘッダー未満の短い読み取りでは従来処理を維持。Lean の suffixRead は同じ版から読み取った先頭と残りの連結が全体の直接読み取りに一致することを示す。OS側の読み取り成功は仮定で、途中のEOFと公開範囲外へのアクセスはRustで拒否を確認した。
+
+WSL Linux 領域の release、tools/bench の page_tail を e2d3380 に同じ計測コードを加えた版と7組交互に実行。Postcard、65,536件、分岐キャッシュを予熱、葉はキャッシュしない。512件×32組でキーを飛ばして合計16,384件を検索し値を照合。各指標は7回の中央値。p95は512件単位の平均時間の分布で、個別検索のp95とは異なる。
+
+|値の長さ|総時間 ms 変更前（最小〜最大）|変更後 ms（最小〜最大）|検索件数/秒|p95 ns/件|読み取り呼出数|
+|---|---:|---:|---:|---:|---:|
+|空文字|7.46（7.32〜7.81）|7.74（7.24〜10.40）|2,196,155→2,117,446|495→650|16,388→16,388|
+|32 B|22.79（21.74〜30.08）|17.72（16.70〜18.38）|718,933→924,430|1,714→1,210|49,156→32,772|
+|256 B|38.54（35.98〜40.57）|32.20（29.37〜37.86）|425,084→508,880|2,783→2,435|49,156→32,772|
+
+32 Bで22.2%、256 Bで16.5%短縮。空文字は3.7%悪化。呼出数は /proc/self/io の syscr 差分で計測自体の読み取りも含む。OSキャッシュを温めた結果であり、物理ディスクの読み取り速度や非Unix環境には外挿できない。
+
+![空文字](measurements/page-tail-0.svg)
+![32 B](measurements/page-tail-32.svg)
+![256 B](measurements/page-tail-256.svg)
+[空文字 CSV](measurements/page-tail-0.csv) · [32 B CSV](measurements/page-tail-32.csv) · [256 B CSV](measurements/page-tail-256.csv)
