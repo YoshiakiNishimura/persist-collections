@@ -4753,3 +4753,11 @@ validation passes on a fresh successful scan and walk if every holder at
 retry start belongs to the new trace or is current. This does not guarantee
 I/O progress. The locked compaction-gap test checks that rejection preserves
 an orphan delta, retry removes it, and the older reader still detects conflict.
+
+Mark-and-sweep checks available segments in descending walk order by popping
+larger IDs from the sorted candidate vector. Each candidate is popped at
+most once. After sorting, checking m links against n candidates therefore
+takes O(m + n) comparisons overall. `HistoryAvailability.walkProbes` uses
+checked link descent to show that the list model returns the same answers
+as the extracted binary searches, including misses. Vec tail access and
+pop are modeled here, not extracted. The sort and disk reads remain.
