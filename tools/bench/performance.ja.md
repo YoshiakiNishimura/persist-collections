@@ -3544,3 +3544,36 @@ taskset -c 0-7 python3 range_engines.py "$rust" /tmp/contend-native measurements
 taskset -c 0-7 python3 pin_trace.py "$rust" /tmp/contend-native ranges > measurements/trace329.csv
 python3 plot_pin_engines.py ranges
 ```
+
+### 330. 範囲を読んで1件を更新する処理を受信順に実行する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ea64205a7a530db410731ac4a48b295c051895d9)。§329 で共有区間の再試行が多かったため、Claude と検討して CowRangeUpdates::channel と CowRangeUpdateInbox::serve を追加。点更新とは窓口を分け、グループ形成・同期・応答処理を共有する。依頼側は apply(lo, hi, target, arg) を呼び、受信側が指定した純粋関数で閉区間の整列済み行から対象キーの新しい値と返答を求める。同じ組の先行変更も参照する。区間外の対象は投入前に拒否し、区間内の欠損キーには挿入できる。
+
+ローカル同期後に各操作の結果と共通世代を返す。途中状態は単独では公開しない。公開エラーなら試行済み要求は結果不明として停止する。外部副作用のある関数には使えない。キューの容量と別に、区間の全行をメモリに展開できる必要がある。
+
+§329 と同じ WSL2 ext4、CPU 0–7、release、4人、初版保持、計256件。7構成を巡回して各7回測定。ordered は受信側で最大4件・180 µs待機、grouped は§328 の both。各確定での読取合計、旧読者の値、再オープン後の全値を確認。更新/秒の中央値（最小–最大）、p99 と外部再試行総数の中央値。
+
+|区間 / 実装|更新/秒|p99 ms|再試行|
+|---|---:|---:|---:|
+|partition / persist|525 (501–707)|25.9|0|
+|partition / grouped|2232 (1852–2607)|3.4|0|
+|partition / ordered|2389 (2089–2754)|2.5|0|
+|partition / sqlite-wal|612 (487–634)|105.7|0|
+|partition / lmdb|599 (495–673)|133.4|0|
+|partition / redb|712 (615–809)|79.1|0|
+|partition / rocksdb|1938 (1532–2138)|3.5|0|
+|shared / persist|576 (285–635)|55.7|269|
+|shared / grouped|574 (494–596)|43.6|311|
+|shared / ordered|2387 (2049–2736)|2.7|0|
+|shared / sqlite-wal|617 (614–643)|80.1|0|
+|shared / lmdb|605 (565–674)|99.6|0|
+|shared / redb|791 (683–838)|62.5|0|
+|shared / rocksdb|874 (808–901)|93.4|138|
+
+![範囲更新の比較](measurements/range330.svg)・[全98試行](measurements/range330.csv)・[点更新の回帰確認](measurements/core330.csv)
+
+共有区間で grouped の574件/秒から ordered の2,387件/秒へ。事前に読んだ結果を検証する処理を、受信側が順番に実行できる場合の比較である。任意の対話型トランザクションには適用できない。全エンジンが同じ16行を使う小規模測定で、順序実行の利点が大きい条件。共通処理への変更前後で点更新も4人・共有キー・初版保持で交互8組比較し、中央値は1,742から1,802件/秒、p99 は4.82から4.56 ms。小差なので速度向上とは判断しない。
+
+Lean の orderedRanges と rangeBatchesSerial で、任意のグループ分割でも最終状態と中間応答列が逐次実行に一致することを示した。範囲を制限した部分写像を用い、Rust の Vec への列挙や関数の純粋性は前提。既存 Aeneas カーネル再抽出一致。Rust 対象411成功、22除外。欠損・上書き・同一キー・初版保持・公開失敗・停止を確認した。
+
+§329 の range_engines.py の出力先を measurements/range330.csv にし、末尾に ordered を付けて測定する。作図は plot_pin_engines.py ordered。point_core.py は変更前後の contend と出力 CSV を受け取る。
