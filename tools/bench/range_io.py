@@ -18,6 +18,22 @@ with tempfile.TemporaryDirectory() as directory:
     files = list(Path(directory).iterdir())
     size = sum(p.stat().st_size for p in files if p.is_file())
     assert size > 128 * 1024**2
+    if "--hint" in sys.argv:
+        for regime in ("cold", "warm"):
+            if regime == "warm":
+                subprocess.run(command + ["width", "256", "1000000"], check=True, stdout=subprocess.DEVNULL)
+            for i in range(7):
+                for mode in ["width", "hint"][::1 if i % 2 == 0 else -1]:
+                    if regime == "cold":
+                        for path in files:
+                            if path.is_file():
+                                with path.open("rb") as f:
+                                    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+                    proc = subprocess.run(
+                        ["/usr/bin/time", "-f", "%M", *command, mode, "256", "1000000"],
+                        preexec_fn=bound, capture_output=True, text=True, check=True)
+                    print(f"{regime},{mode},{proc.stdout.strip()},{int(proc.stderr)}", flush=True)
+        sys.exit()
     if "--width" in sys.argv:
         print("engine,width,ranges,total_ms,rows_per_second,median_ns,first_p99_ns,syscr,peak_kib", flush=True)
         for n in ("100", "1000000"):

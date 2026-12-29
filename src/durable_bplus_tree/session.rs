@@ -142,7 +142,7 @@ impl<F: SnapshotFormat> PageReader<F> {
 }
 
 // Scan-local window, never shared across files or generations.
-struct RangeWindow {
+struct RangeWindow<const PREFETCH: bool> {
     initial: usize,
     limit: usize,
     bytes: Vec<u8>,
@@ -165,7 +165,7 @@ fn read_window(file: &mut std::fs::File, address: u64, buf: &mut [u8]) -> io::Re
     }
 }
 
-impl RangeWindow {
+impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
     fn payload(&self, address: u64) -> Option<&[u8]> {
         let offset = usize::try_from(address.checked_sub(self.start)?).ok()?;
         let tail = self.bytes[..self.valid].get(offset..)?;
@@ -214,6 +214,16 @@ impl RangeWindow {
         if count >= 4
             && let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes[..count])
         {
+            #[cfg(target_os = "linux")]
+            if PREFETCH && n == count {
+                // n is bounded by the remaining published bytes. Never
+                // pass a zero length (which would advise through EOF).
+                let next = link.address + n as u64;
+                if let Some(len) = std::num::NonZeroU64::new((reader.end - next).min(n as u64)) {
+                    use rustix::fs::{Advice, fadvise};
+                    let _ = fadvise(&reader.file, next, Some(len), Advice::WillNeed);
+                }
+            }
             self.start = link.address;
             self.valid = n;
             if let Some(payload) = self.payload(link.address) {
@@ -458,7 +468,7 @@ where
         window_bytes: usize,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.visit_window(first, last, window_bytes, window_bytes, emit)
+        self.visit_window::<false>(first, last, window_bytes, window_bytes, emit)
     }
 
     /// Like try_visit_range_with_window, reserving the full cap before
@@ -472,10 +482,24 @@ where
         max_bytes: usize,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.visit_window(first, last, max_bytes.min(4096), max_bytes, emit)
+        self.visit_window::<false>(first, last, max_bytes.min(4096), max_bytes, emit)
     }
 
-    fn visit_window(
+    /// Like try_visit_range_with_window, also asking Linux to prefetch
+    /// up to one more window after a full refill. Hints are best effort,
+    /// may outlive early termination and can read beyond the last key
+    /// within the pinned file extent. Other systems use normal windowing.
+    pub fn try_visit_range_prefetched(
+        &mut self,
+        first: &K,
+        last: &K,
+        window_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.visit_window::<true>(first, last, window_bytes, window_bytes, emit)
+    }
+
+    fn visit_window<const PREFETCH: bool>(
         &mut self,
         first: &K,
         last: &K,
@@ -490,7 +514,7 @@ where
             bytes
                 .try_reserve_exact(window_bytes)
                 .map_err(io::Error::other)?;
-            let mut window = RangeWindow {
+            let mut window = RangeWindow::<PREFETCH> {
                 initial,
                 limit: window_bytes,
                 bytes,

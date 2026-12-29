@@ -94,4 +94,14 @@ theorem adaptiveWindow (size : Bytes → Nat) (bytes : Bytes)
   · cases tail <;> simp [nextWidth] at short <;> omega
   · cases tail <;> simp [nextWidth] <;> omega
 
+-- Advice is issued only for a full read with a nonempty successor.
+-- It does not supply any bytes to the decoder.
+theorem hintBound (address n stop : Nat) (read : address + n ≤ stop)
+    (positive : 0 < min (stop - (address + n)) n) :
+    let next := address + n
+    let len := min (stop - next) n
+    next < next + len ∧ next + len ≤ stop ∧ len ≤ n := by
+  dsimp
+  omega
+
 end PersistCollectionsProofKernel.SessionRead
