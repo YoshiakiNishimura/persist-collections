@@ -1,0 +1,77 @@
+#![cfg(feature = "postcard")]
+use persist_collections::{
+    CachePolicy, DurableBPlusTree, Postcard,
+    result_cache::{
+        Group,
+        Plan::{self, *},
+        Replacement::*,
+    },
+};
+use std::{io, time::Duration};
+type Tree = DurableBPlusTree<u64, u64, Postcard>;
+#[test]
+fn versions_absence_and_parallel_churn() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..64).map(|k| (k, k + 1)))?;
+    let g = Group::parallel(&db, CachePolicy::Disabled, 2.try_into().unwrap(), 3)?;
+    let mut a = g.reader(Shared(Fifo), 0);
+    let mut b = g.reader(Shared(Lru), 0);
+    assert_eq!(a.get(&99)?, None);
+    assert_eq!(b.get(&99)?, None);
+    assert_eq!(b.sample().hits, 1);
+    let mut tx = db.begin_write();
+    tx.put(99, 42);
+    tx.put(1, 88);
+    tx.commit()?;
+    let new = Group::new(db.read_session(CachePolicy::Disabled)?, 3);
+    assert_eq!(new.reader(Shared(Fifo), 0).get(&99)?, Some(42));
+    assert_eq!(a.get(&99)?, None);
+    std::thread::scope(|s| {
+        for i in 0..4 {
+            let mut r = g.reader_on(i, Bypass, 2);
+            let group = &g;
+            s.spawn(move || {
+                for n in 0..1200 {
+                    if n % 13 == 0 {
+                        r.switch(
+                            [Local(Fifo), Shared(Lru), Bypass, Shared(Fifo), Local(Lru)]
+                                [(n + i) % 5],
+                        );
+                    }
+                    if n % 37 == 0 {
+                        group.clear_shared().unwrap();
+                    }
+                    let k = ((n * 17 + i) % 101) as u64;
+                    assert_eq!(r.get(&k).unwrap(), (k < 64).then_some(k + 1));
+                }
+            });
+        }
+    });
+    Ok(())
+}
+#[test]
+fn eviction_and_controller() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..4).map(|k| (k, k)))?;
+    let g = Group::new(db.read_session(CachePolicy::Disabled)?, 2);
+    for (policy, hits) in [(Fifo, 1), (Lru, 2)] {
+        let mut r = g.reader(Local(policy), 2);
+        for k in [1, 2, 1, 3, 1] {
+            assert_eq!(r.get(&k)?, Some(k));
+        }
+        assert_eq!(r.sample().hits, hits);
+        assert!(r.sample().evictions > 0);
+    }
+    let mut r = g.reader(Bypass, 2);
+    for _ in 0..8 {
+        assert_eq!(r.get(&1)?, Some(1));
+        let ns = if r.plan() == Shared(Fifo) { 1 } else { 100 };
+        r.adapt_latency(Duration::from_nanos(ns), 5);
+    }
+    assert_eq!(r.plan(), Shared(Fifo));
+    let mut off = g.reader(Plan::Bypass, 0);
+    assert_eq!(off.adapt_latency(Duration::ZERO, 0), Bypass);
+    Ok(())
+}

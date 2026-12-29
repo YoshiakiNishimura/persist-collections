@@ -351,3 +351,74 @@ theorem mappedPinned (size : Bytes → Nat) (published tail : Bytes) (offset win
   simp [anyWindow]
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead.Results
+
+-- One immutable snapshot. None at the outer level is a cache miss;
+-- some none is a cached negative lookup. A slot can be shared by any readers.
+abbrev Store (K V : Type) := Nat → K → Option (Option V)
+structure State (K V : Type) where
+  slots : Store K V
+  route : Nat → Option Nat
+
+variable {K V : Type} [DecidableEq K] (source : K → Option V)
+def Valid (s : State K V) : Prop :=
+  ∀ i k v, s.slots i k = some v → v = source k
+
+def answer (s : State K V) (reader : Nat) (k : K) : Option V :=
+  ((s.route reader).bind fun i => s.slots i k).getD (source k)
+
+inductive Event (K : Type) where
+  | switch (reader : Nat) (target : Option Nat)
+  | fill (slot : Nat) (k : K)
+  | discard (keep : Nat → K → Bool)
+  | idle
+
+def step (s : State K V) : Event K → State K V
+  | .switch r t => {s with route := fun j => if j = r then t else s.route j}
+  | .fill i k => {s with slots := fun j q =>
+      if j = i ∧ q = k then some (source k) else s.slots j q}
+  | .discard keep => {s with slots := fun j q => if keep j q then s.slots j q else none}
+  | .idle => s
+
+theorem preserve (s : State K V) (h : Valid source s) (e : Event K) :
+    Valid source (step source s e) := by
+  cases e with
+  | switch | idle => exact h
+  | fill i k =>
+    intro j q v hv
+    simp only [step] at hv
+    split at hv
+    · rename_i eq
+      rw [eq.2]
+      exact (Option.some.inj hv).symm
+    · exact h j q v hv
+  | discard keep =>
+    intro j q v hv
+    simp only [step] at hv
+    split at hv
+    · exact h j q v hv
+    · contradiction
+
+theorem arbitraryTrace (events : List (Event K)) (route : Nat → Option Nat)
+    (reader : Nat) (key : K) :
+    let final := events.foldl (step source) ⟨fun _ _ => none, route⟩
+    Valid source final ∧ answer source final reader key = source key := by
+  have all (es : List (Event K)) (s : State K V) (h : Valid source s) :
+      Valid source (es.foldl (step source) s) := by
+    induction es generalizing s with
+    | nil => exact h
+    | cons e es ih => exact ih _ (preserve source s h e)
+  intro final
+  have ok : Valid source final := all events _ (by intro i k v; simp)
+  refine ⟨ok, ?_⟩
+  unfold answer
+  cases final.route reader with
+  | none => rfl
+  | some i =>
+    change (final.slots i key).getD (source key) = source key
+    cases hx : final.slots i key with
+    | none => rfl
+    | some v => exact ok i key v hx
+
+end PersistCollectionsProofKernel.SessionRead.Results
