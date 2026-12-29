@@ -1560,3 +1560,18 @@ WSLネイティブ release、cached_keys、Postcard、16,384キー、全ペー�
 |64桁文字列 2|119.207 (110.044–131.718)→120.673 (114.659–128.396)|4.398→4.345|293.300→311.940|[図](measurements/pairedslot-repeat-64.svg)・[CSV](measurements/pairedslot-repeat-64.csv)|
 
 整数は3.1%・4.9%短縮。文字列は2.4%・1.2%悪化した。比較コストや配置の異なるキーで一律の改善は確認できない。小規模キャッシュと枝専用キャッシュは従来の1枠方式を維持した。
+
+### 238. WALの初回単件で追加の待ち時間を省く
+
+01fec61 → [b5cf8b6](https://github.com/YoshiakiNishimura/persist-collections/commit/b5cf8b6658aee240d84236f47a3f716c9b47edb1)。`WalInbox::serve_prompt` を追加。初回の即時受信が1件、または直前のグループが1件なら、受信済み分をそのまま提出する。それ以外はserve_demandと同じ。既定動作は維持。Lean の promptDrain は待ち時間の設定上限、追加受信ゼロの条件、件数上限、受信順序の保存を示す。実時間やOSのスケジューリングは保証しない。ローカル同期後に応答する境界は共通で、複製確認を含まない。
+
+WSL ネイティブ release、wal_queue の window_wal_latency、JSON、Rebuild、各クライアント16件の同期insert、上限16件。再起動後の全IDと文字列を照合。demand→prompt、交互7組の中央値（最小–最大）。合計にスレッド起動を含む。
+
+|待ち上限・並列数|合計 ms|件/秒|p95 ms|比較|
+|---|---|---|---|---|
+|2 ms・1|112.937 (109–118)→106.980 (98–116)|141.7→149.6|9.075→8.544|[図](measurements/prompt-2-16.svg)・[CSV](measurements/prompt-2-16.csv)|
+|2 ms・8|113.118 (108–146)→109.456 (100–120)|1132→1169|9.703→9.404|[図](measurements/prompt-2-128.svg)・[CSV](measurements/prompt-2-128.csv)|
+|20 ms・1|139.196 (133–154)→123.542 (101–160)|114.9→129.5|28.056→8.962|[図](measurements/prompt-20-16.svg)・[CSV](measurements/prompt-20-16.csv)|
+|20 ms・8|143.326 (134–149)→140.736 (120–275)|893→910|28.516→28.946|[図](measurements/prompt-20-128.svg)・[CSV](measurements/prompt-20-128.csv)|
+
+単独クライアントで合計5.3%・11.2%短縮。16件のp95は最大値で初回待ちの影響が大きい。8並列・20 msでは最遅回が大幅に悪化した。急な負荷増加で同期回数が増える可能性があり、定常時の改善率には換算できない。
