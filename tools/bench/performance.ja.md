@@ -663,3 +663,20 @@ WSL ネイティブ領域、release の grow_scan fixed、1,600万件、プロ�
 [4件](measurements/pread-16-4.svg) · [32件](measurements/pread-16-32.svg) · [64件](measurements/pread-16-64.svg)
 
 4096件で合計時間は4.8%短縮。読み取り回数とバイト数は同じ。4件では補充がなく差はノイズの目安。物理ディスクの高速化は未検証。Lean の anyOffsetWindow と adaptiveWindow を再確認し、Aeneas 再抽出も一致。OS の位置指定読み取りの仕様は前提に残る。
+
+### 185　GC の履歴ファイル名判定
+
+[変更 33958bd](https://github.com/YoshiakiNishimura/persist-collections/commit/33958bd) と fc874f5 を比較。
+Claude が提案した走査の分割は、呼び出し間で新たに取得されたピンの扱いが課題になる。今回は毎回すべてのピンを確認し、頻出の .delta 接尾辞を先に照合する。数字部分の検査は従来通り。Lean の suffixExact で、接尾辞と正規の数字列を認識する条件が先頭の点で区切る従来の受理条件と一致することを証明した。
+
+WSL ネイティブ領域、release、retained_gc_latency、世代0を保持、空の模擬履歴、Watermark、削除上限16、実削除0。暖機1回後に32回、旧新版を交互に7組。各列は中央値、括弧は最小〜最大。
+
+|履歴数|32回合計 ms 旧→新|回/秒|p50 µs|p95 µs|
+|---|---|---|---|---|
+|[2048](measurements/suffix-2048.csv)|15.354 (14.887–15.960) → 15.129 (14.759–15.371)|2084 → 2115|460 → 452|561 → 571|
+|[8192](measurements/suffix-8192.csv)|61.299 (59.725–62.490) → 60.311 (58.505–61.692)|522 → 531|1855 → 1813|2296 → 2216|
+
+![2048件](measurements/suffix-2048.svg)
+![8192件](measurements/suffix-8192.svg)
+
+合計の中央値は1.5%、1.6%短縮したが分布は重なり、2048件のp95は悪化。長時間の遅延抑制は未確認で、走査量は引き続きファイル数に比例する。
