@@ -59,12 +59,17 @@ parser.add_argument("--layout-matrix", action="store_true", help="cross bisectio
 parser.add_argument("--compare-layouts", action="store_true", help="balanced five-engine reads with reopen and layout variants")
 parser.add_argument("--prefixes", action="store_true", help="default vs page-limited prefixes on predicted aligned leaves")
 parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
+parser.add_argument("--compare-binary", action="store_true", help="balanced five-engine reads including both page-prefix decoders")
 args = parser.parse_args()
+if args.compare_binary:
+    if any(v for k,v in vars(args).items() if k not in ("compare_binary","rust","native","output")):
+        parser.error("--compare-binary is standalone")
+    args.compare_layouts = True
 if args.binary_values and any(v for k,v in vars(args).items() if k not in ("binary_values","rust","native","output")):
     parser.error("--binary-values is standalone")
 if args.prefixes and any(v for k,v in vars(args).items() if k not in ("prefixes","rust","native","output")):
     parser.error("--prefixes is standalone")
-if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","rust","native","output")):
+if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","rust","native","output")):
     parser.error("--compare-layouts is standalone")
 if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
     parser.error("--layout-matrix cannot be combined with another comparison")
@@ -99,6 +104,9 @@ if args.compare_layouts:
     policy = "os-page"
     engines = ["pc","lmdb","packed","redb","aligned","sqlite","both","rocksdb","lmdb-random"]
 
+if args.compare_binary:
+    engines = ["pc","lmdb","vec","redb","binary","sqlite","both","rocksdb","lmdb-random"]
+
 if args.prefixes:
     policy = "os-page"
     engines = ["fixed", "boundary"]
@@ -112,7 +120,7 @@ def invoke(engine, directory, mode):
     env = dict(os.environ)
     env.pop("PC_PAGE_PREFIX", None)
     env.pop("PC_BINARY", None)
-    if args.binary_values:
+    if args.binary_values or (args.compare_binary and engine in ("vec", "binary")):
         if engine == "binary":
             env["PC_BINARY"] = "1"
         env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
