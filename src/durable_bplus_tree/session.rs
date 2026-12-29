@@ -35,6 +35,9 @@ pub struct CacheStats {
 
 struct Pool<K, V> {
     policy: CachePolicy,
+    // The root has its own lookup slot but remains in the same FIFO.
+    root_address: u64,
+    root_entry: Option<(Page<K, V>, usize)>,
     entries: HashMap<u64, (Page<K, V>, usize)>,
     fifo: VecDeque<u64>,
     stats: CacheStats,
@@ -51,21 +54,34 @@ impl<K, V> Pool<K, V> {
         };
         use persist_collections_proof_kernel::{CacheAction, cache_action};
         // Only called for a miss or when seeding a new session.
-        debug_assert!(!self.entries.contains_key(&address));
+        debug_assert!(if address == self.root_address {
+            self.root_entry.is_none()
+        } else {
+            !self.entries.contains_key(&address)
+        });
         loop {
-            match cache_action(pages, bytes, self.entries.len(), self.stats.bytes, charge) {
+            match cache_action(pages, bytes, self.fifo.len(), self.stats.bytes, charge) {
                 CacheAction::Bypass => return,
                 CacheAction::Admit => break,
                 CacheAction::Evict => {}
             }
             let oldest = self.fifo.pop_front().expect("nonempty FIFO");
-            let (_, size) = self.entries.remove(&oldest).expect("resident page");
+            let (_, size) = if oldest == self.root_address {
+                self.root_entry.take()
+            } else {
+                self.entries.remove(&oldest)
+            }
+            .expect("resident page");
             self.stats.bytes = cache_release(self.stats.bytes, size);
             self.stats.evictions = cache_event(self.stats.evictions);
         }
         self.fifo.push_back(address);
-        self.entries.insert(address, (page, charge));
-        self.stats.pages = self.entries.len();
+        if address == self.root_address {
+            self.root_entry = Some((page, charge));
+        } else {
+            self.entries.insert(address, (page, charge));
+        }
+        self.stats.pages = self.fifo.len();
         self.stats.bytes = cache_reserve(self.stats.bytes, charge);
     }
 }
@@ -271,6 +287,8 @@ where
         let LoadedSnapshot { state, pages, root } = snapshot;
         let mut pool = Pool {
             policy,
+            root_address: state.root.as_ref().map_or(0, |link| link.address),
+            root_entry: None,
             entries: HashMap::new(),
             fifo: VecDeque::new(),
             stats: CacheStats::default(),
@@ -450,10 +468,12 @@ where
         loop {
             let address = current.address;
             let eligible = levels != 0;
-            let entry = if eligible {
-                self.pool.entries.get(&address)
-            } else {
+            let entry = if !eligible {
                 None
+            } else if address == self.pool.root_address {
+                self.pool.root_entry.as_ref()
+            } else {
+                self.pool.entries.get(&address)
             };
             let stats = &mut self.pool.stats;
             (stats.hits, stats.misses) = cache_probe(stats.hits, stats.misses, entry.is_some());
@@ -892,6 +912,8 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
         for bytes in [0, 8, 16, 23, usize::MAX] {
             let mut pool = Pool::<u64, u64> {
                 policy: CachePolicy::All { pages, bytes },
+                root_address: 1,
+                root_entry: None,
                 entries: HashMap::new(),
                 fifo: VecDeque::new(),
                 stats: CacheStats::default(),
@@ -916,10 +938,18 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 assert_eq!(pool.stats.evictions, removed);
                 assert_eq!(pool.stats.pages, model.len());
                 assert_eq!(pool.stats.bytes, model.iter().map(|p| p.1).sum::<usize>());
-                assert_eq!(pool.entries.len(), model.len());
+                assert_eq!(
+                    pool.entries.len() + usize::from(pool.root_entry.is_some()),
+                    model.len()
+                );
                 assert!(pool.fifo.iter().copied().eq(model.iter().map(|p| p.0)));
                 for (addr, size) in &model {
-                    assert_eq!(pool.entries[addr].1, *size);
+                    let item = if *addr == pool.root_address {
+                        pool.root_entry.as_ref().unwrap()
+                    } else {
+                        &pool.entries[addr]
+                    };
+                    assert_eq!(item.1, *size);
                 }
             }
         }
@@ -934,6 +964,8 @@ fn saturated_events_do_not_distort_occupancy() {
             pages: 2,
             bytes: usize::MAX,
         },
+        root_address: 1,
+        root_entry: None,
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         stats: CacheStats {

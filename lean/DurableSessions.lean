@@ -94,6 +94,25 @@ theorem warm_good (file : PageFile) (lim : Limit) (reads : List Access) :
     | cons a xs ih => exact ih _ (fetch_good valid a)
   exact go reads [] (by simp [Good,used])
 
+-- A single FIFO projected into a root slot and the remaining address map.
+def splitLookup (p : Pool) (root addr : Address) :=
+  if addr = root then p.find? (fun f => f.addr == root)
+  else (p.filter (fun f => f.addr != root)).find? (fun f => f.addr == addr)
+
+theorem splitLookup_eq (p : Pool) (root addr : Address) :
+    splitLookup p root addr = p.find? (fun f => f.addr == addr) := by
+  unfold splitLookup
+  split
+  · subst addr
+    rfl
+  · rename_i different
+    induction p with
+    | nil => rfl
+    | cons f fs ih =>
+      by_cases atRoot : f.addr = root
+      · simp [atRoot, Ne.symm different, ih]
+      · simp [atRoot, ih, List.find?_cons]
+
 def readAt (file : PageFile) (p : Pool) (addr : Address) :=
   match p.find? (fun f => f.addr == addr) with
   | none => file[addr]?.join
