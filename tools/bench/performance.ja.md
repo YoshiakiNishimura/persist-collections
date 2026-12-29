@@ -629,3 +629,19 @@ WSL Linux 領域、release の wal_queue / window_wal_latency で WAL_WAIT_US �
 ![単独](measurements/wal-wait-16.svg)
 ![8クライアント](measurements/wal-wait-128.svg)
 [単独 CSV](measurements/wal-wait-16.csv) · [8クライアント CSV](measurements/wal-wait-128.csv)
+
+### 183　MVCC で離れた16キーを検証する
+
+[変更 a0f5439](https://github.com/YoshiakiNishimura/persist-collections/commit/a0f543962da2e988c085889982aaa0fab768f5e9) と cefc4c6 を同じ計測コードで比較。Claude の提案を受け、範囲条件がなく点が疎な場合は履歴ブロックの上限を二分探索し、一度選んだブロックは再訪しない。密な条件は従来通り走査する。
+
+WSL ネイティブ領域、release、WIDE_DELTA=1 SPARSE_DELTA=1、VersionHistory キャッシュ無効。履歴1世代に偶数キー131,072件、4,096ブロック。4スレッド各16件の読み取り専用取引を7組交互に測定。離れた奇数15個と、最後に131073（競合なし）または131072（競合あり）を検証した。表は各回の統計の中央値、括弧内は最小〜最大。
+
+|条件|64件の時間 ms 旧→新|短縮率|検証件数/秒|p50 µs|p95 µs|
+|---|---|---:|---|---|---|
+|[競合なし](measurements/index-sparse-gap.csv)|26.438 (24.622–27.029) → 19.971 (19.360–21.105)|24.5%|2421 → 3205|989 → 753|1653 → 1214|
+|[全件競合](measurements/index-sparse-hit.csv)|25.502 (23.303–26.513) → 19.574 (18.558–24.882)|23.2%|2510 → 3270|959 → 738|1639 → 1212|
+
+![競合なし](measurements/index-sparse-gap.svg)
+![全件競合](measurements/index-sparse-hit.svg)
+
+syscr は両条件とも前後で1,412回。全件競合の最悪遅延は2,061→3,610 µs と悪化した。再試行や書き込み確定は含まない。Lean の sparseExact は境界の分離と探索位置の条件下で全走査と同じブロック列を得ることを証明。Rust の二分探索自体は証明対象外。Aeneas 再抽出結果は既存生成物と一致。
