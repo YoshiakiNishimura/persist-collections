@@ -79,6 +79,7 @@ fn main() {
             256 / n as u64
         }
     };
+    let pinned = std::env::var_os("PC_PIN").is_some();
     let path = dir.join("db");
     match args[1].as_str() {
         #[cfg(target_os = "linux")]
@@ -222,6 +223,16 @@ fn main() {
             open()
                 .load_sorted(0, (0..n as u64).map(|k| (k, 0)))
                 .unwrap();
+            let mut observer = pinned.then(open);
+            let mut pin = observer.as_mut().map(|db| {
+                db.begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)
+                    .unwrap()
+            });
+            if let Some(t) = pin.as_mut() {
+                for k in 0..n as u64 {
+                    assert_eq!(t.get(&k).unwrap(), Some(0));
+                }
+            }
             run((0..n as u64).map(|_| open()).collect(), hot, |db, k| {
                 let attempt = if latest {
                     db.begin_latest_transaction(strategy, CachePolicy::Disabled)
@@ -247,12 +258,19 @@ fn main() {
                     Err(e) => panic!("{e}"),
                 }
             });
+            if let Some(mut t) = pin {
+                for k in 0..n as u64 {
+                    assert_eq!(t.get(&k).unwrap(), Some(0));
+                }
+                t.rollback();
+            }
+            drop(observer);
             let db = open();
             for k in 0..n as u64 {
                 assert_eq!(db.get(&k).unwrap(), Some(expected(k)));
             }
         }
-        "sqlite" => {
+        "sqlite" | "sqlite-wal" => {
             let open = || {
                 let db = Connection::open(&path).unwrap();
                 db.busy_timeout(Duration::from_secs(60)).unwrap();
@@ -261,13 +279,40 @@ fn main() {
             };
             {
                 let db = open();
-                db.execute_batch("PRAGMA journal_mode=DELETE; BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER);").unwrap();
+                let mode = if args[1] == "sqlite-wal" || pinned {
+                    "wal"
+                } else {
+                    "delete"
+                };
+                let actual: String = db
+                    .query_row(&format!("PRAGMA journal_mode={mode}"), [], |r| r.get(0))
+                    .unwrap();
+                assert_eq!(actual, mode);
+                db.execute_batch("BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER);")
+                    .unwrap();
                 for k in 0..n {
                     db.execute("INSERT INTO counts VALUES (?1,0)", [k as i64])
                         .unwrap();
                 }
                 db.execute_batch("COMMIT;").unwrap();
             }
+            let observer = pinned.then(open);
+            let verify = || {
+                if let Some(db) = &observer {
+                    for k in 0..n as u64 {
+                        assert_eq!(
+                            db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
+                                .get::<_, i64>(0))
+                                .unwrap(),
+                            0
+                        );
+                    }
+                }
+            };
+            if let Some(db) = &observer {
+                db.execute_batch("BEGIN").unwrap();
+            }
+            verify();
             run((0..n as u64).map(|_| open()).collect(), hot, |db, k| {
                 let tx = db
                     .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -284,6 +329,8 @@ fn main() {
                 tx.commit().unwrap();
                 true
             });
+            verify();
+            drop(observer);
             let db = open();
             for k in 0..n as u64 {
                 assert_eq!(
@@ -304,6 +351,16 @@ fn main() {
                 }
             }
             tx.commit().unwrap();
+            let observer = pinned.then(|| db.begin_read().unwrap());
+            let verify = || {
+                if let Some(tx) = &observer {
+                    let tab = tx.open_table(TABLE).unwrap();
+                    for k in 0..n as u64 {
+                        assert_eq!(tab.get_owned(k).unwrap().unwrap().value(), 0);
+                    }
+                }
+            };
+            verify();
             run(vec![db.clone(); n], hot, |db, k| {
                 let mut tx = db.begin_write().unwrap();
                 tx.set_durability(Durability::Immediate).unwrap();
@@ -315,6 +372,8 @@ fn main() {
                 tx.commit().unwrap();
                 true
             });
+            verify();
+            drop(observer);
             drop(db);
             let db = Database::open(&path).unwrap();
             let tx = db.begin_read().unwrap();

@@ -2,6 +2,7 @@
 #include <rocksdb/utilities/optimistic_transaction_db.h>
 #include <rocksdb/utilities/transaction.h>
 #include <lmdb.h>
+#include <cstdlib>
 #include <endian.h>
 #include <algorithm>
 #include <array>
@@ -39,6 +40,12 @@ struct Lmdb {
         if(create) for(U i=0;i<clients;i++)put(tx,i,0);
         check(mdb_txn_commit(tx));
     }
+    MDB_txn* snapshot{};
+    void pin(){check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&snapshot));}
+    void verify_pin(){
+        for(U k=0;k<clients;k++)require(read(snapshot,k)==0);
+    }
+    void unpin(){mdb_txn_abort(snapshot);}
     ~Lmdb(){mdb_env_close(env);}
     void put(MDB_txn* tx,U k,U v) {
         U a=htobe64(k),b=htobe64(v);
@@ -73,6 +80,18 @@ static string encode(U n) {
 template<bool serial> struct Rocks {
     unique_ptr<rocksdb::OptimisticTransactionDB> db;
     rocksdb::WriteOptions wo;
+    const rocksdb::Snapshot* snapshot{};
+    void pin(){snapshot=db->GetSnapshot(); require(snapshot!=nullptr);}
+    void verify_pin(){
+        rocksdb::ReadOptions ro;
+        ro.snapshot=snapshot;
+        for(U k=0;k<clients;k++){
+            string v;
+            check(db->Get(ro,encode(k),&v));
+            require(decode(v.data(),v.size())==0);
+        }
+    }
+    void unpin(){db->ReleaseSnapshot(snapshot);}
     mutex guard;
     Rocks(const char* path,bool create) {
         rocksdb::Options opts;
@@ -109,6 +128,8 @@ template<bool serial> struct Rocks {
 };
 template<class DB> void run(const char* path,bool hot) {
     auto db=make_unique<DB>(path,true);
+    bool pinned=getenv("PC_PIN")!=nullptr;
+    if(pinned){db->pin(); db->verify_pin();}
     barrier gate(clients+1);
     vector<vector<U>> times(clients);
     vector<U> retries(clients);
@@ -136,6 +157,7 @@ template<class DB> void run(const char* path,bool hot) {
     gate.arrive_and_wait();
     for(auto& job:jobs)job.join();
     auto elapsed=chrono::duration_cast<chrono::nanoseconds>(*max_element(ends.begin(),ends.end())-start).count();
+    if(pinned){db->verify_pin(); db->unpin();}
     db.reset();
     db=make_unique<DB>(path,false);
     vector<U> all;
