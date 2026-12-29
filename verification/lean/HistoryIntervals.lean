@@ -114,6 +114,32 @@ def search {ranges} (p : Plan ranges) (points : List Nat) (lo hi : Nat) :=
   lookup (p.sorted.foldl push []) lo hi ||
     points.any (fun k => decide (lo ≤ k ∧ k ≤ hi))
 
+-- Contract of partition_point on the validated ascending block directory.
+-- The first candidate can still miss if the key falls in a gap.
+def includesKey (k : Nat) (b : Range) := decide (b.1 ≤ k ∧ k ≤ b.2)
+
+theorem singletonBlocks (k : Nat) (left right : List Range)
+    (low : ∀ b ∈ left, b.2 < k)
+    (high : ∀ b ∈ right, k ≤ b.2)
+    (ordered : right.Pairwise (fun a b => a.2 < b.1)) :
+    (left ++ right).filter (includesKey k) =
+      (right.take 1).filter (includesKey k) := by
+  have empty : left.filter (includesKey k) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro b m
+    simp [includesKey, Nat.not_le.mpr (low b m)]
+  rw [List.filter_append, empty, List.nil_append]
+  cases right with
+  | nil => rfl
+  | cons a rest =>
+    have bound := high a (by simp)
+    have gone : rest.filter (includesKey k) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro b m
+      have lt := Nat.lt_of_le_of_lt bound ((List.pairwise_cons.mp ordered).1 b m)
+      simp [includesKey, Nat.not_le.mpr lt]
+    simp [List.filter_cons, gone]
+
 def requests (ranges : List Range) (points : List Nat) :=
   ranges ++ points.map (fun k => (k,k))
 

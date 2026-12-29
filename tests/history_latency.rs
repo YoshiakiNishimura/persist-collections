@@ -245,6 +245,7 @@ fn delta_index_io() -> io::Result<()> {
             .parse()
             .unwrap())
     };
+    let wide = std::env::var_os("WIDE_DELTA").is_some();
     for conflict in [false, true] {
         let dir = tempfile::tempdir()?;
         let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
@@ -253,13 +254,26 @@ fn delta_index_io() -> io::Result<()> {
         let mut pending = Vec::new();
         for r in &mut readers {
             let mut tx = r.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
-            assert_eq!(tx.get(&u64::from(!conflict))?, None);
+            assert_eq!(
+                tx.get(
+                    &(if wide {
+                        131072 + u64::from(!conflict)
+                    } else {
+                        u64::from(!conflict)
+                    })
+                )?,
+                None
+            );
             pending.push(tx);
         }
-        for i in 0..64 {
-            let mut tx = writer.begin_write();
-            tx.put(0, i);
-            tx.commit()?;
+        if wide {
+            writer.load_sorted(0, (0..131072).map(|i| (2 * i, 63)))?;
+        } else {
+            for i in 0..64 {
+                let mut tx = writer.begin_write();
+                tx.put(0, i);
+                tx.commit()?;
+            }
         }
         let gate = Barrier::new(4);
         let before = reads()?;

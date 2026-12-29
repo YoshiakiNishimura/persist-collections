@@ -2521,3 +2521,27 @@ fn reconstructed_pin_paths_delete_only_canonical_names() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn singleton_history_search_checks_fences_and_gaps() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || Tree::open(dir.path(), 1);
+    let mut writer = open()?;
+    let keys = [0, 2, 3, 64, 65, 66, 128, 129, 130, 192, 193, 194, u64::MAX];
+    let mut handles = keys.map(|_| open().unwrap());
+    let mut pending = Vec::new();
+    for (k, db) in keys.into_iter().zip(&mut handles) {
+        let mut tx = db.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(tx.get(&k)?, None);
+        pending.push((k, tx));
+    }
+    writer.load_sorted(0, (1..=97).map(|i| (i * 2, i)))?;
+    for (k, tx) in pending {
+        if (2..=194).contains(&k) && k % 2 == 0 {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        } else {
+            tx.commit()?;
+        }
+    }
+    Ok(())
+}

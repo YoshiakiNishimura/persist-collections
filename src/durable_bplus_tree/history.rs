@@ -578,14 +578,24 @@ where
 
             // Traverse generations backwards but replay repeated writes within
             // each generation forwards to retain the first before and last after.
-            for block in blocks {
+            // Directory validation established strictly separated fences.
+            // For one point only the first block ending at or above the key
+            // can intersect. The usual lower-fence test still rejects gaps.
+            let candidates = if intervals.is_empty() && points.len() == 1 {
+                let key = points.first().expect("one point");
+                let start = blocks.partition_point(|b| &b.hi < key);
+                blocks.get(start).map_or(&[][..], std::slice::from_ref)
+            } else {
+                blocks.as_slice()
+            };
+            for block in candidates {
                 let n = intervals.partition_point(|(lo, _)| *lo <= &block.hi);
                 if !(n > 0 && *intervals[n - 1].1 >= block.lo)
                     && points.range(&block.lo..=&block.hi).next().is_none()
                 {
                     continue;
                 }
-                fold_block::<K, V, F>(&block, reader.payload(&block)?, |k, old, new| {
+                fold_block::<K, V, F>(block, reader.payload(block)?, |k, old, new| {
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
                     if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
                         // fold_block emits each key once across disjoint blocks.
