@@ -4627,3 +4627,13 @@ registration trace and a parseable pin for each remaining holder, even
 when a later unlink fails. The anchor excludes new subscriptions. This
 does not claim that all unlocked pins disappear in one pass or that
 a failed cleanup proceeds to delta sweeping.
+
+`PinDirectory.checked` derives the extracted future-generation guard
+from registrations and probe-time counts. An unlocked stale file can
+have a future generation. A busy probe cannot in this registration model.
+`physical` now constructs its forecast window from the scanned minimum
+(or current generation), current root, and the representable pin vector
+length. Its pin count equals the busy probe count, even if readers
+release during enumeration. For distinct accepted delta stems the gap
+count equals the missing generations in the scanned half-open interval.
+The file sample and elapsed time remain inputs.

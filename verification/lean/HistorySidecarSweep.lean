@@ -455,22 +455,64 @@ theorem cleanup {g a bs f ns xs d pins o stale}
     (fun n mem => staleFree pass n (List.mem_of_mem_take mem))
   exact ⟨after,(present after).2⟩
 
+-- A busy result witnesses a live holder at scan start, even if the
+-- corresponding handle closes before the last directory entry.
+theorem checked {now a bs f ns xs d pins low stale}
+    (trace : Trace now a bs f) (pass : Pass a ns xs d pins low stale) :
+    HistoryWindow.Checked now xs pins low := by
+  induction pass with
+  | start => exact .empty
+  | release _ _ _ ih => exact ih
+  | skip _ _ _ ih => exact ih
+  | @probe ns xs c pins o stale prior n k id active z lock ih =>
+    refine .step ih k _ active z lock ((HistoryWindow.valid active k now).mpr ?_)
+    intro busy
+    have flag := (HistoryPins.probe_spec _ _ _ _ _ lock).1
+    have held : live c k := by
+      rw [busy] at flag
+      simp at flag
+      exact Nat.pos_of_ne_zero flag
+    have le := (HistoryHolders.bounds (observed prior).2.1 k).1
+    exact notFuture (present trace).1 k (Nat.lt_of_lt_of_le held le)
+
+def observation (now : K) (low : Option K) (n : K)
+    (samples : List FileObservation) (elapsed : Std.U128) : Observation :=
+  ⟨HistoryWindow.observedWindow now low n,samples,0#u64,elapsed⟩
+
+theorem statistics {now a bs f ns xs d pins low stale}
+    (trace : Trace now a bs f) (pass : Pass a ns xs d pins low stale)
+    (n : K) (size : n.val = pins.length) (samples : List FileObservation)
+    (elapsed : Std.U128) (old : Runtime) :
+    let o := observation now low n samples elapsed
+    o.window.oldest.val = watermark now.val pins ∧
+    o.window.oldest.val ≤ now.val ∧
+    (planned old o).pins.val = (xs.filter fun p => !p.2).length ∧
+    ((HistoryWindow.idsOf samples).Nodup →
+      (planned old o).gaps.val =
+        (HistoryWindow.missing (watermark now.val pins) now.val (HistoryWindow.idsOf samples)).length) := by
+  have h := checked trace pass
+  exact ⟨HistoryWindow.window_start h,HistoryWindow.valid_window h,
+    size.trans (HistoryWindow.cardinality h),HistoryWindow.gaps_exact h n size samples⟩
+
 end PinDirectory
 
 theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
-    (o : Observation) (go : enabled (planned old o))
     {pin root : Node} {retained} (bs : List Batch)
     (path : HistoryRounds.Timeline pin.generation retained (journal (bs.map build)))
     {xs pins low a d files names stale}
     (trace : PinDirectory.Trace root.generation a bs files)
     (listing : ∀ n, files n ↔ n ∈ names)
-    (pass : PinDirectory.Pass a names xs d pins low stale) (eq : pin.generation.val = HistoryPins.oldest low root.generation.val)
+    (pass : PinDirectory.Pass a names xs d pins low stale)
+    (eq : pin.generation = low.getD root.generation)
+    (n : K) (size : n.val = pins.length) (samples : List FileObservation) (elapsed : Std.U128)
     (orderedPins : List Nat) (perm : pins.Perm orderedPins)
     {disk final : Disk} {wire} (decode : disk.decode = HistoryWire.decode wire)
     (s : Values)
     {c limit} (ds : List Directory)
     (steps : HistoryRetry.Run wire c pin.generation disk s pin (recent pin.generation.val bs) ds final root)
     (fit : ∀ dir ∈ ds, ∀ b ∈ dir.blocks, Fits c limit (rows b)) :
+    let o := PinDirectory.observation root.generation low n samples elapsed
+    enabled (planned old o) →
     let ns := ((recent pin.generation.val bs).map Batch.base).reverse
     ∃ i, ∃ settings : HistoryDecision.Settings,
       HistoryLinks.walk (HistoryWords.fetch HistoryTable.crc final.arena) pin.generation root =
@@ -478,6 +520,11 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
       model (planned old o) old.control.1 old.control.2.1 =
         some (i,code (selected (planned old o))) ∧
       configuredPlan (planned old o) root.generation = ok (settings,ordered (selected (planned old o))) ∧
+      (planned old o).pins.val = (xs.filter fun p => !p.2).length ∧
+      (∀ stems, HistoryUnique.Entries stems samples → stems.Nodup →
+        (planned old o).gaps.val =
+          (HistoryWindow.missing pin.generation.val root.generation.val
+            (HistoryWindow.idsOf samples)).length) ∧
       (∀ count, PinDirectory.Trace root.generation d bs (PinDirectory.clean files (stale.take count))) ∧
       ∀ (entries : List (HistorySweepLoop.Directory.Entry Unit)) syncErr,
       let cfg := context settings (protect (mode i) root.generation.val orderedPins ns) orderedPins.isEmpty
@@ -508,9 +555,15 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
           g.val bases outputs ↔
           PersistCollections.BPlusTree.Cow.Sessions.MVCC.Valid state
             (run state ((recent g.val bs).flatMap Batch.edits)) t) := by
-  intro ns
+  intro o go ns
   obtain ⟨reg,present⟩ := PinDirectory.present trace
   obtain ⟨scan,ps,observed⟩ := PinDirectory.observed pass
+  obtain ⟨start,_,pinCount,gaps⟩ := PinDirectory.statistics trace pass n size samples elapsed old
+  have floor : pin.generation.val = watermark root.generation.val pins := by
+    rw [eq]
+    exact start
+  have eq : pin.generation.val = HistoryPins.oldest low root.generation.val := by
+    rw [HistoryPins.low scan,floor]
   have covered : Covered a xs := by
     intro k h
     obtain ⟨n,mem,id⟩ := present k h
@@ -524,7 +577,11 @@ theorem physical (old : Runtime) (valid : HistoryFeedback.Valid old.schedule)
   have sorted := (HistoryLinks.walk_spec _ _ _ _ _ walk).2.1
   obtain ⟨i,settings,choice,call,_,execute⟩ := HistoryAdaptiveConflicts.conflicts old valid o go
     root.generation scan orderedPins perm ns sorted
-  refine ⟨i,settings,walk,choice,call,fun count => (PinDirectory.cleanup trace pass count).1,?_⟩
+  refine ⟨i,settings,walk,choice,call,pinCount,?_,
+    fun count => (PinDirectory.cleanup trace pass count).1,?_⟩
+  · intro stems accepted distinct
+    rw [floor]
+    exact gaps (HistoryUnique.generations accepted distinct)
   intro entries syncErr
   obtain ⟨events,counts,err,next,prior,sub,_,result,_⟩ := execute entries syncErr
   have kept := survives (events := events) ch (by
