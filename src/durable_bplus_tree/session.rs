@@ -803,17 +803,19 @@ where
     pub fn local_lookup(&mut self) -> impl FnMut(&K) -> io::Result<Option<V>> + '_ {
         let mut memo: Option<(Link<K>, Option<K>)> = None;
         move |key| {
-            let Some(root) = self.state.root.as_ref() else {
-                return Ok(None);
-            };
-            if key < &root.first {
-                return Ok(None);
-            }
+            // A validated leaf's lower fence is at least the pinned root's.
+            // A memo hit therefore already passes the root bound check.
             if let Some((link, upper)) = &memo
                 && key >= &link.first
                 && upper.as_ref().is_none_or(|end| key < end)
             {
                 return self.descend::<512, _>(Some(link), 1, |_, page| route_validated(page, key));
+            }
+            let Some(root) = self.state.root.as_ref() else {
+                return Ok(None);
+            };
+            if key < &root.first {
+                return Ok(None);
             }
             memo = None;
             let mut upper = None;

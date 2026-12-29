@@ -287,4 +287,29 @@ theorem fullLeaf (key : Nat) (rows : List Link)
         simpa [eq] using lt
     rw [← ((unique_slot key rows sorted i).mp found).2, List.getElem?_eq_getElem hi, eq]
 
+-- Each decoded branch starts with its incoming fence. A selected
+-- child in that sorted branch cannot lower the fence.
+inductive MemoPath : Nat → Nat → Prop where
+  | leaf (k : Nat) : MemoPath k k
+  | step {first child : Link} {rest : List Link} {query j last : Nat}
+      (sel : Selected query (first :: rest) child j)
+      (tail : MemoPath child.1 last) : MemoPath first.1 last
+
+theorem MemoPath.lower {root leaf : Nat} (path : MemoPath root leaf) :
+    root ≤ leaf := by
+  induction path with
+  | leaf => exact Nat.le_refl _
+  | step sel _ ih =>
+    obtain ⟨_,_,_,_,_,input,_,_,atSlot⟩ := sel
+    have ordered := (List.pairwise_cons.mp input.sorted).1
+    apply Nat.le_trans _ ih
+    rcases List.mem_cons.mp (List.mem_of_getElem? atSlot) with eq | mem
+    · rw [eq]
+    · exact Nat.le_of_lt (ordered _ mem)
+
+theorem memoGuard {root leaf : Nat} (path : MemoPath root leaf)
+    (key : Nat) (upperOK : Prop) :
+    (root ≤ key ∧ leaf ≤ key ∧ upperOK) ↔ (leaf ≤ key ∧ upperOK) :=
+  ⟨And.right, fun h => ⟨Nat.le_trans path.lower h.1, h⟩⟩
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Routing
