@@ -1354,3 +1354,19 @@ WSL ネイティブ release、同一バイナリの cached_keys、FULL_LEAF=old 
 ![16件](measurements/undo-body-16.svg)
 
 符号化単体は63.2%、64.4%短縮。同期込みは単件で2.2%増加、16件で1.5%短縮し、どちらも p95 が増加。WAL 全体の安定した高速化は確認できなかった。Lean の bufferedExact は同一の本体バイト列を前提に分割の違いで抽出済みの出力が変わらないことを示す。Rust では空・境界・複数セクターの出力バイト一致と符号化エラーを検査した。
+
+### 224. MVCC の隣接する履歴ブロックをまとめて読む
+
+f26c848 → [6b9c322](https://github.com/YoshiakiNishimura/persist-collections/commit/6b9c322cd7378ce2abf0bf9869e3dbdaef8300dd)。密な走査で選択済みの連続領域を最大16 KiBずつ読み、各ブロックのCRCを検証する。読み取り失敗時だけ位置を取り直して個別に読み、CRC不一致はエラーにする。Lean の groupSlice は一括読みの中の各区間と直接取得したバイト列の一致を証明する。OSの読み取り動作は対象外。
+
+WSL ネイティブ領域、release、history_latency の delta_index_io、MIXED_DELTA・STRIDED_RANGES・WIDE_DELTA・RANGE_DELTA・MULTI_DELTA をすべて1。偶数キー131,072件、点と範囲各2,048、4スレッド計64件の読み取り専用検証。順序を交互に変えた7組の中央値（括弧は最小〜最大）。
+
+|競合と生データ|合計 ms 旧→新|検証/秒|p95 ms|read系呼び出し|
+|---|---|---|---|---|
+|[なし](measurements/coalesced-false.csv)|298.6 (295–305) → 273.9 (271–361)|214.4 → 233.7|18.91 → 17.22|131525 → 5445|
+|[あり](measurements/coalesced-true.csv)|299.5 (294–305) → 271.2 (270–315)|213.7 → 236.0|18.71 → 16.96|131524 → 5444|
+
+中央値は8.3%・9.4%短縮したが両条件で最遅回は悪化。競合は再試行なしで拒否までを計測。物理ディスクの読み取り回数や書き込み確定性能は測っていない。
+
+![非競合](measurements/coalesced-false.svg)
+![競合](measurements/coalesced-true.svg)
