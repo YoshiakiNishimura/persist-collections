@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="705">
+<rect width="100%" height="100%" fill="#f9fbfd"/>
+<g font-family="sans-serif" font-size="14" fill="#19334c">
+<text x="22" y="26" fill="#19334c">Same keys, second pass · median and range · memory cap includes file cache</text>
+<text x="720" y="26" fill="#125891">● pread</text>
+<text x="810" y="26" fill="#b84917">● mmap</text>
+<text x="22" y="56" fill="#19334c">Lookups / second (log)</text>
+<text x="12" y="225.0" fill="#19334c">1,000</text>
+<path d="M100 220.0 H880" stroke="#dce5ee"/>
+<text x="12" y="188.75" fill="#19334c">10,000</text>
+<path d="M100 183.75 H880" stroke="#dce5ee"/>
+<text x="12" y="152.5" fill="#19334c">100,000</text>
+<path d="M100 147.5 H880" stroke="#dce5ee"/>
+<text x="12" y="116.25" fill="#19334c">1,000,000</text>
+<path d="M100 111.25 H880" stroke="#dce5ee"/>
+<text x="12" y="80.0" fill="#19334c">10,000,000</text>
+<path d="M100 75.0 H880" stroke="#dce5ee"/>
+<path d="M123.0 183.69478615117396 V179.82138830472155" stroke="#125891" stroke-width="2"/>
+<circle cx="123.0" cy="180.79176569511537" r="5" fill="#125891"/>
+<path d="M137.0 187.95109245578243 V182.68089092308557" stroke="#b84917" stroke-width="2"/>
+<circle cx="137.0" cy="185.37431069089808" r="5" fill="#b84917"/>
+<path d="M241.33333333333331 186.3368178203462 V179.54847106639698" stroke="#125891" stroke-width="2"/>
+<circle cx="241.33333333333331" cy="182.43583416255524" r="5" fill="#125891"/>
+<path d="M255.33333333333331 186.81042853673603 V182.35629207492698" stroke="#b84917" stroke-width="2"/>
+<circle cx="255.33333333333331" cy="183.59558057995855" r="5" fill="#b84917"/>
+<path d="M359.66666666666663 120.22538799869784 V117.03465910572615" stroke="#125891" stroke-width="2"/>
+<circle cx="359.66666666666663" cy="117.58980839817596" r="5" fill="#125891"/>
+<path d="M373.66666666666663 118.60164539313882 V107.52474050230677" stroke="#b84917" stroke-width="2"/>
+<circle cx="373.66666666666663" cy="111.26965682315029" r="5" fill="#b84917"/>
+<path d="M478.0 119.62307793447903 V117.05582451178654" stroke="#125891" stroke-width="2"/>
+<circle cx="478.0" cy="118.42310324951652" r="5" fill="#125891"/>
+<path d="M492.0 109.15373731800688 V105.70691373841055" stroke="#b84917" stroke-width="2"/>
+<circle cx="492.0" cy="107.07586605813437" r="5" fill="#b84917"/>
+<path d="M596.3333333333333 121.86062095312346 V116.69588523383935" stroke="#125891" stroke-width="2"/>
+<circle cx="596.3333333333333" cy="117.74010453618266" r="5" fill="#125891"/>
+<path d="M610.3333333333333 109.44222596587218 V105.64402027809105" stroke="#b84917" stroke-width="2"/>
+<circle cx="610.3333333333333" cy="106.40277270701804" r="5" fill="#b84917"/>
+<path d="M833.0 118.82506325495892 V116.9726928848512" stroke="#125891" stroke-width="2"/>
+<circle cx="833.0" cy="117.42169668280192" r="5" fill="#125891"/>
+<path d="M847.0 111.54425835988289 V105.69493385185206" stroke="#b84917" stroke-width="2"/>
+<circle cx="847.0" cy="106.98864665113427" r="5" fill="#b84917"/>
+<text x="22" y="261" fill="#19334c">p99 µs (log)</text>
+<text x="12" y="430.0" fill="#19334c">1</text>
+<path d="M100 425.0 H880" stroke="#dce5ee"/>
+<text x="12" y="381.6666666666667" fill="#19334c">10</text>
+<path d="M100 376.6666666666667 H880" stroke="#dce5ee"/>
+<text x="12" y="333.3333333333333" fill="#19334c">100</text>
+<path d="M100 328.3333333333333 H880" stroke="#dce5ee"/>
+<text x="12" y="285.0" fill="#19334c">1,000</text>
+<path d="M100 280.0 H880" stroke="#dce5ee"/>
+<path d="M123.0 313.5959972729074 V304.7395493076944" stroke="#125891" stroke-width="2"/>
+<circle cx="123.0" cy="310.48265315604306" r="5" fill="#125891"/>
+<path d="M137.0 309.71272099173495 V301.20570712641904" stroke="#b84917" stroke-width="2"/>
+<circle cx="137.0" cy="304.34235954503936" r="5" fill="#b84917"/>
+<path d="M241.33333333333331 313.68690005535086 V299.48160513582457" stroke="#125891" stroke-width="2"/>
+<circle cx="241.33333333333331" cy="305.212349975331" r="5" fill="#125891"/>
+<path d="M255.33333333333331 312.04095407531184 V301.6361527590525" stroke="#b84917" stroke-width="2"/>
+<circle cx="255.33333333333331" cy="307.8319404923765" r="5" fill="#b84917"/>
+<path d="M359.66666666666663 399.5228179374094 V393.93798731363495" stroke="#125891" stroke-width="2"/>
+<circle cx="359.66666666666663" cy="398.9658995411082" r="5" fill="#125891"/>
+<path d="M373.66666666666663 414.79584050586095 V404.56689283710153" stroke="#b84917" stroke-width="2"/>
+<circle cx="373.66666666666663" cy="410.2829578242814" r="5" fill="#b84917"/>
+<path d="M478.0 399.4481171469755 V395.6967637634506" stroke="#125891" stroke-width="2"/>
+<circle cx="478.0" cy="396.46419588610604" r="5" fill="#125891"/>
+<path d="M492.0 415.1210856239005 V412.93177432274376" stroke="#b84917" stroke-width="2"/>
+<circle cx="492.0" cy="414.7056677377277" r="5" fill="#b84917"/>
+<path d="M596.3333333333333 399.9448547486417 V375.80708960032723" stroke="#125891" stroke-width="2"/>
+<circle cx="596.3333333333333" cy="399.1335715527777" r="5" fill="#125891"/>
+<path d="M610.3333333333333 415.6791044325393 V412.3953110150095" stroke="#b84917" stroke-width="2"/>
+<circle cx="610.3333333333333" cy="414.9448276145963" r="5" fill="#b84917"/>
+<path d="M833.0 399.6228343265525 V397.14907002326913" stroke="#125891" stroke-width="2"/>
+<circle cx="833.0" cy="398.6524617581997" r="5" fill="#125891"/>
+<path d="M847.0 416.224707596632 V404.353865525245" stroke="#b84917" stroke-width="2"/>
+<circle cx="847.0" cy="415.04256595643835" r="5" fill="#b84917"/>
+<text x="22" y="466" fill="#19334c">Linux read volume (MiB)</text>
+<text x="12" y="635.0" fill="#19334c">0</text>
+<path d="M100 630.0 H880" stroke="#dce5ee"/>
+<text x="12" y="598.75" fill="#19334c">28</text>
+<path d="M100 593.75 H880" stroke="#dce5ee"/>
+<text x="12" y="562.5" fill="#19334c">56</text>
+<path d="M100 557.5 H880" stroke="#dce5ee"/>
+<text x="12" y="526.25" fill="#19334c">84</text>
+<path d="M100 521.25 H880" stroke="#dce5ee"/>
+<text x="12" y="490.0" fill="#19334c">112</text>
+<path d="M100 485.0 H880" stroke="#dce5ee"/>
+<text x="120.0" y="655" fill="#19334c">56</text>
+<path d="M123.0 512.576904296875 V510.771484375" stroke="#125891" stroke-width="2"/>
+<circle cx="123.0" cy="511.9927978515625" r="5" fill="#125891"/>
+<path d="M137.0 488.5349818638393 V488.30740792410717" stroke="#b84917" stroke-width="2"/>
+<circle cx="137.0" cy="488.47682407924106" r="5" fill="#b84917"/>
+<text x="238.33333333333331" y="655" fill="#19334c">84</text>
+<path d="M241.33333333333331 516.2990025111607 V516.2990025111607" stroke="#125891" stroke-width="2"/>
+<circle cx="241.33333333333331" cy="516.2990025111607" r="5" fill="#125891"/>
+<path d="M255.33333333333331 491.03829520089283 V491.0231236049107" stroke="#b84917" stroke-width="2"/>
+<circle cx="255.33333333333331" cy="491.03323800223217" r="5" fill="#b84917"/>
+<text x="356.66666666666663" y="655" fill="#19334c">112</text>
+<path d="M359.66666666666663 630.0 V630.0" stroke="#125891" stroke-width="2"/>
+<circle cx="359.66666666666663" cy="630.0" r="5" fill="#125891"/>
+<path d="M373.66666666666663 630.0 V629.5903669084821" stroke="#b84917" stroke-width="2"/>
+<circle cx="373.66666666666663" cy="629.9064418247767" r="5" fill="#b84917"/>
+<text x="475.0" y="655" fill="#19334c">140</text>
+<path d="M478.0 630.0 V630.0" stroke="#125891" stroke-width="2"/>
+<circle cx="478.0" cy="630.0" r="5" fill="#125891"/>
+<path d="M492.0 630.0 V630.0" stroke="#b84917" stroke-width="2"/>
+<circle cx="492.0" cy="630.0" r="5" fill="#b84917"/>
+<text x="593.3333333333333" y="655" fill="#19334c">168</text>
+<path d="M596.3333333333333 630.0 V630.0" stroke="#125891" stroke-width="2"/>
+<circle cx="596.3333333333333" cy="630.0" r="5" fill="#125891"/>
+<path d="M610.3333333333333 630.0 V630.0" stroke="#b84917" stroke-width="2"/>
+<circle cx="610.3333333333333" cy="630.0" r="5" fill="#b84917"/>
+<text x="830.0" y="655" fill="#19334c">224</text>
+<path d="M833.0 630.0 V630.0" stroke="#125891" stroke-width="2"/>
+<circle cx="833.0" cy="630.0" r="5" fill="#125891"/>
+<path d="M847.0 630.0 V630.0" stroke="#b84917" stroke-width="2"/>
+<circle cx="847.0" cy="630.0" r="5" fill="#b84917"/>
+<text x="375" y="690" fill="#19334c">Service memory limit (MiB)</text>
+</g></svg>
