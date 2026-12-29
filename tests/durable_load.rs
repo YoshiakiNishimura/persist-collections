@@ -164,3 +164,39 @@ fn kill_during_write(dir: &std::path::Path, bulk: bool) -> io::Result<()> {
     assert!(!child.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn byte_budget_preserves_ranges_and_reopened_updates() -> io::Result<()> {
+    type Bytes = DurableBPlusTree<u64, Vec<u8>, Postcard>;
+    for budget in [1usize, 256, 4096, usize::MAX] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Bytes::open(dir.path(), 1)?;
+        let mut rows: Vec<_> = (0..513u64)
+            .map(|k| (k, vec![k as u8; ((k * 47) % 1300) as usize]))
+            .collect();
+        let target = budget.try_into().unwrap();
+        assert!(
+            db.load_sorted_with_leaf_budget(0, rows.iter().cloned().chain([(0, vec![])]), target)
+                .is_err()
+        );
+        assert_eq!(db.generation(), 0);
+        db.load_sorted_with_leaf_budget(0, rows.iter().cloned(), target)?;
+        drop(db);
+        let mut tree = Bytes::open(dir.path(), 1)?;
+        assert_eq!(tree.range(&0, &u64::MAX)?, rows);
+        let mut old = tree.read_session(persist_collections::CachePolicy::Disabled)?;
+        for (k, v) in &rows {
+            assert_eq!(old.get(k)?.as_ref(), Some(v));
+        }
+        let mut batch = tree.begin_write();
+        batch.put(256, vec![1, 2]);
+        batch.remove(257);
+        batch.commit()?;
+        assert_eq!(old.range(&250, &260)?, rows[250..=260]);
+        rows[256].1 = vec![1, 2];
+        rows.remove(257);
+        drop(old);
+        assert_eq!(Bytes::open(dir.path(), 1)?.range(&0, &u64::MAX)?, rows);
+    }
+    Ok(())
+}

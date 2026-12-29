@@ -1236,3 +1236,44 @@ theorem groupedUpdates (f : Option String → A → String × R) (s : Values)
     exact congrArg (fun p : Values × List R => (p.1, (f (run s pending k) a).2 :: p.2)) tail
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Successful encodings only. The predicate includes framing and record
+-- limits; a singleton must still pass the writer's absolute size check.
+def packRows {α : Type} (fits : List α → Bool) : Nat → List α → List (List α)
+  | 0, xs => [xs]
+  | fuel+1, xs =>
+    if xs.length ≤ 1 ∨ fits xs then [xs]
+    else packRows fits fuel (xs.take (xs.length / 2)) ++
+         packRows fits fuel (xs.drop (xs.length / 2))
+
+theorem packExact {α : Type} (fits : List α → Bool) (fuel : Nat) (xs : List α)
+    (pos : 0 < xs.length) (enough : xs.length ≤ fuel) :
+    (packRows fits fuel xs).flatten = xs ∧
+    ∀ page ∈ packRows fits fuel xs, 0 < page.length ∧ page.length ≤ xs.length ∧
+      (page.length = 1 ∨ fits page = true) := by
+  induction fuel generalizing xs with
+  | zero => omega
+  | succ n ih =>
+    rw [packRows]
+    split
+    · rename_i stop
+      refine ⟨by simp, ?_⟩
+      intro page h
+      have eq : page = xs := by simpa using h
+      subst page
+      exact ⟨pos, Nat.le_refl _, stop.imp (fun h => by omega) id⟩
+    · rename_i more
+      have big : 1 < xs.length := by omega
+      obtain ⟨l,lh⟩ := ih (xs.take (xs.length / 2)) (by simp; omega) (by simp; omega)
+      obtain ⟨r,rh⟩ := ih (xs.drop (xs.length / 2)) (by simp; omega) (by simp; omega)
+      refine ⟨by rw [List.flatten_append,l,r,List.take_append_drop], ?_⟩
+      intro page mem
+      rcases List.mem_append.mp mem with h | h
+      · obtain ⟨p,b,f⟩ := lh page h
+        exact ⟨p, Nat.le_trans b (by simp; omega), f⟩
+      · obtain ⟨p,b,f⟩ := rh page h
+        exact ⟨p, Nat.le_trans b (by simp), f⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions

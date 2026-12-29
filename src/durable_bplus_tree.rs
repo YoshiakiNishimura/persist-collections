@@ -278,6 +278,30 @@ where
         expected_generation: u64,
         entries: impl IntoIterator<Item = (K, V)>,
     ) -> io::Result<u64> {
+        self.load_sorted_layout(expected_generation, entries, None)
+    }
+
+    /// Bulk-load with a target size for each encoded leaf, including its
+    /// four-byte length. Bisect groups of up to 16 rows until they fit.
+    /// A single row may exceed the target but not the record limit.
+    /// Branch fanout, subsequent writes and compaction retain their
+    /// original policies. Use a deterministic codec suitable for repeated
+    /// encoding. The iterator runs under the same lock as load_sorted.
+    pub fn load_sorted_with_leaf_budget(
+        &mut self,
+        expected_generation: u64,
+        entries: impl IntoIterator<Item = (K, V)>,
+        bytes: std::num::NonZeroUsize,
+    ) -> io::Result<u64> {
+        self.load_sorted_layout(expected_generation, entries, Some(bytes.get()))
+    }
+
+    fn load_sorted_layout(
+        &mut self,
+        expected_generation: u64,
+        entries: impl IntoIterator<Item = (K, V)>,
+        budget: Option<usize>,
+    ) -> io::Result<u64> {
         let mut entries = entries.into_iter().peekable();
         if entries.peek().is_none() {
             return self.validate_noop(expected_generation);
@@ -305,7 +329,7 @@ where
                     .ok_or_else(|| invalid("collection length overflow"))?;
                 Ok((key, value))
             });
-            let root = pages.buffered(|pages| build_sorted(pages, checked))?;
+            let root = pages.buffered(|pages| build_sorted(pages, checked, budget))?;
             Ok((root, len))
         })
     }
@@ -870,6 +894,10 @@ impl<F: SnapshotFormat> PageWriter<F> {
     fn write_record<T: Serialize + ?Sized>(&mut self, value: &T) -> io::Result<(u64, u32)> {
         let mut payload = Vec::new();
         F::encode(&mut payload, value)?;
+        self.write_payload(payload)
+    }
+
+    fn write_payload(&mut self, payload: Vec<u8>) -> io::Result<(u64, u32)> {
         if payload.is_empty() || payload.len() > MAX_RECORD_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -1037,12 +1065,37 @@ where
     V: Serialize,
     F: SnapshotFormat,
 {
-    build_sorted(pages, entries.into_iter().map(Ok))
+    build_sorted(pages, entries.into_iter().map(Ok), None)
+}
+
+fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    rows: Vec<(K, V)>,
+    budget: usize,
+    level: &mut Vec<Link<K>>,
+) -> io::Result<()> {
+    let leaf = Page::Leaf(rows);
+    let mut payload = Vec::new();
+    F::encode(&mut payload, &leaf)?;
+    let Page::Leaf(mut rows) = leaf else {
+        unreachable!()
+    };
+    if rows.len() > 1 && (payload.len() + 4 > budget || payload.len() > MAX_RECORD_BYTES) {
+        drop(payload);
+        let right = rows.split_off(rows.len() / 2);
+        pack_leaf(pages, rows, budget, level)?;
+        return pack_leaf(pages, right, budget, level);
+    }
+    let first = rows[0].0.clone();
+    let (address, _) = pages.write_payload(payload)?;
+    level.push(Link { first, address });
+    Ok(())
 }
 
 fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     pages: &mut PageWriter<F>,
     mut entries: impl Iterator<Item = io::Result<(K, V)>>,
+    budget: Option<usize>,
 ) -> io::Result<Option<Link<K>>> {
     let mut level = Vec::new();
     loop {
@@ -1053,7 +1106,11 @@ fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         if rows.is_empty() {
             break;
         }
-        level.push(write_leaf(pages, rows)?);
+        if let Some(bytes) = budget {
+            pack_leaf(pages, rows, bytes, &mut level)?;
+        } else {
+            level.push(write_leaf(pages, rows)?);
+        }
     }
     if level.is_empty() {
         return Ok(None);

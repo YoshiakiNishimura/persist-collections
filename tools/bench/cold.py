@@ -40,11 +40,17 @@ def evict(directory):
             after += left
     return size, pages, before, after
 
-rust, native, output = sys.argv[1:]
-engines = ["pc","redb","lmdb","sqlite","rocksdb"]
+rust, native, output = sys.argv[1:4]
+leaf = "--leaf" in sys.argv
+engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb") else rust
-    return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300)
+    env = dict(os.environ)
+    env.pop("PC_LEAF_BYTES", None)
+    if engine == "budget":
+        engine = "pc"
+        env["PC_LEAF_BYTES"] = "4096"
+    return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,"w") as f:
     w = csv.writer(f,lineterminator="\n")
@@ -54,8 +60,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         d.mkdir()
         print("load",e)
         invoke(e,d,"load")
-    for i in range(5):
-        for e in engines[i:]+engines[:i]:
+    for i in range(7 if leaf else 5):
+        for e in engines[i%len(engines):]+engines[:i%len(engines)]:
             d = Path(root)/e
             stats = evict(d)
             print(i,e,stats)

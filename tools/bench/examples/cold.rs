@@ -55,7 +55,12 @@ fn main() -> Result<()> {
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
             if load {
-                tree.load_sorted(0, (0..N).map(|k| (k, value(k))))?;
+                let entries = (0..N).map(|k| (k, value(k)));
+                if let Ok(bytes) = std::env::var("PC_LEAF_BYTES") {
+                    tree.load_sorted_with_leaf_budget(0, entries, bytes.parse()?)?;
+                } else {
+                    tree.load_sorted(0, entries)?;
+                }
             } else {
                 let mut view = tree.read_session(CachePolicy::Branches {
                     pages: 4096,
