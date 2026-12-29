@@ -225,3 +225,21 @@ for mode in mutex queued; do
   WAL_MODE=$mode cargo test --release --locked --all-features --test wal_queue concurrent_wal_latency -- --ignored --nocapture
 done
 ```
+
+### 162　MVCC の範囲と点の重複検証
+
+[変更 24f7c4b](https://github.com/YoshiakiNishimura/persist-collections/commit/24f7c4b)。KeyRange で完全な両端込み範囲が一つある場合、その範囲内の点は範囲比較で検証する。複数範囲は従来通り。Lean の covered_valid は読み取り成功時に対象キー集合が範囲と点の和であるという条件で Valid との同値を示す。Rust の I/O エラー順序は証明対象外。範囲の読み取り失敗は範囲外の点の競合より優先する。
+
+WSL ローカル release、MVCC_OVERLAP=1 で history_latency の contended_key_range を新旧交互に各7回。8192件、4スレッド×12回、0〜255 の範囲と同じ256点を読み範囲外の1点を更新。総時間は読み取りと待機込み。以下は中央値（最小〜最大）、確定数/秒、commit 呼び出しの下側中央値の7回の中央値。
+
+|負荷|変更前 ms|変更後 ms|確定/秒|commit µs|
+|---|---|---|---|---|
+|同一キー 12確定36競合|44.22 (39.44〜55.77)|40.47 (32.77〜45.46)|271→296|2684→2564|
+|別キー 48確定|121.17 (117.29〜152.38)|131.57 (106.91〜139.22)|396→365|5716→6141|
+
+同一キーは8.5%短縮、別キーは8.6%悪化。別キーの最悪値も13.39→24.18 ms。区間は重なり、一般的な高速化は確認できない。再試行やネットワーク複製は含まない。
+
+![同一キー](measurements/overlap-shared.svg)
+![別キー](measurements/overlap-disjoint.svg)
+
+[同一キー CSV](measurements/overlap-shared.csv) · [別キー CSV](measurements/overlap-disjoint.csv)
