@@ -73,11 +73,38 @@ impl WalInbox {
         db: &mut IndexedWal<F>,
         limit: std::num::NonZeroUsize,
     ) -> io::Result<()> {
+        self.serve_with_window(db, limit, std::time::Duration::ZERO)
+    }
+
+    /// Optionally wait for more inserts after receiving the first request.
+    /// The window is shared by the whole group and never resets on arrival.
+    /// A full group or disconnection ends collection immediately. Scheduling,
+    /// queueing and local durability can add time beyond this window.
+    /// Zero preserves the nonblocking drain used by serve_with_limit.
+    pub fn serve_with_window<F: WalFormat>(
+        self,
+        db: &mut IndexedWal<F>,
+        limit: std::num::NonZeroUsize,
+        window: std::time::Duration,
+    ) -> io::Result<()> {
         db.records()?;
         let mut batch = Vec::new();
         while let Ok(first) = self.0.recv() {
+            let start = (!window.is_zero()).then(std::time::Instant::now);
             batch.push(first);
             batch.extend(self.0.try_iter().take(limit.get() - 1));
+            if let Some(start) = start {
+                while batch.len() < limit.get() {
+                    let remaining = window.saturating_sub(start.elapsed());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    match self.0.recv_timeout(remaining) {
+                        Ok(request) => batch.push(request),
+                        Err(_) => break,
+                    }
+                }
+            }
             Self::submit(db, &mut batch)?;
             batch.clear();
         }
@@ -145,6 +172,29 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn timed_writer_drains_full_then_disconnected_partial_in_order() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+        let (client, inbox) = WalInserts::channel(3);
+        let mut replies = Vec::new();
+        for text in ["a", "b", "c"] {
+            let (r, rx) = request(text.into());
+            client.0.send(r).unwrap();
+            replies.push(rx);
+        }
+        drop(client);
+        inbox.serve_with_window(
+            &mut db,
+            std::num::NonZeroUsize::new(2).unwrap(),
+            std::time::Duration::from_secs(1),
+        )?;
+        for (i, rx) in replies.into_iter().enumerate() {
+            assert_eq!(rx.try_recv().unwrap()?, i as u64 + 1);
+        }
+        Ok(())
+    }
+
     fn check_poisoned(limit: Option<usize>) -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
@@ -159,7 +209,11 @@ mod tests {
         drop(client);
         let result = match limit {
             None => inbox.serve(&mut db),
-            Some(n) => inbox.serve_with_limit(&mut db, std::num::NonZeroUsize::new(n).unwrap()),
+            Some(n) => inbox.serve_with_window(
+                &mut db,
+                std::num::NonZeroUsize::new(n).unwrap(),
+                std::time::Duration::from_micros(200),
+            ),
         };
         assert!(result.is_err());
         assert!(db.records().is_err());

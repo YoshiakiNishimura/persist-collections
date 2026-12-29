@@ -120,6 +120,17 @@ theorem boundedDrain {α : Type} (first : α) (ready : List α) (limit : Nat)
   simp only [List.length_cons,List.length_take,List.cons_append,List.take_append_drop]
   exact ⟨by omega, by omega, True.intro⟩
 
+-- A timeout, disconnect or full group may stop at any bounded prefix.
+-- Only FIFO order and capacity are modeled here, not elapsed time.
+theorem timedDrain {α : Type} (first : α) (pending : List α) (limit received : Nat)
+    (room : received < limit) :
+    let batch := first :: pending.take received
+    batch.length ≤ limit ∧ 0 < batch.length ∧
+      batch ++ pending.drop received = first :: pending := by
+  have h := boundedDrain first pending (received + 1) (by omega)
+  simp only [Nat.add_sub_cancel] at h
+  exact ⟨Nat.le_trans h.1 room, h.2⟩
+
 -- One optional frame per request. None means preflight rejection.
 -- Successful local sync is an explicit premise of a durable group.
 inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where

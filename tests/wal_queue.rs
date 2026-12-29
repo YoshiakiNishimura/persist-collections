@@ -11,6 +11,9 @@ fn exercise(mode: &str, n: usize) -> io::Result<()> {
 }
 
 fn run_clients(mode: &str, n: usize, clients: usize, limit: usize) -> io::Result<()> {
+    timed_clients(mode, n, clients, limit, 0)
+}
+fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) -> io::Result<()> {
     let limit = std::num::NonZeroUsize::new(limit).unwrap();
     let payload = std::env::var("WAL_BENCH_BYTES")
         .ok()
@@ -25,8 +28,15 @@ fn run_clients(mode: &str, n: usize, clients: usize, limit: usize) -> io::Result
     let mut replies = std::thread::scope(|scope| {
         let db = &db;
         let gate = &gate;
-        let server = (mode == "queued")
-            .then(|| scope.spawn(move || inbox.serve_with_limit(&mut db.lock().unwrap(), limit)));
+        let server = (mode == "queued").then(|| {
+            scope.spawn(move || {
+                inbox.serve_with_window(
+                    &mut db.lock().unwrap(),
+                    limit,
+                    std::time::Duration::from_micros(wait),
+                )
+            })
+        });
         let threads: Vec<_> = (0..clients)
             .map(|worker| {
                 let sender = client.clone();
@@ -69,6 +79,18 @@ fn run_clients(mode: &str, n: usize, clients: usize, limit: usize) -> io::Result
     }
     replies.sort_by_key(|x| x.2);
     let count = replies.len();
+    if std::env::var_os("WAL_WAIT_US").is_some() {
+        println!(
+            "{mode},{count},{:.3},{:.1},{},{},{},{}",
+            total * 1000.,
+            count as f64 / total,
+            replies[count / 2 - 1].2,
+            replies[(count * 95).div_ceil(100) - 1].2,
+            replies[(count * 99).div_ceil(100) - 1].2,
+            replies[count - 1].2
+        );
+        return Ok(());
+    }
     println!(
         "{mode},{count},{:.3},{:.1},{},{},{}",
         total * 1000.,
@@ -116,4 +138,20 @@ fn custom_limits_preserve_reopened_rows() -> io::Result<()> {
         run_clients("queued", 2, 5, limit)?;
     }
     Ok(())
+}
+
+#[test]
+#[ignore = "release: WAL queue collection window"]
+fn window_wal_latency() -> io::Result<()> {
+    let wait = std::env::var("WAL_WAIT_US").unwrap().parse().unwrap();
+    for clients in [1, 8] {
+        timed_clients("queued", 16, clients, 16, wait)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn optional_window_flushes_partial_and_full_groups() -> io::Result<()> {
+    timed_clients("queued", 2, 1, 4, 200)?;
+    timed_clients("queued", 2, 4, 2, 200)
 }
