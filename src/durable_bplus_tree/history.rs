@@ -1355,7 +1355,14 @@ where
                 }
                 // Canonical decimal names are recoverable from g. Keep only
                 // the generation until a path is actually needed.
-                HistoryFile::Delta => push_entry(&mut deltas, (g, ()))?,
+                HistoryFile::Delta => {
+                    // First growth only: try one 16 KiB batch in paced scans.
+                    // Fall back to normal fallible growth under memory pressure.
+                    if deltas.is_empty() && pace.is_some() {
+                        let _ = deltas.try_reserve_exact(2048);
+                    }
+                    push_entry(&mut deltas, (g, ()))?;
+                }
             }
             Ok(())
         })?;

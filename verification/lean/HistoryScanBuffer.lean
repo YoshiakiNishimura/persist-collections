@@ -91,4 +91,18 @@ theorem allBuckets (ready : Buckets Item → Kind → Bool)
         · subst j; simp [select,eq]
         · simp [select,same,Ne.symm same]
 
+-- A speculative reserve may fail. Compare only completed scans,
+-- leaving the abort path covered by completeOrAbort.
+theorem sameInventory (a b : Buffer α → Bool)
+    (ha : ∀ v, a v = true → v.val.length < Usize.max)
+    (hb : ∀ v, b v = true → v.val.length < Usize.max)
+    (events : List (Option α)) (v x y : Buffer α)
+    (sx : scan a events v = ok (some x))
+    (sy : scan b events v = ok (some y)) : x.val = y.val := by
+  have left := completeOrAbort a ha events v
+  have right := completeOrAbort b hb events v
+  simp [sx] at left
+  simp [sy] at right
+  exact left.trans right.symm
+
 end PersistCollectionsProofKernel.HistoryScanBuffer
