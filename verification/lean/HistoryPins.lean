@@ -91,4 +91,18 @@ theorem discovered_equivalent {xs pins o} (scan : Scan xs pins o)
   HistorySweep.prefix_equivalent run strategy ordered chain bound g.val
     (perm.mem_iff.mp ((membership scan g).mpr busyPin)) sorted log complete s t q
 
+-- The anchor excludes re-subscription during this pass only.
+theorem paced_cleanup {xs pins o} (scan : Scan xs pins o)
+    (stable : ∀ g, (g,true) ∈ xs → (g,false) ∉ xs)
+    (cap n : Nat) :
+    let pending := (xs.filter (fun p => p.2)).take cap
+    pending.length ≤ cap ∧ oldest o n = watermark n pins ∧
+      ∀ p ∈ pending, p.1.val ∉ pins := by
+  refine ⟨by simp, low scan n, ?_⟩
+  rintro ⟨g,b⟩ hp
+  obtain ⟨hm,hb⟩ := List.mem_filter.mp (List.mem_of_mem_take hp)
+  change b = true at hb
+  subst b
+  exact fun h => stable g hm ((membership scan g).mp h)
+
 end PersistCollectionsProofKernel.HistoryPins

@@ -2353,3 +2353,31 @@ fn visitor_failure_stops_at_prefix_and_session_remains_usable() -> io::Result<()
     assert_eq!(view.get(&2050)?, Some(2050));
     Ok(())
 }
+
+#[test]
+fn paced_cleanup_rechecks_deferred_pins() -> io::Result<()> {
+    for mode in [Watermark, ReferenceCounting, MarkAndSweep] {
+        let dir = tempfile::tempdir()?;
+        let mut tree = Tree::open(dir.path(), 1)?;
+        let mut other = Tree::open(dir.path(), 1)?;
+        let history = dir.path().join("history");
+        std::fs::create_dir_all(&history)?;
+        for g in 0..5 {
+            std::fs::File::create(history.join(format!("{g}.pin")))?;
+        }
+        tree.collect_history_paced(mode, 0, 0)?;
+        assert_eq!(std::fs::read_dir(&history)?.count(), 5);
+        let pin = other.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        for remaining in [3, 1, 1] {
+            let stats = tree.collect_history_paced(mode, 0, 2)?;
+            assert_eq!(stats.oldest_active, Some(0));
+            assert!(history.join("0.pin").exists());
+            assert_eq!(std::fs::read_dir(&history)?.count(), remaining);
+        }
+        drop(pin);
+        tree.collect_history_paced(mode, 0, 2)?;
+        assert_eq!(std::fs::read_dir(&history)?.count(), 0);
+        tree.refresh()?;
+    }
+    Ok(())
+}

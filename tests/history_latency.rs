@@ -129,3 +129,48 @@ fn contended_key_range() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release: synthetic abandoned pins, no deltas"]
+fn abandoned_pins() -> io::Result<()> {
+    use persist_collections::{HistoryGcPolicy::KeepRecent, HistoryGcStrategy::Watermark};
+    for round in 0..7 {
+        for paced in [round % 2 != 0, round % 2 == 0] {
+            let dir = tempfile::tempdir()?;
+            let tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+            let path = dir.path().join("history");
+            std::fs::create_dir_all(&path)?;
+            for g in 0..1024 {
+                std::fs::File::create(path.join(format!("{g}.pin")))?;
+            }
+            let mut lat = Vec::new();
+            let mut first_left = 0;
+            for pass in 0..if paced { 8 } else { 1 } {
+                let t = Instant::now();
+                let stats = if paced {
+                    tree.collect_history_paced(Watermark, 0, 128)?
+                } else {
+                    tree.collect_history_with(Watermark, KeepRecent(0))?
+                };
+                lat.push(t.elapsed().as_micros());
+                assert_eq!(stats.oldest_active, None);
+                if pass == 0 {
+                    first_left = std::fs::read_dir(&path)?.count();
+                }
+            }
+            assert_eq!(std::fs::read_dir(&path)?.count(), 0);
+            let total = lat.iter().sum::<u128>();
+            println!(
+                "{},{},{},{},{},{},{:.2}",
+                if paced { "paced" } else { "all" },
+                lat.len(),
+                first_left,
+                lat[0],
+                lat.iter().max().unwrap(),
+                total,
+                1024000000.0 / total as f64
+            );
+        }
+    }
+    Ok(())
+}

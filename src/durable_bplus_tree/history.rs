@@ -915,8 +915,10 @@ where
 
     /// Recompute a deletion budget at each call: one quarter of eligible
     /// deltas and stages rounded up, capped at max_files. Retain recent
-    /// generations and all live history. Does not cap stale pin cleanup,
-    /// directory scanning or elapsed time. The caller schedules each pass.
+    /// generations and all live history. A separate allowance of max_files
+    /// stale pins prevents either queue from starving the other (at most
+    /// twice max_files unlinks overall). Pin cleanup is excluded from
+    /// files_removed. Every pin is probed; scan time remains unbounded.
     pub fn collect_history_paced(
         &self,
         strategy: HistoryGcStrategy,
@@ -993,7 +995,11 @@ where
                     }
                     stats.oldest_active = oldest;
                     if !live {
-                        push_entry(&mut stale_pins, entry)?;
+                        // Re-probe deferred files next time: a new reader can
+                        // subscribe to the same generation between passes.
+                        if pace.is_none_or(|cap| (stale_pins.len() as u64) < cap) {
+                            push_entry(&mut stale_pins, entry)?;
+                        }
                     } else {
                         match manual {
                             Some((HistoryGcStrategy::Watermark, _)) => {}
