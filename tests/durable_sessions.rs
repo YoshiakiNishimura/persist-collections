@@ -3293,6 +3293,61 @@ mod redo {
     }
 
     #[test]
+    fn frozen_overlay_survives_rotation_checkpoint_and_reopen() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            Store::open_bounded(
+                dir.path(),
+                17,
+                persist_collections::RedoLimits {
+                    keys: 3,
+                    bytes: 4096,
+                },
+            )
+        };
+        let mut db = open()?;
+        let empty = db.read_session(CachePolicy::Disabled)?;
+        db.load_sorted([(2, 20), (4, 40), (6, 60)])?;
+        db.put_group(vec![(1, 10), (4, 41), (4, 42)])?;
+        db.put(7, 70)?;
+        let mut old = db.read_session(CachePolicy::Disabled)?;
+        db.put(3, 30)?;
+        db.put(4, 43)?;
+        let mut current = db.read_session(CachePolicy::Disabled)?;
+        db.checkpoint()?;
+        db.put(5, 50)?;
+        drop(db);
+        let mut reopened = open()?;
+        reopened.checkpoint()?;
+        drop(reopened);
+        let mut empty = empty;
+        assert!(empty.range(&0, &9)?.is_empty());
+        let frozen = [(1, 10), (2, 20), (4, 42), (6, 60), (7, 70)];
+        for lo in 0..=8 {
+            assert_eq!(
+                old.get(&lo)?,
+                frozen.iter().find(|r| r.0 == lo).map(|r| r.1)
+            );
+            for hi in 0..=8 {
+                assert!(
+                    old.range(&lo, &hi)?
+                        .into_iter()
+                        .eq(frozen.into_iter().filter(|(k, _)| lo <= *k && *k <= hi))
+                );
+            }
+        }
+        assert_eq!(
+            current.range(&1, &7)?,
+            [(1, 10), (2, 20), (3, 30), (4, 43), (6, 60), (7, 70)]
+        );
+        assert_eq!(
+            open()?.read_session(CachePolicy::Disabled)?.get(&5)?,
+            Some(50)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn exclusive_replay_before_and_after_checkpoint() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("puts.redo");

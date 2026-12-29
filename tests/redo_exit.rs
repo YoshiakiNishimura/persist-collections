@@ -69,8 +69,14 @@ mod redo {
                     assert_eq!(read(&db, 2 * i)?, Some(i));
                     assert_eq!(read(&db, 2 * i + 1)?, (i < count).then_some(i + 1));
                 }
+                let mut pinned = db.read_session(CachePolicy::Disabled)?;
                 db.checkpoint()?;
                 drop(db);
+                let rows = pinned.range(&0, &(4 * KEYS))?;
+                assert_eq!(rows.len() as u64, 2 * KEYS + count);
+                for (k, v) in rows {
+                    assert_eq!(v, k / 2 + k % 2);
+                }
                 let db = open(dir.path())?;
                 assert_eq!(read(&db, 2 * count - 1)?, Some(count));
             }

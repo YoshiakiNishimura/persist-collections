@@ -1443,6 +1443,13 @@ fn merge_overlay<'a, K: Clone + Ord + 'a, V: Clone + 'a>(
     rows: Vec<(K, V)>,
     changes: impl Iterator<Item = (&'a K, &'a Option<V>)>,
 ) -> Vec<(K, V)> {
+    merge_ordered(rows, changes.map(|(k, v)| (k, v.as_ref())))
+}
+
+pub(super) fn merge_ordered<'a, K: Clone + Ord + 'a, V: Clone + 'a>(
+    rows: Vec<(K, V)>,
+    changes: impl Iterator<Item = (&'a K, Option<&'a V>)>,
+) -> Vec<(K, V)> {
     debug_assert!(rows.windows(2).all(|w| w[0].0 < w[1].0));
     let mut edits = changes.peekable();
     if edits.peek().is_none() {

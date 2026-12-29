@@ -5,8 +5,10 @@ import subprocess
 import sys
 import tempfile
 
-rust,native,out = sys.argv[1:]
+rust,native,out = sys.argv[1:4]
 plans = ["pc","lmdb","redb","inline","sqlite","rocksdb"]
+if sys.argv[4:] == ["redo"]:
+    plans = ["pc","redo32","redb","redo128","lmdb","replay"]
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 env.update(PC_ANCHOR_DATA="1",PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
 with open(out,"w") as f:

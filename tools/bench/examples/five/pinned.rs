@@ -54,6 +54,53 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
     }
     let t;
     match engine {
+        #[cfg(target_os = "linux")]
+        "redo32" | "redo128" | "replay" => {
+            use persist_collections::{RedoLimits, RedoTree};
+            let keys = if engine == "redo32" {
+                32
+            } else {
+                STEPS as usize
+            };
+            let open = || {
+                RedoTree::<u64, u64, Postcard>::open_bounded(
+                    dir,
+                    1,
+                    RedoLimits {
+                        keys,
+                        bytes: 64 * 1024,
+                    },
+                )
+            };
+            let mut db = open()?;
+            db.load_sorted(initial())?;
+            let mut pending = 0;
+            cycle!(
+                k,
+                old,
+                new,
+                db.read_session(CachePolicy::Disabled)?,
+                old.get(&k)?.unwrap(),
+                {
+                    db.put(k, 1)?;
+                    pending += 1;
+                    if engine != "replay" && pending == keys {
+                        db.checkpoint()?;
+                        pending = 0;
+                    }
+                },
+                db.read_session(CachePolicy::Disabled)?,
+                (old.get(&k)?.unwrap(), old.range(&k, &(k + width - 1))?),
+                (new.get(&k)?.unwrap(), new.range(&k, &(k + width - 1))?)
+            );
+            assert_eq!(db.pending_usage()?.0, pending);
+            drop(db);
+            t = Instant::now();
+            let mut reopened = open()?;
+            let ns = t.elapsed().as_nanos();
+            reopened.probe(final_rows())?;
+            print!("{ns}");
+        }
         "pc" | "inline" => {
             let mut db = <Tree as Store>::open(dir, true)?;
             db.write(true, initial())?;

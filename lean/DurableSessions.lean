@@ -2810,3 +2810,26 @@ theorem pinnedViews (s : Values) (k width : Nat) (pos : 0 < width)
   simp [show j ≠ k by omega]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def frozenRedo (base : Values) (pending : List Change) : Values :=
+  fun k => (overlayAt k pending).getD (base k)
+
+theorem frozenViews (base : Values) (pending later : List Change) (lo hi : Nat) :
+    MVCC.observe (frozenRedo base pending) lo hi =
+      MVCC.observe (run base pending) lo hi ∧
+    frozenRedo (run base pending) later = frozenRedo base (pending ++ later) := by
+  have eq (s : Values) (xs : List Change) : frozenRedo s xs = run s xs :=
+    funext fun k => overlayRun k s xs
+  rw [eq, eq, eq]
+  simp [run]
+
+theorem frozenRange (b ds : List Change) (hb : Overlay.Sorted b) (hd : Overlay.Sorted ds) :
+    let rows := Overlay.emit (Overlay.merge b ds)
+    Overlay.Sorted rows ∧ run (fun _ => none) rows =
+      frozenRedo (run (fun _ => none) b) ds := by
+  obtain ⟨sorted, eq⟩ := Overlay.rangeMerge b ds hb hd
+  exact ⟨sorted, eq.trans (funext fun k => (overlayRun k _ ds).symm)⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions

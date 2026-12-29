@@ -344,6 +344,19 @@ impl<
         Ok(())
     }
 
+    /// Pin the committed base and copy the current last put for each pending
+    /// key. Cost per live session is O(pending keys) plus cloned payloads and
+    /// the selected base cache. Prefer open_bounded to cap overlay growth.
+    /// The session can outlive writes, checkpoints and this writer. A stopped
+    /// writer must be reopened before taking another snapshot.
+    pub fn read_session(&self, policy: CachePolicy) -> io::Result<RedoReadSession<K, V, F>> {
+        self.ready()?;
+        Ok(RedoReadSession {
+            base: self.tree.read_session(policy)?,
+            pending: self.pending.clone(),
+        })
+    }
+
     /// The borrow freezes both the overlay and the base for this lookup group.
     pub fn lookup(
         &self,
@@ -469,6 +482,40 @@ impl<
         self.end = 0;
         self.stopped = false;
         Ok(())
+    }
+}
+
+/// An owned read-only snapshot of a RedoTree. The pending overlay takes
+/// precedence over the pinned base, including at both range endpoints.
+pub struct RedoReadSession<K, V, F> {
+    base: ReadSession<K, V, F>,
+    pending: BTreeMap<K, V>,
+}
+
+impl<
+    K: Clone + Ord + Serialize + DeserializeOwned,
+    V: Clone + Serialize + DeserializeOwned,
+    F: SnapshotFormat,
+> RedoReadSession<K, V, F>
+{
+    /// Read a key at capture time.
+    pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
+        match self.pending.get(key) {
+            Some(v) => Ok(Some(v.clone())),
+            None => self.base.get(key),
+        }
+    }
+
+    /// Inclusive ascending range. Reversed bounds return an empty vector.
+    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        if first > last {
+            return Ok(Vec::new());
+        }
+        let rows = self.base.range(first, last)?;
+        Ok(super::session::merge_ordered(
+            rows,
+            self.pending.range(first..=last).map(|(k, v)| (k, Some(v))),
+        ))
     }
 }
 
