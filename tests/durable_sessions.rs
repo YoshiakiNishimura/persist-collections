@@ -3297,12 +3297,17 @@ mod redo {
         use persist_collections::RedoLimits;
         const KEYS: u64 = 64;
         let open = |path: &std::path::Path| {
-            Store::open_bounded(
+            Store::open_with_sync(
                 path,
                 17,
                 RedoLimits {
                     keys: KEYS as usize,
                     bytes: 64 * 1024,
+                },
+                if std::env::var_os("PC_TEST_SYNC_WRITE").is_some() {
+                    persist_collections::RedoSync::FileOnWrite
+                } else {
+                    persist_collections::RedoSync::Data
                 },
             )
         };
@@ -3319,26 +3324,34 @@ mod redo {
             // Bypass destructors immediately after a successful durable put.
             std::process::exit(42);
         }
-        for count in [KEYS - 1, KEYS, KEYS + 1, 2 * KEYS] {
-            let dir = tempfile::tempdir()?;
-            let status = std::process::Command::new(std::env::current_exe()?)
-                .args([
-                    "--exact",
-                    "redo::acknowledged_inserts_survive_exit_around_rotation",
-                ])
-                .env("PC_TEST_ROTATION_DIR", dir.path())
-                .env("PC_TEST_ROTATION_COUNT", count.to_string())
-                .status()?;
-            assert_eq!(status.code(), Some(42));
-            let mut db = open(dir.path())?;
-            for i in 0..2 * KEYS {
-                assert_eq!(read(&db, 2 * i)?, Some(i));
-                assert_eq!(read(&db, 2 * i + 1)?, (i < count).then_some(i + 1));
+        for sync in [false, true] {
+            for count in [KEYS - 1, KEYS, KEYS + 1, 2 * KEYS] {
+                let dir = tempfile::tempdir()?;
+                let mut command = std::process::Command::new(std::env::current_exe()?);
+                if sync {
+                    command.env("PC_TEST_SYNC_WRITE", "1");
+                } else {
+                    command.env_remove("PC_TEST_SYNC_WRITE");
+                }
+                let status = command
+                    .args([
+                        "--exact",
+                        "redo::acknowledged_inserts_survive_exit_around_rotation",
+                    ])
+                    .env("PC_TEST_ROTATION_DIR", dir.path())
+                    .env("PC_TEST_ROTATION_COUNT", count.to_string())
+                    .status()?;
+                assert_eq!(status.code(), Some(42));
+                let mut db = open(dir.path())?;
+                for i in 0..2 * KEYS {
+                    assert_eq!(read(&db, 2 * i)?, Some(i));
+                    assert_eq!(read(&db, 2 * i + 1)?, (i < count).then_some(i + 1));
+                }
+                db.checkpoint()?;
+                drop(db);
+                let db = open(dir.path())?;
+                assert_eq!(read(&db, 2 * count - 1)?, Some(count));
             }
-            db.checkpoint()?;
-            drop(db);
-            let db = open(dir.path())?;
-            assert_eq!(read(&db, 2 * count - 1)?, Some(count));
         }
         Ok(())
     }

@@ -1458,3 +1458,30 @@ theorem predictedLayout {α : Type} (size : List α → Nat) (unit tail : Nat)
     · exact False.elim ((Nat.not_le_of_gt big) (of_decide_eq_true fits))
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Under Linux's successful O_SYNC write contract each completed short
+-- write extends the durable byte prefix. With a trailing data barrier,
+-- durability is claimed only after the whole frame and barrier succeed.
+def syncedChunks (stable : List UInt8) : List (List UInt8) → List UInt8
+  | [] => stable
+  | part :: rest => syncedChunks (stable ++ part) rest
+
+theorem syncedPrefix (stable : List UInt8) (parts : List (List UInt8)) :
+    syncedChunks stable parts = stable ++ parts.flatten := by
+  induction parts generalizing stable with
+  | nil => simp [syncedChunks]
+  | cons p ps ih => simp [syncedChunks, ih, List.append_assoc]
+
+theorem redoBarrier (stable frame : List UInt8) (parts : List (List UInt8))
+    (complete : parts.flatten = frame) (s : Values) (log : List Change)
+    (putFrame : Change) (published retired : Bool)
+    (order : retired = true → published = true) :
+    syncedChunks stable parts = stable ++ frame ∧
+    (let base := if published then run s (grouped log) else s
+     let surviving := if retired then [] else log
+     run base (surviving ++ [putFrame]) = run s (log ++ [putFrame])) := by
+  exact ⟨by rw [syncedPrefix, complete], redoCheckpoint s log [putFrame] published retired order⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions

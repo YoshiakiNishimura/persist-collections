@@ -13,6 +13,18 @@ pub struct RedoLimits {
     pub bytes: u64,
 }
 
+/// Local acknowledgement barrier for a single-owner redo log.
+/// Selected at open; the format and checkpoint protocol are unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RedoSync {
+    /// Write the entire frame, then explicitly call fdatasync.
+    #[default]
+    Data,
+    /// Open the log with Linux O_SYNC. Every successful write includes
+    /// a file-integrity barrier. Short writes may require several barriers.
+    FileOnWrite,
+}
+
 /// Single-owner Linux redo overlay. Use an existing, dedicated durable
 /// directory. Never access its private base tree directly or mix files
 /// between stores. The schema identifies K, V and the deterministic codec.
@@ -22,6 +34,7 @@ pub struct RedoLimits {
 pub struct RedoTree<K, V, F> {
     tree: DurableBPlusTree<K, V, F>,
     log: File,
+    sync: RedoSync,
     pending: BTreeMap<K, V>,
     stopped: bool,
     limits: RedoLimits,
@@ -54,11 +67,23 @@ impl<
         schema: u64,
         limits: RedoLimits,
     ) -> io::Result<Self> {
+        Self::open_with_sync(dir, schema, limits, RedoSync::Data)
+    }
+
+    /// Choose a local barrier. Requires a filesystem honoring Linux sync
+    /// semantics. Neither mode implies replication or remote acknowledgement.
+    pub fn open_with_sync(
+        dir: impl AsRef<Path>,
+        schema: u64,
+        limits: RedoLimits,
+        sync: RedoSync,
+    ) -> io::Result<Self> {
         let dir = dir.as_ref();
         Self::segment(
             dir,
             schema,
             limits,
+            sync,
             dir.join("puts.redo"),
             !dir.join("base").try_exists()?,
         )
@@ -68,6 +93,7 @@ impl<
         dir: &Path,
         schema: u64,
         limits: RedoLimits,
+        sync: RedoSync,
         path: PathBuf,
         create: bool,
     ) -> io::Result<Self> {
@@ -78,12 +104,25 @@ impl<
             ));
         }
         let base = dir.join("base");
-        let mut log = OpenOptions::new()
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = OpenOptions::new();
+        if sync == RedoSync::FileOnWrite {
+            options.custom_flags(rustix::fs::OFlags::SYNC.bits() as i32);
+        }
+        let mut log = options
             .create(create)
             .read(true)
             .write(true)
             .truncate(false)
             .open(path)?;
+        if sync == RedoSync::FileOnWrite
+            && !rustix::fs::fcntl_getfl(&log)?.contains(rustix::fs::OFlags::SYNC)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "O_SYNC unavailable",
+            ));
+        }
         log.try_lock()?;
         if !base.try_exists()? && log.metadata()?.len() != 0 {
             return Err(invalid("missing redo base"));
@@ -137,6 +176,7 @@ impl<
             tree,
             log,
             pending,
+            sync,
             stopped: false,
             limits,
             end: pos,
@@ -168,7 +208,7 @@ impl<
         Ok(())
     }
 
-    /// One local sync per put. Never retry automatically after uncertain I/O.
+    /// A local barrier before success. Never retry automatically after uncertain I/O.
     pub fn put(&mut self, key: K, value: V) -> io::Result<()> {
         self.ready()?;
         let frame = self.encode(&key, &value)?;
@@ -213,7 +253,10 @@ impl<
         self.stopped = true;
         self.log
             .write_all(&frame)
-            .and_then(|_| self.log.sync_data())
+            .and_then(|_| match self.sync {
+                RedoSync::Data => self.log.sync_data(),
+                RedoSync::FileOnWrite => Ok(()),
+            })
             .map_err(|e| io::Error::other(crate::SaveOutcomeUnknown::new(e)))?;
         self.end += size;
         self.pending.insert(key, value);
@@ -332,7 +375,14 @@ impl<
         }
         let epoch = epochs.last().copied().unwrap_or(0);
         let open = |e, create| {
-            RedoTree::<K, V, F>::segment(&dir, schema, limits, segment_path(&dir, e), create)
+            RedoTree::<K, V, F>::segment(
+                &dir,
+                schema,
+                limits,
+                RedoSync::Data,
+                segment_path(&dir, e),
+                create,
+            )
         };
         if epochs.len() == 2 {
             let mut old = open(epochs[0], false)?;
@@ -396,6 +446,7 @@ impl<
             RedoTree {
                 tree: DurableBPlusTree::open(self.dir.join("base"), self.active.tree.schema)?,
                 log,
+                sync: RedoSync::Data,
                 pending: BTreeMap::new(),
                 stopped: false,
                 limits: self.active.limits,
@@ -406,6 +457,7 @@ impl<
                 &self.dir,
                 self.active.tree.schema,
                 self.active.limits,
+                RedoSync::Data,
                 segment_path(&self.dir, next),
                 true,
             )?

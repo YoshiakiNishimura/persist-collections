@@ -13,6 +13,7 @@ p.add_argument("out", type=Path)
 p.add_argument("--keys", type=int, required=True, help="individual commits per trial")
 p.add_argument("--redo-keys", type=int, help="redo segment capacity (defaults to trial length)")
 p.add_argument("--blocks", type=int, default=5)
+p.add_argument("--barriers", action="store_true", help="alternate two local redo sync policies")
 args = p.parse_args()
 if not 1 <= args.keys <= 1024 or args.blocks < 1:
     p.error("invalid keys or blocks")
@@ -21,6 +22,8 @@ if args.redo_keys is not None and not 1 <= args.redo_keys <= 1024:
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 env.update(PC_INSERT_DETAIL="1", PC_REDO_KEYS=str(args.redo_keys or args.keys), PC_INSERT_COUNT=str(args.keys))
 engines = ["pc", "redo", "lmdb", "sqlite", "redb", "rocksdb"]
+if args.barriers:
+    engines = ["data","sync"]
 with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     w, trace = (csv.writer(file, lineterminator="\n") for file in (f,g))
     capacity = [] if args.redo_keys is None else [args.redo_keys]
@@ -29,12 +32,15 @@ with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     for run in range(len(engines) * args.blocks):
         block, shift = divmod(run, len(engines))
         order = engines[shift:] + engines[:shift]
-        if block % 2:
+        if not args.barriers and block % 2:
             order.reverse()
         for position, engine in enumerate(order):
+            env.pop("PC_SYNC_WRITE", None)
+            if args.barriers and engine=="sync":
+                env["PC_SYNC_WRITE"]="1"
             binary = args.native if engine in ("lmdb", "rocksdb") else args.rust
             with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
-                log = subprocess.check_output([binary,engine,d,"1","insert"],
+                log = subprocess.check_output([binary,"redo" if args.barriers else engine,d,"1","insert"],
                                               env=env,text=True,timeout=180).splitlines()
                 wall, drain, reopen = map(int, log[0].split(","))
                 times = list(map(int, log[1:]))

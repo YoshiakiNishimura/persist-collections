@@ -810,7 +810,7 @@ pub use history::{
 #[cfg(target_os = "linux")]
 mod redo;
 #[cfg(target_os = "linux")]
-pub use redo::{PipelinedRedo, RedoLimits, RedoTree};
+pub use redo::{PipelinedRedo, RedoLimits, RedoSync, RedoTree};
 mod session;
 #[cfg(target_os = "linux")]
 pub use session::AccessPattern;

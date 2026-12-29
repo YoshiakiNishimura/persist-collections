@@ -49,12 +49,17 @@ trait Store: Sized {
 impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
     fn open(dir: &Path, _: bool) -> Result<Self> {
         if let Ok(keys) = std::env::var("PC_REDO_KEYS") {
-            return Ok(Self::open_bounded(
+            return Ok(Self::open_with_sync(
                 dir,
                 1,
                 persist_collections::RedoLimits {
                     keys: keys.parse()?,
                     bytes: 64 * 1024, // 64 KiB workload cap retained from section 272
+                },
+                if std::env::var_os("PC_SYNC_WRITE").is_some() {
+                    persist_collections::RedoSync::FileOnWrite
+                } else {
+                    persist_collections::RedoSync::Data
                 },
             )?);
         }
