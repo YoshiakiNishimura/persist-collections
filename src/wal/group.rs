@@ -56,6 +56,13 @@ impl WalInserts {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Waiting {
+    Fixed,
+    Adaptive,
+    Demand,
+}
+
 impl WalInbox {
     /// Drain up to 16 waiting requests in receive order per durability barrier.
     /// Drop all clients to finish. A poisoned WAL stops the server and
@@ -87,7 +94,7 @@ impl WalInbox {
         limit: std::num::NonZeroUsize,
         window: std::time::Duration,
     ) -> io::Result<()> {
-        self.serve_policy(db, limit, window, false)
+        self.serve_policy(db, limit, window, Waiting::Fixed)
     }
 
     /// After the first group, wait only when this drain or the preceding group shows concurrency.
@@ -101,7 +108,20 @@ impl WalInbox {
         limit: std::num::NonZeroUsize,
         max_window: std::time::Duration,
     ) -> io::Result<()> {
-        self.serve_policy(db, limit, max_window, true)
+        self.serve_policy(db, limit, max_window, Waiting::Adaptive)
+    }
+
+    /// Adaptive waiting for stable groups of synchronous clients. Always
+    /// drain ready requests up to the hard limit, but stop timed collection
+    /// once the preceding multi-request group's size is reached. A burst
+    /// may split across more syncs when demand grows.
+    pub fn serve_demand<F: WalFormat>(
+        self,
+        db: &mut IndexedWal<F>,
+        limit: std::num::NonZeroUsize,
+        max_window: std::time::Duration,
+    ) -> io::Result<()> {
+        self.serve_policy(db, limit, max_window, Waiting::Demand)
     }
 
     fn serve_policy<F: WalFormat>(
@@ -109,9 +129,10 @@ impl WalInbox {
         db: &mut IndexedWal<F>,
         limit: std::num::NonZeroUsize,
         cap: std::time::Duration,
-        adaptive: bool,
+        waiting: Waiting,
     ) -> io::Result<()> {
         db.records()?;
+        let adaptive = waiting != Waiting::Fixed;
         let mut previous = (0, std::time::Duration::ZERO);
         let mut batch = Vec::new();
         while let Ok(first) = self.0.recv() {
@@ -126,7 +147,12 @@ impl WalInbox {
                 std::time::Duration::ZERO
             };
             if let Some(start) = start.filter(|_| !window.is_zero()) {
-                while batch.len() < limit.get() {
+                let target = if waiting == Waiting::Demand && previous.0 > 1 {
+                    previous.0.min(limit.get())
+                } else {
+                    limit.get()
+                };
+                while batch.len() < target {
                     let remaining = window.saturating_sub(start.elapsed());
                     if remaining.is_zero() {
                         break;

@@ -30,6 +30,13 @@ fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) 
         let gate = &gate;
         let server = (mode != "mutex").then(|| {
             scope.spawn(move || {
+                if mode == "demand" {
+                    return inbox.serve_demand(
+                        &mut db.lock().unwrap(),
+                        limit,
+                        std::time::Duration::from_micros(wait),
+                    );
+                }
                 if mode == "adaptive" {
                     return inbox.serve_adaptive(
                         &mut db.lock().unwrap(),
@@ -153,7 +160,10 @@ fn window_wal_latency() -> io::Result<()> {
     let wait = std::env::var("WAL_WAIT_US").unwrap().parse().unwrap();
     for clients in [1, 8] {
         let policy = std::env::var("WAL_POLICY").unwrap_or_else(|_| "queued".into());
-        assert!(matches!(policy.as_str(), "queued" | "fixed" | "adaptive"));
+        assert!(matches!(
+            policy.as_str(),
+            "queued" | "fixed" | "adaptive" | "demand"
+        ));
         timed_clients(&policy, 16, clients, 16, wait)?;
     }
     Ok(())
@@ -169,6 +179,16 @@ fn optional_window_flushes_partial_and_full_groups() -> io::Result<()> {
 fn adaptive_replies_match_reopened_rows() -> io::Result<()> {
     for clients in [1, 8] {
         timed_clients("adaptive", 4, clients, 4, 200)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn demand_replies_match_reopened_rows() -> io::Result<()> {
+    for clients in [1, 8] {
+        for limit in [3, 16] {
+            timed_clients("demand", 4, clients, limit, 200)?;
+        }
     }
     Ok(())
 }

@@ -147,6 +147,17 @@ theorem adaptiveDrain {α : Type} (first : α) (pending : List α)
   refine ⟨?_, ?_, ?_, ?_, timedDrain first pending limit received room⟩ <;>
     unfold adaptiveWait <;> split_ifs <;> omega
 
+-- Ready requests are never discarded when the learned target shrinks.
+-- ready excludes the first request. extra counts successful timed receives.
+theorem demandDrain {α : Type} (first : α) (pending : List α)
+    (limit previous ready extra : Nat) (room : ready < limit)
+    (wait : extra ≤ (if previous > 1 then min previous limit else limit) - (ready + 1)) :
+    let batch := first :: pending.take (ready + extra)
+    batch.length ≤ limit ∧ 0 < batch.length ∧
+      batch ++ pending.drop (ready + extra) = first :: pending := by
+  apply timedDrain
+  split at wait <;> omega
+
 -- One optional frame per request. None means preflight rejection.
 -- Successful local sync is an explicit premise of a durable group.
 inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where
