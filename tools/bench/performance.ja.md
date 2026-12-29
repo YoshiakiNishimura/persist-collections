@@ -2826,3 +2826,35 @@ Lean 4 の SessionRead.Results.arbitraryTrace は、読み手を任意の保存�
 
 [CSV](measurements/cold300.csv)・[環境](measurements/cold300.csv.host.json)・[作図](plot_prefetch.py)。Lean 4 SessionRead.hintExtent はヒント範囲の上限、hintOrder は任意の常駐状態変化が固定版の検索写像を変えない前提で、窓ごとの検索が入力順と重複を保つことを証明。既存Aeneasカーネル再抽出一致。OSや新規Rust経路自体は抽出していない。
 Rust対象383件成功、20件ignore。Clippy通過。
+
+### 301. 先読みの費用を隣接バッチで測り、自動で切り替える
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/36cf9d2bcc69303ae2bdc35003f61e9f751a0ee9)。Claudeとの検討に基づき、`adaptive::AdaptivePrefetch` を追加。呼び出し側が初期状態、観測周期（3バッチ以上）、切り替え費用（ns/件）を指定する。周期の先頭2バッチで先読みあり・なしを試し、次の周期は順番を逆転する。先読み費用込みの1件あたり時間を共通Controllerで比較。連続2回の提案で採用し、採用後も再観測する。観測バッチも実際の要求を処理する。試行の結果を捨てて同じ要求をやり直す処理はない。既定の読み取りは変更しない。
+
+```rust
+let mut gate = AdaptivePrefetch::new(initial, period, penalty_ns_per_key).unwrap();
+for keys in batches {
+    let Some(n) = std::num::NonZeroUsize::new(keys.len()) else { continue };
+    let start = std::time::Instant::now();
+    if gate.should_hint() { session.prefetch_keys(keys, host_page_size); }
+    for key in keys { let value = session.get_binary(key, host_page_size)?; }
+    gate.observe(n, start.elapsed());
+}
+```
+
+`cold.py RUST NATIVE OUTPUT --adaptive-prefetch`。第300節と同じWSLネイティブ領域、release、CPU 3、Random指定のmmap。5条件を正逆巡回で各20回。1周64件×32バッチ、初回と再読の計409600件を照合。各初回はオープン前の対象ファイル常駐ゼロを確認。時間はオープンと検算を除き、観測と制御を含む。自動は先読みありで開始し、費用加算0、再読時にも状態を引き継ぐ。phaseだけが周回境界を知って初回のみ先読みする参考条件。
+
+|戦略|初回 件/秒 (最小–最大)|再読 件/秒 (最小–最大)|先読みバッチ数 初回/再読|初回 minor/major faults|
+|---|---:|---:|---:|---:|
+|なし|6715 (4600–9250)|1194422 (701985–1476190)|0/0|250/2205|
+|常時|7769 (4085–10808)|840319 (538902–975825)|32/32|550/1900|
+|4バッチ周期|8080 (4563–9811)|1113476 (933144–1238389)|24/10|473/1979|
+|8バッチ周期|7790 (5861–9527)|1074079 (833150–1236823)|28/10|518/1933|
+|phase|8554 (5548–9404)|1233790 (865130–1401224)|32/0|550/1900|
+
+中央値。4バッチ周期の組内速度比は初回で先読みなしの1.20倍（16/20組で短縮）、常時の0.99倍（9/20組）。再読は常時の1.34倍（20/20組）、なしの0.89倍（5/20組）。探索には費用があり、既知の負荷では固定方式にも利点がある。全方式のread_bytes中央値は初回8.61 MiB、再読0。faultsは/proc/self/statによるプロセス単位の各周差分で制御入力には使わない。隣接バッチの負荷差は推定誤差になり得る。ホスト側常駐と物理I/Oは未測定。
+
+![自動先読み](measurements/cold301.svg)
+
+[CSV](measurements/cold301.csv)・[環境](measurements/cold301.csv.host.json)・[作図](plot_prefetch.py)。遅延は64件単位。各周32標本のためp99とp999は最大値。Lean 4 SessionRead.adaptiveHintEquivalent は、固定版の検索写像が同じなら、異なる制御状態と分割であっても同じキー列から同じ順序の結果を得ることを証明。制御の最適性やRust全体との対応は証明対象外。
+Rust対象384件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。

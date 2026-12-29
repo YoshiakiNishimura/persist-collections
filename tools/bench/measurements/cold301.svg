@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 610">
+<rect width="940" height="610" fill="#f6f8fc"/><g font-family="sans-serif" font-size="16" fill="#162e44">
+<text x="26" y="42">cold</text>
+<text x="190" y="42">keys/s (20 runs, median)</text>
+<text x="570" y="42">p50 ms</text>
+<text x="680" y="42">max ms</text>
+<text x="795" y="42">read MiB</text>
+<text x="26" y="85">never</text>
+<rect x="190" y="68" width="192.32909874587003" height="21" fill="#148172"/>
+<text x="450" y="85">6,715</text>
+<text x="570" y="85">8.592</text>
+<text x="680" y="85">20.324</text>
+<text x="795" y="85">8.613</text>
+<text x="26" y="128">always</text>
+<rect x="190" y="111" width="222.51544008753322" height="21" fill="#148172"/>
+<text x="450" y="128">7,769</text>
+<text x="570" y="128">7.230</text>
+<text x="680" y="128">18.242</text>
+<text x="795" y="128">8.613</text>
+<text x="26" y="171">paired4</text>
+<rect x="190" y="154" width="231.4126483467494" height="21" fill="#148172"/>
+<text x="450" y="171">8,080</text>
+<text x="570" y="171">7.403</text>
+<text x="680" y="171">17.174</text>
+<text x="795" y="171">8.613</text>
+<text x="26" y="214">paired8</text>
+<rect x="190" y="197" width="223.1260054010459" height="21" fill="#148172"/>
+<text x="450" y="214">7,790</text>
+<text x="570" y="214">7.158</text>
+<text x="680" y="214">17.985</text>
+<text x="795" y="214">8.613</text>
+<text x="26" y="257">phase</text>
+<rect x="190" y="240" width="245.0" height="21" fill="#148172"/>
+<text x="450" y="257">8,554</text>
+<text x="570" y="257">6.797</text>
+<text x="680" y="257">18.244</text>
+<text x="795" y="257">8.613</text>
+<text x="26" y="337">repeat</text>
+<text x="190" y="337">keys/s (20 runs, median)</text>
+<text x="570" y="337">p50 ms</text>
+<text x="680" y="337">max ms</text>
+<text x="795" y="337">read MiB</text>
+<text x="26" y="380">never</text>
+<rect x="190" y="363" width="237.18251475118825" height="21" fill="#148172"/>
+<text x="450" y="380">1,194,422</text>
+<text x="570" y="380">0.050</text>
+<text x="680" y="380">0.096</text>
+<text x="795" y="380">0.000</text>
+<text x="26" y="423">always</text>
+<rect x="190" y="406" width="166.86644497789536" height="21" fill="#148172"/>
+<text x="450" y="423">840,319</text>
+<text x="570" y="423">0.074</text>
+<text x="680" y="423">0.109</text>
+<text x="795" y="423">0.000</text>
+<text x="26" y="466">paired4</text>
+<rect x="190" y="449" width="221.10864199155662" height="21" fill="#148172"/>
+<text x="450" y="466">1,113,476</text>
+<text x="570" y="466">0.049</text>
+<text x="680" y="466">0.090</text>
+<text x="795" y="466">0.000</text>
+<text x="26" y="509">paired8</text>
+<rect x="190" y="492" width="213.2854849731454" height="21" fill="#148172"/>
+<text x="450" y="509">1,074,079</text>
+<text x="570" y="509">0.050</text>
+<text x="680" y="509">0.112</text>
+<text x="795" y="509">0.000</text>
+<text x="26" y="552">phase</text>
+<rect x="190" y="535" width="245.00000000000003" height="21" fill="#148172"/>
+<text x="450" y="552">1,233,790</text>
+<text x="570" y="552">0.049</text>
+<text x="680" y="552">0.090</text>
+<text x="795" y="552">0.000</text>
+<text x="26" y="585">Scales differ by phase. Latency is per batch of 64 keys. Read MiB covers all 32 batches.</text>
+</g></svg>
