@@ -1078,3 +1078,23 @@ WSL release、Postcard、history_latency の delta_index_io に WIDE_DELTA=1 SPA
 
 ![競合なし](measurements/cursor-false.svg)
 ![競合あり](measurements/cursor-true.svg)
+
+### 209. 二つの読み取り窓と段階的な先読み
+
+57daa2a → [9ede30d](https://github.com/YoshiakiNishimura/persist-collections/commit/9ede30d4a2ece83662d6b9422a4469db06defa33)。新しい try_visit_range_streaming は葉を最大4 KiBから読み、連続時に倍増し、上限に達すると Linux で次の窓を WILLNEED で先読み依頼する。枝などの読み取りは別の窓を使用。
+
+WSL ネイティブ release、同一バイナリの range_io dual → stream、主窓上限256 KiB・副窓16 KiB。Postcard 1,600万件、プロセスのアドレス空間32 MiB、アプリキャッシュ無効、全キーと値を照合。cold は各試行前に対象ファイルへ DONTNEED、warm は全体走査後。OS キャッシュ量は制限していない。交互7組の中央値（最小–最大）。
+
+|件数×走査|合計 ms 前→後|百万件/秒 前→後|先頭行 p99 µs 前→後|生データ|
+|---|---:|---:|---:|---|
+|cold 100×256|223.031 (211.728–251.064) → 116.773 (95.914–149.297)|0.115→0.219|855.4→600.8|[CSV](measurements/stream-cold100.csv)|
+|warm 100×256|8.226 (7.842–8.839) → 1.578 (1.458–1.621)|3.11→16.23|7.87→10.72|[CSV](measurements/stream-warm100.csv)|
+|cold 100万×16|211.626 (198.916–217.062) → 204.565 (200.382–230.195)|75.60→78.21|790.4→807.2|[CSV](measurements/stream-cold1000000.csv)|
+|warm 100万×16|152.663 (150.764–160.728) → 160.558 (155.169–164.688)|104.81→99.65|15.33→19.02|[CSV](measurements/stream-warm1000000.csv)|
+
+短距離は総時間が47.6%、80.8%短縮。短距離では通常、先読み依頼の上限に届かない。長距離は読み取り呼び出しが8,742→8,822回に増え、warm の総時間は5.2%増加。長距離の先頭 p99 は16回中の最大値。複合方式の比較であり、ヒント単独の効果は未分離。Lean の streamWindow は不変なバイト列上のレコード一致と先読み範囲の上限を確認する。
+
+![短距離 cold](measurements/stream-cold100.svg)
+![短距離 warm](measurements/stream-warm100.svg)
+![長距離 cold](measurements/stream-cold1000000.svg)
+![長距離 warm](measurements/stream-warm1000000.svg)
