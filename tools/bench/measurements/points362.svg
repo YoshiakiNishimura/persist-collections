@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="964" height="500">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="16" y="25">Reads / engine</text><text x="160" y="25">Operations/s</text>
+<text x="425" y="25">Write median (µs)</text><text x="690" y="25">Read batch mean (µs)</text>
+<text x="16" y="60">19 / frozen</text>
+<rect x="160" y="45" width="34.3" height="20" fill="#38759c"/><text x="199.3" y="60">33061</text>
+<rect x="425" y="45" width="175.0" height="20" fill="#38759c"/><text x="605.0" y="60">472</text>
+<rect x="690" y="45" width="65.1" height="20" fill="#38759c"/><text x="760.1" y="60">26</text>
+<text x="16" y="96">19 / reuse</text>
+<rect x="160" y="81" width="34.5" height="20" fill="#ac5022"/><text x="199.5" y="96">33294</text>
+<rect x="425" y="81" width="171.4" height="20" fill="#ac5022"/><text x="601.4" y="96">462</text>
+<rect x="690" y="81" width="47.9" height="20" fill="#ac5022"/><text x="742.9" y="96">19</text>
+<text x="16" y="132">19 / carry</text>
+<rect x="160" y="117" width="36.3" height="20" fill="#13765b"/><text x="201.3" y="132">34999</text>
+<rect x="425" y="117" width="168.3" height="20" fill="#13765b"/><text x="598.3" y="132">454</text>
+<rect x="690" y="117" width="43.5" height="20" fill="#13765b"/><text x="738.5" y="132">18</text>
+<text x="16" y="168">19 / hot</text>
+<rect x="160" y="153" width="34.4" height="20" fill="#13765b"/><text x="199.4" y="168">33167</text>
+<rect x="425" y="153" width="166.4" height="20" fill="#13765b"/><text x="596.4" y="168">449</text>
+<rect x="690" y="153" width="66.9" height="20" fill="#13765b"/><text x="761.9" y="168">27</text>
+<text x="16" y="204">19 / keep</text>
+<rect x="160" y="189" width="34.5" height="20" fill="#13765b"/><text x="199.5" y="204">33261</text>
+<rect x="425" y="189" width="172.7" height="20" fill="#13765b"/><text x="602.7" y="204">466</text>
+<rect x="690" y="189" width="52.6" height="20" fill="#13765b"/><text x="747.6" y="204">21</text>
+<text x="16" y="240">19 / move</text>
+<rect x="160" y="225" width="34.7" height="20" fill="#13765b"/><text x="199.7" y="240">33516</text>
+<rect x="425" y="225" width="172.6" height="20" fill="#13765b"/><text x="602.6" y="240">466</text>
+<rect x="690" y="225" width="50.3" height="20" fill="#13765b"/><text x="745.3" y="240">20</text>
+<text x="16" y="288">99 / frozen</text>
+<rect x="160" y="273" width="150.1" height="20" fill="#38759c"/><text x="315.1" y="288">144824</text>
+<rect x="425" y="273" width="180.0" height="20" fill="#38759c"/><text x="610.0" y="288">486</text>
+<rect x="690" y="273" width="180.0" height="20" fill="#38759c"/><text x="875.0" y="288">73</text>
+<text x="16" y="324">99 / reuse</text>
+<rect x="160" y="309" width="164.7" height="20" fill="#ac5022"/><text x="329.7" y="324">158899</text>
+<rect x="425" y="309" width="164.1" height="20" fill="#ac5022"/><text x="594.1" y="324">443</text>
+<rect x="690" y="309" width="146.7" height="20" fill="#ac5022"/><text x="841.7" y="324">60</text>
+<text x="16" y="360">99 / carry</text>
+<rect x="160" y="345" width="165.3" height="20" fill="#13765b"/><text x="330.3" y="360">159452</text>
+<rect x="425" y="345" width="163.9" height="20" fill="#13765b"/><text x="593.9" y="360">442</text>
+<rect x="690" y="345" width="148.0" height="20" fill="#13765b"/><text x="843.0" y="360">60</text>
+<text x="16" y="396">99 / hot</text>
+<rect x="160" y="381" width="163.2" height="20" fill="#13765b"/><text x="328.2" y="396">157393</text>
+<rect x="425" y="381" width="172.6" height="20" fill="#13765b"/><text x="602.6" y="396">466</text>
+<rect x="690" y="381" width="147.2" height="20" fill="#13765b"/><text x="842.2" y="396">60</text>
+<text x="16" y="432">99 / keep</text>
+<rect x="160" y="417" width="171.9" height="20" fill="#13765b"/><text x="336.9" y="432">165819</text>
+<rect x="425" y="417" width="155.0" height="20" fill="#13765b"/><text x="585.0" y="432">418</text>
+<rect x="690" y="417" width="110.8" height="20" fill="#13765b"/><text x="805.8" y="432">45</text>
+<text x="16" y="468">99 / move</text>
+<rect x="160" y="453" width="180.0" height="20" fill="#13765b"/><text x="345.0" y="468">173617</text>
+<rect x="425" y="453" width="160.0" height="20" fill="#13765b"/><text x="590.0" y="468">432</text>
+<rect x="690" y="453" width="103.7" height="20" fill="#13765b"/><text x="798.7" y="468">42</text>
+</g></svg>
