@@ -2635,3 +2635,25 @@ Rust対象205件成功、18件ignore。非2冪境界、単位超過、更新・�
 [初回CSV](measurements/prefix293-cold.csv)・[再読CSV](measurements/prefix293-repeat.csv)・[固定の初回トレース](measurements/trace293-fixed.csv)・[境界の初回トレース](measurements/trace293-boundary.csv)。後者は `PC_PREDICT=1 PC_LEAF_BOUNDARY=$(getconf PAGESIZE) PC_PAGE_PREFIX=$(getconf PAGESIZE) python3 cold_trace.py RUST OUT`。固定ではPC_PAGE_PREFIXを外す。
 
 Rust対象206件成功、18件ignore、Clippy通過。境界端・EOF・非2冪幅・64 KiB・キャッシュ統計の一致を検査。Lean SessionRead の pagePrefixBound と pagePrefixExact は要求上限と短い読み取り時のデコード・計上サイズの一致を示す。既存Aeneasカーネル再抽出一致。OSの実際の読み取り動作と新規Rust関数自体は抽出対象外。計時後のClippy対応で剰余演算の非ゼロ型を直接使用した。
+
+### 294. バイト列を要素単位から一括デコードへ
+
+[実装 91910a4](https://github.com/YoshiakiNishimura/persist-collections/commit/91910a48c11913c3aa7a65fa6b1effc8fbb88c7f)。Claudeと検討し、Serdeのバイト列専用経路を使う `BinaryValue(pub Vec<u8>)` を追加した。キャッシュと読み取り結果が一時バッファより長生きできるよう、所有権を持つ値を返す。借用バッファからは一括コピーがあり、ゼロコピーではない。通常のVecの実装や既定設定は維持した。
+
+Postcardでは同じスキーマの `DurableBPlusTree<u64, Vec<u8>, Postcard>` を `DurableBPlusTree<u64, BinaryValue, Postcard>` として開ける。取得値の .0 がVec。空列、長さの可変長整数境界、全バイト値、切り詰め、末尾余分、更新・再配置後の逆方向の読み取りを検査。JSONとMessagePackは各形式での往復のみ検査した。整数列とバイナリを区別する形式では別スキーマで扱う。
+
+[環境](measurements/cold294.csv.host.json) はWSL2 ext4、CPU 3、release。 `cold.py RUST NATIVE OUT --binary-values`。両方ともVecで投入、予測＋境界内配置、Random、OSページ境界までの読み取り、262144件×1 KiB、2048件全値照合。20組交互。初回の対象ファイル残留ページは0、ホストキャッシュ未制御。
+
+|条件|2048件 ms 中央値（範囲）|件/秒|p50 / p99 µs|read_bytes MiB|
+|---|---:|---:|---:|---:|
+|初回 Vec|352.51 (270–430)|5810|135.95 / 706.95|8.61|
+|初回 BinaryValue|352.56 (318–483)|5809|138.03 / 736.35|8.61|
+|再読 Vec|8.01 (7.16–9.05)|255727|3.40 / 6.16|0|
+|再読 BinaryValue|3.45 (2.87–4.01)|594205|1.34 / 3.52|0|
+
+再読は20組すべてで短縮し、中央値の比で2.32倍。初回は7勝13敗で改善を確認できない。値の取得と照合に同じ操作列を使い、照合時間は除外した。アロケーションとコピーの寄与は個別に測っていない。
+
+![初回](measurements/binary294-cold.svg)
+![再読](measurements/binary294-repeat.svg)
+
+[初回CSV](measurements/binary294-cold.csv)・[再読CSV](measurements/binary294-repeat.csv)。Rustライブラリ268件と対象統合110件成功、計20件ignore。Clippy通過。Lean SessionRead の bulkEquivalent と bulkFrame は、同じ長さを復号し各u8が1バイトである前提で、逐次版と一括版の値・未消費部分・短い入力時の失敗が一致することを示す。既存Aeneasカーネル再抽出一致。SerdeやPostcard本体の直接証明は含まない。
