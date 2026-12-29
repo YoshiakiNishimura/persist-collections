@@ -1145,6 +1145,18 @@ fn write_branch<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
 }
 
 fn child_index<K: Ord>(children: &[Link<K>], key: &K) -> usize {
+    // On a full branch the four decisions select one of 16 slots.
+    // Slot zero is the fallback even below the first fence.
+    if let Ok(full) = <&[Link<K>; 16]>::try_from(children) {
+        let mut slot = 0;
+        for step in [8, 4, 2, 1] {
+            let probe = slot + step;
+            if &full[probe].first <= key {
+                slot = probe;
+            }
+        }
+        return slot;
+    }
     children
         .partition_point(|child| &child.first <= key)
         .saturating_sub(1)
@@ -2103,5 +2115,24 @@ mod tests {
             .expect("values collection");
         assert_eq!(restrict(values, One(63)).next(), Some((63, &126)));
         Ok(())
+    }
+}
+
+#[test]
+fn full_branch_routing_matches_partition_at_every_fence() {
+    let children: Vec<_> = (1..=16u64)
+        .map(|i| Link {
+            first: 3 * i,
+            address: i,
+        })
+        .collect();
+    for len in 0..=16 {
+        let branch = &children[..len];
+        for key in (0..=50).chain([u64::MAX]) {
+            let expected = branch
+                .partition_point(|child| child.first <= key)
+                .saturating_sub(1);
+            assert_eq!(child_index(branch, &key), expected);
+        }
     }
 }

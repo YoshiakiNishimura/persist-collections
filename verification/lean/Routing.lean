@@ -238,4 +238,33 @@ theorem Selected.existing {row : Row} {children : List Child} (sel : Selected ro
   obtain ⟨_,_,_,_,_,input,_⟩ := sel
   exact ((unique_slot row.id cs input.sorted i).mp correct).2.trans eq.symm
 
+-- The full branch fast path makes four bounded comparisons.
+def advanceSlot (key : Nat) (cs : List Link) (base step : Nat) : Nat :=
+  if h : base + step < cs.length then
+    if cs[base + step].1 ≤ key then base + step else base
+  else base
+
+theorem halfSlot (key : Nat) (cs : List Link)
+    (sorted : cs.Pairwise (fun a b => a.1 < b.1))
+    (base step : Nat) (positive : 0 < step)
+    (room : base + step + step ≤ cs.length)
+    (lo : base ≤ index key cs) (hi : index key cs < base + step + step) :
+    let next := advanceSlot key cs base step
+    next ≤ index key cs ∧ index key cs < next + step ∧ next + step ≤ cs.length := by
+  have h : base + step < cs.length := by omega
+  simp only [advanceSlot, dite_eq_left h, cut_spec key cs sorted _ h]
+  unfold index at *
+  split <;> omega
+
+theorem fullRoute (key : Nat) (cs : List Link)
+    (sorted : cs.Pairwise (fun a b => a.1 < b.1)) (size : cs.length = 16) :
+    [8,4,2,1].foldl (advanceSlot key cs) 0 = index key cs := by
+  have lt := index_lt key (cs := cs) (by intro e; simp [e] at size)
+  have a := halfSlot key cs sorted 0 8 (by decide) (by omega) (by omega) (by omega)
+  have b := halfSlot key cs sorted _ 4 (by decide) a.2.2 a.1 a.2.1
+  have c := halfSlot key cs sorted _ 2 (by decide) b.2.2 b.1 b.2.1
+  have d := halfSlot key cs sorted _ 1 (by decide) c.2.2 c.1 c.2.1
+  simp only [List.foldl_cons, List.foldl_nil]
+  exact Nat.le_antisymm d.1 (Nat.le_of_lt_succ d.2.1)
+
 end PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Routing
