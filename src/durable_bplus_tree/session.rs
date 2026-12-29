@@ -424,18 +424,14 @@ where
 
 enum Route<L, V> {
     Next(L),
-    Value(Option<V>),
+    Value(V),
 }
 
-fn route<'a, K: Ord + Clone, V: Clone>(
-    page: &'a Page<K, V>,
-    link: &Link<K>,
-    key: &K,
-) -> io::Result<Route<&'a Link<K>, V>> {
+fn check_fence<K: Ord, V>(page: &Page<K, V>, link: &Link<K>) -> io::Result<()> {
     if !page.matches_fence(link) {
         return Err(invalid("inconsistent cached fence key"));
     }
-    Ok(route_validated(page, key))
+    Ok(())
 }
 
 // Only after checking the current link, either here on a hit or in
@@ -443,7 +439,7 @@ fn route<'a, K: Ord + Clone, V: Clone>(
 fn route_validated<'a, K: Ord + Clone, V: Clone>(
     page: &'a Page<K, V>,
     key: &K,
-) -> Route<&'a Link<K>, V> {
+) -> Route<&'a Link<K>, Option<V>> {
     match page {
         Page::Leaf(rows) => Route::Value(
             rows.binary_search_by(|(k, _)| k.cmp(key))
@@ -602,14 +598,62 @@ where
     pub fn get_with_read_prefix<const N: usize>(
         &mut self,
         key: &K,
-        mut levels: usize,
+        levels: usize,
     ) -> io::Result<Option<V>> {
-        let Some(mut current) = self.state.root.as_ref() else {
+        let Some(root) = self.state.root.as_ref() else {
             return Ok(None);
         };
-        if key < &current.first {
+        if key < &root.first {
             return Ok(None);
         }
+        self.descend::<N, _>(levels, |page| route_validated(page, key))
+    }
+
+    /// Look up nondecreasing keys in this pinned version. Keeps duplicates
+    /// and returns None for each miss. Unsorted input fails before any probe.
+    /// Each run sharing a leaf uses one descent and one leaf cache probe.
+    pub fn get_sorted_batch(&mut self, keys: &[K]) -> io::Result<Vec<Option<V>>> {
+        if !keys.is_sorted() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsorted keys"));
+        }
+        let mut out = Vec::with_capacity(keys.len());
+        let skip = self.state.root.as_ref().map_or(keys.len(), |root| {
+            keys.partition_point(|key| key < &root.first)
+        });
+        out.resize_with(skip, || None);
+        while out.len() < keys.len() {
+            let mut run = &keys[out.len()..];
+            self.descend::<512, _>(usize::MAX, |page| match page {
+                Page::Branch(children) => {
+                    let i = child_index(children, &run[0]);
+                    // Intersect every ancestor's exclusive upper fence.
+                    if let Some(next) = children.get(i + 1) {
+                        let end = 1 + run[1..].partition_point(|k| k < &next.first);
+                        run = &run[..end];
+                    }
+                    Route::Next(&children[i])
+                }
+                Page::Leaf(rows) => {
+                    for key in run {
+                        out.push(
+                            rows.binary_search_by(|(k, _)| k.cmp(key))
+                                .ok()
+                                .map(|i| rows[i].1.clone()),
+                        );
+                    }
+                    Route::Value(())
+                }
+            })?;
+        }
+        Ok(out)
+    }
+
+    fn descend<const N: usize, R>(
+        &mut self,
+        mut levels: usize,
+        mut step: impl for<'a> FnMut(&'a Page<K, V>) -> Route<&'a Link<K>, R>,
+    ) -> io::Result<R> {
+        let mut current = self.state.root.as_ref().expect("nonempty root");
         let reader = self.pages.as_mut().expect("nonempty root");
         let mut owned;
         loop {
@@ -631,13 +675,14 @@ where
             // Borrow through hits. On a miss, own the next link before
             // cache admission can evict the parent.
             if let Some((page, _)) = entry {
-                match route(page, current, key)? {
+                check_fence(page, current)?;
+                match step(page) {
                     Route::Next(child) => current = child,
                     Route::Value(value) => return Ok(value),
                 }
             } else {
                 let (page, size) = reader.read_prefix::<N, K, V>(current)?;
-                let step = match route_validated(&page, key) {
+                let step = match step(&page) {
                     Route::Next(child) => Route::Next(child.clone()),
                     Route::Value(value) => Route::Value(value),
                 };
@@ -1164,7 +1209,7 @@ fn cached_and_decoded_pages_share_fence_validation() {
                     Page::Leaf(rows) => !rows.is_empty(),
                     Page::Branch(children) => !children.is_empty(),
                 };
-            assert_eq!(route(&page, incoming, &7).is_ok(), expected);
+            assert_eq!(check_fence(&page, incoming).is_ok(), expected);
             assert_eq!(
                 PageReader::<Postcard>::decode_page::<u64, u64>(incoming, &bytes).is_ok(),
                 expected

@@ -2,6 +2,23 @@ import CowHistory
 
 namespace PersistCollections.BPlusTree.Cow.Sessions
 
+-- Each routed prefix uses one validated leaf. Under the routing
+-- contract, concatenating the runs preserves duplicates and misses.
+inductive BatchRuns {K V : Type} (get : K → Option V) :
+    List K → List (Option V) → Prop where
+  | done : BatchRuns get [] []
+  | step {k : K} {ks tail : List K} {answers : List (Option V)}
+      (leaf : K → Option V) (same : ∀ x ∈ k :: ks, leaf x = get x)
+      (rest : BatchRuns get tail answers) :
+      BatchRuns get ((k :: ks) ++ tail) (((k :: ks).map leaf) ++ answers)
+
+theorem batchExact {K V : Type} {get : K → Option V} {keys answers}
+    (runs : BatchRuns get keys answers) : answers = keys.map get := by
+  induction runs with
+  | done => rfl
+  | step leaf same rest ih =>
+    rw [List.map_append, ih, List.map_congr_left same]
+
 structure Frame where
   addr : Address
   page : DiskPage

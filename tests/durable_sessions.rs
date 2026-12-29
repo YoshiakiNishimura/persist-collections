@@ -2586,3 +2586,41 @@ fn page_prefix_preserves_lookup_and_cache_charges() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn sorted_batch_matches_get_across_fences_gaps_and_evictions() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    let mut empty = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(empty.get_sorted_batch(&[0, 1])?, [None, None]);
+    drop(empty);
+    db.load_sorted(0, (1..4100).map(|i| (2 * i, i)))?;
+    let keys: Vec<_> = (0..8210).flat_map(|k| [k, k]).chain([u64::MAX]).collect();
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::All {
+            pages: 1,
+            bytes: 4096,
+        },
+        CachePolicy::Branches {
+            pages: 128,
+            bytes: 65536,
+        },
+    ] {
+        let mut view = db.read_session(policy)?;
+        let before = view.stats();
+        assert!(view.get_sorted_batch(&[])?.is_empty());
+        assert_eq!(
+            view.get_sorted_batch(&[4, 3]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(view.stats(), before);
+        let got = view.get_sorted_batch(&keys)?;
+        let expected = keys
+            .iter()
+            .map(|k| view.get(k))
+            .collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(got, expected);
+    }
+    Ok(())
+}
