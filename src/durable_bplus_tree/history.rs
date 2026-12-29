@@ -646,10 +646,22 @@ where
 
             // Traverse generations backwards but replay repeated writes within
             // each generation forwards to retain the first before and last after.
+            // Every plan visits disjoint blocks in increasing order, and
+            // fold_block rejects descending keys. Drop only points strictly
+            // below the current key. Restart at each generation; for large
+            // read sets against tiny deltas keep logarithmic probes.
+            let mut cursor = (points.len() > 1 && points.len() <= blocks.len())
+                .then(|| points.iter().peekable());
             let mut visit = |block: &Block<K>| -> io::Result<()> {
                 fold_block::<K, V, F>(block, reader.payload(block)?, |k, old, new| {
                     let n = intervals.partition_point(|(lo, _)| *lo <= &k);
-                    if points.contains(&k) || n > 0 && &k <= intervals[n - 1].1 {
+                    let point = if let Some(iter) = &mut cursor {
+                        while iter.next_if(|p| *p < &k).is_some() {}
+                        iter.peek().is_some_and(|p| *p == &k)
+                    } else {
+                        points.contains(&k)
+                    };
+                    if point || n > 0 && &k <= intervals[n - 1].1 {
                         // fold_block emits each key once across disjoint blocks.
                         // At the pinned base no older change can cancel a
                         // first-seen key. Still validate all remaining bytes.

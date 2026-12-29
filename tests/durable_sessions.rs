@@ -2664,3 +2664,33 @@ fn local_lookup_crosses_ancestor_fences_in_both_directions() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn point_cursor_keeps_later_keys_and_resets_each_generation() -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::VersionHistory;
+    for changed in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        for k in [1, 3, 255, 511] {
+            assert_eq!(tx.get(&k)?, None);
+        }
+        for generation in 0..2 {
+            let mut w = db.begin_write();
+            for k in 0..256 {
+                w.put(k * 2, generation);
+            }
+            if generation == 0 && changed {
+                w.put(3, 7);
+            }
+            w.commit()?;
+        }
+        if changed {
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        } else {
+            tx.commit()?;
+        }
+    }
+    Ok(())
+}

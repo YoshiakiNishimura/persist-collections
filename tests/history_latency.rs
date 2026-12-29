@@ -290,8 +290,13 @@ fn delta_index_io() -> io::Result<()> {
                 assert_eq!(tx.get(&key)?, None);
             }
             if sparse {
-                for j in 0..15 {
-                    assert_eq!(tx.get(&(j * 8192 + 1))?, None);
+                let (count, step) = if std::env::var_os("STRIDED_POINTS").is_some() {
+                    (1024, 128)
+                } else {
+                    (15, 8192)
+                };
+                for j in 0..count {
+                    assert_eq!(tx.get(&(j * step + 1))?, None);
                 }
             }
             pending.push(tx);

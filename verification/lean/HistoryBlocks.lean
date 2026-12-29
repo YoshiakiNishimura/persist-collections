@@ -168,4 +168,22 @@ theorem conflict {floor retained vs} (path : HistoryRounds.Timeline floor retain
   rw [HistoryIntervals.conflict path scan ps covered eq held s t q p points req valid,
     flatten_run,replay]
 
+-- One step of the read-set cursor. All later emitted keys retain
+-- membership in the suffix, including the current key on equality.
+theorem pointCursor (ps : List Nat) (sorted : ps.Pairwise (· < ·)) (k : Nat) :
+    let rest := ps.dropWhile (· < k)
+    (rest.head? = some k ↔ k ∈ ps) ∧
+      ∀ j ≥ k, (j ∈ rest ↔ j ∈ ps) := by
+  induction ps with
+  | nil => simp
+  | cons p ps ih =>
+    obtain ⟨first, tail⟩ := List.pairwise_cons.mp sorted
+    by_cases h : p < k
+    · obtain ⟨hit, keep⟩ := ih tail
+      simp only [List.dropWhile_cons, decide_eq_true_eq, h, ite_true, List.mem_cons]
+      exact ⟨by simpa [show k ≠ p by omega] using hit,
+        fun j hj => by simpa [show j ≠ p by omega] using keep j hj⟩
+    · have absent : k ∉ ps := fun mem => h (first k mem)
+      simp [h, absent, eq_comm]
+
 end PersistCollectionsProofKernel.HistoryBlocks
