@@ -238,6 +238,19 @@ theorem hit_or_miss {file : PageFile} {lim : Limit} {p : Pool}
     rw [← same]
     exact (h.2.2 f (List.mem_of_find?_eq_some found)).symm
 
+-- Only the first descent probes the session pool. The continuation includes
+-- fence checks, ordered emission, window reads and early termination.
+theorem scanDescentExact {α : Type} (file : PageFile) (lim : Limit)
+    (path : List (Address × Pool))
+    (valid : ∀ x ∈ path, Good file lim x.2)
+    (resume : List (Option DiskPage) → α) :
+    resume (path.map (fun x => readAt file x.2 x.1)) =
+      resume (path.map (fun x => file[x.1]?.join)) := by
+  apply congrArg resume
+  apply List.map_congr_left
+  intro x hx
+  exact hit_or_miss (valid x hx) x.1
+
 -- Zero-based path levels; pools may differ after every access.
 theorem depthTrace (file : PageFile) (lim : Limit) (levels : Nat)
     (path : List (Nat × Address × Pool))

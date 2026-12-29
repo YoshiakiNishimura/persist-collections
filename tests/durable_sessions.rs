@@ -3191,3 +3191,52 @@ fn adaptive_lookup_preserves_pinned_values_across_locality_changes() -> io::Resu
     assert_eq!(tree.get(&0)?, Some(99));
     Ok(())
 }
+
+#[test]
+fn cached_scan_keeps_only_pinned_branches_across_scans() -> io::Result<()> {
+    let mut buf = persist_collections::ScanBuffers::dual(1024, 512)?;
+    for offset in [0, 10000] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 11)?;
+        db.load_sorted(0, (0..8192).map(|k| (k, k + offset)))?;
+        let policy = CachePolicy::Branches {
+            pages: 32,
+            bytes: 65536,
+        };
+        let old = db.read_session(policy)?;
+        let mut tx = db.begin_write();
+        tx.put(4050, 99999);
+        tx.commit()?;
+        for (index, mut view) in [
+            db.read_session(policy)?,
+            db.read_session(CachePolicy::Branches {
+                pages: 1,
+                bytes: 512,
+            })?,
+            old,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (lo, hi) in [(4000, 5000), (0, 8191), (4050, 4050), (5, 3), (4000, 5000)] {
+                let mut rows = Vec::new();
+                view.try_visit_range_cached(&lo, &hi, &mut buf, |k, v| {
+                    rows.push((k, v));
+                    Ok(())
+                })?;
+                assert_eq!(rows, view.range(&lo, &hi)?);
+                assert_eq!(view.stats().hits, 0);
+                assert_eq!(view.stats().misses, 0);
+            }
+            if index == 1 {
+                assert!(view.stats().pages <= 1 && view.stats().bytes <= 512);
+            } else {
+                assert!(view.stats().pages > 1);
+                assert!(view.stats().pages <= 32 && view.stats().bytes <= 65536);
+                view.get(&4050)?;
+                assert!(view.stats().hits > 1);
+            }
+        }
+    }
+    Ok(())
+}

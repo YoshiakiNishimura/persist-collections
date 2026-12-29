@@ -43,13 +43,26 @@ trait Store: Sized {
 }
 impl Store for Tree {
     fn ranges(&mut self) -> Result<()> {
-        let mut session = self.read_session(CachePolicy::Disabled)?;
+        let cached = std::env::var_os("PC_SCAN_CACHE").is_some();
+        let mut session = self.read_session(if cached {
+            CachePolicy::Branches {
+                pages: 4096,
+                bytes: 4 << 20,
+            }
+        } else {
+            CachePolicy::Disabled
+        })?;
         let mut buf = persist_collections::ScanBuffers::dual(16384, 16384)?;
         ranges(|lo, hi, out| {
-            session.try_visit_range_buffered(&lo, &hi, &mut buf, |k, v| {
+            let emit = |k, v| {
                 out.push((k, v));
                 Ok(())
-            })?;
+            };
+            if cached {
+                session.try_visit_range_cached(&lo, &hi, &mut buf, emit)?;
+            } else {
+                session.try_visit_range_buffered(&lo, &hi, &mut buf, emit)?;
+            }
             Ok(())
         })
     }

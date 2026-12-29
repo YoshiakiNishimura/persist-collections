@@ -738,6 +738,30 @@ where
         first: &K,
         last: &K,
         buffers: &mut ScanBuffers<PREFETCH>,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.scan_buffers::<PREFETCH, false>(first, last, buffers, emit)
+    }
+
+    /// Use the pinned session's branch cache for the descent to the first
+    /// leaf. Only Branches enables admission. Other policies use the ordinary
+    /// buffered scan. A scan may evict branches, but never counts point probes.
+    /// Scratch windows are reset even if reused across files or generations.
+    pub fn try_visit_range_cached<const PREFETCH: bool>(
+        &mut self,
+        first: &K,
+        last: &K,
+        buffers: &mut ScanBuffers<PREFETCH>,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.scan_buffers::<PREFETCH, true>(first, last, buffers, emit)
+    }
+
+    fn scan_buffers<const PREFETCH: bool, const CACHE: bool>(
+        &mut self,
+        first: &K,
+        last: &K,
+        buffers: &mut ScanBuffers<PREFETCH>,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
         if first <= last
@@ -748,8 +772,37 @@ where
             if let Some(other) = secondary.as_mut() {
                 other.reset();
             }
+            let mut descending = CACHE && matches!(self.pool.policy, CachePolicy::Branches { .. });
             visit_with(
-                &mut |link| primary.read(reader, link, secondary.as_mut()),
+                &mut |link| {
+                    if !descending {
+                        return primary.read(reader, link, secondary.as_mut());
+                    }
+                    let address = link.address;
+                    let pool = &mut self.pool;
+                    let entry = if address == pool.root_address {
+                        pool.root_entry.as_ref()
+                    } else if let Some(i) = pool.resident_slot(address) {
+                        pool.direct[i].as_ref()
+                    } else {
+                        pool.entries.get(&address)
+                    };
+                    if let Some((page @ Page::Branch(children), _)) = entry {
+                        check_fence(page, link)?;
+                        return Ok(Page::Branch(children.clone()));
+                    }
+                    let (page, size) = reader.read_sized(link)?;
+                    match &page {
+                        Page::Branch(children) => {
+                            pool.admit(address, Page::Branch(children.clone()), size)
+                        }
+                        Page::Leaf(_) => {
+                            descending = false;
+                            primary.next_leaf = address.checked_add(size as u64);
+                        }
+                    }
+                    Ok(page)
+                },
                 root.clone(),
                 first,
                 last,
