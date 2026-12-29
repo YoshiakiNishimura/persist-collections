@@ -33,6 +33,24 @@ theorem torn_tail (seq : Nat) (prev : Option Nat) (frames : List Frame) :
   | nil => rfl
   | cons f fs ih => cases f <;> simp [accepted, ih]
 
+/-- Complete frames produced from borrowed requests, before ownership transfer. -/
+def queuedFrames {α : Type} (encode : α → Op) (seq : Nat) : List α → List Frame
+  | [] => []
+  | r :: rs => .complete (seq+1) (encode r) :: queuedFrames encode (seq+1) rs
+
+theorem queued_prefix {α : Type} (encode transfer : α → Op)
+    (same : ∀ r, encode r = transfer r) (seq : Nat) (rs : List α)
+    (prev : Option Nat) (adjacent : prev = none ∨ prev = some seq) :
+    accepted seq prev (queuedFrames encode seq rs ++ [.torn]) =
+      some (rs.map transfer) := by
+  rw [torn_tail]
+  induction rs generalizing seq prev with
+  | nil => rfl
+  | cons r rs ih =>
+    have tail := ih (seq+1) (some (seq+1)) (.inr rfl)
+    rcases adjacent with rfl | rfl <;>
+      simp [queuedFrames, accepted, tail, same]
+
 def primary (s : State) : List Op → Option State
   | [] => some s
   | op :: rest => (PersistCollections.apply s op).bind (fun next => primary next rest)

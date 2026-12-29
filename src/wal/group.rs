@@ -74,7 +74,7 @@ impl WalInbox {
         for request in batch.iter_mut() {
             request.attempted = true;
         }
-        match db.insert_group(batch.iter().map(|r| r.text.clone())) {
+        match db.insert_group_with(batch.iter_mut().map(|r| &mut r.text), std::mem::take) {
             Ok(ids) => {
                 for (r, id) in batch.iter().zip(ids) {
                     let _ = r.reply.send(Ok(id));
@@ -109,7 +109,7 @@ impl WalInbox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{IndexRecovery, Json};
+    use crate::{Collection, IndexRecovery, Json};
 
     fn request(text: String) -> (Request, Receiver<io::Result<u64>>) {
         let (reply, rx) = mpsc::channel();
@@ -156,7 +156,12 @@ mod tests {
         let (a, ra) = request("left".into());
         let (b, rb) = request("x".repeat(16 * 1024 * 1024));
         let (c, rc) = request("right".into());
-        WalInbox::submit(&mut db, &mut [a, b, c])?;
+        let mut batch = [a, b, c];
+        WalInbox::submit(&mut db, &mut batch)?;
+        assert!(batch[0].text.is_empty() && batch[2].text.is_empty());
+        assert_eq!(batch[1].text.len(), 16 * 1024 * 1024);
+        assert_eq!(db.records()?.at(1).unwrap().text(), "left");
+        assert_eq!(db.records()?.at(2).unwrap().text(), "right");
         assert_eq!(ra.try_recv().unwrap()?, 1);
         assert_eq!(
             rb.try_recv().unwrap().unwrap_err().kind(),

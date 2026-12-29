@@ -508,6 +508,16 @@ impl<F: WalFormat> IndexedWal<F> {
         &mut self,
         texts: impl IntoIterator<Item = String>,
     ) -> io::Result<Vec<u64>> {
+        self.insert_group_with(texts, std::convert::identity)
+    }
+
+    // Borrow for encoding and take ownership only after persistence.
+    // Both callers transfer exactly the string inspected in preflight.
+    fn insert_group_with<T: AsRef<str>>(
+        &mut self,
+        texts: impl IntoIterator<Item = T>,
+        take: impl Fn(T) -> String,
+    ) -> io::Result<Vec<u64>> {
         let mut id = self.records()?.source().next_id();
         let mut sequence = self.wal.sequence;
         let mut frames = Vec::new();
@@ -524,7 +534,7 @@ impl<F: WalFormat> IndexedWal<F> {
                 sequence,
                 Change::Insert {
                     id,
-                    text: &text,
+                    text: text.as_ref(),
                     next_id,
                 },
             )?;
@@ -537,7 +547,7 @@ impl<F: WalFormat> IndexedWal<F> {
             frames.extend_from_slice(&header);
             frames.extend_from_slice(&payload);
             ids.push(id);
-            ops.push(Change::Insert { id, text, next_id });
+            ops.push((id, text, next_id));
             id = next_id;
         }
         if ids.is_empty() {
@@ -545,9 +555,13 @@ impl<F: WalFormat> IndexedWal<F> {
         }
         self.failed = true;
         self.wal.persist_frames(sequence, &[], &frames)?;
-        for op in ops {
+        for (id, text, next_id) in ops {
             self.rows
-                .apply(op)
+                .apply(Change::Insert {
+                    id,
+                    text: take(text),
+                    next_id,
+                })
                 .map_err(|e| io::Error::other(SaveOutcomeUnknown::new(e)))?;
         }
         self.failed = false;

@@ -7,6 +7,10 @@ use std::{
 };
 
 fn exercise(mode: &str, n: usize) -> io::Result<()> {
+    let payload = std::env::var("WAL_BENCH_BYTES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let dir = tempfile::tempdir()?;
     let db = Mutex::new(IndexedWal::<Json>::open(dir.path(), Rebuild)?);
     db.lock().unwrap().insert("warm".into())?;
@@ -25,7 +29,7 @@ fn exercise(mode: &str, n: usize) -> io::Result<()> {
                     let mut rows = Vec::new();
                     gate.wait();
                     for i in 0..n {
-                        let text = format!("{worker}-{i:03}");
+                        let text = format!("{worker}-{i:03}{}", "x".repeat(payload));
                         let t = Instant::now();
                         let id = if mode == "queued" {
                             sender.insert(text.clone())
