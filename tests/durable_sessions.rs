@@ -2114,7 +2114,14 @@ fn read_ahead_matches_direct_on_dense_and_fragmented_snapshots() -> io::Result<(
             (1811, 3800),
             (8180, 9000),
         ] {
-            assert_eq!(view.range_with_read_ahead(&lo, &hi)?, view.range(&lo, &hi)?);
+            let expected = view.range(&lo, &hi)?;
+            assert_eq!(view.range_with_read_ahead(&lo, &hi)?, expected);
+            let mut seen = Vec::new();
+            view.try_visit_range(&lo, &hi, |k, v| {
+                seen.push((k, v));
+                Ok(())
+            })?;
+            assert_eq!(seen, expected);
         }
         assert_eq!(view.stats().pages, 0);
     }
@@ -2321,5 +2328,28 @@ fn key_range_covers_points_and_absent_blind_writes() -> io::Result<()> {
             assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn visitor_failure_stops_at_prefix_and_session_remains_usable() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    tree.load_sorted(0, (0..8192).map(|k| (k, k)))?;
+    let mut view = tree.read_session(CachePolicy::Disabled)?;
+    let mut seen = 0;
+    let err = view
+        .try_visit_range(&0, &8191, |k, v| {
+            assert_eq!((k, v), (seen, seen));
+            if k == 2049 {
+                return Err(io::Error::other("visitor stopped"));
+            }
+            seen += 1;
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(err.to_string(), "visitor stopped");
+    assert_eq!(seen, 2049);
+    assert_eq!(view.get(&2050)?, Some(2050));
     Ok(())
 }

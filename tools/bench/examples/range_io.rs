@@ -11,6 +11,46 @@ fn main() -> io::Result<()> {
     }
     assert_eq!(db.len(), N);
     let mut session = db.read_session(CachePolicy::Disabled)?;
+    if matches!(args[2].as_str(), "collect" | "stream" | "large") {
+        let n = if args[2] == "large" {
+            4_000_000
+        } else {
+            524288
+        };
+        let mut lat = Vec::new();
+        let start = Instant::now();
+        for i in 0..8 {
+            let lo = i * 1500000;
+            let hi = lo + n - 1;
+            let mut next = lo;
+            let mut check = |k: u64, v: u64| -> io::Result<()> {
+                assert_eq!((k, v), (next, next * 31 + 7));
+                next += 1;
+                Ok(())
+            };
+            let t = Instant::now();
+            if args[2] == "collect" {
+                for (k, v) in session.range_with_read_ahead(&lo, &hi)? {
+                    check(k, v)?;
+                }
+            } else {
+                session.try_visit_range(&lo, &hi, check)?;
+            }
+            lat.push(t.elapsed().as_micros());
+            assert_eq!(next, hi + 1);
+        }
+        let total = start.elapsed().as_secs_f64();
+        lat.sort_unstable();
+        println!(
+            "{},8,{:.3},{:.1},{},{}",
+            args[2],
+            total * 1000.,
+            (8 * n) as f64 / total,
+            lat[3],
+            lat[7]
+        );
+        return Ok(());
+    }
     let mut lat = Vec::new();
     let start = Instant::now();
     for i in 0..64 {

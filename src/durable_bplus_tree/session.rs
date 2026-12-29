@@ -355,6 +355,23 @@ where
     /// The returned rows still occupy memory proportional to the result.
     pub fn range_with_read_ahead(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
         let mut rows = Vec::new();
+        self.try_visit_range(first, last, |k, v| {
+            rows.push((k, v));
+            Ok(())
+        })?;
+        Ok(rows)
+    }
+
+    /// Deliver an inclusive range in key order from this pinned generation.
+    /// Retains the traversal path and a 16 KiB read window, not the result.
+    /// A callback or read error stops the scan. Earlier callback effects
+    /// remain visible, so retries must account for an already delivered prefix.
+    pub fn try_visit_range(
+        &mut self,
+        first: &K,
+        last: &K,
+        mut emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
@@ -369,10 +386,10 @@ where
                 root.clone(),
                 first,
                 last,
-                &mut rows,
+                &mut emit,
             )?;
         }
-        Ok(rows)
+        Ok(())
     }
 
     /// Look up a key without reopening the file or crossing generations.

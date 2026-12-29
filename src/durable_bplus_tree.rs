@@ -879,7 +879,16 @@ where
     V: DeserializeOwned,
     F: SnapshotFormat,
 {
-    visit_with(&mut |link| pages.read_page(link), link, first, last, rows)
+    visit_with(
+        &mut |link| pages.read_page(link),
+        link,
+        first,
+        last,
+        &mut |k, v| {
+            rows.push((k, v));
+            Ok(())
+        },
+    )
 }
 
 fn visit_with<K: Clone + Ord, V>(
@@ -887,21 +896,23 @@ fn visit_with<K: Clone + Ord, V>(
     link: Link<K>,
     first: &K,
     last: &K,
-    rows: &mut Vec<(K, V)>,
+    emit: &mut impl FnMut(K, V) -> io::Result<()>,
 ) -> io::Result<()> {
     match read(&link)? {
-        Page::Leaf(entries) => rows.extend(
-            entries
-                .into_iter()
-                .filter(|entry| &entry.0 >= first && &entry.0 <= last),
-        ),
+        Page::Leaf(entries) => {
+            for (k, v) in entries {
+                if &k >= first && &k <= last {
+                    emit(k, v)?;
+                }
+            }
+        }
         Page::Branch(children) => {
             let start = child_index(&children, first);
             for child in children.into_iter().skip(start) {
                 if &child.first > last {
                     break;
                 }
-                visit_with(read, child, first, last, rows)?;
+                visit_with(read, child, first, last, emit)?;
             }
         }
     }
