@@ -8,6 +8,7 @@ repository = "https://github.com/YoshiakiNishimura/persist-collections"
 readme = "README.md"
 
 [features]
+mmap = ["dep:memmap2"]
 default = ["json", "msgpack", "postcard", "checksum"]
 json = ["dep:serde_json"]
 msgpack = ["dep:rmp-serde"]
@@ -20,6 +21,7 @@ path = "src/main.rs"
 required-features = ["json", "msgpack", "postcard", "checksum"]
 
 [dependencies]
+memmap2 = { version = "0.9", optional = true }
 persist-collections-proof-kernel = { path = "proof-kernel" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }

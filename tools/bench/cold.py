@@ -60,8 +60,11 @@ parser.add_argument("--compare-layouts", action="store_true", help="balanced fiv
 parser.add_argument("--prefixes", action="store_true", help="default vs page-limited prefixes on predicted aligned leaves")
 parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
 parser.add_argument("--compare-binary", action="store_true", help="balanced five-engine reads including both page-prefix decoders")
+parser.add_argument("--mapped", action="store_true")
 parser.add_argument("--borrow-leaf", action="store_true", help="compare owned and borrowed leaf decoders")
 args = parser.parse_args()
+if args.mapped and any(v for k,v in vars(args).items() if k not in ("mapped","rust","native","output")):
+    parser.error("--mapped is standalone")
 if args.borrow_leaf and any(v for k,v in vars(args).items() if k not in ("borrow_leaf","rust","native","output")):
     parser.error("--borrow-leaf is standalone")
 if args.compare_binary:
@@ -122,17 +125,26 @@ if args.borrow_leaf:
     policy = "os-page"
     engines = ["owned", "borrowed"]
 
+if args.mapped:
+    policy = "os-page"
+    engines = ["pread","mapped"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
     env.pop("PC_PAGE_PREFIX", None)
     env.pop("PC_BINARY", None)
     env.pop("PC_BORROW", None)
+    env.pop("PC_MAPPING", None)
+    if args.mapped:
+        if engine == "mapped": env["PC_MAPPING"] = "1"
+        env["PC_BORROW"] = "1"
+        engine = "binary"
     if args.borrow_leaf:
         if engine == "borrowed":
             env["PC_BORROW"] = "1"
         engine = "binary"
-    if args.borrow_leaf or args.binary_values or (args.compare_binary and engine in ("vec", "binary")):
+    if args.mapped or args.borrow_leaf or args.binary_values or (args.compare_binary and engine in ("vec", "binary")):
         if engine == "binary":
             env["PC_BINARY"] = "1"
         env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
@@ -175,7 +187,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         rounds = len(engines) * (1 if repack else 3)
     if args.compare_layouts:
         rounds = len(engines) * 2
-    if args.prefixes or args.binary_values or args.borrow_leaf:
+    if args.prefixes or args.binary_values or args.borrow_leaf or args.mapped:
         rounds = 20
     for i in range(rounds):
         order = engines[i%len(engines):]+engines[:i%len(engines)]

@@ -179,6 +179,18 @@ impl<F: SnapshotFormat> PageReader<F> {
         const {
             assert!(N >= size_of::<u32>() && N <= MAX_READ_PREFIX);
         }
+        #[cfg(all(feature = "mmap", target_os = "linux"))]
+        if let Some(map) = &self.mapping {
+            let offset = usize::try_from(link.address).map_err(|_| invalid("page offset"))?;
+            let bytes = map.get(offset..).ok_or_else(|| invalid("page offset"))?;
+            let header = bytes
+                .first_chunk::<4>()
+                .ok_or_else(|| invalid("short page header"))?;
+            let len = u32::from_le_bytes(*header);
+            validate_record_length(link.address, self.end, len)?;
+            let end = 4 + len as usize;
+            return Ok((decode(&bytes[4..end])?, end));
+        }
         #[cfg(not(unix))]
         let _ = boundary;
         #[cfg(unix)]
@@ -444,6 +456,41 @@ pub struct ReadSession<K, V, F> {
     pages: Option<PageReader<F>>,
     pool: Pool<K, V>,
     _lock: Option<File>,
+}
+
+#[cfg(all(feature = "mmap", target_os = "linux"))]
+impl<K, V, F> ReadSession<K, V, F> {
+    /// Read session page misses directly from the published prefix. Empty trees are a no-op.
+    /// Mapping faults (including storage errors) may terminate the process with SIGBUS.
+    ///
+    /// # Safety
+    /// Ensure the file prefix remains immutable and is never truncated or hole-punched
+    /// until the mapping is disabled or dropped. All writers must respect the arena pin.
+    /// Use ordinary positioned reads if external modification is possible.
+    pub unsafe fn map_committed(&mut self, pattern: AccessPattern) -> io::Result<()> {
+        if let Some(reader) = &mut self.pages {
+            let len = usize::try_from(reader.end).map_err(|_| invalid("mapping too large"))?;
+            if reader.file.metadata()?.len() < reader.end {
+                return Err(invalid("short page file"));
+            }
+            // SAFETY: caller guarantees immutability. pages drops before the session guard.
+            let map = unsafe { memmap2::MmapOptions::new().len(len).map(&reader.file)? };
+            map.advise(match pattern {
+                AccessPattern::Normal => memmap2::Advice::Normal,
+                AccessPattern::Random => memmap2::Advice::Random,
+                AccessPattern::Sequential => memmap2::Advice::Sequential,
+            })?;
+            reader.mapping = Some(map);
+        }
+        Ok(())
+    }
+
+    /// Resume positioned reads, preserving the pinned version and cache.
+    pub fn use_positioned_reads(&mut self) {
+        if let Some(reader) = &mut self.pages {
+            reader.mapping = None;
+        }
+    }
 }
 
 impl<K, V, F> DurableBPlusTree<K, V, F>
@@ -1933,6 +1980,8 @@ fn suffix_read_case(width: usize) -> io::Result<()> {
     file.write_all(&bytes)?;
     let end = file.metadata()?.len();
     let mut reader = PageReader::<Postcard> {
+        #[cfg(all(feature = "mmap", target_os = "linux"))]
+        mapping: None,
         file,
         end,
         format: PhantomData,
@@ -2004,6 +2053,8 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
     let mut file = tempfile::tempfile()?;
     file.write_all(&bytes)?;
     let mut reader = PageReader::<Postcard> {
+        #[cfg(all(feature = "mmap", target_os = "linux"))]
+        mapping: None,
         file,
         end: bytes.len() as u64 + 64,
         format: PhantomData,
@@ -2040,6 +2091,8 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     file.write_all(&data)?;
     file.rewind()?;
     let mut reader = PageReader::<Postcard> {
+        #[cfg(all(feature = "mmap", target_os = "linux"))]
+        mapping: None,
         end: file.metadata()?.len(),
         file,
         format: PhantomData,

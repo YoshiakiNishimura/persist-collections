@@ -840,6 +840,8 @@ where
 }
 
 struct PageReader<F> {
+    #[cfg(all(feature = "mmap", target_os = "linux"))]
+    mapping: Option<memmap2::Mmap>,
     file: File,
     end: u64,
     format: PhantomData<fn() -> F>,
@@ -857,6 +859,8 @@ impl<F: SnapshotFormat> PageReader<F> {
         Ok(Self {
             file,
             end,
+            #[cfg(all(feature = "mmap", target_os = "linux"))]
+            mapping: None,
             format: PhantomData,
         })
     }
@@ -953,6 +957,8 @@ impl<F: SnapshotFormat> PageWriter<F> {
     fn reader(&self) -> io::Result<PageReader<F>> {
         Ok(PageReader {
             file: self.file.try_clone()?,
+            #[cfg(all(feature = "mmap", target_os = "linux"))]
+            mapping: None,
             end: if self.pending.is_some() {
                 self.committed_end
             } else {

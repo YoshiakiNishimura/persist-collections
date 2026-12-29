@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-persist-collections = { path = "../.." }
+persist-collections = { path = "../..", features = ["mmap"] }
 redb = "5"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tempfile = "3"

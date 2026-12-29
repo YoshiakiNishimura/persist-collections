@@ -3715,3 +3715,27 @@ fn borrowed_binary_lookup_preserves_cache_and_snapshot() -> io::Result<()> {
     assert_eq!(hit, Some(BinaryValue(vec![3; 4097])));
     Ok(())
 }
+
+#[cfg(all(feature = "mmap", target_os = "linux"))]
+#[test]
+fn mapped_prefix_survives_append_and_switch_back() -> io::Result<()> {
+    use persist_collections::AccessPattern;
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    db.load_sorted(0, (0..4096).map(|i| (i, i)))?;
+    let mut old = db.read_session(CachePolicy::Disabled)?;
+    // SAFETY: private directory, only a cooperating append writer and a pinned arena.
+    unsafe {
+        old.map_committed(AccessPattern::Random)?;
+    }
+    let mut tx = db.begin_write();
+    tx.put(1, 13);
+    tx.commit()?;
+    assert_eq!(old.get(&1)?, Some(1));
+    assert_eq!(old.get(&4096)?, None);
+    assert_eq!(old.get(&4095)?, Some(4095));
+    old.use_positioned_reads();
+    assert_eq!(old.get(&1)?, Some(1));
+    assert_eq!(db.read_session(CachePolicy::Disabled)?.get(&1)?, Some(13));
+    Ok(())
+}

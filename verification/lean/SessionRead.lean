@@ -340,3 +340,14 @@ theorem copySelected {K V W : Type} (rows : List (K × V)) (own : V → W)
   simp [List.map_map, Function.comp_def, List.getElem?_map, Option.map_map]
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- Mapping ends at the published length even when another writer appends.
+-- This equality includes malformed frames and all initial read window sizes.
+theorem mappedPinned (size : Bytes → Nat) (published tail : Bytes) (offset window : Nat) :
+    record size (((published ++ tail).take published.length).drop offset) =
+      sized size (published.drop offset) window := by
+  simp [anyWindow]
+
+end PersistCollectionsProofKernel.SessionRead
