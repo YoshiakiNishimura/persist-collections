@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="920" viewBox="0 0 880 920">
+<rect width="100%" height="100%" rx="12" fill="#f6f8fa"/>
+<g font-family="sans-serif" font-size="16" fill="#162e44">
+<text x="24" y="36" font-size="23" fill="#162e44">Read prefix / repeat</text>
+<text x="24" y="63" font-size="16" fill="#162e44">Median · ns · lower is better</text>
+<text x="710" y="43" font-size="30" fill="#006b56">-8.6%</text>
+<text x="24" y="96" font-size="18" fill="#2854a1">fixed</text>
+<rect x="166" y="79" width="375.61650273140344" height="20" rx="3" fill="#2854a1"/>
+<text x="551.6165027314034" y="96" font-size="16" fill="#162e44">8809923.000</text>
+<text x="24" y="132" font-size="18" fill="#006b56">boundary</text>
+<rect x="166" y="115" width="343.2090210333342" height="20" rx="3" fill="#006b56"/>
+<text x="519.2090210333342" y="132" font-size="16" fill="#162e44">8049819.500</text>
+<text x="24" y="173" font-size="16" fill="#162e44">Paired runs</text>
+<text x="160.0" y="173" font-size="14" fill="#162e44">0.0</text>
+<text x="295.0" y="173" font-size="14" fill="#162e44">3166366.8</text>
+<text x="430.0" y="173" font-size="14" fill="#162e44">6332733.5</text>
+<text x="565.0" y="173" font-size="14" fill="#162e44">9499100.2</text>
+<text x="700.0" y="173" font-size="14" fill="#162e44">12665467.0</text>
+<text x="24" y="210" font-size="16" fill="#162e44">Run 1</text>
+<path d="M166 205 H706" stroke="#d6dce4"/>
+<path d="M703.0787354307583 205 H582.9045357743224" stroke="#8493a6" stroke-width="3"/>
+<circle cx="703.0787354307583" cy="205" r="6" fill="#2854a1"/>
+<rect x="577.9045357743224" y="200" width="10" height="10" fill="#006b56"/>
+<text x="740" y="210" font-size="16" fill="#006b56">-22.4%</text>
+<text x="24" y="245" font-size="16" fill="#162e44">Run 2</text>
+<path d="M166 240 H706" stroke="#d6dce4"/>
+<path d="M499.1782033777357 240 H474.2509061845094" stroke="#8493a6" stroke-width="3"/>
+<circle cx="499.1782033777357" cy="240" r="6" fill="#2854a1"/>
+<rect x="469.2509061845094" y="235" width="10" height="10" fill="#006b56"/>
+<text x="740" y="245" font-size="16" fill="#006b56">-7.5%</text>
+<text x="24" y="280" font-size="16" fill="#162e44">Run 3</text>
+<path d="M166 275 H706" stroke="#d6dce4"/>
+<path d="M569.2034097124093 275 H524.1107873874687" stroke="#8493a6" stroke-width="3"/>
+<circle cx="569.2034097124093" cy="275" r="6" fill="#2854a1"/>
+<rect x="519.1107873874687" y="270" width="10" height="10" fill="#006b56"/>
+<text x="740" y="280" font-size="16" fill="#006b56">-11.2%</text>
+<text x="24" y="315" font-size="16" fill="#162e44">Run 4</text>
+<path d="M166 310 H706" stroke="#d6dce4"/>
+<path d="M706.0 310 H624.0640650676362" stroke="#8493a6" stroke-width="3"/>
+<circle cx="706.0" cy="310" r="6" fill="#2854a1"/>
+<rect x="619.0640650676362" y="305" width="10" height="10" fill="#006b56"/>
+<text x="740" y="315" font-size="16" fill="#006b56">-15.2%</text>
+<text x="24" y="350" font-size="16" fill="#162e44">Run 5</text>
+<path d="M166 345 H706" stroke="#d6dce4"/>
+<path d="M524.4958296444971 345 H478.290801436694" stroke="#8493a6" stroke-width="3"/>
+<circle cx="524.4958296444971" cy="345" r="6" fill="#2854a1"/>
+<rect x="473.290801436694" y="340" width="10" height="10" fill="#006b56"/>
+<text x="740" y="350" font-size="16" fill="#006b56">-12.9%</text>
+<text x="24" y="385" font-size="16" fill="#162e44">Run 6</text>
+<path d="M166 380 H706" stroke="#d6dce4"/>
+<path d="M533.8341382911503 380 H505.8044604277126" stroke="#8493a6" stroke-width="3"/>
+<circle cx="533.8341382911503" cy="380" r="6" fill="#2854a1"/>
+<rect x="500.8044604277126" y="375" width="10" height="10" fill="#006b56"/>
+<text x="740" y="385" font-size="16" fill="#006b56">-7.6%</text>
+<text x="24" y="420" font-size="16" fill="#162e44">Run 7</text>
+<path d="M166 415 H706" stroke="#d6dce4"/>
+<path d="M560.2126666154513 415 H519.3871021100131" stroke="#8493a6" stroke-width="3"/>
+<circle cx="560.2126666154513" cy="415" r="6" fill="#2854a1"/>
+<rect x="514.3871021100131" y="410" width="10" height="10" fill="#006b56"/>
+<text x="740" y="420" font-size="16" fill="#006b56">-10.4%</text>
+<text x="24" y="455" font-size="16" fill="#162e44">Run 8</text>
+<path d="M166 450 H706" stroke="#d6dce4"/>
+<path d="M497.6305304810316 450 H548.1656319502471" stroke="#8493a6" stroke-width="3"/>
+<circle cx="497.6305304810316" cy="450" r="6" fill="#2854a1"/>
+<rect x="543.1656319502471" y="445" width="10" height="10" fill="#006b56"/>
+<text x="740" y="455" font-size="16" fill="#2854a1">+15.2%</text>
+<text x="24" y="490" font-size="16" fill="#162e44">Run 9</text>
+<path d="M166 485 H706" stroke="#d6dce4"/>
+<path d="M524.1138571518918 485 H511.2252380429399" stroke="#8493a6" stroke-width="3"/>
+<circle cx="524.1138571518918" cy="485" r="6" fill="#2854a1"/>
+<rect x="506.2252380429399" y="480" width="10" height="10" fill="#006b56"/>
+<text x="740" y="490" font-size="16" fill="#006b56">-3.6%</text>
+<text x="24" y="525" font-size="16" fill="#162e44">Run 10</text>
+<path d="M166 520 H706" stroke="#d6dce4"/>
+<path d="M549.3988671716565 520 H520.3342523414258" stroke="#8493a6" stroke-width="3"/>
+<circle cx="549.3988671716565" cy="520" r="6" fill="#2854a1"/>
+<rect x="515.3342523414258" y="515" width="10" height="10" fill="#006b56"/>
+<text x="740" y="525" font-size="16" fill="#006b56">-7.6%</text>
+<text x="24" y="560" font-size="16" fill="#162e44">Run 11</text>
+<path d="M166 555 H706" stroke="#d6dce4"/>
+<path d="M552.2747248088049 555 H492.69899657075416" stroke="#8493a6" stroke-width="3"/>
+<circle cx="552.2747248088049" cy="555" r="6" fill="#2854a1"/>
+<rect x="487.69899657075416" y="550" width="10" height="10" fill="#006b56"/>
+<text x="740" y="560" font-size="16" fill="#006b56">-15.4%</text>
+<text x="24" y="595" font-size="16" fill="#162e44">Run 12</text>
+<path d="M166 590 H706" stroke="#d6dce4"/>
+<path d="M506.79872301589825 590 H508.1921402503358" stroke="#8493a6" stroke-width="3"/>
+<circle cx="506.79872301589825" cy="590" r="6" fill="#2854a1"/>
+<rect x="503.1921402503358" y="585" width="10" height="10" fill="#006b56"/>
+<text x="740" y="595" font-size="16" fill="#2854a1">+0.4%</text>
+<text x="24" y="630" font-size="16" fill="#162e44">Run 13</text>
+<path d="M166 625 H706" stroke="#d6dce4"/>
+<path d="M523.449039976181 625 H478.54580506190575" stroke="#8493a6" stroke-width="3"/>
+<circle cx="523.449039976181" cy="625" r="6" fill="#2854a1"/>
+<rect x="473.54580506190575" y="620" width="10" height="10" fill="#006b56"/>
+<text x="740" y="630" font-size="16" fill="#006b56">-12.6%</text>
+<text x="24" y="665" font-size="16" fill="#162e44">Run 14</text>
+<path d="M166 660 H706" stroke="#d6dce4"/>
+<path d="M562.5679433691628 660 H535.2174508843614" stroke="#8493a6" stroke-width="3"/>
+<circle cx="562.5679433691628" cy="660" r="6" fill="#2854a1"/>
+<rect x="530.2174508843614" y="655" width="10" height="10" fill="#006b56"/>
+<text x="740" y="665" font-size="16" fill="#006b56">-6.9%</text>
+<text x="24" y="700" font-size="16" fill="#162e44">Run 15</text>
+<path d="M166 695 H706" stroke="#d6dce4"/>
+<path d="M580.1294261001193 695 H504.56802753502893" stroke="#8493a6" stroke-width="3"/>
+<circle cx="580.1294261001193" cy="695" r="6" fill="#2854a1"/>
+<rect x="499.56802753502893" y="690" width="10" height="10" fill="#006b56"/>
+<text x="740" y="700" font-size="16" fill="#006b56">-18.2%</text>
+<text x="24" y="735" font-size="16" fill="#162e44">Run 16</text>
+<path d="M166 730 H706" stroke="#d6dce4"/>
+<path d="M509.3207476676541 730 H481.6611043240648" stroke="#8493a6" stroke-width="3"/>
+<circle cx="509.3207476676541" cy="730" r="6" fill="#2854a1"/>
+<rect x="476.6611043240648" y="725" width="10" height="10" fill="#006b56"/>
+<text x="740" y="735" font-size="16" fill="#006b56">-8.1%</text>
+<text x="24" y="770" font-size="16" fill="#162e44">Run 17</text>
+<path d="M166 765 H706" stroke="#d6dce4"/>
+<path d="M495.36005596951145 765 H492.3032527738614" stroke="#8493a6" stroke-width="3"/>
+<circle cx="495.36005596951145" cy="765" r="6" fill="#2854a1"/>
+<rect x="487.3032527738614" y="760" width="10" height="10" fill="#006b56"/>
+<text x="740" y="770" font-size="16" fill="#006b56">-0.9%</text>
+<text x="24" y="805" font-size="16" fill="#162e44">Run 18</text>
+<path d="M166 800 H706" stroke="#d6dce4"/>
+<path d="M568.0485813906428 800 H520.3787639255623" stroke="#8493a6" stroke-width="3"/>
+<circle cx="568.0485813906428" cy="800" r="6" fill="#2854a1"/>
+<rect x="515.3787639255623" y="795" width="10" height="10" fill="#006b56"/>
+<text x="740" y="805" font-size="16" fill="#006b56">-11.9%</text>
+<text x="24" y="840" font-size="16" fill="#162e44">Run 19</text>
+<path d="M166 835 H706" stroke="#d6dce4"/>
+<path d="M526.2684054208187 835 H498.223293464031" stroke="#8493a6" stroke-width="3"/>
+<circle cx="526.2684054208187" cy="835" r="6" fill="#2854a1"/>
+<rect x="493.223293464031" y="830" width="10" height="10" fill="#006b56"/>
+<text x="740" y="840" font-size="16" fill="#006b56">-7.8%</text>
+<text x="24" y="875" font-size="16" fill="#162e44">Run 20</text>
+<path d="M166 870 H706" stroke="#d6dce4"/>
+<path d="M584.2290964873225 870 H510.22590181633257" stroke="#8493a6" stroke-width="3"/>
+<circle cx="584.2290964873225" cy="870" r="6" fill="#2854a1"/>
+<rect x="505.22590181633257" y="865" width="10" height="10" fill="#006b56"/>
+<text x="740" y="875" font-size="16" fill="#006b56">-17.7%</text>
+</g></svg>

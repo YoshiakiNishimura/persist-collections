@@ -2613,3 +2613,25 @@ Rust対象205件成功、18件ignore。非2冪境界、単位超過、更新・�
 自作の件数基準のみ通常の先読み、他の自作構成はRandom指定でOSページ由来の4096 Bを葉の目標に使用。SQLiteはmmap無効、RocksDBは無圧縮。自作の分岐キャッシュ、redb・SQLiteのキャッシュ、RocksDBのブロックキャッシュは各4 MiBを目安としたが対象と管理方式が異なる。LMDBはmmap利用。総メモリ上限の統一や各方式の最適設定探索はしていない。
 
 再現は `taskset -c 3 python3 cold.py RUST NATIVE OUT.csv --compare-layouts` と `python3 cold_compare.py OUT.csv`。Rust対象205件成功、18件ignore。Clippy、C++警告のエラー化、Leanの配置・探索証明、Aeneas既存カーネル再抽出一致を確認。比較アダプター自体は証明対象外。
+
+### 293. OSページの残り幅で点検索の最初の読み取り量を決める
+
+[実装 6ce3c10](https://github.com/YoshiakiNishimura/persist-collections/commit/6ce3c105d85b5ccc7b9ce1e0ae9abf3c3e07571e)。Claudeと検討し、Unixで `view.get_with_page_prefix(&key, levels, unit)?` を追加した。呼び出し側が実測したOSページ幅を非ゼロ値として渡す。読み取り位置から次の境界までを最初に要求し、長さ欄の4 Bだけは境界をまたげる。固定版の末尾と従来のスタック上限4 KiBを超えない。長いレコードや短い読み取りでは既存の検証・追加読み取りを使う。既定の512 Bと定数指定の経路も維持した。
+
+[環境](measurements/cold293.csv.host.json) はWSL2 ext4、CPU 3、release、OSページ4096 B。292節の予測＋境界内、Random、1 KiB×262144件を固定し、`cold.py RUST NATIVE OUT --prefixes` で20組交互。2048件を2回全値照合。対象ファイルの初回残留ページは0、ホストキャッシュは未制御。
+
+|条件|2048件 ms 中央値（範囲）|件/秒|p50 / p99 µs|read_bytes MiB|
+|---|---:|---:|---:|---:|
+|初回 固定|348.11 (243–488)|5883|138.44 / 637.07|8.61|
+|初回 境界まで|343.09 (257–412)|5969|125.36 / 694.31|8.61|
+|再読 固定|8.81 (7.72–12.67)|232465|3.64 / 6.32|0|
+|再読 境界まで|8.05 (7.23–10.74)|254416|3.41 / 5.67|0|
+
+再読は20組中18組で短縮し、時間の中央値は8.6%減。初回は10勝10敗でp99は悪化した。別実行のstraceでページファイルへのpread64は初回6182→4194回、再読4096→2048回。初回の要求範囲はどちらもOSページ2206枚だが、返されたバイト合計は7410388→12599995 Bに増えた。システムコール削減だけでは292節で観測した再読の差は埋まらない。
+
+![初回](measurements/prefix293-cold.svg)
+![再読](measurements/prefix293-repeat.svg)
+
+[初回CSV](measurements/prefix293-cold.csv)・[再読CSV](measurements/prefix293-repeat.csv)・[固定の初回トレース](measurements/trace293-fixed.csv)・[境界の初回トレース](measurements/trace293-boundary.csv)。後者は `PC_PREDICT=1 PC_LEAF_BOUNDARY=$(getconf PAGESIZE) PC_PAGE_PREFIX=$(getconf PAGESIZE) python3 cold_trace.py RUST OUT`。固定ではPC_PAGE_PREFIXを外す。
+
+Rust対象206件成功、18件ignore、Clippy通過。境界端・EOF・非2冪幅・64 KiB・キャッシュ統計の一致を検査。Lean SessionRead の pagePrefixBound と pagePrefixExact は要求上限と短い読み取り時のデコード・計上サイズの一致を示す。既存Aeneasカーネル再抽出一致。OSの実際の読み取り動作と新規Rust関数自体は抽出対象外。計時後のClippy対応で剰余演算の非ゼロ型を直接使用した。
