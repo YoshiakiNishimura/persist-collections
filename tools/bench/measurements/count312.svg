@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="700">
+<rect width="100%" height="100%" fill="#fafafa"/>
+<g font-family="sans-serif" font-size="13" fill="#123047">
+<text x="20" y="24">256 durable increments / run   |   median commits/s, range over 8 runs   |   higher is better</text>
+<text x="20" y="50">One shared key</text>
+<text x="20" y="76">1 client(s)</text>
+<text x="20" y="98">COW refresh</text>
+<rect x="122" y="86" width="9.63467779742815" height="12" fill="#698cb2"/>
+<path d="M130.54426516755294 92 H170.71652533936197" stroke="#123047"/>
+<text x="458" y="98">123</text>
+<text x="20" y="120">COW latest</text>
+<rect x="122" y="108" width="9.726090942542475" height="12" fill="#008278"/>
+<path d="M130.79948686754884 114 H173.98273447804965" stroke="#123047"/>
+<text x="458" y="120">124</text>
+<text x="20" y="142">History</text>
+<rect x="122" y="130" width="4.161592975461999" height="12" fill="#698cb2"/>
+<path d="M126.08983374834452 136 H140.8216314618133" stroke="#123047"/>
+<text x="458" y="142">53</text>
+<text x="20" y="164">COW grouped</text>
+<rect x="122" y="152" width="9.843316017739483" height="12" fill="#008278"/>
+<path d="M130.76578064632838 158 H168.0735638231514" stroke="#123047"/>
+<text x="458" y="164">125</text>
+<text x="20" y="186">redb</text>
+<rect x="122" y="174" width="27.897830933381112" height="12" fill="#698cb2"/>
+<path d="M147.78905338976088 180 H257.47002399615167" stroke="#123047"/>
+<text x="458" y="186">355</text>
+<text x="20" y="208">SQLite</text>
+<rect x="122" y="196" width="5.024980406625542" height="12" fill="#698cb2"/>
+<path d="M126.69175666504825 202 H149.90988132830503" stroke="#123047"/>
+<text x="458" y="208">64</text>
+<text x="20" y="230">LMDB</text>
+<rect x="122" y="218" width="15.347763246183524" height="12" fill="#698cb2"/>
+<path d="M136.62576193456863 224 H191.9423470340825" stroke="#123047"/>
+<text x="458" y="230">195</text>
+<text x="20" y="252">RocksDB</text>
+<rect x="122" y="240" width="15.035986469359985" height="12" fill="#698cb2"/>
+<path d="M136.10339744337927 246 H181.04335049744833" stroke="#123047"/>
+<text x="458" y="252">191</text>
+<text x="20" y="283">4 client(s)</text>
+<text x="20" y="305">COW refresh</text>
+<rect x="122" y="293" width="9.923272087607975" height="12" fill="#698cb2"/>
+<path d="M131.27112963094447 299 H170.60261644639107" stroke="#123047"/>
+<text x="458" y="305">126</text>
+<text x="20" y="327">COW latest</text>
+<rect x="122" y="315" width="9.776964867247537" height="12" fill="#008278"/>
+<path d="M131.30596138798035 321 H168.80978985683555" stroke="#123047"/>
+<text x="458" y="327">125</text>
+<text x="20" y="349">History</text>
+<rect x="122" y="337" width="4.137351670526634" height="12" fill="#698cb2"/>
+<path d="M125.99044234066331 343 H141.95779923181715" stroke="#123047"/>
+<text x="458" y="349">53</text>
+<text x="20" y="371">COW grouped</text>
+<rect x="122" y="359" width="32.990881914051904" height="12" fill="#008278"/>
+<path d="M153.27739739141066 365 H324.1729914904346" stroke="#123047"/>
+<text x="458" y="371">420</text>
+<text x="20" y="393">redb</text>
+<rect x="122" y="381" width="29.907880802719298" height="12" fill="#698cb2"/>
+<path d="M148.25714723235131 387 H268.85083441713584" stroke="#123047"/>
+<text x="458" y="393">381</text>
+<text x="20" y="415">SQLite</text>
+<rect x="122" y="403" width="4.865116859178345" height="12" fill="#698cb2"/>
+<path d="M126.57246026555809 409 H143.32746903566252" stroke="#123047"/>
+<text x="458" y="415">62</text>
+<text x="20" y="437">LMDB</text>
+<rect x="122" y="425" width="15.629087811989626" height="12" fill="#698cb2"/>
+<path d="M135.79196363322077 431 H204.27890731854583" stroke="#123047"/>
+<text x="458" y="437">199</text>
+<text x="20" y="459">RocksDB</text>
+<rect x="122" y="447" width="14.701266033855516" height="12" fill="#698cb2"/>
+<path d="M135.5782786004019 453 H190.77373084789153" stroke="#123047"/>
+<text x="458" y="459">187</text>
+<text x="20" y="490">8 client(s)</text>
+<text x="20" y="512">COW refresh</text>
+<rect x="122" y="500" width="9.88679566231938" height="12" fill="#698cb2"/>
+<path d="M130.50035553648553 506 H167.7143534646892" stroke="#123047"/>
+<text x="458" y="512">126</text>
+<text x="20" y="534">COW latest</text>
+<rect x="122" y="522" width="9.928922369258878" height="12" fill="#008278"/>
+<path d="M131.60832452146917 528 H165.03366572179164" stroke="#123047"/>
+<text x="458" y="534">126</text>
+<text x="20" y="556">History</text>
+<rect x="122" y="544" width="4.095175240356313" height="12" fill="#698cb2"/>
+<path d="M125.9162340487436 550 H140.7404626082186" stroke="#123047"/>
+<text x="458" y="556">52</text>
+<text x="20" y="578">COW grouped</text>
+<rect x="122" y="566" width="78.90579347064921" height="12" fill="#008278"/>
+<path d="M184.54322723594402 572 H434.90327569070047" stroke="#123047"/>
+<text x="458" y="578">1005</text>
+<text x="20" y="600">redb</text>
+<rect x="122" y="588" width="29.36915468821558" height="12" fill="#698cb2"/>
+<path d="M148.76613299251355 594 H257.46516742642916" stroke="#123047"/>
+<text x="458" y="600">374</text>
+<text x="20" y="622">SQLite</text>
+<rect x="122" y="610" width="4.604626406764959" height="12" fill="#698cb2"/>
+<path d="M126.42623355199845 616 H146.71507998206667" stroke="#123047"/>
+<text x="458" y="622">59</text>
+<text x="20" y="644">LMDB</text>
+<rect x="122" y="632" width="15.360585268976259" height="12" fill="#698cb2"/>
+<path d="M136.11200708758622 638 H204.02866821685473" stroke="#123047"/>
+<text x="458" y="644">196</text>
+<text x="20" y="666">RocksDB</text>
+<rect x="122" y="654" width="14.623169633477085" height="12" fill="#698cb2"/>
+<path d="M136.02289805837592 660 H189.69665495634" stroke="#123047"/>
+<text x="458" y="666">186</text>
+<text x="535" y="50">One key per client (same small tree)</text>
+<text x="535" y="76">1 client(s)</text>
+<text x="535" y="98">COW refresh</text>
+<rect x="637" y="86" width="9.764200010142607" height="12" fill="#698cb2"/>
+<path d="M646.2132668349127 92 H683.0208321793383" stroke="#123047"/>
+<text x="973" y="98">124</text>
+<text x="535" y="120">COW latest</text>
+<rect x="637" y="108" width="10.168627031473049" height="12" fill="#008278"/>
+<path d="M646.0547860643183 114 H690.9706011821227" stroke="#123047"/>
+<text x="973" y="120">129</text>
+<text x="535" y="142">History</text>
+<rect x="637" y="130" width="4.221153932944963" height="12" fill="#698cb2"/>
+<path d="M640.9181241082912 136 H657.4144150717145" stroke="#123047"/>
+<text x="973" y="142">54</text>
+<text x="535" y="164">COW grouped</text>
+<rect x="637" y="152" width="9.994124398933932" height="12" fill="#008278"/>
+<path d="M646.2544689595245 158 H686.1293912123006" stroke="#123047"/>
+<text x="973" y="164">127</text>
+<text x="535" y="186">redb</text>
+<rect x="637" y="174" width="29.122216143543593" height="12" fill="#698cb2"/>
+<path d="M663.7018465577186 180 H776.5232271458651" stroke="#123047"/>
+<text x="973" y="186">371</text>
+<text x="535" y="208">SQLite</text>
+<rect x="637" y="196" width="5.055809891489139" height="12" fill="#698cb2"/>
+<path d="M641.441424449067 202 H667.7460677659859" stroke="#123047"/>
+<text x="973" y="208">64</text>
+<text x="535" y="230">LMDB</text>
+<rect x="637" y="218" width="15.2495796974887" height="12" fill="#698cb2"/>
+<path d="M651.5264391383754 224 H710.7661491056627" stroke="#123047"/>
+<text x="973" y="230">194</text>
+<text x="535" y="252">RocksDB</text>
+<rect x="637" y="240" width="14.803677609131624" height="12" fill="#698cb2"/>
+<path d="M649.1307486719782 246 H709.7929211673696" stroke="#123047"/>
+<text x="973" y="252">189</text>
+<text x="535" y="283">4 client(s)</text>
+<text x="535" y="305">COW refresh</text>
+<rect x="637" y="293" width="10.086535374329346" height="12" fill="#698cb2"/>
+<path d="M646.5002173025227 299 H685.0429707298237" stroke="#123047"/>
+<text x="973" y="305">128</text>
+<text x="535" y="327">COW latest</text>
+<rect x="637" y="315" width="10.033205310709805" height="12" fill="#008278"/>
+<path d="M646.495676639127 321 H686.9292117467666" stroke="#123047"/>
+<text x="973" y="327">128</text>
+<text x="535" y="349">History</text>
+<rect x="637" y="337" width="4.077318214095513" height="12" fill="#698cb2"/>
+<path d="M640.9389648255498 343 H657.2833875673323" stroke="#123047"/>
+<text x="973" y="349">52</text>
+<text x="535" y="371">COW grouped</text>
+<rect x="637" y="359" width="32.41892232968264" height="12" fill="#008278"/>
+<path d="M665.2010226763796 365 H788.7802426870705" stroke="#123047"/>
+<text x="973" y="371">413</text>
+<text x="535" y="393">redb</text>
+<rect x="637" y="381" width="28.79528612695393" height="12" fill="#698cb2"/>
+<path d="M664.3285182783883 387 H778.8534042496319" stroke="#123047"/>
+<text x="973" y="393">367</text>
+<text x="535" y="415">SQLite</text>
+<rect x="637" y="403" width="4.934956127747118" height="12" fill="#698cb2"/>
+<path d="M641.81011057136 409 H659.0768444610255" stroke="#123047"/>
+<text x="973" y="415">63</text>
+<text x="535" y="437">LMDB</text>
+<rect x="637" y="425" width="16.069668025343113" height="12" fill="#698cb2"/>
+<path d="M651.4792509829447 431 H727.5916552372748" stroke="#123047"/>
+<text x="973" y="437">205</text>
+<text x="535" y="459">RocksDB</text>
+<rect x="637" y="447" width="39.884002405113065" height="12" fill="#698cb2"/>
+<path d="M672.3231057473415 453 H815.4944374465819" stroke="#123047"/>
+<text x="973" y="459">508</text>
+<text x="535" y="490">8 client(s)</text>
+<text x="535" y="512">COW refresh</text>
+<rect x="637" y="500" width="9.886578850900188" height="12" fill="#698cb2"/>
+<path d="M646.3972133623632 506 H684.388349702119" stroke="#123047"/>
+<text x="973" y="512">126</text>
+<text x="535" y="534">COW latest</text>
+<rect x="637" y="522" width="10.003110034296865" height="12" fill="#008278"/>
+<path d="M646.5910252141671 528 H682.1860998488745" stroke="#123047"/>
+<text x="973" y="534">127</text>
+<text x="535" y="556">History</text>
+<rect x="637" y="544" width="4.246383080537488" height="12" fill="#698cb2"/>
+<path d="M641.0328421258339 550 H657.2779289734578" stroke="#123047"/>
+<text x="973" y="556">54</text>
+<text x="535" y="578">COW grouped</text>
+<rect x="637" y="566" width="67.10572533401876" height="12" fill="#008278"/>
+<path d="M688.6552697750988 572 H962.0" stroke="#123047"/>
+<text x="973" y="578">855</text>
+<text x="535" y="600">redb</text>
+<rect x="637" y="588" width="29.390123132922565" height="12" fill="#698cb2"/>
+<path d="M661.5402380274447 594 H781.1783513916893" stroke="#123047"/>
+<text x="973" y="600">374</text>
+<text x="535" y="622">SQLite</text>
+<rect x="637" y="610" width="4.967011009757547" height="12" fill="#698cb2"/>
+<path d="M641.522913711119 616 H657.1110028715957" stroke="#123047"/>
+<text x="973" y="622">63</text>
+<text x="535" y="644">LMDB</text>
+<rect x="637" y="632" width="16.06809993661754" height="12" fill="#698cb2"/>
+<path d="M651.2362149994166 638 H720.2602943348642" stroke="#123047"/>
+<text x="973" y="644">205</text>
+<text x="535" y="666">RocksDB</text>
+<rect x="637" y="654" width="65.17051430167751" height="12" fill="#698cb2"/>
+<path d="M686.274624928441 660 H869.4881418506636" stroke="#123047"/>
+<text x="973" y="666">830</text>
+</g></svg>
