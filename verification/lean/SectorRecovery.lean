@@ -1,4 +1,5 @@
 import StrategyWrites
+import FileSystem
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.SectorRecovery
 open PersistCollections PersistCollections.BPlusTree.Cow
@@ -181,6 +182,20 @@ def reopen (phase : Stage) (kept : Bool) (prior fresh : Physical.Bytes)
     (damaged : Nat → UInt8) :=
   if hasUndo phase kept then restore prior noGaps damaged
   else if durable phase then fresh else prior
+
+-- begin_with pins the log name and publishes undo before appending.
+-- File sync changes data only. Any continuation, including retirement
+-- and crashes at any later cut, sees the same two directory entries.
+open PersistCollectionsProofKernel.CrashFS in
+theorem walStableNames {A R : Type} (logName undoName : Entry)
+    (before : Data A) (frames : A) (fragment : Option A)
+    (continueWith : Entry → Entry → Data A → R) :
+    let log := dirsync logName
+    let undo := dirsync undoName
+    let data := fsync (write frames before)
+    afterCrash data fragment = some frames ∧
+      continueWith (dirsync log) (dirsync undo) data = continueWith log undo data := by
+  exact ⟨synced frames before fragment, rfl⟩
 
 theorem walProtocol {a : Wal.Input} {floor}
     (tr : Trace Log.engine (a,Wal.Phase.writing,running) floor)

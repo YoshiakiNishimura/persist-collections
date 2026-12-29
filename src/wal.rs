@@ -187,7 +187,9 @@ impl<F: SnapshotFormat> Wal<F> {
         let result = (|| {
             crate::byte_writer::exact(&mut file, &frames)?;
             file.sync_all()?;
-            sync_directory(&self.directory)?;
+            // On Unix begin_with already synced the log name and published
+            // undo. Only file contents changed since then. Retirement still
+            // syncs the directory after its rename, before acknowledgement.
             #[cfg(unix)]
             crate::sector::finish(&self.directory, LOG)?;
             Ok::<_, io::Error>(())
@@ -294,14 +296,6 @@ fn read_complete(reader: &mut impl Read, data: &mut [u8]) -> io::Result<bool> {
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
         Err(error) => Err(error),
     }
-}
-
-fn sync_directory(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    File::open(path)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
 }
 
 fn invalid(message: &str) -> io::Error {

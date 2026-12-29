@@ -153,6 +153,42 @@ mod tests {
     }
 
     #[test]
+    fn synced_wal_before_retirement_restores_old_version() -> io::Result<()> {
+        use std::io::Write;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let open = || IndexedWal::<Json>::open(path, IndexRecovery::Rebuild);
+        let target = "changes.wal";
+        let log = path.join(target);
+        // Capture a valid second frame, then reconstruct the cut just
+        // after data sync with the published undo still active.
+        let mut db = open()?;
+        db.insert("first".into())?;
+        let prior = fs::read(&log)?;
+        db.insert("pending".into())?;
+        drop(db);
+        let complete = fs::read(&log)?;
+        let suffix = complete.strip_prefix(prior.as_slice()).unwrap();
+        assert!(!suffix.is_empty());
+        let mut file = fs::OpenOptions::new().read(true).write(true).open(&log)?;
+        let len = prior.len() as u64;
+        file.set_len(len)?;
+        file.sync_all()?;
+        begin_with(&file, path, target, len, [])?;
+        file.seek(SeekFrom::Start(len))?;
+        file.write_all(suffix)?;
+        file.sync_all()?;
+        drop(file);
+        let mut recovered = open()?;
+        assert_eq!(fs::read(&log)?, prior);
+        assert_eq!(recovered.recovery().sequence, 1);
+        assert_eq!(recovered.insert("retry".into())?, 2);
+        drop(recovered);
+        assert_eq!(open()?.records()?.at(2).unwrap().text(), "retry");
+        Ok(())
+    }
+
+    #[test]
     fn wal_sector_recovery() -> io::Result<()> {
         for mode in 0..3 {
             let dir = tempfile::tempdir()?;
