@@ -870,3 +870,21 @@ WSL ネイティブ領域 release の sorted_get。同一バイナリで従来�
 ![32刻み](measurements/batch-get-32.svg)
 
 連続入力でスループットは12.7倍。32刻みでは葉を共有できず合計時間が6.2%増加した。Lean の batchExact は各部分の葉が単件検索と同じ結果を返す前提で連結結果の一致を示す。境界による振り分けは Rust で単件検索と照合し、空集合、重複、欠落、キャッシュ追い出しも検査した。
+
+### 197　Undo Journal のローカル複製を並行して同期
+
+[変更 817e0db](https://github.com/YoshiakiNishimura/persist-collections/commit/817e0dbc283bea33d84374b4661994e2d3f0461e) と aeee659 を比較。Claude と同期順序を検討し、Unix の共通退避処理で一時領域に全コピーを書いてから各 sync_all を並行実行する。3コピーは補助スレッド2本、5コピーは4本。起動失敗時はその場で同期する。全コピーの同期成功後にディレクトリを同期・公開し、その後で本体を更新する。多数決は復旧時だけに使い、公開条件は緩めていない。分散複製の応答は扱わない。
+
+WSL ネイティブ領域、release、frame_io_latency、IndexedWal、JSON、Rebuild、既定の3コピー。1件16 KiB、暖機後に64回確定し再オープン後の全IDと値を照合。7組交互測定の中央値（最小〜最大）。p50・p95は確定単位。
+
+|件/確定|合計 ms 旧→新|件/秒|p50 µs|p95 µs|
+|---|---|---|---|---|
+|[1](measurements/undo-parallel-1.csv)|556.228 (499.965–583.395) → 474.521 (435.334–589.017)|115.1 → 134.9|8292 → 7172|10379 → 9092|
+|[16](measurements/undo-parallel-16.csv)|596.397 (570.464–659.541) → 517.970 (501.751–596.411)|1717 → 1977|9016 → 7855|11443 → 10239|
+
+![単件](measurements/undo-parallel-1.svg)
+![16件](measurements/undo-parallel-16.svg)
+
+単件14.7%、16件13.2%短縮。syscw は各256回。単件の最も遅い回は悪化。追加のファイル記述子とスレッドが必要で、他のファイルシステムや5コピーの性能は未測定。別試行で全コピー書き込み後に直列同期した案は単件555.415→572.235 ms、16件612.209→598.957 msで不採用（[単件図](measurements/undo-sync-1.svg)・[CSV](measurements/undo-sync-1.csv)、[16件図](measurements/undo-sync-16.svg)・[CSV](measurements/undo-sync-16.csv)）。
+
+Lean の syncOrder は全スロットが過不足なく完了する前提で全成功判定が完了順に依存しないことを、privateStage は準備中に旧版が読めることを示す。実スレッドの合流とOSの永続化はモデル外。Rust では3・5コピーそれぞれの同期にエラーを注入し、失敗時に退避先が公開されないことを確認。
