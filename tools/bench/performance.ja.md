@@ -1446,3 +1446,18 @@ c841a3f → [bdffb53](https://github.com/YoshiakiNishimura/persist-collections/c
 
 ![非競合](measurements/postcard-slice-false.svg)
 ![競合](measurements/postcard-slice-true.svg)
+
+### 230. B+木のページ読み取りにも直接デコードを適用
+
+e8a53f8 → [1426ce0](https://github.com/YoshiakiNishimura/persist-collections/commit/1426ce0b64b100a7d7e5dd394d799d65fcb8475f)。Postcardの一時コピーを省き、キー順、境界、子アドレス検査を維持。Lean の pageSlice は窓から取得した入力とコピーを経た入力が共通の検査で同じ結果になることを示す。
+
+第225節のWSLネイティブ release、1,600万件、アドレス空間32 MiB、adaptive 256 N 4096 4096、100件×256回または100万件×16回、全件照合。cold は DONTNEED 依頼、warm は事前走査。交互7組の中央値（最小–最大）。
+
+|条件|合計 ms|百万件/秒|走査中央値 µs|比較|
+|---|---|---|---|---|
+|cold100|114.673 (93–152)→119.866 (101–137)|0.223→0.214|416→432|[図](measurements/page-slice-cold100.svg)・[CSV](measurements/page-slice-cold100.csv)|
+|warm100|1.480 (1.28–1.81)→1.322 (1.25–1.48)|17.30→19.37|5.22→4.80|[図](measurements/page-slice-warm100.svg)・[CSV](measurements/page-slice-warm100.csv)|
+|cold100万|199.024 (194–212)→194.402 (188–203)|80.39→82.30|12439→11928|[図](measurements/page-slice-cold1000000.svg)・[CSV](measurements/page-slice-cold1000000.csv)|
+|warm100万|158.034 (149–175)→151.343 (143–160)|101.24→105.72|9905→9339|[図](measurements/page-slice-warm1000000.svg)・[CSV](measurements/page-slice-warm1000000.csv)|
+
+100万件で2.3%・4.2%短縮したが、cold100は4.5%悪化。各条件の分布は重なる。OSキャッシュは制限外で、物理ディスクの速度差は測定していない。
