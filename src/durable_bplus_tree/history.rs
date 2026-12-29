@@ -501,9 +501,17 @@ where
 }
 
 // Only called after validating strict separation of block fences.
-fn range_blocks<'a, K: Ord>(blocks: &'a [Block<K>], lo: &K, hi: &K) -> &'a [Block<K>] {
-    let tail = &blocks[blocks.partition_point(|b| &b.hi < lo)..];
-    &tail[..tail.partition_point(|b| &b.lo <= hi)]
+fn range_blocks<'a, K: Ord>(
+    mut rest: &'a [Block<K>],
+    intervals: &'a [(&'a K, &'a K)],
+) -> impl Iterator<Item = &'a Block<K>> {
+    intervals.iter().flat_map(move |&(lo, hi)| {
+        let tail = &rest[rest.partition_point(|b| &b.hi < lo)..];
+        let (matches, remaining) = tail.split_at(tail.partition_point(|b| &b.lo <= hi));
+        // visit checks all intervals, including later ones in the same block.
+        rest = remaining;
+        matches
+    })
 }
 
 fn sparse_blocks<'a, K: Ord>(
@@ -621,7 +629,7 @@ where
                 })
             };
             // The directory is validated before either plan. For sparse
-            // points only, search the remaining suffix in ascending order.
+            // points or ranges, search the remaining suffix in ascending order.
             let probes = blocks.len().checked_ilog2().map_or(1, |n| n as usize + 1);
             if intervals.is_empty() && (points.len() == 1 || points.len() <= blocks.len() / probes)
             {
@@ -629,9 +637,9 @@ where
                     visit(block)?;
                 }
             } else if points.is_empty()
-                && let [(lo, hi)] = intervals.as_slice()
+                && (intervals.len() == 1 || intervals.len() <= blocks.len() / (2 * probes))
             {
-                for block in range_blocks(&blocks, *lo, *hi) {
+                for block in range_blocks(&blocks, &intervals) {
                     visit(block)?;
                 }
             } else {
@@ -2042,11 +2050,26 @@ fn range_candidates_match_full_directory() {
             crc: 0,
         })
         .collect();
+    for step in 1..=82 {
+        let starts: Vec<_> = (0..82).step_by(step).collect();
+        let intervals: Vec<_> = starts.iter().map(|k| (k, k)).collect();
+        let expected = blocks
+            .iter()
+            .filter(|b| starts.iter().any(|k| b.lo <= *k && *k <= b.hi));
+        assert!(
+            range_blocks(&blocks, &intervals)
+                .map(|b| b.offset)
+                .eq(expected.map(|b| b.offset))
+        );
+    }
+    let spanning = [(&0, &3), (&6, &31), (&32, &33), (&35, &80)];
+    assert!(range_blocks(&blocks, &spanning).map(|b| b.offset).eq(0..8));
     for lo in 0..82 {
         for hi in lo..82 {
             let expected = blocks.iter().filter(|b| b.hi >= lo && b.lo <= hi);
-            let got = range_blocks(&blocks, &lo, &hi);
-            assert!(got.iter().map(|b| b.offset).eq(expected.map(|b| b.offset)));
+            let intervals = [(&lo, &hi)];
+            let got = range_blocks(&blocks, &intervals);
+            assert!(got.map(|b| b.offset).eq(expected.map(|b| b.offset)));
         }
     }
 }

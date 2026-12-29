@@ -248,6 +248,8 @@ fn delta_index_io() -> io::Result<()> {
     let wide = std::env::var_os("WIDE_DELTA").is_some();
     let sparse = std::env::var_os("SPARSE_DELTA").is_some();
     let range = std::env::var_os("RANGE_DELTA").is_some();
+    let multi = std::env::var_os("MULTI_DELTA").is_some();
+    assert!(!multi || range);
     assert!(!sparse || wide);
     assert!(!range || (wide && !sparse));
     for conflict in [false, true] {
@@ -261,6 +263,12 @@ fn delta_index_io() -> io::Result<()> {
             let key = if wide { 131072 } else { 0 } + u64::from(!conflict);
             if range {
                 assert!(tx.range(&key, &131073)?.is_empty());
+                if multi {
+                    for j in (0..15).rev() {
+                        let k = j * 8192 + 1;
+                        assert!(tx.range(&k, &k)?.is_empty());
+                    }
+                }
             } else {
                 assert_eq!(tx.get(&key)?, None);
             }

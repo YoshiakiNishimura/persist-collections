@@ -202,6 +202,45 @@ theorem rangeExact (q : Range) (left middle right : List Range)
   · intro b hb
     simp [Nat.not_le.mpr (low b hb)]
 
+-- Each partition pair consumes the selected blocks even when a later
+-- interval also hits the same block. Only the untouched suffix recurs.
+inductive RangeWalk : List Range → List Range → List Range → Prop where
+  | done (bs) : RangeWalk [] bs []
+  | step {q : Range} {qs left middle right out : List Range}
+      (asc : ∀ r ∈ qs, q.1 ≤ r.1)
+      (low : ∀ b ∈ left, b.2 < q.1)
+      (inside : ∀ b ∈ middle, q.1 ≤ b.2 ∧ b.1 ≤ q.2)
+      (high : ∀ b ∈ right, q.2 < b.1)
+      (rest : RangeWalk qs right out) :
+      RangeWalk (q :: qs) (left ++ middle ++ right) (middle ++ out)
+
+def touches (qs : List Range) (b : Range) :=
+  qs.any fun q => decide (q.1 ≤ b.2 ∧ b.1 ≤ q.2)
+
+theorem rangesExact {qs bs out} (w : RangeWalk qs bs out) :
+    bs.filter (touches qs) = out := by
+  induction w with
+  | done => simp [touches]
+  | @step q qs left middle right out asc low inside high rest ih =>
+    have l : left.filter (touches (q :: qs)) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro b hb
+      have lt := low b hb
+      simp only [touches, List.any_eq_true, List.mem_cons, decide_eq_true_eq]
+      rintro ⟨r, hr, h, _⟩
+      rcases hr with rfl | hr
+      · omega
+      · have := asc r hr; omega
+    have m : middle.filter (touches (q :: qs)) = middle := by
+      apply List.filter_eq_self.mpr
+      intro b hb
+      exact List.any_eq_true.mpr ⟨q, by simp, decide_eq_true (inside b hb)⟩
+    have r : right.filter (touches (q :: qs)) = right.filter (touches qs) := by
+      apply List.filter_congr
+      intro b hb
+      simp [touches, Nat.not_le.mpr (high b hb)]
+    rw [List.filter_append, List.filter_append, l, m, r, ih, List.nil_append]
+
 def requests (ranges : List Range) (points : List Nat) :=
   ranges ++ points.map (fun k => (k,k))
 
