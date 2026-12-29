@@ -243,3 +243,29 @@ WSL ローカル release、MVCC_OVERLAP=1 で history_latency の contended_key_
 ![別キー](measurements/overlap-disjoint.svg)
 
 [同一キー CSV](measurements/overlap-shared.csv) · [別キー CSV](measurements/overlap-disjoint.csv)
+
+### 163　B+木の範囲検索を1行ずつ処理
+
+[変更 14a635d](https://github.com/YoshiakiNishimura/persist-collections/commit/14a635d)。同一 release バイナリで従来の range_with_read_ahead と新しい try_visit_range を比較。両方とも同じ版を固定し、16 KiB 先読み、ページキャッシュ無効。WSL の Linux 領域で1,600万件（153,266,948 bytes）から524,288件×8区間を読み、全キーと値を検算。7組で順序を交互に変更。各読取プロセスは仮想アドレス空間32 MiB。試験ファイルのキャッシュ破棄を毎回OSに依頼したが、物理ディスクからの読み込みは保証しない。
+
+|指標（中央値）|Vec に収集|逐次処理|
+|---|---:|---:|
+|ピーク RSS KiB（最小〜最大）|10,672（10,664〜10,816）|2,480（2,188〜2,536）|
+|検算込み総時間 ms（最小〜最大）|102.49（91.25〜121.90）|86.55（76.73〜108.79）|
+|百万行/秒|40.92|48.46|
+|区間の下側中央値 ms|12.04|10.27|
+
+ピークRSSは76.8%減、総時間は15.6%短縮。追加の単発試験では400万件（キーと値だけで64 MB）×8区間を逐次処理できた。区間が重なるため速度比較から除外した。
+
+```csv
+engine,ranges,total_ms,rows_per_second,lower_median_us,max_us,file_bytes,peak_kib
+large,8,386.008,82899934.8,47197,53000,153266948,2480
+```
+
+再現は156節のビルド後に python3 range_io.py に同じ実行ファイルを渡し、末尾に --stream を追加する。Linux の /usr/bin/time を使用。
+
+![ピークRSS](measurements/visitor-peak_kib.svg)
+![総時間](measurements/visitor-total_ms.svg)
+[7組の生データ](measurements/visitor.csv)
+
+コールバック自身が保持するメモリは利用側次第。エラーまでに処理した行の副作用は残るので、再試行時の重複に注意。Lean の RangeVisit で順序・範囲・エラー伝播の既存証明を再検証した。Rust の任意のクロージャや先読み実装全体を抽出した証明は含まない。
