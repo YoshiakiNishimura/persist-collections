@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 496">
+<rect width="940" height="496" rx="12" fill="#f3f7fa"/>
+<g font-family="sans-serif" font-size="16" fill="#132e41">
+<text x="30" y="42" font-size="26">Durable new keys per second</text>
+<text x="30" y="73" font-size="16">30 runs per configuration · 64 individual commits · bar = median · line = middle 50%</text>
+<text x="730" y="108" font-size="16">puts/s</text>
+<text x="825" y="108" font-size="16">p99 ms</text>
+<text x="30" y="144" font-size="16">LMDB</text>
+<rect x="150" y="126" width="507.5066070794364" height="26" rx="4" fill="#6596cc"/>
+<path d="M606.9569073831781 139H680.0" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="144" font-size="16">965</text>
+<text x="825" y="144" font-size="16">3.26</text>
+<text x="30" y="196" font-size="16">RocksDB</text>
+<rect x="150" y="178" width="444.77833161770286" height="26" rx="4" fill="#6596cc"/>
+<path d="M549.6119925323337 191H668.6030172123003" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="196" font-size="16">845</text>
+<text x="825" y="196" font-size="16">3.34</text>
+<text x="30" y="248" font-size="16">RedoTree</text>
+<rect x="150" y="230" width="439.325472172078" height="26" rx="4" fill="#108272"/>
+<path d="M546.473746930239 243H622.2519974160795" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="248" font-size="16">835</text>
+<text x="825" y="248" font-size="16">3.18</text>
+<text x="30" y="300" font-size="16">redb</text>
+<rect x="150" y="282" width="345.57676714095993" height="26" rx="4" fill="#6596cc"/>
+<path d="M443.01362631279903 295H544.539724845271" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="300" font-size="16">657</text>
+<text x="825" y="300" font-size="16">4.37</text>
+<text x="30" y="352" font-size="16">COW</text>
+<rect x="150" y="334" width="220.53743984799158" height="26" rx="4" fill="#108272"/>
+<path d="M350.8285013554413 347H389.8470581183642" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="352" font-size="16">419</text>
+<text x="825" y="352" font-size="16">8.28</text>
+<text x="30" y="404" font-size="16">SQLite</text>
+<rect x="150" y="386" width="165.96706437330513" height="26" rx="4" fill="#6596cc"/>
+<path d="M293.70260679307626 399H330.20747880921016" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="404" font-size="16">315</text>
+<text x="825" y="404" font-size="16">9.81</text>
+<text x="30" y="455" font-size="15">RedoTree final checkpoint included in throughput. p99 pools individual responses only.</text>
+<text x="30" y="478" font-size="15">WSL2 · ext4 · one client · 100,000 existing keys · warm-up reads before writes</text>
+</g></svg>

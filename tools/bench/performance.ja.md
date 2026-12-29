@@ -2494,3 +2494,26 @@ Lean 4の AdjacentTrace.lean で順列の単射性と対象キーの区別を確
 ![単件挿入と最後の反映](measurements/redo287.svg)
 
 [試行別](measurements/redo287.csv)・[全put](measurements/redo287.puts.csv)。RedoTreeは単一所有者による無条件put専用。一般のMVCCや複数プロセスの同時更新には適用しない。子プロセスで63・64・65・128件目の成功直後にデストラクタを通さず終了し、再起動で元の値・挿入値・未挿入キーを照合した。電源断や破損媒体は模擬していない。Rust対象203件成功、18件ignore。Clippy、Leanの redoBounds・redoCheckpoint・redoIdempotent と挿入列の単射性、既存Aeneasカーネル再抽出一致を確認。OS同期の実効性は前提。
+
+### 288. 単件同期挿入を5エンジン・6構成で再比較
+
+[測定コード e9840bc](https://github.com/YoshiakiNishimura/persist-collections/commit/e9840bc5ae910d5050131fd5ae9c289561b5ceca)・[180試行](measurements/segment288.csv)・[全11520応答](measurements/segment288.puts.csv)。286節で同期時間が大きく変動したため、Claudeと相談して短い試行を交互に繰り返した。287節のログ1区間に合わせた64件を1件ずつ同期確定。WSL2 ext4、CPU 3、release、1クライアント。毎回新しいDBに偶数キー10万件を入れ、1万件を読んでから同一の未使用奇数キー列を挿入。6構成の順序を巡回し、6周ごとに正逆を切り替え、各位置に各構成が5回ずつ登場する。再オープン後に100064件の値を全照合した。
+
+`taskset -c 3 python3 segment.py RUST NATIVE OUT.csv --keys 64 --blocks 5` で計測し `python3 segment_plot.py OUT.csv` で集計。各構成30試行の件/秒の中央値。範囲は全試行を含む。p99は各構成1920件の応答をまとめた値。右端は同じ周でRedoTreeの件/秒を対象構成の件/秒で割った比の中央値。
+
+|構成|件/秒|中央50%|最小〜最大|応答p99 ms|RedoTreeとの周別比|
+|---|---:|---:|---:|---:|---:|
+|LMDB|965|868–1007|431–1222|3.26|0.902|
+|RocksDB|845|759–986|440–1080|3.34|0.921|
+|自作RedoTree|835|753–898|450–1151|3.18|1.000|
+|redb|657|557–750|438–895|4.37|1.262|
+|自作COW Full|419|382–456|217–519|8.28|2.045|
+|SQLite DELETE/FULL|315|273–342|180–370|9.81|2.647|
+
+![同一キー列の同期挿入比較](measurements/segment288.svg)
+
+RedoTreeは直接COWとSQLiteを各30周、redbを23周、RocksDBを12周、LMDBを7周で上回った。RocksDBとの速度中央値は近いが、差が小さいことだけで同等性能とは判断できない。RedoTreeはLinux単一所有者の無条件put専用。複数ライターや任意のトランザクションに一般化できない。
+
+各エンジンで同期確定が終わるまで測り、自作RedoTreeのみ最後の本体反映（中央値4.27 ms）も総時間に算入。これは個別の応答時間には含まない。他方式では追加の強制フラッシュや圧縮は行っていない。終了と再オープン、照合は時間外。短い負荷のため長期のバックグラウンド処理コストは分からない。ホスト側キャッシュは未制御で、遅い試行も除外していない。
+
+Rust対象203件成功、18件ignore、Clippy、Leanの挿入列単射性・ログ上限・チェックポイント・再適用、既存Aeneasカーネル再抽出一致を確認。ベンチの計時コードは抽出対象外。
