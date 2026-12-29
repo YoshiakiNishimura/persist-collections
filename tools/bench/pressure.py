@@ -14,8 +14,9 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-warm = sys.argv[7:]==["--warm-phase"]
-five_phase = warm or sys.argv[7:]==["--five-phase"]
+mapped_phase = sys.argv[7:] in (["--warm-map"], ["--cold-map"])
+warm = sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
+five_phase = mapped_phase or warm or sys.argv[7:]==["--five-phase"]
 handoff = sys.argv[7:]==["--handoff"]
 phase_change = handoff or five_phase or sys.argv[7:]==["--phase-cache"]
 auto = phase_change or sys.argv[7:]==["--auto-cache"]
@@ -59,7 +60,7 @@ if phase_change:
     budgets.update({name: ("bypass",32) for name in windows})
     plans = ["pread","repeat16","fifo32","medium","bypass","repeat32"]
 if five_phase:
-    plans = ["pread","lmdb-random","repeat32","redb","sqlite","rocksdb"]
+    plans = ["pread","lmdb-random","mapped" if mapped_phase else "repeat32","redb","sqlite","rocksdb"]
 
 if handoff:
     plans = ["repeat32","trim","reserve","normal","both","reserveTrim"]

@@ -263,3 +263,14 @@ engine. resident_before refers to the checkpoint before this warmup.
 Check max_events and io_bytes as well as preloaded_bytes. This measures
 a warm OS cache, not an in-memory storage engine. The repeat32 controller
 receives the larger page budget, so its selected plans may change.
+
+### Positioned vs mapped phase controls
+
+Run the same --warm-phase command with --warm-map and --cold-map,
+both at 1024 MiB. These replace repeat32 with a read-only mapping of the
+same private, unchanging COW file used by pread. Both advise random access.
+Cold runs begin after file eviction and warm runs additionally preload all
+files inside the cgroup. Pass two inherits the state of pass one. The last
+two table columns count runs with nonzero guest read_bytes in each direction.
+Keep all runs including residual I/O. The warm and cold series are separate
+runs, so host drift may affect cross-series comparisons.

@@ -19,7 +19,7 @@ change = "decisions" in rows[0]
 if change:
     plans = ["pread","bypass","fifo32","medium","repeat16","repeat32"]
     if any(r["plan"]=="sqlite" for r in rows):
-        plans = ["pread","repeat32","lmdb-random","redb","sqlite","rocksdb"]
+        plans = ["pread","mapped" if any(r["plan"]=="mapped" for r in rows) else "repeat32","lmdb-random","redb","sqlite","rocksdb"]
     if handoff:
         plans = ["repeat32","trim","reserve","normal","both","reserveTrim"]
     for r in rows:
@@ -98,6 +98,8 @@ for plan in plans:
     if handoff:
         rss = [median(int(r["anon_kib"])/1024 for r in pair if arm(r)==c) for c in caps]
         suffix = f"{rss[0]:.1f}/{rss[1]:.1f}|" + suffix.split("|")[1]
+    if change and "mapped" in plans:
+        suffix = "|".join(str(sum(int(r["io_bytes"])>0 for r in pair if arm(r)==c)) for c in caps)
     print(f"|{plan}|{rate(lo)}|{rate(hi)}|{a[1]:.0f} / {b[1]:.0f}|"
           f"{a[2]:.2f} / {b[2]:.2f}|{suffix}|")
     data.append((plan,a,b))
