@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="510">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#143553">
+<text x="20" y="25">Ordered updates · four writers · median of twelve runs</text>
+<text x="202" y="55">Updates/s ↑</text><text x="540" y="55">Full scans per 256 updates</text>
+<text x="20" y="93">4 / scan</text>
+<rect x="202" y="76" width="223.73702344073124" height="22" fill="#167569"/><text x="431.73702344073126" y="93">2292.6</text>
+<rect x="540" y="76" width="224.0" height="22" fill="#995321"/><text x="770.0" y="93">256.0</text>
+<text x="20" y="139">4 / delta</text>
+<rect x="202" y="122" width="219.13758366891312" height="22" fill="#167569"/><text x="427.1375836689131" y="139">2245.5</text>
+<rect x="540" y="122" width="56.0" height="22" fill="#995321"/><text x="602.0" y="139">64.0</text>
+<text x="20" y="185">4 / auto</text>
+<rect x="202" y="168" width="223.17784381810313" height="22" fill="#167569"/><text x="431.17784381810316" y="185">2286.9</text>
+<rect x="540" y="168" width="132.125" height="22" fill="#995321"/><text x="678.125" y="185">151.0</text>
+<text x="20" y="239">4,096 / scan</text>
+<rect x="202" y="222" width="203.48408497050545" height="22" fill="#167569"/><text x="411.4840849705055" y="239">2085.1</text>
+<rect x="540" y="222" width="224.0" height="22" fill="#995321"/><text x="770.0" y="239">256.0</text>
+<text x="20" y="285">4,096 / delta</text>
+<rect x="202" y="268" width="213.6954148501243" height="22" fill="#167569"/><text x="421.6954148501243" y="285">2189.7</text>
+<rect x="540" y="268" width="56.0" height="22" fill="#995321"/><text x="602.0" y="285">64.0</text>
+<text x="20" y="331">4,096 / auto</text>
+<rect x="202" y="314" width="224.0" height="22" fill="#167569"/><text x="432.0" y="331">2295.3</text>
+<rect x="540" y="314" width="69.125" height="22" fill="#995321"/><text x="615.125" y="331">79.0</text>
+<text x="20" y="385">65,536 / scan</text>
+<rect x="202" y="368" width="86.20554663648834" height="22" fill="#167569"/><text x="294.20554663648835" y="385">883.3</text>
+<rect x="540" y="368" width="224.0" height="22" fill="#995321"/><text x="770.0" y="385">256.0</text>
+<text x="20" y="431">65,536 / delta</text>
+<rect x="202" y="414" width="151.32858579383662" height="22" fill="#167569"/><text x="359.3285857938366" y="431">1550.7</text>
+<rect x="540" y="414" width="56.0" height="22" fill="#995321"/><text x="602.0" y="431">64.0</text>
+<text x="20" y="477">65,536 / auto</text>
+<rect x="202" y="460" width="145.03451206046242" height="22" fill="#167569"/><text x="353.0345120604624" y="477">1486.2</text>
+<rect x="540" y="460" width="69.125" height="22" fill="#995321"/><text x="615.125" y="477">79.0</text>
+</g></svg>
