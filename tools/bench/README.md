@@ -477,3 +477,15 @@ python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
   reverse.csv 256 4096 3 --reverse-range
 python3 -B plot_bounded_prefix.py reverse.csv reverse.svg --reverse-range
 ```
+
+### Compare physical packing under preload
+
+Same binaries and setup as the preload sweep. Both readers map the file
+with random advice. Each layout has its own sorted bulk load. Only mapped
+uses OS-page boundary padding. Both keep the same leaf byte budget.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+  packing.csv 256,288,384 4096 3 --packing
+python3 -B plot_preload_sweep.py packing.csv packing.svg --packing
+```

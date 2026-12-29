@@ -6,6 +6,8 @@ from pathlib import Path
 from statistics import median
 
 plans = ["pread", "mapped", "lmdb-random", "redb", "sqlite", "rocksdb"]
+if sys.argv[3:] == ["--packing"]:
+    plans = ["mapped", "dense"]
 trials = defaultdict(dict)
 traces = {}
 caps = set()

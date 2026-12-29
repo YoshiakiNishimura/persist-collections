@@ -29,7 +29,8 @@ ranges = sys.argv[7:]==["--reverse-range"]
 bounded = ranges or sys.argv[7:]==["--bounded-prefix"]
 prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
-sweep = sys.argv[7:]==["--preload-sweep"]
+packing = sys.argv[7:]==["--packing"]
+sweep = packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sweep or sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
 five_phase = mapped_phase or warm or sys.argv[7:]==["--five-phase"]
@@ -78,6 +79,8 @@ if phase_change:
 if five_phase:
     plans = ["pread","lmdb-random","mapped" if mapped_phase else "repeat32","redb","sqlite","rocksdb"]
 
+if packing:
+    plans = ["mapped","dense"]
 if prefix:
     plans = ["pread","mapped"]
 if handoff:
@@ -87,7 +90,7 @@ if handoff:
     budgets.update({name: ("bypass",32) for name in plans})
 
 def uses_pc(plan):
-    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped")
+    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense")
 
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
@@ -137,7 +140,9 @@ def command(plan, directory, mode, second=17, trace=None):
         env.update(settings)
         if batch:
             env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
-        if plan == "mapped":
+        if plan == "dense":
+            del env["PC_LEAF_BOUNDARY"]
+        if plan in ("mapped","dense"):
             env["PC_MAPPING"] = "random"
     return ["/usr/bin/env", *[f"{k}={v}" for k, v in env.items()],
             exe, engine, str(directory), mode]
@@ -188,7 +193,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         variants = ["clustered","scattered"]
         schedule = [[(p, caps[0], layout) for p in plans[i%len(plans):]+plans[:i%len(plans)]
                      for layout in (variants if i%2==0 else variants[::-1])]
-                    for i in range(6 if prefix else len(plans))]
+                    for i in range(6 if prefix or packing else len(plans))]
         if sweep:
             # Cycle the first cap and reverse order for each second layout.
             schedule = [[(p, limit, layout)
@@ -230,7 +235,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             trial = [(*arm, flag) for arm in trial for flag in ((0,1) if i%2==0 else (1,0))]
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
-            name = "pread" if uses_pc(plan) else plan
+            name = "pread" if uses_pc(plan) and not packing else plan
             if name not in paths:
                 paths[name] = Path(tmp) / name
                 paths[name].mkdir()
