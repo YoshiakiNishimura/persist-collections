@@ -650,3 +650,105 @@ fn sustained_backlog() -> io::Result<()> {
     );
     Ok(())
 }
+
+fn retry_hot_counter(jitter: bool, quota: usize) -> io::Result<()> {
+    use persist_collections::ConcurrencyControl::KeyRange;
+    use std::sync::Barrier;
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    open()?.load_sorted(0, [(0, 0)])?;
+    let clients = (0..4).map(|_| open()).collect::<io::Result<Vec<_>>>()?;
+    let gate = Barrier::new(4);
+    let start = Instant::now();
+    let mut samples = std::thread::scope(|scope| {
+        let jobs: Vec<_> = clients
+            .into_iter()
+            .enumerate()
+            .map(|(id, mut db)| {
+                let gate = &gate;
+                scope.spawn(move || -> io::Result<Vec<_>> {
+                    let mut seed = 17 + id as u64;
+                    let mut results = Vec::with_capacity(quota);
+                    gate.wait();
+                    for _ in 0..quota {
+                        let t = Instant::now();
+                        let mut stale = 0usize;
+                        let mut conflicts = 0usize;
+                        loop {
+                            db.refresh()?;
+                            match db.begin_transaction(KeyRange, CachePolicy::Disabled) {
+                                Err(e) if e.kind() == io::ErrorKind::WouldBlock => stale += 1,
+                                Err(e) => return Err(e),
+                                Ok(mut tx) => {
+                                    let next = tx.get(&0)?.unwrap() + 1;
+                                    tx.put(0, next);
+                                    match tx.commit() {
+                                        Ok(_) => {
+                                            results.push((
+                                                t.elapsed().as_micros(),
+                                                stale,
+                                                conflicts,
+                                                next,
+                                            ));
+                                            break;
+                                        }
+                                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                                            conflicts += 1
+                                        }
+                                        Err(e) => return Err(e),
+                                    }
+                                }
+                            }
+                            let retries = stale + conflicts;
+                            assert!(retries < 1024, "retry budget exhausted");
+                            if jitter {
+                                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                                let cap = 100u64 << (retries - 1).min(6);
+                                std::thread::sleep(std::time::Duration::from_micros(
+                                    (seed >> 32) % (cap + 1),
+                                ));
+                            }
+                        }
+                    }
+                    Ok(results)
+                })
+            })
+            .collect();
+        let mut all = Vec::new();
+        for job in jobs {
+            all.extend(job.join().unwrap()?);
+        }
+        Ok::<_, io::Error>(all)
+    })?;
+    let elapsed = start.elapsed().as_secs_f64();
+    let n = quota * 4;
+    samples.sort_by_key(|s| s.3);
+    assert!(samples.iter().map(|s| s.3).eq(1..=n as u64));
+    assert_eq!(open()?.get(&0)?, Some(n as u64));
+    samples.sort_unstable();
+    let stale: usize = samples.iter().map(|s| s.1).sum();
+    let conflicts: usize = samples.iter().map(|s| s.2).sum();
+    println!(
+        "retry,{n},{},{stale},{conflicts},{:.3},{:.1},{},{},{},{}",
+        n + stale + conflicts,
+        elapsed * 1000.,
+        n as f64 / elapsed,
+        samples[n / 2 - 1].0,
+        samples[(95 * n).div_ceil(100) - 1].0,
+        samples[(99 * n).div_ceil(100) - 1].0,
+        samples[n - 1].0
+    );
+    Ok(())
+}
+
+#[test]
+fn retries_preserve_every_increment() -> io::Result<()> {
+    retry_hot_counter(false, 4)?;
+    retry_hot_counter(true, 4)
+}
+
+#[test]
+#[ignore = "release: fixed number of successful contended increments"]
+fn retry_latency() -> io::Result<()> {
+    retry_hot_counter(std::env::var("RETRY_MODE").as_deref() == Ok("jitter"), 64)
+}

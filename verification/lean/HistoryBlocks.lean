@@ -308,4 +308,29 @@ theorem duplicateScan {α : Type} (conflict : α → Bool) (before after : List 
   | cons a xs ih =>
     cases h : conflict a <;> simp [List.find?, h, ih]
 
+-- Serialize attempts at the validation point. None is a rejected capture.
+-- A successful increment must have read the current counter.
+def counterReplies (n : Nat) : List (Option Nat) → List Nat
+  | [] => []
+  | seen :: rest =>
+    if seen = some n then (n+1) :: counterReplies (n+1) rest
+    else counterReplies n rest
+
+theorem counterSequence (attempts : List (Option Nat)) (n : Nat) :
+    counterReplies n attempts = List.range' (n+1) (counterReplies n attempts).length := by
+  induction attempts generalizing n with
+  | nil => rfl
+  | cons seen rest ih =>
+    rw [counterReplies]
+    split
+    · rw [List.length_cons, List.range'_succ]
+      exact congrArg (List.cons (n+1)) (ih (n+1))
+    · exact ih n
+
+theorem equalQuota (a b : List (Option Nat)) (n : Nat)
+    (quota : (counterReplies n a).length = (counterReplies n b).length) :
+    counterReplies n a = counterReplies n b := by
+  exact (counterSequence a n).trans ((congrArg (List.range' (n+1) ·) quota).trans
+    (counterSequence b n).symm)
+
 end PersistCollectionsProofKernel.HistoryBlocks
