@@ -58,7 +58,10 @@ parser.add_argument("--align", action="store_true", help="packed vs OS-page-cont
 parser.add_argument("--layout-matrix", action="store_true", help="cross bisection/prediction with packed/page-contained placement")
 parser.add_argument("--compare-layouts", action="store_true", help="balanced five-engine reads with reopen and layout variants")
 parser.add_argument("--prefixes", action="store_true", help="default vs page-limited prefixes on predicted aligned leaves")
+parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
 args = parser.parse_args()
+if args.binary_values and any(v for k,v in vars(args).items() if k not in ("binary_values","rust","native","output")):
+    parser.error("--binary-values is standalone")
 if args.prefixes and any(v for k,v in vars(args).items() if k not in ("prefixes","rust","native","output")):
     parser.error("--prefixes is standalone")
 if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","rust","native","output")):
@@ -100,10 +103,20 @@ if args.prefixes:
     policy = "os-page"
     engines = ["fixed", "boundary"]
 
+if args.binary_values:
+    policy = "os-page"
+    engines = ["vec", "binary"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
     env.pop("PC_PAGE_PREFIX", None)
+    env.pop("PC_BINARY", None)
+    if args.binary_values:
+        if engine == "binary":
+            env["PC_BINARY"] = "1"
+        env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
+        engine = "both"
     if args.prefixes:
         if engine == "boundary":
             env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
@@ -142,7 +155,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         rounds = len(engines) * (1 if repack else 3)
     if args.compare_layouts:
         rounds = len(engines) * 2
-    if args.prefixes:
+    if args.prefixes or args.binary_values:
         rounds = 20
     for i in range(rounds):
         order = engines[i%len(engines):]+engines[:i%len(engines)]

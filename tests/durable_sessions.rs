@@ -3632,3 +3632,32 @@ fn linux_access_hints_preserve_pinned_reads() -> io::Result<()> {
     assert_eq!(tree.get(&7)?, Some(99));
     Ok(())
 }
+
+#[test]
+fn postcard_binary_values_reopen_vectors_in_both_directions() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir.path(), 1);
+    let mut original = open()?;
+    original.load_sorted(0, (0..128).map(|i| (i, vec![i as u8; i as usize])))?;
+    drop(original);
+    let mut fast = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    let mut old = fast.read_session(CachePolicy::Disabled)?;
+    let mut tx = fast.begin_write();
+    tx.put(5, BinaryValue(vec![255; 4097]));
+    tx.commit()?;
+    assert_eq!(old.get(&5)?, Some(BinaryValue(vec![5; 5])));
+    drop(old);
+    fast.compact(fast.generation())?;
+    drop(fast);
+    let reopened = open()?;
+    for i in 0..128 {
+        let expected = if i == 5 {
+            vec![255; 4097]
+        } else {
+            vec![i as u8; i as usize]
+        };
+        assert_eq!(reopened.get(&i)?, Some(expected));
+    }
+    Ok(())
+}

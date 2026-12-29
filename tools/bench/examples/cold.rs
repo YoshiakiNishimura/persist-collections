@@ -62,6 +62,19 @@ fn main() -> Result<()> {
     let load = args[3] == "load";
     let open = (args[3] == "profile").then(|| (io_bytes(), Instant::now()));
     match args[1].as_str() {
+        "pc" if !load && std::env::var_os("PC_BINARY").is_some() => {
+            let tree =
+                DurableBPlusTree::<u64, persist_collections::BinaryValue, Postcard>::open(dir, 1)?;
+            let mut view = tree.read_session(CachePolicy::Branches {
+                pages: 4096,
+                bytes: 4 << 20,
+            })?;
+            view.advise_access(persist_collections::AccessPattern::Random)?;
+            let unit = std::env::var("PC_PAGE_PREFIX")?.parse()?;
+            probe(open, |k| {
+                Ok(view.get_with_page_prefix(&k, usize::MAX, unit)?.unwrap().0)
+            })?;
+        }
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
             if let Ok(unit) = std::env::var("PC_LEAF_BOUNDARY") {

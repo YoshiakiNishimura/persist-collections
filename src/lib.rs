@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+mod binary_value;
+pub use binary_value::BinaryValue;
+
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs::File,

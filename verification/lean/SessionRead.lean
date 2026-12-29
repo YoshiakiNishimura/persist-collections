@@ -297,3 +297,32 @@ theorem pagePrefixExact {α : Type} (size : Bytes → Nat) (bytes : Bytes)
     prefixCharge size bytes decode actual 512⟩
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- Conditional on the same parsed sequence length and one raw byte per u8.
+-- Return the unused suffix so the result also covers a value inside a leaf.
+def byteSequence : Nat → Bytes → Option (Bytes × Bytes)
+  | 0, xs => some ([], xs)
+  | _ + 1, [] => none
+  | n + 1, x :: xs => (byteSequence n xs).map fun p => (x :: p.1, p.2)
+
+def bulkBytes (n : Nat) (xs : Bytes) : Option (Bytes × Bytes) :=
+  if n ≤ xs.length then some (xs.take n, xs.drop n) else none
+
+theorem bulkEquivalent (n : Nat) (xs : Bytes) :
+    byteSequence n xs = bulkBytes n xs := by
+  induction n generalizing xs with
+  | zero => simp [byteSequence, bulkBytes]
+  | succ n ih =>
+    cases xs with
+    | nil => simp [byteSequence, bulkBytes]
+    | cons x xs =>
+      simp only [byteSequence, ih, bulkBytes, List.length_cons, Nat.succ_le_succ_iff]
+      split <;> simp
+
+theorem bulkFrame (value suffix : Bytes) :
+    byteSequence value.length (value ++ suffix) = some (value, suffix) := by
+  simp [bulkEquivalent, bulkBytes]
+
+end PersistCollectionsProofKernel.SessionRead
