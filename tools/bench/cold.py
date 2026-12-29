@@ -1,0 +1,65 @@
+"""WSL/Linux file-cache experiment, only on fresh private temporary files."""
+import csv
+import ctypes as ct
+import mmap
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+libc = ct.CDLL(None, use_errno=True)
+libc.mincore.argtypes = (ct.c_void_p, ct.c_size_t, ct.POINTER(ct.c_ubyte))
+
+def resident(file):
+    n = os.fstat(file.fileno()).st_size
+    pages = (n + mmap.PAGESIZE - 1) // mmap.PAGESIZE
+    bits = (ct.c_ubyte * pages)()
+    with mmap.mmap(file.fileno(), n, access=mmap.ACCESS_COPY) as region:
+        addr = ct.addressof(ct.c_char.from_buffer(region))
+        if libc.mincore(addr, n, bits):
+            raise OSError(ct.get_errno(), "mincore")
+    return sum(x & 1 for x in bits)
+
+def evict(directory):
+    size = pages = before = after = 0
+    for path in directory.rglob("*"):
+        if not path.is_file() or not path.stat().st_size:
+            continue
+        with path.open("rb") as f:
+            n = os.fstat(f.fileno()).st_size
+            size += n
+            pages += (n + mmap.PAGESIZE - 1) // mmap.PAGESIZE
+            before += resident(f)
+            for _ in range(2):
+                os.fsync(f.fileno())
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+                left = resident(f)
+                if not left:
+                    break
+            after += left
+    return size, pages, before, after
+
+rust, native, output = sys.argv[1:]
+engines = ["pc","redb","lmdb","sqlite","rocksdb"]
+def invoke(engine, directory, mode):
+    binary = native if engine in ("lmdb","rocksdb") else rust
+    return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300)
+
+with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,"w") as f:
+    w = csv.writer(f,lineterminator="\n")
+    w.writerow("engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes".split(","))
+    for e in engines:
+        d = Path(root)/e
+        d.mkdir()
+        print("load",e)
+        invoke(e,d,"load")
+    for i in range(5):
+        for e in engines[i:]+engines[:i]:
+            d = Path(root)/e
+            stats = evict(d)
+            print(i,e,stats)
+            results = invoke(e,d,"read").splitlines()
+            for phase,line in zip(["cold","repeat"],results,strict=True):
+                w.writerow([e,i+1,phase,*stats,*line.split(",")])
+            f.flush()

@@ -1,0 +1,111 @@
+//! Linux fixed-size random point reads. Pair with cold.cc and cold.py.
+use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
+use redb::{Database, ReadableDatabase, TableDefinition};
+use rusqlite::Connection;
+use std::{path::Path, time::Instant};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("items");
+const N: u64 = 1 << 18;
+fn value(k: u64) -> Vec<u8> {
+    let mut bytes = vec![0; 1024];
+    for (i, part) in bytes.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        part.copy_from_slice(&(k * 131 + i as u64).to_le_bytes());
+    }
+    bytes
+}
+fn io_bytes() -> u64 {
+    std::fs::read_to_string("/proc/self/io")
+        .unwrap()
+        .lines()
+        .find_map(|s| s.strip_prefix("read_bytes: "))
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+fn probe(mut get: impl FnMut(u64) -> Result<Vec<u8>>) -> Result<()> {
+    for _ in 0..2 {
+        let mut state = 17u64;
+        let mut times = Vec::with_capacity(2048);
+        let before = io_bytes();
+        for _ in 0..2048 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let k = state >> 46;
+            let t = Instant::now();
+            let got = get(k)?;
+            times.push(t.elapsed().as_nanos());
+            assert_eq!(got, value(k));
+        }
+        let bytes = io_bytes() - before;
+        times.sort_unstable();
+        println!(
+            "{},{},{},{},{bytes}",
+            times.iter().sum::<u128>(),
+            times[1023],
+            times[2027],
+            times[2045]
+        );
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    let dir = Path::new(&args[2]);
+    let load = args[3] == "load";
+    match args[1].as_str() {
+        "pc" => {
+            let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
+            if load {
+                tree.load_sorted(0, (0..N).map(|k| (k, value(k))))?;
+            } else {
+                let mut view = tree.read_session(CachePolicy::Branches {
+                    pages: 4096,
+                    bytes: 4 << 20,
+                })?;
+                probe(|k| Ok(view.get(&k)?.unwrap()))?;
+            }
+        }
+        "sqlite" => {
+            let mut db = Connection::open(dir.join("data"))?;
+            db.execute_batch(
+                "PRAGMA synchronous=FULL; PRAGMA cache_size=-4096; PRAGMA mmap_size=0;",
+            )?;
+            let tx = db.transaction()?;
+            if load {
+                tx.execute_batch("CREATE TABLE items(k INTEGER PRIMARY KEY,v BLOB NOT NULL)")?;
+                {
+                    let mut stmt = tx.prepare("INSERT INTO items VALUES(?1,?2)")?;
+                    for k in 0..N {
+                        stmt.execute((k as i64, value(k)))?;
+                    }
+                }
+                tx.commit()?;
+            } else {
+                let mut stmt = tx.prepare("SELECT v FROM items WHERE k=?1")?;
+                probe(|k| Ok(stmt.query_row([k as i64], |r| r.get(0))?))?;
+            }
+        }
+        "redb" => {
+            let mut builder = Database::builder();
+            builder.set_cache_size(4 << 20);
+            let path = dir.join("data");
+            if load {
+                let db = builder.create(path)?;
+                let tx = db.begin_write()?;
+                {
+                    let mut tab = tx.open_table(TABLE)?;
+                    for k in 0..N {
+                        tab.insert(k, value(k).as_slice())?;
+                    }
+                }
+                tx.commit()?;
+            } else {
+                let db = builder.open(path)?;
+                let tx = db.begin_read()?;
+                let tab = tx.open_table(TABLE)?;
+                probe(|k| Ok(tab.get_owned(k)?.unwrap().value().to_vec()))?;
+            }
+        }
+        _ => panic!("unknown engine"),
+    }
+    Ok(())
+}

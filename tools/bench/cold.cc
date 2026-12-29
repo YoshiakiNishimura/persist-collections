@@ -1,0 +1,114 @@
+// Linux fixed-size random point reads. Pair with examples/cold.rs.
+#include <rocksdb/db.h>
+#include <rocksdb/cache.h>
+#include <rocksdb/table.h>
+#include <lmdb.h>
+#include <endian.h>
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <numeric>
+#include <vector>
+using namespace std;
+using U=uint64_t;
+using Clock=chrono::steady_clock;
+constexpr U N=1<<18;
+static void check(int rc){if(rc)throw runtime_error(mdb_strerror(rc));}
+static void check(const rocksdb::Status& s){if(!s.ok())throw runtime_error(s.ToString());}
+static string value(U k){
+    string v(1024,0);
+    for(U i=0;i<128;i++){
+        U x=htole64(k*131+i);
+        memcpy(v.data()+8*i,&x,8);
+    }
+    return v;
+}
+static U io_bytes(){
+    ifstream io("/proc/self/io");
+    string name;
+    U size;
+    while(io>>name>>size)if(name=="read_bytes:")return size;
+    throw runtime_error("no read_bytes");
+}
+template<class Get> void probe(Get get){
+    for(int pass=0;pass<2;pass++){
+        U state=17;
+        vector<U> times;
+        times.reserve(2048);
+        U before=io_bytes();
+        for(int i=0;i<2048;i++){
+            state=state*6364136223846793005ULL+1;
+            U k=state>>46;
+            auto start=Clock::now();
+            auto got=get(k);
+            times.push_back(chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count());
+            if(got!=value(k))throw runtime_error("wrong value");
+        }
+        U bytes=io_bytes()-before;
+        sort(times.begin(),times.end());
+        cout<<accumulate(times.begin(),times.end(),U{0})<<","<<times[1023]<<","<<times[2027]<<","<<times[2045]<<","<<bytes<<endl;
+    }
+}
+static string key(U k){
+    U x=htobe64(k);
+    return string(reinterpret_cast<char*>(&x),8);
+}
+int main(int argc,char** argv){
+    if(argc!=4)return 1;
+    bool load=string(argv[3])=="load";
+    if(string(argv[1])=="lmdb"){
+        MDB_env* env;
+        check(mdb_env_create(&env));
+        check(mdb_env_set_mapsize(env,2ULL<<30));
+        check(mdb_env_open(env,argv[2],0,0600));
+        MDB_txn* tx;
+        MDB_dbi db;
+        check(mdb_txn_begin(env,nullptr,load?0:MDB_RDONLY,&tx));
+        check(mdb_dbi_open(tx,nullptr,0,&db));
+        if(load){
+            for(U i=0;i<N;i++){
+                auto k=key(i),v=value(i);
+                MDB_val a{k.size(),k.data()},b{v.size(),v.data()};
+                check(mdb_put(tx,db,&a,&b,MDB_APPEND));
+            }
+            check(mdb_txn_commit(tx));
+        }else{
+            probe([&](U i){
+                auto k=key(i);
+                MDB_val a{k.size(),k.data()},b{};
+                check(mdb_get(tx,db,&a,&b));
+                return string(static_cast<char*>(b.mv_data),b.mv_size);
+            });
+            mdb_txn_abort(tx);
+        }
+        mdb_env_close(env);
+    }else if(string(argv[1])=="rocksdb"){
+        rocksdb::Options opts;
+        opts.create_if_missing=load;
+        opts.compression=rocksdb::kNoCompression;
+        rocksdb::BlockBasedTableOptions table;
+        table.block_cache=rocksdb::NewLRUCache(4<<20);
+        opts.table_factory.reset(rocksdb::NewBlockBasedTableFactory(table));
+        rocksdb::DB* raw=nullptr;
+        check(rocksdb::DB::Open(opts,argv[2],&raw));
+        unique_ptr<rocksdb::DB> db(raw);
+        if(load){
+            rocksdb::WriteOptions wo;
+            wo.sync=true;
+            for(U i=0;i<N;i+=8192){
+                rocksdb::WriteBatch b;
+                for(U k=i;k<i+8192;k++)check(b.Put(key(k),value(k)));
+                check(db->Write(wo,&b));
+            }
+            check(db->Flush(rocksdb::FlushOptions{}));
+            check(db->CompactRange(rocksdb::CompactRangeOptions{},nullptr,nullptr));
+        }else{
+            rocksdb::ReadOptions ro;
+            probe([&](U i){string v;check(db->Get(ro,key(i),&v));return v;});
+        }
+        check(db->Close());
+    }else return 1;
+}
