@@ -11,6 +11,8 @@ if sys.argv[4:] == ["redo"]:
     plans = ["pc","redo32","redb","redo128","lmdb","replay"]
 if sys.argv[4:] == ["pipeline"]:
     plans = ["pc","redo32","pipe32","prepared32","prepared64","redo128"]
+if sys.argv[4:] == ["shared"]:
+    plans = ["prepared32","lmdb","redb","shared32","sqlite","rocksdb"]
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 env.update(PC_ANCHOR_DATA="1",PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
 with open(out,"w") as f:

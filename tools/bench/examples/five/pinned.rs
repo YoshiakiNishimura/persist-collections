@@ -55,7 +55,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
     let t;
     match engine {
         #[cfg(target_os = "linux")]
-        "pipe32" | "prepared32" | "prepared64" => {
+        "pipe32" | "prepared32" | "prepared64" | "shared32" => {
             use persist_collections::{PipelinedRedo, RedoLimits};
             let keys = if engine == "prepared64" { 64 } else { 32 };
             let open = || {
@@ -74,23 +74,33 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
             }
             db.load_sorted(initial())?;
             let mut count = 0;
-            cycle!(
-                k,
-                old,
-                new,
-                db.read_session(CachePolicy::Disabled)?,
-                old.get(&k)?.unwrap(),
-                {
-                    db.put(k, 1)?;
-                    count += 1;
-                    if count == STEPS {
-                        db.checkpoint()?;
-                    }
-                },
-                db.read_session(CachePolicy::Disabled)?,
-                (old.get(&k)?.unwrap(), old.range(&k, &(k + width - 1))?),
-                (new.get(&k)?.unwrap(), new.range(&k, &(k + width - 1))?)
-            );
+            macro_rules! run_views {
+                ($capture:expr) => {{
+                    cycle!(
+                        k,
+                        old,
+                        new,
+                        $capture,
+                        old.get(&k)?.unwrap(),
+                        {
+                            db.put(k, 1)?;
+                            count += 1;
+                            if count == STEPS {
+                                db.checkpoint()?;
+                            }
+                        },
+                        $capture,
+                        (old.get(&k)?.unwrap(), old.range(&k, &(k + width - 1))?),
+                        (new.get(&k)?.unwrap(), new.range(&k, &(k + width - 1))?)
+                    );
+                }};
+            }
+            if engine == "shared32" {
+                let mut cache = persist_collections::RedoLayerCache::default();
+                run_views!(db.shared_read_session(CachePolicy::Disabled, &mut cache)?);
+            } else {
+                run_views!(db.read_session(CachePolicy::Disabled)?);
+            }
             drop(db);
             t = Instant::now();
             let mut reopened = open()?;
