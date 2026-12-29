@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="332">
+<rect width="100%" height="100%" fill="#f5f8fc"/>
+<g font-family="sans-serif" fill="#16314b">
+<text x="24" y="40" font-size="24">Durable counter increments   /   4 clients × 64 commits</text>
+<text x="24" y="70" font-size="15">Committed transactions per second   •   median of 7 runs   •   line = min to max   •   higher is better</text>
+<text x="200" y="115" font-size="18">One key per client</text>
+<text x="24" y="163" font-size="15">RocksDB optimistic</text>
+<rect x="200" y="145" width="242.68245488465783" height="26" fill="#79a6d2"/>
+<path d="M364.5120898964088 158 H481.4788485927768" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="163" font-size="15">2,047</text>
+<text x="24" y="227" font-size="15">COW grouped</text>
+<rect x="200" y="209" width="219.27596841987716" height="26" fill="#79a6d2"/>
+<path d="M385.4386516507879 222 H458.5499587551444" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="227" font-size="15">1,850</text>
+<text x="24" y="291" font-size="15">COW latest</text>
+<rect x="200" y="273" width="75.94726719790604" height="26" fill="#008b78"/>
+<path d="M262.751331518217 286 H280.49243710699045" stroke="#14304d" stroke-width="2"/>
+<text x="536" y="291" font-size="15">641</text>
+<text x="620" y="115" font-size="18">One shared key</text>
+<rect x="620" y="145" width="95.72602349081427" height="26" fill="#79a6d2"/>
+<path d="M675.5166785900964 158 H734.1219181046642" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="163" font-size="15">807</text>
+<rect x="620" y="209" width="227.05276121384378" height="26" fill="#79a6d2"/>
+<path d="M768.7602729464162 222 H940.0" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="227" font-size="15">1,915</text>
+<rect x="620" y="273" width="66.16552224432878" height="26" fill="#008b78"/>
+<path d="M680.5382948815802 286 H699.3233779216207" stroke="#14304d" stroke-width="2"/>
+<text x="956" y="291" font-size="15">558</text>
+</g></svg>

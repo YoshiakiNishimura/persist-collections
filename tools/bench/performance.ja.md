@@ -2215,3 +2215,41 @@ COW は別キーでも再試行が発生した。実装を追うと refresh と�
 [別キーのKeyRange](measurements/capture276-pc-split.svg)・[共通キーのKeyRange](measurements/capture276-pc-hot.svg)・[共通キーの履歴方式](measurements/capture276-history-hot.svg)。別キーの再試行は従来の79〜107回と38〜90回から新APIでは全試行0回になった。一方、別キーのp50は上昇し、同一キーでの確定競合は残る。物理的な公開処理は直列のまま。
 
 Rust 関連195テスト成功。取得前の古いハンドルと取得後の競合を3方式で確認。Lean 4 の MVCC.captureLatestSafe は取得・固定の原子性を仮定し、失敗時の旧状態保存と、取得世代を保護した履歴検査が全走査と一致することを示す。既存カーネルの Aeneas 再抽出は一致。OS ロック自体は抽出証明の対象外。
+
+### 277. キー単位の更新関数をまとめて確定する
+
+[実装 471ef84](https://github.com/YoshiakiNishimura/persist-collections/commit/471ef841a0cae05b9f3c6e48ef94445390b79489)・[全42試行](measurements/group277.csv)。Claude と設計を協議し、CowUpdates を追加した。単一の消費者が、現在値と引数から新しい値と応答を返す関数を受信順に適用する。同じキーを何度更新しても、直前の未確定値を次の入力にする。組全体を既存の COW で確定してから個々の結果を返す。
+
+```rust
+let (client, inbox) = CowUpdates::<u64, u64, u64>::channel(4);
+// 所有する木と一緒に、呼び出し元とは別のスレッドで実行する。
+let writer = std::thread::spawn(move || {
+    inbox.serve(&mut tree, 16.try_into().unwrap(), std::time::Duration::ZERO,
+        |old, delta| {
+            let next = old.unwrap_or_default().wrapping_add(delta);
+            (next, next)
+        })
+});
+let (generation, new_value) = client.apply(7, 1)?;
+drop(client);
+writer.join().unwrap()?;
+```
+
+組内で共有するのは世代番号。各操作の中間値を個別の永続版として開くことはできない。関数は副作用がなく全入力を扱えるものを使う。競合を含む確定エラー時は当該組に結果不明を返し、後続の未提出分を停止する。自動再試行や複製先の確認は含まない。複数キーにまたがる取引には従来のトランザクションを使う。
+
+第275節と同じ4クライアント各64回、WSL ext4、CPU 2〜5。taskset -c 2-5 python3 grouped_updates.py RUST NATIVE OUTPUT.csv で順番を替えて各7回。直接実行は第276節の最新版取得とKeyRange。グループ方式は待ち行列4、上限16、追加待ち時間ゼロ。両方とも AnchorSync::Data。RocksDB は同期WALの楽観トランザクション。全試行で再オープン後に4カウンターを照合した。
+
+|キー|方式|件/秒（最小〜最大）|再試行回数|p50 / p99 ms|
+|---|---|---:|---:|---:|
+|別々|直接|641 (529〜679)|0|4.38 / 26.51|
+|別々|グループ|1850 (1564〜2181)|0|1.77 / 4.42|
+|別々|RocksDB|2047 (1388〜2374)|0|1.89 / 3.94|
+|共通|直接|558 (511〜669)|225|2.07 / 42.36|
+|共通|グループ|1915 (1255〜2699)|0|1.70 / 3.66|
+|共通|RocksDB|807 (468〜963)|126|1.08 / 87.02|
+
+![同一トレースでの確定性能](measurements/group277.svg)
+
+各列は中央値。256操作あたりのCOW確定回数は別キー78回、共通キー77回に減少し、直接実行比で約2.9倍と3.4倍になった。共通キーの比較では競合時の待ち方も異なる。RocksDB に対する一般的な優位性は示していない。
+
+関連Rustテスト198件成功。同一キーへの非可換な更新順、確定前に応答しないこと、外部更新との競合、4クライアントの応答が1〜64を一度ずつ返すことを検査した。Lean 4 の groupedUpdates は純粋な更新関数について、段階的に作った変更をキーごとにまとめて適用した最終状態と応答列が逐次実行に一致することを示す。既存カーネルの Aeneas 再抽出は一致。チャネル・同期の実行そのものは新しい定理の対象外。
