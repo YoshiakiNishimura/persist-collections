@@ -401,3 +401,10 @@ overlay lookup, H a base lookup with all pages cached, M at least one
 decoded-page cache miss. This assumes deterministic cache routing. Each
 batch's hit/miss totals must match the original run and every overlay
 answer must match the independently replayed current or sealed keys.
+
+Run miss_profile.py measurements/misses386.csv on CPUs 0–7 using the
+private target and TMPDIR setup from Rotation timing, then plot_misses.py.
+The temporary source copy times miss stages. Its timing overhead and thread
+scheduling make the numbers diagnostic. The plot checks every miss against
+the class labels from the separate replay and includes only lookup points
+that needed at least one uncached page.
