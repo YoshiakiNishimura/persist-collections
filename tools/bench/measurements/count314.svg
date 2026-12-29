@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="342">
+<rect width="100%" height="100%" fill="#f6f9fb"/>
+<g font-family="sans-serif" font-size="15" fill="#123047">
+<text x="20" y="30">Pipeline / Redo throughput including drain · 256 increments · 8 paired runs</text>
+<path d="M568.0071993579122 48 v250" stroke="#bd5728" stroke-dasharray="4 3"/>
+<text x="20" y="73">hot × 1</text>
+<circle cx="637.8776263698652" cy="58" r="3" fill="#5784ae"/>
+<circle cx="630.9561694908268" cy="61" r="3" fill="#5784ae"/>
+<circle cx="566.4595743902022" cy="64" r="3" fill="#5784ae"/>
+<circle cx="557.5997052340256" cy="67" r="3" fill="#5784ae"/>
+<circle cx="557.2809439162297" cy="70" r="3" fill="#5784ae"/>
+<circle cx="466.71592801722346" cy="73" r="3" fill="#5784ae"/>
+<circle cx="575.4477830155347" cy="76" r="3" fill="#5784ae"/>
+<circle cx="437.4499143928706" cy="79" r="3" fill="#5784ae"/>
+<path d="M562.0296398121139 54 v28" stroke="#007160" stroke-width="4"/>
+<text x="746" y="73">0.99×</text>
+<text x="20" y="115">hot × 4</text>
+<circle cx="558.361529687035" cy="100" r="3" fill="#5784ae"/>
+<circle cx="504.44346866004975" cy="103" r="3" fill="#5784ae"/>
+<circle cx="568.7715976746069" cy="106" r="3" fill="#5784ae"/>
+<circle cx="593.0679215842522" cy="109" r="3" fill="#5784ae"/>
+<circle cx="591.8021642304301" cy="112" r="3" fill="#5784ae"/>
+<circle cx="718.3262696722156" cy="115" r="3" fill="#5784ae"/>
+<circle cx="551.4074237579964" cy="118" r="3" fill="#5784ae"/>
+<circle cx="632.8930083938635" cy="121" r="3" fill="#5784ae"/>
+<path d="M580.2868809525185 96 v28" stroke="#007160" stroke-width="4"/>
+<text x="746" y="115">1.03×</text>
+<text x="20" y="157">hot × 8</text>
+<circle cx="564.711292854138" cy="142" r="3" fill="#5784ae"/>
+<circle cx="533.2953819307653" cy="145" r="3" fill="#5784ae"/>
+<circle cx="597.1149011196999" cy="148" r="3" fill="#5784ae"/>
+<circle cx="562.8775459429447" cy="151" r="3" fill="#5784ae"/>
+<circle cx="616.9480707196465" cy="154" r="3" fill="#5784ae"/>
+<circle cx="678.0674161962622" cy="157" r="3" fill="#5784ae"/>
+<circle cx="541.719263070778" cy="160" r="3" fill="#5784ae"/>
+<circle cx="497.6519790283543" cy="163" r="3" fill="#5784ae"/>
+<path d="M563.7944193985414 138 v28" stroke="#007160" stroke-width="4"/>
+<text x="746" y="157">0.99×</text>
+<text x="20" y="199">split × 1</text>
+<circle cx="720.0" cy="184" r="3" fill="#5784ae"/>
+<circle cx="558.3852629422177" cy="187" r="3" fill="#5784ae"/>
+<circle cx="601.3945408489271" cy="190" r="3" fill="#5784ae"/>
+<circle cx="587.3456350788554" cy="193" r="3" fill="#5784ae"/>
+<circle cx="505.71135696829657" cy="196" r="3" fill="#5784ae"/>
+<circle cx="429.22049893907507" cy="199" r="3" fill="#5784ae"/>
+<circle cx="520.9598392310837" cy="202" r="3" fill="#5784ae"/>
+<circle cx="513.0305425597548" cy="205" r="3" fill="#5784ae"/>
+<path d="M539.6725510866506 180 v28" stroke="#007160" stroke-width="4"/>
+<text x="746" y="199">0.93×</text>
+<text x="20" y="241">split × 4</text>
+<circle cx="527.945286900321" cy="226" r="3" fill="#5784ae"/>
+<circle cx="643.9577360631104" cy="229" r="3" fill="#5784ae"/>
+<circle cx="590.9674707187924" cy="232" r="3" fill="#5784ae"/>
+<circle cx="678.0126125195003" cy="235" r="3" fill="#5784ae"/>
+<circle cx="512.9938193884207" cy="238" r="3" fill="#5784ae"/>
+<circle cx="363.4208422652425" cy="241" r="3" fill="#5784ae"/>
+<circle cx="538.6785506256006" cy="244" r="3" fill="#5784ae"/>
+<circle cx="578.9924072623963" cy="247" r="3" fill="#5784ae"/>
+<path d="M558.8354789439984 222 v28" stroke="#007160" stroke-width="4"/>
+<text x="746" y="241">0.98×</text>
+<text x="20" y="283">split × 8</text>
+<circle cx="577.5842741135981" cy="268" r="3" fill="#5784ae"/>
+<circle cx="615.0653993069411" cy="271" r="3" fill="#5784ae"/>
+<circle cx="567.4600638662979" cy="274" r="3" fill="#5784ae"/>
+<circle cx="461.34459374157916" cy="277" r="3" fill="#5784ae"/>
+<circle cx="611.5340470230865" cy="280" r="3" fill="#5784ae"/>
+<circle cx="602.4140616722029" cy="283" r="3" fill="#5784ae"/>
+<circle cx="614.2244896743255" cy="286" r="3" fill="#5784ae"/>
+<circle cx="529.5530516118754" cy="289" r="3" fill="#5784ae"/>
+<path d="M589.9991678929005 264 v28" stroke="#007160" stroke-width="4"/>
+<text x="746" y="283">1.05×</text>
+<text x="20" y="327">Orange = parity · blue = paired runs · green = median · higher is better</text></g></svg>
