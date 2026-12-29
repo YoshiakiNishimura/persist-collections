@@ -158,6 +158,29 @@ theorem demandDrain {α : Type} (first : α) (pending : List α)
   apply timedDrain
   split at wait <;> omega
 
+-- The prompt policy changes only timed collection. Already received
+-- requests remain in the batch, even after a singleton submission.
+def promptWait (cap elapsed previous ready : Nat) : Nat :=
+  if previous = 1 ∨ (previous = 0 ∧ ready = 1) then 0
+  else adaptiveWait cap elapsed previous ready
+
+theorem promptDrain {α : Type} (first : α) (pending : List α)
+    (limit previous ready extra cap elapsed : Nat) (room : ready < limit)
+    (wait : extra ≤ (if previous > 1 then min previous limit else limit) - (ready + 1))
+    (zero : promptWait cap elapsed previous (ready + 1) = 0 → extra = 0) :
+    let batch := first :: pending.take (ready + extra)
+    promptWait cap elapsed previous (ready + 1) ≤ cap ∧
+    ((previous = 1 ∨ (previous = 0 ∧ ready = 0)) → extra = 0) ∧
+    batch.length ≤ limit ∧ 0 < batch.length ∧
+      batch ++ pending.drop (ready + extra) = first :: pending := by
+  refine ⟨?_, ?_, demandDrain first pending limit previous ready extra room wait⟩
+  · unfold promptWait adaptiveWait
+    split_ifs <;> omega
+  · intro h
+    apply zero
+    unfold promptWait
+    split <;> omega
+
 -- One optional frame per request. None means preflight rejection.
 -- Successful local sync is an explicit premise of a durable group.
 inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where

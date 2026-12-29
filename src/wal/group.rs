@@ -61,6 +61,7 @@ enum Waiting {
     Fixed,
     Adaptive,
     Demand,
+    Prompt,
 }
 
 impl WalInbox {
@@ -124,6 +125,18 @@ impl WalInbox {
         self.serve_policy(db, limit, max_window, Waiting::Demand)
     }
 
+    /// As serve_demand, but never wait for additional arrivals when
+    /// the first drain is a singleton. Also skip the timer after a lone
+    /// submission. Bursts may need more barriers when concurrency rises.
+    pub fn serve_prompt<F: WalFormat>(
+        self,
+        db: &mut IndexedWal<F>,
+        limit: std::num::NonZeroUsize,
+        max_window: std::time::Duration,
+    ) -> io::Result<()> {
+        self.serve_policy(db, limit, max_window, Waiting::Prompt)
+    }
+
     fn serve_policy<F: WalFormat>(
         self,
         db: &mut IndexedWal<F>,
@@ -139,7 +152,11 @@ impl WalInbox {
             let start = (!cap.is_zero()).then(std::time::Instant::now);
             batch.push(first);
             batch.extend(self.0.try_iter().take(limit.get() - 1));
-            let window = if !adaptive || previous.0 == 0 {
+            let window = if waiting == Waiting::Prompt
+                && (previous.0 == 1 || (previous.0 == 0 && batch.len() == 1))
+            {
+                std::time::Duration::ZERO
+            } else if !adaptive || previous.0 == 0 {
                 cap
             } else if previous.0 > 1 || batch.len() > 1 {
                 cap.min(previous.1 / 2)
@@ -147,11 +164,12 @@ impl WalInbox {
                 std::time::Duration::ZERO
             };
             if let Some(start) = start.filter(|_| !window.is_zero()) {
-                let target = if waiting == Waiting::Demand && previous.0 > 1 {
-                    previous.0.min(limit.get())
-                } else {
-                    limit.get()
-                };
+                let target =
+                    if matches!(waiting, Waiting::Demand | Waiting::Prompt) && previous.0 > 1 {
+                        previous.0.min(limit.get())
+                    } else {
+                        limit.get()
+                    };
                 while batch.len() < target {
                     let remaining = window.saturating_sub(start.elapsed());
                     if remaining.is_zero() {

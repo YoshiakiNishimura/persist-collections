@@ -30,6 +30,13 @@ fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) 
         let gate = &gate;
         let server = (mode != "mutex").then(|| {
             scope.spawn(move || {
+                if mode == "prompt" {
+                    return inbox.serve_prompt(
+                        &mut db.lock().unwrap(),
+                        limit,
+                        std::time::Duration::from_micros(wait),
+                    );
+                }
                 if mode == "demand" {
                     return inbox.serve_demand(
                         &mut db.lock().unwrap(),
@@ -162,7 +169,7 @@ fn window_wal_latency() -> io::Result<()> {
         let policy = std::env::var("WAL_POLICY").unwrap_or_else(|_| "queued".into());
         assert!(matches!(
             policy.as_str(),
-            "queued" | "fixed" | "adaptive" | "demand"
+            "queued" | "fixed" | "adaptive" | "demand" | "prompt"
         ));
         timed_clients(&policy, 16, clients, 16, wait)?;
     }
@@ -188,6 +195,7 @@ fn demand_replies_match_reopened_rows() -> io::Result<()> {
     for clients in [1, 8] {
         for limit in [3, 16] {
             timed_clients("demand", 4, clients, limit, 200)?;
+            timed_clients("prompt", 4, clients, limit, 200)?;
         }
     }
     Ok(())
