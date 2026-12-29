@@ -3378,3 +3378,39 @@ Claude と検討し、§323 と同じ環境・件数・交互6組で、全更新
 測定は history_counts.py に release 版 contend、出力 CSV、pinned-group を渡す。作図は plot_history_counts.py に CSV を渡す。実行時の到着順でグループ数は変動する。小規模な木での短期測定であり、領域回収と長時間の履歴参照コストは含めない。
 
 Lean の publicationSerial は任意のグループ列について最終状態と途中応答列が逐次実行に一致することを示す。inlinePublication は各グループの変更列が履歴に対応し符号化が往復する等の前提で、検証に通った読者の再実行も接続する。Aeneas は既存カーネルの再抽出一致を確認。Rust 対象テスト403成功、22除外。全 I/O 障害点の網羅検証は含まない。
+
+### 325. 初版を保持したまま4人が更新する5エンジン比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/565dd10cd3d5b3266752807e1af98b22a539ef1d)。WSL2 ext4、CPU 0–7、release / C++20 -O3。4人が各64回、独立キー（split）または共有1キー（hot）を読み、1加算し、1件ずつ同期確定。Claude の指摘に沿って全エンジンで初版保持時は計測前に全キーを読み、終了後も同じ読者から全て0と確認した。保持なしとありを交互に6組、エンジン順を巡回。書き手の待ちと再試行は含み、初期化・初版確認・終了後の再オープンと全キー照合は含まない。
+
+persist は VersionHistory、最新世代の一括取得、履歴上限4096 B、AnchorSync::Data。SQLite は両条件で WAL + FULL、書き手は BEGIN IMMEDIATE。LMDB は標準同期、redb は Immediate、RocksDB は OptimisticTransactionDB + sync。各実装の内部同期共有やロック待ちは許容し、アプリ側でのグループ化なし。保持時の更新/秒は中央値（最小–最大）。倍率は各組の保持あり÷なしの中央値。p99 と外部再試行数は保持時の試行間中央値。
+
+|負荷 / 実装|保持なし/秒|保持あり/秒|倍率|p99 ms|再試行|
+|---|---:|---:|---:|---:|---:|
+|split / persist|530|557 (516–613)|1.03×|24.1|0|
+|split / sqlite-wal|618|609 (495–642)|0.98×|105.3|0|
+|split / lmdb|890|544 (390–610)|0.55×|128.9|0|
+|split / redb|1580|718 (498–809)|0.40×|68.2|0|
+|split / rocksdb|2181|2064 (1729–2269)|0.94×|3.8|0|
+|hot / persist|545|526 (368–624)|0.99×|47.8|259|
+|hot / sqlite-wal|624|618 (362–634)|0.99×|105.4|0|
+|hot / lmdb|950|545 (349–686)|0.61×|147.1|0|
+|hot / redb|1491|713 (461–791)|0.46×|69.0|0|
+|hot / rocksdb|824|906 (773–910)|1.08×|87.9|119.5|
+
+![初版保持中の速度と遅延](measurements/pin325.svg)・[120試行](measurements/pin325.csv)・[別試行の同期と書込](measurements/trace325.csv)
+
+独立キーで persist の p99 は SQLite、LMDB、redb より短いが、RocksDB は約3.7倍の処理量。別途 strace で初期化から再オープンまで測ると、persist は約47 KBの書込と518回の fsync/fdatasync、RocksDB は約71 KBと128回。共有キーでは RocksDB も274回に増えた。次の検証対象は独立した更新の同期共有。呼出回数だけで性能差の原因は確定できない。O_DSYNC 等の同期書込は別扱いで、書込バイト数は SSD の物理書込量ではない。
+
+小さな木の短期測定で、強制コンパクション、長期 GC、停電試験は含まない。エンジンの待ち方やキャッシュも異なるため、購入予定の SSD への外挿には実機での再測定が必要。今回は比較用コードのみ変更。Rust 対象403成功、22除外。既存 Lean 証明を再ビルドし Aeneas カーネル再抽出が一致。外部エンジンの形式検証は対象外。
+
+再現時は Linux のネイティブ領域に TMPDIR を設定し、tools/bench で実行する。LMDB と RocksDB の開発ライブラリ、strace を使用。
+
+```sh
+cargo build --release --locked --example contend
+g++ -std=c++20 -O3 -pthread contend.cc -llmdb -lrocksdb -o /tmp/contend-native
+rust=${CARGO_TARGET_DIR:-target}/release/examples/contend
+taskset -c 0-7 python3 pin_engines.py "$rust" /tmp/contend-native measurements/pin325.csv
+taskset -c 0-7 python3 pin_trace.py "$rust" /tmp/contend-native > measurements/trace325.csv
+python3 plot_pin_engines.py
+```
