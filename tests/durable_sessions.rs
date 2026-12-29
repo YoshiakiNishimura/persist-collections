@@ -2474,3 +2474,27 @@ fn paced_count_matches_full_backlog_at_quarter_boundaries() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn damaged_sidecar_index_blocks_even_disjoint_writes() -> io::Result<()> {
+    for truncate in [true, false] {
+        let dir = tempfile::tempdir()?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        tx.put(2, 42);
+        writer.load_sorted(0, [(1, 10)])?;
+        let path = dir.path().join("history/0.delta");
+        let mut raw = std::fs::read(&path)?;
+        if truncate {
+            raw.clear();
+        } else {
+            *raw.last_mut().unwrap() ^= 1;
+        }
+        std::fs::write(path, raw)?;
+        assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::InvalidData);
+        writer.refresh()?;
+        assert_eq!(writer.get(&2)?, None);
+    }
+    Ok(())
+}

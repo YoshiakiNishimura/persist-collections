@@ -226,3 +226,77 @@ fn orphan_delta_budget() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "release: concurrent validation across 64 generations"]
+fn delta_index_io() -> io::Result<()> {
+    use std::sync::Barrier;
+    let reads = || -> io::Result<u64> {
+        Ok(std::fs::read_to_string("/proc/self/io")?
+            .lines()
+            .find_map(|s| s.strip_prefix("syscr: "))
+            .unwrap()
+            .parse()
+            .unwrap())
+    };
+    for conflict in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+        let mut writer = open()?;
+        let mut readers = (0..64).map(|_| open()).collect::<io::Result<Vec<_>>>()?;
+        let mut pending = Vec::new();
+        for r in &mut readers {
+            let mut tx = r.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            assert_eq!(tx.get(&u64::from(!conflict))?, None);
+            pending.push(tx);
+        }
+        for i in 0..64 {
+            let mut tx = writer.begin_write();
+            tx.put(0, i);
+            tx.commit()?;
+        }
+        let gate = Barrier::new(4);
+        let before = reads()?;
+        let start = Instant::now();
+        let mut times = std::thread::scope(|scope| {
+            let mut workers = Vec::new();
+            for _ in 0..4 {
+                let group = pending.split_off(pending.len() - 16);
+                let gate = &gate;
+                workers.push(scope.spawn(move || {
+                    let mut lat = Vec::new();
+                    for tx in group {
+                        gate.wait();
+                        let t = Instant::now();
+                        let result = tx.commit();
+                        lat.push(t.elapsed().as_micros());
+                        if conflict {
+                            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                        } else {
+                            result.unwrap();
+                        }
+                    }
+                    lat
+                }));
+            }
+            workers
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let total = start.elapsed().as_secs_f64();
+        let calls = reads()? - before;
+        times.sort_unstable();
+        assert_eq!(writer.get(&0)?, Some(63));
+        println!(
+            "delta,{conflict},64,{:.3},{:.1},{},{},{},{calls}",
+            total * 1000.,
+            64. / total,
+            times[31],
+            times[60],
+            times[63]
+        );
+    }
+    Ok(())
+}

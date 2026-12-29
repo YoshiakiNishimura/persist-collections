@@ -5,6 +5,15 @@ open HistoryLinks (Node)
 abbrev Bytes := List UInt8
 def slice (xs : Bytes) (off len : Nat) := (xs.drop off).take len
 
+-- While the anchor holds the sidecar fixed, the exact-length positional
+-- read at the checked offset delivers the same bytes as reading to EOF.
+theorem indexSuffix (file : Bytes) (n : Nat) (fits : n ≤ file.length) :
+    slice file (file.length - n) n = file.drop (file.length - n) := by
+  unfold slice
+  apply List.take_of_length_le
+  rw [List.length_drop]
+  omega
+
 -- Abstract little-endian fields and deterministic checksum. No assumption
 -- that the checksum detects every corruption.
 structure Format where

@@ -544,9 +544,23 @@ where
                 .len()
                 .checked_sub(index_len)
                 .ok_or_else(|| invalid("short history index"))?;
-            side.seek(SeekFrom::Start(index_at))?;
+            // The exclusive anchor keeps this sidecar immutable. Avoid the
+            // EOF probe for small indexes, but never allocate an arbitrary
+            // footer-supplied length up front. BlockReader starts unpositioned.
             let mut index = Vec::new();
-            side.read_to_end(&mut index)?;
+            if index_len <= 64 * 1024 {
+                index.resize(index_len as usize, 0);
+                #[cfg(unix)]
+                std::os::unix::fs::FileExt::read_exact_at(&side, &mut index, index_at)?;
+                #[cfg(not(unix))]
+                {
+                    side.seek(SeekFrom::Start(index_at))?;
+                    side.read_exact(&mut index)?;
+                }
+            } else {
+                side.seek(SeekFrom::Start(index_at))?;
+                side.read_to_end(&mut index)?;
+            }
             if crc32(&index) != read_u32(&bytes[28..32]) {
                 return Err(invalid("history index checksum"));
             }
