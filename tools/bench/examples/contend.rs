@@ -145,7 +145,7 @@ fn main() {
                 );
             }
         }
-        "group" | "cow-group" => {
+        "group" | "cow-group" | "pinned-group" => {
             let open = || {
                 Tree::open(dir, 1)
                     .unwrap()
@@ -154,16 +154,32 @@ fn main() {
             let mut db = open();
             db.load_sorted(0, (0..n as u64).map(|k| (k, 0))).unwrap();
             let (tx, rx) = persist_collections::CowUpdates::<u64, u64, u64>::channel(n);
+            let pinned = args[1] == "pinned-group";
+            let mut observer = open();
+            let mut pin = pinned.then(|| {
+                observer
+                    .begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)
+                    .unwrap()
+            });
+            if let Some(t) = pin.as_mut() {
+                assert_eq!(t.get(&0).unwrap(), Some(0));
+            }
+            let cap = pinned
+                .then(|| std::env::var("PC_HISTORY_LIMIT").ok())
+                .flatten()
+                .map(|s| s.parse().unwrap());
             let server = thread::spawn(move || {
-                rx.serve(
-                    &mut db,
-                    16.try_into().unwrap(),
-                    Duration::ZERO,
-                    |v, delta| {
-                        let next = v.unwrap() + delta;
-                        (next, next)
-                    },
-                )
+                let transform = |v: Option<u64>, delta: u64| {
+                    let next = v.unwrap() + delta;
+                    (next, next)
+                };
+                let limit = 16.try_into().unwrap();
+                match cap {
+                    Some(bytes) => {
+                        rx.serve_inline_history(&mut db, limit, Duration::ZERO, bytes, transform)
+                    }
+                    None => rx.serve(&mut db, limit, Duration::ZERO, transform),
+                }
                 .unwrap();
                 db.generation()
             });
@@ -175,7 +191,11 @@ fn main() {
             let generations = server.join().unwrap() - 1;
             let start = Instant::now();
             let db = open();
-            if args[1] == "group" {
+            if let Some(mut t) = pin {
+                assert_eq!(t.get(&0).unwrap(), Some(0));
+                assert_eq!(t.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            }
+            if args[1] == "group" || pinned {
                 eprintln!("{generations}");
             } else {
                 eprintln!("{generations},0,{}", start.elapsed().as_nanos());

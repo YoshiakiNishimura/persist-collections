@@ -1890,3 +1890,54 @@ theorem inlineReplay (encode : Segment → List UInt8 × List UInt8)
   replay _ _ _ ((inlineRolling encode decode roundtrip inside prior footer size h s _ q).mp ok)
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+variable {A R : Type}
+
+-- Record each published group once. Replies include intermediate same-key values.
+def publications (f : Option String → A → String × R) (s : Values) :
+    List (List (Nat × A)) → List (List Change) × List R
+  | [] => ([], [])
+  | xs :: rest =>
+    let stage := stageUpdates f s [] xs
+    let rows := grouped stage.1
+    let tail := publications f (run s rows) rest
+    (rows :: tail.1, stage.2 ++ tail.2)
+
+theorem publicationSerial (f : Option String → A → String × R) (s : Values)
+    (groups : List (List (Nat × A))) :
+    (current s (publications f s groups).1, (publications f s groups).2) =
+      updateSerial f s groups.flatten := by
+  have append (xs ys : List (Nat × A)) (v : Values) :
+      updateSerial f v (xs ++ ys) =
+        ((updateSerial f (updateSerial f v xs).1 ys).1,
+         (updateSerial f v xs).2 ++ (updateSerial f (updateSerial f v xs).1 ys).2) := by
+    induction xs generalizing v with
+    | nil => simp [updateSerial]
+    | cons x xs ih => simp [updateSerial, ih]
+  induction groups generalizing s with
+  | nil => rfl
+  | cons xs rest ih =>
+    have eq := groupedUpdates f s [] xs
+    change (_, _) = updateSerial f s xs at eq
+    simp only [List.flatten_cons, append, ← eq, publications, current]
+    rw [← ih]
+
+theorem inlinePublication (encode : Segment → List UInt8 × List UInt8)
+    (decode : List UInt8 × List UInt8 → Segment)
+    (roundtrip : ∀ x, decode (encode x) = x) (inside : Segment → Bool)
+    (prior footer : List UInt8) (size : footer.length = 52)
+    {b : Nat} {full kept : List Segment} (h : Rolling b full kept)
+    (s : Values) (f : Option String → A → String × R) (groups : List (List (Nat × A)))
+    (log : (needed b full).map Segment.rows = (publications f s groups).1)
+    (p : Program) (q : Query (execute s p))
+    (ok : HistoryValid s (((needed b (kept.map (placed encode decode inside prior footer))).filter
+      (intersects q)).map Segment.rows) (execute s p)) :
+    execute s p = execute (updateSerial f s groups.flatten).1 p ∧
+      (publications f s groups).2 = (updateSerial f s groups.flatten).2 := by
+  have eq := inlineReplay encode decode roundtrip inside prior footer size h s p q ok
+  rw [log] at eq
+  rw [← publicationSerial]
+  exact ⟨eq, rfl⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

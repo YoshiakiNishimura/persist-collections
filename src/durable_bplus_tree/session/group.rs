@@ -194,6 +194,30 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         window: Duration,
         transform: impl Fn(Option<V>, A) -> (V, R),
     ) -> io::Result<()> {
+        self.serve_history(tree, limit, window, None, transform)
+    }
+
+    /// As serve, with bounded PCDELTA2 history in the arena for pinned readers.
+    /// Upgrade all readers before use. Larger segments retain sidecar storage.
+    pub fn serve_inline_history<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        bytes: NonZeroUsize,
+        transform: impl Fn(Option<V>, A) -> (V, R),
+    ) -> io::Result<()> {
+        self.serve_history(tree, limit, window, Some(bytes), transform)
+    }
+
+    fn serve_history<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        bytes: Option<NonZeroUsize>,
+        transform: impl Fn(Option<V>, A) -> (V, R),
+    ) -> io::Result<()> {
         let mut replies = Vec::new();
         while let Ok(first) = self.0.recv() {
             let start = Instant::now();
@@ -215,7 +239,11 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             for (r, _) in &mut replies {
                 r.attempted = true;
             }
-            match batch.commit() {
+            let committed = match bytes {
+                Some(cap) => batch.commit_inline_history(cap),
+                None => batch.commit(),
+            };
+            match committed {
                 Ok(g) => {
                     for (reply, result) in replies.drain(..) {
                         let _ = reply.tx.send(Ok((g, result)));
@@ -728,6 +756,47 @@ mod tests {
     }
 
     #[test]
+    fn pinned_group_history_covers_all_commands() -> io::Result<()> {
+        for bytes in [1usize, 4096] {
+            let dir = tempfile::tempdir()?;
+            let mut tree = Tree::open(dir.path(), 1)?;
+            tree.load_sorted(0, [(1, 0)])?;
+            let mut reader = Tree::open(dir.path(), 1)?;
+            let mut pin = reader.begin_transaction(
+                crate::ConcurrencyControl::VersionHistory,
+                crate::CachePolicy::Disabled,
+            )?;
+            assert_eq!(pin.get(&1)?, Some(0));
+            let (tx, rx) = CowUpdates::channel(4);
+            let a = command(&tx, 1, 2);
+            let b = command(&tx, 1, 3);
+            let c = command(&tx, 2, 9);
+            drop(tx);
+            rx.serve_inline_history(
+                &mut tree,
+                2.try_into().unwrap(),
+                Duration::ZERO,
+                bytes.try_into().unwrap(),
+                |v, d| {
+                    if d == 3 {
+                        assert!(matches!(a.try_recv(), Err(mpsc::TryRecvError::Empty)));
+                    }
+                    let next = v.unwrap_or(0) * 10 + d;
+                    (next, next)
+                },
+            )?;
+            assert_eq!(a.recv().unwrap()?, (2, 2));
+            assert_eq!(b.recv().unwrap()?, (2, 23));
+            assert_eq!(c.recv().unwrap()?, (3, 9));
+            assert_eq!(pin.get(&1)?, Some(0));
+            assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &3)?, [(1, 23), (2, 9)]);
+            assert_eq!(dir.path().join("history/1.delta").exists(), bytes == 1);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn competing_publication_never_acknowledges_staged_results() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let mut tree = Tree::open(dir.path(), 1)?;
@@ -736,15 +805,21 @@ mod tests {
         let a = command(&tx, 1, 1);
         let b = command(&tx, 1, 2);
         let c = command(&tx, 2, 3);
-        let result = rx.serve(&mut tree, 2.try_into().unwrap(), Duration::ZERO, |v, d| {
-            if d == 2 {
-                let mut other = Tree::open(dir.path(), 1).unwrap();
-                let mut batch = other.begin_write();
-                batch.put(1, 99);
-                batch.commit().unwrap();
-            }
-            (v.unwrap_or(0) + d, d)
-        });
+        let result = rx.serve_inline_history(
+            &mut tree,
+            2.try_into().unwrap(),
+            Duration::ZERO,
+            4096.try_into().unwrap(),
+            |v, d| {
+                if d == 2 {
+                    let mut other = Tree::open(dir.path(), 1).unwrap();
+                    let mut batch = other.begin_write();
+                    batch.put(1, 99);
+                    batch.commit().unwrap();
+                }
+                (v.unwrap_or(0) + d, d)
+            },
+        );
         assert!(
             result
                 .unwrap_err()
