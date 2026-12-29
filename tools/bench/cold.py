@@ -61,12 +61,15 @@ parser.add_argument("--prefixes", action="store_true", help="default vs page-lim
 parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
 parser.add_argument("--compare-binary", action="store_true", help="balanced five-engine reads including both page-prefix decoders")
 parser.add_argument("--compare-mapped", action="store_true")
+parser.add_argument("--adaptive-prefetch", action="store_true")
 parser.add_argument("--prefetch", action="store_true")
 parser.add_argument("--mapped", action="store_true")
 parser.add_argument("--borrow-leaf", action="store_true", help="compare owned and borrowed leaf decoders")
 args = parser.parse_args()
+if args.adaptive_prefetch:
+    args.prefetch = True
 if args.prefetch:
-    if any(v for k,v in vars(args).items() if k not in ("prefetch","rust","native","output")):
+    if any(v for k,v in vars(args).items() if k not in ("adaptive_prefetch","prefetch","rust","native","output")):
         parser.error("--prefetch is standalone")
     args.compare_layouts = True
 if args.compare_mapped:
@@ -85,7 +88,7 @@ if args.binary_values and any(v for k,v in vars(args).items() if k not in ("bina
     parser.error("--binary-values is standalone")
 if args.prefixes and any(v for k,v in vars(args).items() if k not in ("prefixes","rust","native","output")):
     parser.error("--prefixes is standalone")
-if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","compare_mapped","prefetch","rust","native","output")):
+if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","compare_binary","compare_mapped","adaptive_prefetch","prefetch","rust","native","output")):
     parser.error("--compare-layouts is standalone")
 if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
     parser.error("--layout-matrix cannot be combined with another comparison")
@@ -145,6 +148,9 @@ if args.compare_mapped:
 if args.prefetch:
     engines = ["normal-map","random-map","hint4","hint16","hint64"]
 
+if args.adaptive_prefetch:
+    engines = ["never","always","paired4","paired8","phase"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
@@ -153,6 +159,9 @@ def invoke(engine, directory, mode):
     env.pop("PC_BORROW", None)
     env.pop("PC_MAPPING", None)
     env.pop("PC_WINDOW", None)
+    env.pop("PC_ADAPT_HINT", None)
+    if args.adaptive_prefetch:
+        env["PC_ADAPT_HINT"] = engine
     if args.prefetch and mode != "load":
         env["PC_WINDOW"] = engine[4:] if engine.startswith("hint") else "0"
         engine = "normal-map" if engine=="normal-map" else "random-map"
@@ -204,6 +213,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
     fields = "engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes"
     if args.prefetch:
         fields = fields.replace("_ns,p", "_ns,batch_p")
+    if args.adaptive_prefetch:
+        fields += ",hint_batches,minor_faults,major_faults"
     w.writerow(fields.split(",") + (["update_ns","compact_ns"] if repack else []) + (["open_ns","open_bytes"] if args.compare_layouts else []))
     for e in engines:
         d = Path(root)/e
@@ -216,12 +227,12 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         # Every layout occupies every position once per block.
         rounds = len(engines) * (1 if repack else 3)
     if args.compare_layouts:
-        rounds = len(engines) * 2
+        rounds = len(engines) * (4 if args.adaptive_prefetch else 2)
     if args.prefixes or args.binary_values or args.borrow_leaf or args.mapped:
         rounds = 20
     for i in range(rounds):
         order = engines[i%len(engines):]+engines[:i%len(engines)]
-        if args.compare_layouts and i >= len(engines):
+        if args.compare_layouts and (i // len(engines)) % 2:
             order.reverse()
         for e in order:
             d = Path(root)/e

@@ -56,6 +56,16 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
     }
     Ok(())
 }
+fn faults() -> (u64, u64) {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let fields: Vec<_> = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .collect();
+    (fields[7].parse().unwrap(), fields[9].parse().unwrap())
+}
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
@@ -84,7 +94,18 @@ fn main() -> Result<()> {
                 let window: usize = window.parse()?;
                 let (before, start) = open.unwrap();
                 println!("{},{}", start.elapsed().as_nanos(), io_bytes() - before);
-                for _ in 0..2 {
+                let arm = std::env::var("PC_ADAPT_HINT").unwrap_or_default();
+                let mut controller = arm.strip_prefix("paired").map(|p| {
+                    persist_collections::adaptive::AdaptivePrefetch::new(
+                        true,
+                        p.parse().unwrap(),
+                        0,
+                    )
+                    .unwrap()
+                });
+                for phase in 0..2 {
+                    let initial = faults();
+                    let mut count = 0;
                     let mut state = 17u64;
                     let mut times = Vec::new();
                     let before = io_bytes();
@@ -94,6 +115,26 @@ fn main() -> Result<()> {
                             state >> 46
                         });
                         let t = Instant::now();
+                        let window = match arm.as_str() {
+                            "" => window,
+                            "never" => 0,
+                            "always" => keys.len(),
+                            "phase" => {
+                                if phase == 0 {
+                                    keys.len()
+                                } else {
+                                    0
+                                }
+                            }
+                            _ => {
+                                if controller.as_ref().unwrap().should_hint() {
+                                    keys.len()
+                                } else {
+                                    0
+                                }
+                            }
+                        };
+                        count += usize::from(window != 0);
                         let mut results = Vec::with_capacity(keys.len());
                         for chunk in keys.chunks(if window == 0 { keys.len() } else { window }) {
                             if window != 0 {
@@ -103,15 +144,24 @@ fn main() -> Result<()> {
                                 results.push(view.get_binary(k, unit)?.unwrap().0);
                             }
                         }
+                        if let Some(c) = &mut controller {
+                            c.observe(keys.len().try_into().unwrap(), t.elapsed());
+                        }
                         times.push(t.elapsed().as_nanos());
                         for (k, v) in keys.into_iter().zip(results) {
                             assert_eq!(v, value(k));
                         }
                     }
                     let bytes = io_bytes() - before;
+                    let after = faults();
+                    let extra = if arm.is_empty() {
+                        String::new()
+                    } else {
+                        format!(",{count},{},{}", after.0 - initial.0, after.1 - initial.1)
+                    };
                     times.sort_unstable();
                     println!(
-                        "{},{},{},{},{bytes}",
+                        "{},{},{},{},{bytes}{extra}",
                         times.iter().sum::<u128>(),
                         times[15],
                         times[31],

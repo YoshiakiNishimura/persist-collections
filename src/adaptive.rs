@@ -564,3 +564,101 @@ mod controller_transition_tests {
         assert_eq!(apply(Some(()), true), (Some(1), Ok(()), 1, None, 1));
     }
 }
+
+/// Sample adjacent unhinted/hinted batches, alternating their order each
+/// period. Use one controller per comparable stream of pinned reads.
+/// Probe batches execute real requests. No cache residency oracle is needed.
+#[derive(Debug, Clone)]
+pub struct AdaptivePrefetch {
+    controller: Controller<bool>,
+    period: u64,
+    position: u64,
+    reverse: bool,
+    first: Option<u64>,
+    switch_ns_per_key: u64,
+}
+impl AdaptivePrefetch {
+    /// Each period needs two probes and at least one exploitation batch.
+    pub fn new(initial: bool, period: u64, switch_ns_per_key: u64) -> Option<Self> {
+        if period < 3 {
+            return None;
+        }
+        let mut controller = Controller::new(initial);
+        controller.set_objective(Objective::Latency);
+        Some(Self {
+            controller,
+            period,
+            position: 0,
+            reverse: false,
+            first: None,
+            switch_ns_per_key,
+        })
+    }
+    pub fn active(&self) -> bool {
+        self.controller.active()
+    }
+    /// Whether to call ReadSession::prefetch_keys before the next batch.
+    pub fn should_hint(&self) -> bool {
+        match self.position {
+            0 => self.reverse,
+            1 => !self.reverse,
+            _ => self.active(),
+        }
+    }
+    /// Include hint cost. Report each completed, nonempty batch once.
+    pub fn observe(&mut self, keys: std::num::NonZeroUsize, elapsed: std::time::Duration) {
+        let cost = u64::try_from(elapsed.as_nanos() / keys.get() as u128).unwrap_or(u64::MAX);
+        if self.position == 0 {
+            self.first = Some(cost);
+        }
+        if self.position == 1 {
+            let first = self.first.take().expect("first probe");
+            let (plain, hinted) = if self.reverse {
+                (cost, first)
+            } else {
+                (first, cost)
+            };
+            let current = self.active();
+            let estimate = |plan, ns: u64| CostEstimate {
+                latency_units: ns.saturating_add(if plan == current {
+                    0
+                } else {
+                    self.switch_ns_per_key
+                }),
+                ..Default::default()
+            };
+            self.controller
+                .step_costs(
+                    (false, estimate(false, plain)),
+                    [(true, estimate(true, hinted))],
+                    |_| Ok::<_, std::convert::Infallible>(()),
+                )
+                .unwrap();
+        }
+        self.position += 1;
+        if self.position == self.period {
+            self.position = 0;
+            self.reverse = !self.reverse;
+        }
+    }
+}
+
+#[test]
+fn paired_prefetch_tracks_inversions() {
+    assert!(AdaptivePrefetch::new(true, 2, 0).is_none());
+    let mut c = AdaptivePrefetch::new(false, 4, 5).unwrap();
+    for (best, delta, expected) in [(true, 4, false), (true, 10, true), (false, 10, false)] {
+        for _ in 0..8 {
+            let nanos = if c.should_hint() == best {
+                100
+            } else {
+                100 + delta
+            };
+            c.observe(
+                std::num::NonZeroUsize::MIN,
+                std::time::Duration::from_nanos(nanos),
+            );
+        }
+        assert_eq!(c.active(), expected);
+    }
+}

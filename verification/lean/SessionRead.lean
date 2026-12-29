@@ -450,3 +450,17 @@ theorem hintOrder {S K V : Type} (advise : S → List K → S) (lookup : K → O
   | cons chunk rest ih => simp [hinted, ih]
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- Timing, controller proposals and OS faults are all permitted to affect
+-- the next decision, even on probe batches. The two plans may start with
+-- unrelated state types and partition a request differently.
+theorem adaptiveHintEquivalent {A B K V : Type}
+    (nextA : A → List K → A) (nextB : B → List K → B)
+    (a : A) (b : B) (lookup : K → Option V)
+    (left right : List (List K)) (same : left.flatten = right.flatten) :
+    (hinted nextA lookup a left).2 = (hinted nextB lookup b right).2 := by
+  rw [hintOrder, hintOrder, same]
+
+end PersistCollectionsProofKernel.SessionRead
