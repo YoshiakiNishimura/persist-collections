@@ -80,6 +80,36 @@ fn main() {
         }
     };
     let pinned = std::env::var_os("PC_PIN").is_some();
+    let ranges = matches!(args[3].as_str(), "shared" | "partition");
+    let shared = args[3] == "shared";
+    let stride = if ranges && !shared { n as u64 } else { 1 };
+    let size = if ranges { (n * n) as u64 } else { n as u64 };
+    let observations = std::sync::Mutex::new(Vec::new());
+    let final_value = |k: u64| {
+        if k.is_multiple_of(stride) && k / stride < n as u64 {
+            expected(k / stride)
+        } else {
+            0
+        }
+    };
+    let verify_sums = || {
+        if !ranges {
+            return;
+        }
+        let mut seen = observations.lock().unwrap();
+        assert_eq!(seen.len(), 256);
+        seen.sort_unstable();
+        let mut counts = vec![0u64; n];
+        for (i, &(_, k, total)) in seen.iter().enumerate() {
+            if shared {
+                assert_eq!(total, i as u64);
+            } else {
+                let count = &mut counts[(k / stride) as usize];
+                assert_eq!(total, *count);
+                *count += 1;
+            }
+        }
+    };
     let path = dir.join("db");
     match args[1].as_str() {
         #[cfg(target_os = "linux")]
@@ -220,11 +250,6 @@ fn main() {
                 .ok()
                 .map(|s| s.parse().unwrap());
             let latest = std::env::var("PC_CAPTURE").as_deref() == Ok("one");
-            let ranges = matches!(args[3].as_str(), "shared" | "partition");
-            let shared = args[3] == "shared";
-            let stride = if ranges && !shared { n as u64 } else { 1 };
-            let size = if ranges { (n * n) as u64 } else { n as u64 };
-            let observations = std::sync::Mutex::new(Vec::new());
             open().load_sorted(0, (0..size).map(|k| (k, 0))).unwrap();
             let mut observer = pinned.then(open);
             let mut pin = observer.as_mut().map(|db| {
@@ -317,10 +342,10 @@ fn main() {
             });
             drop(sender);
             if ranges {
-                let mut seen = observations.into_inner().unwrap();
+                let mut seen = observations.lock().unwrap();
                 seen.sort_unstable();
                 let mut counts = vec![0u64; n];
-                for (i, (g, k, total)) in seen.into_iter().enumerate() {
+                for (i, (g, k, total)) in seen.iter().copied().enumerate() {
                     if shared {
                         assert_eq!(g, i as u64 + 2);
                         assert_eq!(total, i as u64);
@@ -352,14 +377,7 @@ fn main() {
             drop(observer);
             let db = open();
             for k in 0..size {
-                assert_eq!(
-                    db.get(&k).unwrap(),
-                    Some(if k % stride == 0 && k / stride < n as u64 {
-                        expected(k / stride)
-                    } else {
-                        0
-                    })
-                );
+                assert_eq!(db.get(&k).unwrap(), Some(final_value(k)));
             }
         }
         "sqlite" | "sqlite-wal" => {
@@ -382,7 +400,7 @@ fn main() {
                 assert_eq!(actual, mode);
                 db.execute_batch("BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER);")
                     .unwrap();
-                for k in 0..n {
+                for k in 0..size {
                     db.execute("INSERT INTO counts VALUES (?1,0)", [k as i64])
                         .unwrap();
                 }
@@ -391,7 +409,7 @@ fn main() {
             let observer = pinned.then(open);
             let verify = || {
                 if let Some(db) = &observer {
-                    for k in 0..n as u64 {
+                    for k in 0..size {
                         assert_eq!(
                             db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
                                 .get::<_, i64>(0))
@@ -409,27 +427,49 @@ fn main() {
                 let tx = db
                     .transaction_with_behavior(TransactionBehavior::Immediate)
                     .unwrap();
-                let k = k as i64;
-                let v: i64 = tx
-                    .query_row("SELECT v FROM counts WHERE k=?1", [k], |r| r.get(0))
-                    .unwrap();
+                let k = k * stride;
+                let (v, total) = if ranges {
+                    let start = if shared { 0 } else { k };
+                    let mut query = tx
+                        .prepare("SELECT v FROM counts WHERE k BETWEEN ?1 AND ?2 ORDER BY k")
+                        .unwrap();
+                    let rows = query
+                        .query_map([start as i64, (start + n as u64 - 1) as i64], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                        .unwrap()
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap();
+                    assert_eq!(rows.len(), n);
+                    (rows[(k - start) as usize], rows.iter().sum::<i64>() as u64)
+                } else {
+                    (
+                        tx.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r.get(0))
+                            .unwrap(),
+                        0,
+                    )
+                };
                 assert_eq!(
-                    tx.execute("UPDATE counts SET v=?1 WHERE k=?2", [v + 1, k])
+                    tx.execute("UPDATE counts SET v=?1 WHERE k=?2", [v + 1, k as i64])
                         .unwrap(),
                     1
                 );
                 tx.commit().unwrap();
+                if ranges {
+                    observations.lock().unwrap().push((total, k, total));
+                }
                 true
             });
+            verify_sums();
             verify();
             drop(observer);
             let db = open();
-            for k in 0..n as u64 {
+            for k in 0..size {
                 assert_eq!(
                     db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
                         .get::<_, i64>(0))
                         .unwrap(),
-                    expected(k) as i64
+                    final_value(k) as i64
                 );
             }
         }
@@ -438,7 +478,7 @@ fn main() {
             let tx = db.begin_write().unwrap();
             {
                 let mut tab = tx.open_table(TABLE).unwrap();
-                for k in 0..n as u64 {
+                for k in 0..size {
                     tab.insert(k, 0).unwrap();
                 }
             }
@@ -447,31 +487,49 @@ fn main() {
             let verify = || {
                 if let Some(tx) = &observer {
                     let tab = tx.open_table(TABLE).unwrap();
-                    for k in 0..n as u64 {
+                    for k in 0..size {
                         assert_eq!(tab.get_owned(k).unwrap().unwrap().value(), 0);
                     }
                 }
             };
             verify();
             run(vec![db.clone(); n], hot, |db, k| {
+                let k = k * stride;
+                let mut total = 0;
                 let mut tx = db.begin_write().unwrap();
                 tx.set_durability(Durability::Immediate).unwrap();
                 {
                     let mut tab = tx.open_table(TABLE).unwrap();
-                    let v = tab.get(k).unwrap().unwrap().value();
+                    let v = if ranges {
+                        let start = if shared { 0 } else { k };
+                        let rows = tab
+                            .range(start..=start + n as u64 - 1)
+                            .unwrap()
+                            .map(|e| e.unwrap().1.value())
+                            .collect::<Vec<_>>();
+                        assert_eq!(rows.len(), n);
+                        total = rows.iter().sum::<u64>();
+                        rows[(k - start) as usize]
+                    } else {
+                        tab.get(k).unwrap().unwrap().value()
+                    };
                     tab.insert(k, v + 1).unwrap();
                 }
                 tx.commit().unwrap();
+                if ranges {
+                    observations.lock().unwrap().push((total, k, total));
+                }
                 true
             });
+            verify_sums();
             verify();
             drop(observer);
             drop(db);
             let db = Database::open(&path).unwrap();
             let tx = db.begin_read().unwrap();
             let tab = tx.open_table(TABLE).unwrap();
-            for k in 0..n as u64 {
-                assert_eq!(tab.get_owned(k).unwrap().unwrap().value(), expected(k));
+            for k in 0..size {
+                assert_eq!(tab.get_owned(k).unwrap().unwrap().value(), final_value(k));
             }
         }
         _ => panic!("unknown engine"),

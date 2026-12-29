@@ -16,7 +16,10 @@
 #include <vector>
 using namespace std;
 using U = uint64_t;
-static U clients=4;
+static U clients=4, domain, stride;
+static bool intervals, common;
+static U first(U k){return common?0:k;}
+static U width(){return intervals?clients:1;}
 using Clock = chrono::steady_clock;
 static void check(int code) { if(code) throw runtime_error(mdb_strerror(code)); }
 static void check(const rocksdb::Status& s) { if(!s.ok()) throw runtime_error(s.ToString()); }
@@ -37,13 +40,13 @@ struct Lmdb {
         MDB_txn* tx;
         check(mdb_txn_begin(env,nullptr,0,&tx));
         check(mdb_dbi_open(tx,nullptr,0,&db));
-        if(create) for(U i=0;i<clients;i++)put(tx,i,0);
+        if(create) for(U i=0;i<domain;i++)put(tx,i,0);
         check(mdb_txn_commit(tx));
     }
     MDB_txn* snapshot{};
     void pin(){check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&snapshot));}
     void verify_pin(){
-        for(U k=0;k<clients;k++)require(read(snapshot,k)==0);
+        for(U k=0;k<domain;k++)require(read(snapshot,k)==0);
     }
     void unpin(){mdb_txn_abort(snapshot);}
     ~Lmdb(){mdb_env_close(env);}
@@ -58,10 +61,17 @@ struct Lmdb {
         check(mdb_get(tx,db,&key,&val));
         return decode(val.mv_data,val.mv_size);
     }
-    bool inc(U k) {
+    bool inc(U k,U& sum) {
         MDB_txn* tx;
         check(mdb_txn_begin(env,nullptr,0,&tx));
-        put(tx,k,read(tx,k)+1);
+        sum=0;
+        U value=0;
+        for(U i=first(k);i<first(k)+width();i++){
+            U v=read(tx,i);
+            sum+=v;
+            if(i==k)value=v;
+        }
+        put(tx,k,value+1);
         check(mdb_txn_commit(tx));
         return true;
     }
@@ -85,7 +95,7 @@ template<bool serial> struct Rocks {
     void verify_pin(){
         rocksdb::ReadOptions ro;
         ro.snapshot=snapshot;
-        for(U k=0;k<clients;k++){
+        for(U k=0;k<domain;k++){
             string v;
             check(db->Get(ro,encode(k),&v));
             require(decode(v.data(),v.size())==0);
@@ -103,7 +113,7 @@ template<bool serial> struct Rocks {
         wo.sync=true;
         if(create) {
             rocksdb::WriteBatch batch;
-            for(U k=0;k<clients;k++)check(batch.Put(encode(k),encode(0)));
+            for(U k=0;k<domain;k++)check(batch.Put(encode(k),encode(0)));
             check(db->Write(wo,&batch));
         }
     }
@@ -112,16 +122,30 @@ template<bool serial> struct Rocks {
         check(db->Get(rocksdb::ReadOptions{},encode(k),&v));
         return decode(v.data(),v.size());
     }
-    bool inc(U k) {
+    bool inc(U k,U& sum) {
         unique_lock lock(guard,defer_lock);
         if constexpr(serial)lock.lock();
         unique_ptr<rocksdb::Transaction> tx(db->BeginTransaction(wo));
-        string v;
-        auto key=encode(k);
-        check(tx->GetForUpdate(rocksdb::ReadOptions{},key,&v));
-        check(tx->Put(key,encode(decode(v.data(),v.size())+1)));
+        rocksdb::ReadOptions ro;
+        if(intervals){
+            tx->SetSnapshot();
+            ro.snapshot=tx->GetSnapshot();
+            require(ro.snapshot!=nullptr);
+        }
+        U value=0;
+        sum=0;
+        for(U i=first(k);i<first(k)+width();i++){
+            string v;
+            auto s=tx->GetForUpdate(ro,encode(i),&v);
+            if(s.IsBusy())return false;
+            check(s);
+            auto x=decode(v.data(),v.size());
+            sum+=x;
+            if(i==k)value=x;
+        }
+        check(tx->Put(encode(k),encode(value+1)));
         auto status=tx->Commit();
-        if(status.IsBusy()||status.IsTryAgain())return false;
+        if(status.IsBusy()||(!intervals && status.IsTryAgain()))return false;
         check(status);
         return true;
     }
@@ -132,6 +156,7 @@ template<class DB> void run(const char* path,bool hot) {
     if(pinned){db->pin(); db->verify_pin();}
     barrier gate(clients+1);
     vector<vector<U>> times(clients);
+    vector<vector<U>> sums(clients);
     vector<U> retries(clients);
     vector<Clock::time_point> ends(clients);
     vector<thread> jobs;
@@ -142,12 +167,14 @@ template<class DB> void run(const char* path,bool hot) {
         for(U j=0;j<256/clients;j++){
             auto start=Clock::now();
             U n=0;
-            while(!db->inc(hot?0:id)){
+            U sum=0;
+            while(!db->inc(hot?0:id*stride,sum)){
                 require(++n<1024);
                 seed=seed*6364136223846793005ULL+1;
                 U cap=100ULL<<min<U>(n-1,6);
                 this_thread::sleep_for(chrono::microseconds((seed>>32)%(cap+1)));
             }
+            if(intervals)sums[id].push_back(sum);
             times[id].push_back(chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count());
             retries[id]+=n;
         }
@@ -161,9 +188,23 @@ template<class DB> void run(const char* path,bool hot) {
     db.reset();
     db=make_unique<DB>(path,false);
     vector<U> all;
+    if(intervals){
+        vector<U> combined;
+        for(auto& seq:sums){
+            require(seq.size()==256/clients);
+            if(common)combined.insert(combined.end(),seq.begin(),seq.end());
+            else for(U i=0;i<seq.size();i++)require(seq[i]==i);
+        }
+        sort(combined.begin(),combined.end());
+        for(U i=0;i<combined.size();i++)require(combined[i]==i);
+    }
+    for(U k=0;k<domain;k++){
+        U expected=hot?(k==0?256:0):(k%stride==0 && k/stride<clients?256/clients:0);
+        require(db->get(k)==expected);
+    }
     U count=0;
     for(U k=0;k<clients;k++){
-        require(db->get(k)==(hot?(k==0?256:0):256/clients));
+
         all.insert(all.end(),times[k].begin(),times[k].end());
         count+=retries[k];
     }
@@ -176,6 +217,10 @@ int main(int argc,char** argv){
     require(clients==1 || clients==4 || clients==8);
     string engine=argv[1];
     bool hot=string(argv[3])=="hot";
+    common=string(argv[3])=="shared";
+    intervals=common||string(argv[3])=="partition";
+    domain=intervals?clients*clients:clients;
+    stride=intervals&&!common?clients:1;
     if(engine=="lmdb")run<Lmdb>(argv[2],hot);
     else if(engine=="rocksdb")run<Rocks<false>>(argv[2],hot);
     else {require(engine=="mutex");run<Rocks<true>>(argv[2],hot);}
