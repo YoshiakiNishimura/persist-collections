@@ -894,6 +894,25 @@ where
         self.sweep_locked(anchor, Some((strategy, policy)), None, None)
     }
 
+    /// Attempt manual collection without queuing behind an anchor holder.
+    /// Returns None on contention, before scanning or deleting anything.
+    /// A successful acquisition still holds the lock through directory sync.
+    /// Schedule retries or a blocking pass to avoid indefinite deferral.
+    pub fn try_collect_history_with(
+        &self,
+        strategy: HistoryGcStrategy,
+        policy: HistoryGcPolicy,
+    ) -> io::Result<Option<HistoryGc>> {
+        let anchor = open_lock(&self.directory)?;
+        match anchor.try_lock() {
+            Ok(()) => self
+                .sweep_locked(anchor, Some((strategy, policy)), None, None)
+                .map(Some),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
+
     /// Recompute a deletion budget at each call: one quarter of eligible
     /// deltas and stages rounded up, capped at max_files. Retain recent
     /// generations and all live history. Does not cap stale pin cleanup,

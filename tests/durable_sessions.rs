@@ -2202,3 +2202,98 @@ fn burst_gc_latency() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn manual_busy_skip_preserves_stages_and_retry_respects_pins() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    tree.load_sorted(0, [(0, 1)])?;
+    let stage = dir.path().join("history/stage-test.delta.tmp");
+    std::fs::write(&stage, b"test")?;
+    let guard = tree.locked_session(CachePolicy::Disabled)?;
+    for mode in [Watermark, ReferenceCounting, MarkAndSweep] {
+        assert!(tree.try_collect_history_with(mode, Eager)?.is_none());
+        assert!(stage.exists());
+    }
+    drop(guard);
+    let result = tree.try_collect_history_with(MarkAndSweep, Eager)?.unwrap();
+    assert_eq!(result.files_removed, 1);
+    assert!(!stage.exists());
+    assert_eq!(result.oldest_active, Some(0));
+    drop(pin);
+    assert_eq!(tree.collect_history(Eager)?.files_removed, 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "manual foreground latency with concurrent collection"]
+fn foreground_gc_latency() -> io::Result<()> {
+    use std::time::{Duration, Instant};
+    let mode = std::env::var("GC_MODE").unwrap();
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let collector = Tree::open(dir.path(), 1)?;
+    let mut lat = Vec::new();
+    let start = Instant::now();
+    let (busy, deleted) = std::thread::scope(|scope| -> io::Result<_> {
+        let (send, recv) = std::sync::mpsc::channel();
+        let method = mode.as_str();
+        let gc = scope.spawn(move || -> io::Result<_> {
+            let mut busy = 0;
+            let mut deleted = 0;
+            let mut streak = 0;
+            for () in recv {
+                std::thread::sleep(Duration::from_micros(200));
+                let result = match method {
+                    "blocking" => Some(collector.collect_history(Eager)?),
+                    "bounded" if streak >= 3 => Some(collector.collect_history(Eager)?),
+                    "try" | "bounded" => collector.try_collect_history_with(Watermark, Eager)?,
+                    "off" => continue,
+                    _ => panic!("unknown mode"),
+                };
+                match result {
+                    Some(stats) => {
+                        deleted += stats.files_removed;
+                        streak = 0;
+                    }
+                    None => {
+                        busy += 1;
+                        streak += 1;
+                    }
+                }
+            }
+            Ok((busy, deleted))
+        });
+        for i in 0..128 {
+            let t = Instant::now();
+            let mut tx = writer.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            tx.put(i, i);
+            if i % 4 == 0 {
+                send.send(()).unwrap();
+            }
+            tx.commit()?;
+            lat.push(t.elapsed().as_micros());
+        }
+        drop(send);
+        gc.join().unwrap()
+    })?;
+    let foreground = start.elapsed().as_secs_f64();
+    let drain = writer.collect_history(Eager)?.files_removed;
+    let total = start.elapsed().as_secs_f64();
+    assert_eq!(deleted + drain, 128);
+    assert_eq!(writer.len(), 128);
+    lat.sort_unstable();
+    println!(
+        "{mode},128,{:.3},{:.3},{:.1},{},{},{},{},{busy},{drain}",
+        foreground * 1000.,
+        total * 1000.,
+        128. / total,
+        lat[63],
+        lat[121],
+        lat[126],
+        lat[127]
+    );
+    Ok(())
+}

@@ -192,4 +192,28 @@ theorem pacedPrefix {ctx : Context} {final : Counts} {events} {n cap : K}
   simp at count
   exact ⟨by omega,by omega,preserved run⟩
 
+-- Completed requests only. Busy acquisition cannot change the log.
+-- A caller can require a blocking pass after a bounded number of skips.
+inductive Scheduled (cap g : Nat) : Nat → Nat → Nat → List (Option K × K) → Prop where
+  | start : Scheduled cap g 0 0 0 []
+  | busy {skips runs streak events} (prior : Scheduled cap g skips runs streak events)
+      (canSkip : streak < cap) : Scheduled cap g (skips+1) runs (streak+1) events
+  | acquired {skips runs streak events ctx final more}
+      (prior : Scheduled cap g skips runs streak events)
+      (pass : Prefix ctx (0#u64,0#u64) more final) (live : ctx.live g = true) :
+      Scheduled cap g skips (runs+1) 0 (events ++ more)
+
+theorem scheduledSafe {cap g skips runs streak events}
+    (trace : Scheduled cap g skips runs streak events) :
+    streak ≤ cap ∧ skips ≤ cap * runs + streak ∧ deleted events g = false := by
+  induction trace with
+  | start => simp [deleted]
+  | busy _ can ih => exact ⟨can,by omega,ih.2.2⟩
+  | acquired _ pass live ih =>
+    refine ⟨Nat.zero_le _,?_,?_⟩
+    · rw [Nat.mul_succ]; omega
+    · have kept := preserved pass _ live
+      simpa only [deleted,List.any_append,Bool.or_eq_false_iff] using
+        And.intro ih.2.2 kept
+
 end PersistCollectionsProofKernel.HistorySweep
