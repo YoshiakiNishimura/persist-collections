@@ -20,6 +20,9 @@ if sys.argv[4:] == ["fixed"]:
 prime=sys.argv[4:]==["prime"]
 if prime:
     plans=["fixed32","warm64","async32","fixed64","warm32","async64"]
+if sys.argv[4:]==["replace"]:
+    prime=True
+    plans=["warm32","repeat32","refill32","swap32","twice32","wait32"]
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 env.update(PC_ANCHOR_DATA="1",PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
 with open(out,"w") as f:

@@ -1079,6 +1079,34 @@ impl<
         })
     }
 
+    /// Checkpoint using a prepared, durable empty successor when available.
+    /// Returns true if the successor was consumed. Otherwise this performs
+    /// a normal checkpoint. The next rotation may create its log inline
+    /// unless [Self::start_preparation] is called again after consumption.
+    pub fn checkpoint_prepared(&mut self) -> io::Result<bool> {
+        self.active.ready()?;
+        self.finish()?;
+        if self.active.end == 0 || self.spare.is_none() {
+            self.active.checkpoint()?;
+            return Ok(false);
+        }
+        let next = self
+            .epoch
+            .checked_add(1)
+            .ok_or_else(|| invalid("redo epoch exhausted"))?;
+        // Only prepare_file can supply the spare. It creates a new file,
+        // syncs the file and its name, then leaves it untouched at offset 0.
+        self.active.publish_pending()?;
+        self.active.stopped = true;
+        fs::remove_file(self.active.layout.path(&self.dir, self.epoch))?;
+        sync_directory(&self.dir)?;
+        self.active.log = self.spare.take().expect("checked before publication");
+        self.active.end = 0;
+        self.epoch = next;
+        self.active.stopped = false;
+        Ok(true)
+    }
+
     /// Join the previous publication and publish all remaining writes.
     pub fn checkpoint(&mut self) -> io::Result<()> {
         self.active.ready()?;
@@ -1170,6 +1198,60 @@ fn fixed_reopens_every_prefix_and_rejects_interior_damage() -> io::Result<()> {
         fs::write(&path, &damaged)?;
         assert!(open().is_err());
         assert_eq!(fs::read(&path)?, damaged);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn prepared_checkpoint_recovery_cuts() -> io::Result<()> {
+    for layout in [RedoLayout::Fixed, RedoLayout::Append] {
+        for cut in 0..=4 {
+            let dir = tempfile::tempdir()?;
+            let open = || {
+                PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+                    dir.path(),
+                    17,
+                    RedoLimits {
+                        keys: 4,
+                        bytes: 512,
+                    },
+                    RedoSync::Data,
+                    layout,
+                )
+            };
+            let mut db = open()?;
+            db.put(1, 10)?;
+            assert!(!db.checkpoint_prepared()?);
+            db.start_preparation()?;
+            assert!(!db.checkpoint_prepared()?);
+            db.put_group(vec![(1, 15), (1, 20), (2, 30)])?;
+            if cut == 4 {
+                // Force unlink failure after publication. Restore the name
+                // before reopening to exercise the two-epoch replay path.
+                let path = layout.path(dir.path(), db.epoch);
+                let hidden = dir.path().join("hidden");
+                fs::rename(&path, &hidden)?;
+                assert!(db.checkpoint_prepared().is_err());
+                assert!(db.put(3, 40).is_err());
+                fs::rename(hidden, path)?;
+            } else {
+                if cut >= 1 {
+                    db.active.publish_pending()?;
+                }
+                if cut >= 2 {
+                    fs::remove_file(layout.path(dir.path(), db.epoch))?;
+                }
+                if cut >= 3 {
+                    sync_directory(dir.path())?;
+                }
+            }
+            drop(db);
+            let mut after = open()?;
+            assert_eq!(after.lookup(CachePolicy::Disabled)?(&1)?, Some(20));
+            assert_eq!(after.lookup(CachePolicy::Disabled)?(&2)?, Some(30));
+            assert_eq!(after.lookup(CachePolicy::Disabled)?(&3)?, None);
+        }
     }
     Ok(())
 }

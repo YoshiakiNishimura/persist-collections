@@ -257,3 +257,71 @@ fn early_successor_survives_exit() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn exit_after_consuming_spare() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+    let _driver = DRIVER.lock().unwrap();
+    let open = |path: &std::path::Path, layout, sync| {
+        PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+            path,
+            17,
+            RedoLimits {
+                keys: 2,
+                bytes: 512,
+            },
+            sync,
+            layout,
+        )
+    };
+    if let Some(dir) = std::env::var_os("PC_SWAP_DIR") {
+        let layout = if std::env::var_os("PC_SWAP_FIXED").is_some() {
+            RedoLayout::Fixed
+        } else {
+            RedoLayout::Append
+        };
+        let mut db = open(std::path::Path::new(&dir), layout, RedoSync::FileOnWrite)?;
+        db.start_preparation()?;
+        db.put(1, 10)?;
+        let mut pin = db.read_session(CachePolicy::Disabled)?;
+        db.put(1, 20)?;
+        assert!(db.checkpoint_prepared()?);
+        assert_eq!(pin.get(&1)?, Some(10));
+        if std::env::var_os("PC_SWAP_LATER").is_some() {
+            db.put(1, 30)?;
+            db.put(2, 40)?;
+            db.put(3, 50)?;
+            assert!(db.checkpoint_prepared()?);
+            db.put(1, 60)?;
+        }
+        std::process::exit(42);
+    }
+    for layout in [RedoLayout::Fixed, RedoLayout::Append] {
+        for later in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let mut cmd = std::process::Command::new(std::env::current_exe()?);
+            cmd.args(["--exact", "exit_after_consuming_spare"])
+                .env("PC_SWAP_DIR", dir.path())
+                .env_remove("PC_SWAP_FIXED")
+                .env_remove("PC_SWAP_LATER");
+            if layout == RedoLayout::Fixed {
+                cmd.env("PC_SWAP_FIXED", "1");
+            }
+            if later {
+                cmd.env("PC_SWAP_LATER", "1");
+            }
+            assert_eq!(cmd.status()?.code(), Some(42));
+            let db = open(dir.path(), layout, RedoSync::Data)?;
+            let mut view = db.read_session(CachePolicy::Disabled)?;
+            assert_eq!(
+                view.range(&1, &3)?,
+                if later {
+                    vec![(1, 60), (2, 40), (3, 50)]
+                } else {
+                    vec![(1, 20)]
+                }
+            );
+        }
+    }
+    Ok(())
+}

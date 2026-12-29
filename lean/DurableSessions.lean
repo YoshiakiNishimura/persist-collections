@@ -2962,3 +2962,32 @@ theorem earlySuccessor (s : Values) (active : List Change)
   simpa using redoCheckpoint s active [] published retired order
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Before directory sync either directory image may survive. After switching
+    to the empty successor, later acknowledgements belong to that log. -/
+inductive SpareCut where
+  | beforePublish
+  | published
+  | unlinked (oldSurvives : Bool)
+  | directorySynced
+  | switched
+
+def spareRecover (s : Values) (old later : List Change) (cut : SpareCut) : Values :=
+  let base := run s (grouped old)
+  match cut with
+  | .beforePublish => run s old
+  | .published | .unlinked true => run base old
+  | .unlinked false | .directorySynced => base
+  | .switched => run base later
+
+theorem spareRecoveryExact (s : Values) (old later : List Change) (cut : SpareCut) :
+    spareRecover s old later cut =
+      run s (old ++ match cut with | .switched => later | _ => []) := by
+  have h : run s (old ++ later) = run (run s old) later := List.foldl_append
+  cases cut with
+  | unlinked b => cases b <;> simp [spareRecover, grouped_eq, redoIdempotent]
+  | _ => simp [spareRecover, grouped_eq, redoIdempotent, h]
+
+end PersistCollections.BPlusTree.Cow.Sessions

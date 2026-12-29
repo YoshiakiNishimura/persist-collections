@@ -57,9 +57,12 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
         #[cfg(target_os = "linux")]
         "pipe32" | "prepared32" | "prepared64" | "shared32" | "sync32" | "syncPlain32"
         | "shared64" | "sync64" | "fixed32" | "fixed64" | "warm32" | "warm64" | "async32"
-        | "async64" => {
+        | "async64" | "swap32" | "repeat32" | "twice32" | "refill32" | "wait32" => {
             use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
-            let prime = engine.starts_with("warm") || engine.starts_with("async");
+            let periodic = matches!(engine, "repeat32" | "twice32" | "refill32" | "wait32");
+            let swap = matches!(engine, "swap32" | "twice32" | "refill32" | "wait32");
+            let prime =
+                periodic || swap || engine.starts_with("warm") || engine.starts_with("async");
             let fixed = prime || engine.starts_with("fixed");
             let keys = if engine.ends_with("64") { 64 } else { 32 };
             let open = || {
@@ -90,7 +93,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
             let begin = Instant::now();
             if prime {
                 db.start_preparation()?;
-                if engine.starts_with("warm") {
+                if !engine.starts_with("async") {
                     db.wait_for_preparation()?;
                 }
             }
@@ -107,8 +110,18 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
                         {
                             db.put(k, 1)?;
                             count += 1;
-                            if count == STEPS {
-                                db.checkpoint()?;
+                            if count == STEPS || (periodic && count == STEPS / 2) {
+                                if swap {
+                                    assert!(db.checkpoint_prepared()?);
+                                    if count < STEPS && matches!(engine, "refill32" | "wait32") {
+                                        db.start_preparation()?;
+                                        if engine == "wait32" {
+                                            db.wait_for_preparation()?;
+                                        }
+                                    }
+                                } else {
+                                    db.checkpoint()?;
+                                }
                             }
                         },
                         $capture,
