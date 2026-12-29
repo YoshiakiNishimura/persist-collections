@@ -3331,6 +3331,53 @@ mod redo {
         Ok(())
     }
 
+    #[cfg(feature = "mmap")]
+    #[test]
+    fn mapped_overlay_rotates_and_reopens() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            Store::open_bounded(
+                dir.path(),
+                17,
+                persist_collections::RedoLimits {
+                    keys: 4,
+                    bytes: 4096,
+                },
+            )
+        };
+        let mut db = open()?;
+        db.load_sorted((0..256).map(|i| (i, i)))?;
+        let policy = CachePolicy::All {
+            pages: 128,
+            bytes: 65536,
+        };
+        for i in 0..10 {
+            // SAFETY: private directory, only this handle modifies the base.
+            unsafe {
+                db.map_lookup(policy, persist_collections::AccessPattern::Normal)?;
+            }
+            db.put_group(vec![(i, 300 + i), (i, 400 + i)])?;
+            for key in [i, 200, 900] {
+                let expected = read(&db, key)?;
+                assert_eq!(db.lookup_reused(policy)?(&key)?, expected);
+            }
+        }
+        db.release_lookup();
+        assert!(db.retained_stats().is_none());
+        // SAFETY: same exclusive ownership until checkpoint.
+        unsafe {
+            db.map_lookup(policy, persist_collections::AccessPattern::Normal)?;
+        }
+        db.checkpoint()?;
+        assert!(db.retained_stats().is_none());
+        drop(db);
+        let db = open()?;
+        for i in 0..10 {
+            assert_eq!(read(&db, i)?, Some(400 + i));
+        }
+        Ok(())
+    }
+
     #[test]
     fn retained_overlay_tracks_updates_releases_and_publication() -> io::Result<()> {
         let dir = tempfile::tempdir()?;

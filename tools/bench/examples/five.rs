@@ -81,6 +81,19 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
     fn write(&mut self, load: bool, mut rows: impl Iterator<Item = (u64, u64)>) -> Result<()> {
         if load {
             self.load_sorted(rows)?;
+            if std::env::var_os("PC_MAP_BASE").is_some() {
+                // SAFETY: mixed_groups.py owns this private temporary store,
+                // and no writer directly touches its private base.
+                unsafe {
+                    self.map_lookup(
+                        CachePolicy::Branches {
+                            pages: 4096,
+                            bytes: 4 << 20,
+                        },
+                        persist_collections::AccessPattern::Normal,
+                    )?;
+                }
+            }
         } else {
             if rows.size_hint().0 > 1 {
                 return Ok(self.put_group(rows.collect())?);

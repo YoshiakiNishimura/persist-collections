@@ -1600,4 +1600,25 @@ theorem trace (start : Values) (events : List Action) (key : Nat) :
   have h : Valid final (events.foldl logical start) := inv events _ _ ⟨rfl,rfl⟩
   rw [h.1, overlayRun, h.2]
 
+def logicalOnly : Action → Bool
+  | .append _ => true
+  | _ => false
+
+theorem withoutCache (events : List Action) (start : Values) :
+    events.foldl logical start = (events.filter logicalOnly).foldl logical start := by
+  induction events generalizing start with
+  | nil => rfl
+  | cons a rest ih =>
+    cases a with
+    | append g => exact ih (run start g)
+    | retain | release | checkpoint => exact ih start
+
+theorem independent (start : Values) (a b : List Action) (k : Nat)
+    (h : a.filter logicalOnly = b.filter logicalOnly) :
+    let read := fun (s : State) => (overlayAt k s.pending).getD (s.cached.getD s.base k)
+    read (a.foldl step ⟨start, [], none⟩) = read (b.foldl step ⟨start, [], none⟩) := by
+  have eq : a.foldl logical start = b.foldl logical start := by
+    rw [withoutCache a start, withoutCache b start, h]
+  exact (trace start a k).trans ((congrFun eq k).trans (trace start b k).symm)
+
 end PersistCollections.BPlusTree.Cow.Sessions.Retained

@@ -12,9 +12,11 @@ out=csv.writer(sys.stdout,lineterminator='\n')
 out.writerow(['ratio','plan','page_opens','page_preads','fsync','fdatasync'])
 for ratio in ('1','9'):
     env['PC_GROUP_READS']=ratio
-    for plan in ('buffered','retained'):
+    for plan in ('buffered','retained','mapped'):
         env.pop('PC_RETAIN',None)
-        if plan=='retained':
+        env.pop('PC_MAP_BASE',None)
+        if plan=='mapped': env['PC_MAP_BASE']='1'
+        if plan in ('retained','mapped'):
             env['PC_RETAIN']='1'
         with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as d:
             cmd=['strace','-f','--seccomp-bpf','-qq','-y','-s','160','-e','trace=openat,pread64,write,fsync,fdatasync',sys.argv[1],'redo',d,'128','insert']

@@ -35,10 +35,11 @@ pub enum RedoSync {
 /// and replay time. Dropping a handle does not require a checkpoint.
 pub struct RedoTree<K, V, F> {
     tree: DurableBPlusTree<K, V, F>,
+    // Unmap before dropping the exclusive log guard.
+    retained: Option<RetainedBase<K, V, F>>,
     log: File,
     sync: RedoSync,
     checkpoint_buffer: Option<std::num::NonZeroUsize>,
-    retained: Option<RetainedBase<K, V, F>>,
     pending: BTreeMap<K, V>,
     stopped: bool,
     limits: RedoLimits,
@@ -376,6 +377,42 @@ impl<
             }
             self.retained.as_mut().expect("opened base").1.get(key)
         })
+    }
+
+    /// Install a fresh, read-only mapping for lookup_reused with this policy.
+    /// The mapping is scoped to the current base version. Base publication,
+    /// release_lookup or a policy change discards it. Later sessions use
+    /// positioned reads until explicitly mapped again. Returns owned values
+    /// through lookup_reused. Mapping faults may terminate the process.
+    ///
+    /// # Safety
+    /// Prevent external modification, truncation and hole punching of the
+    /// base file until release_lookup or drop. Never bypass the log lock.
+    ///
+    /// ```compile_fail,E0499
+    /// use persist_collections::{CachePolicy, Postcard, RedoTree};
+    /// fn cannot_publish(db:&mut RedoTree<u64,u64,Postcard>) -> std::io::Result<()> {
+    ///     let mut get = db.lookup_reused(CachePolicy::Disabled)?;
+    ///     db.checkpoint()?;
+    ///     let _ = get(&1)?;
+    ///     Ok(())
+    /// }
+    /// ```
+    #[cfg(feature = "mmap")]
+    pub unsafe fn map_lookup(
+        &mut self,
+        policy: CachePolicy,
+        pattern: AccessPattern,
+    ) -> io::Result<()> {
+        self.ready()?;
+        let mut session = self.tree.read_session(policy)?;
+        // SAFETY: caller excludes external writers. Our puts append only to
+        // the separate log. Both base mutation paths release the pin first.
+        unsafe {
+            session.map_committed(pattern)?;
+        }
+        self.retained = Some(Box::new((policy, session)));
+        Ok(())
     }
 
     /// Drop the retained pin and free the page pool without a checkpoint.
