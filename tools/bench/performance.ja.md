@@ -1006,3 +1006,19 @@ warm の先頭 p99 は短距離で66.1%、長距離で48.7%短縮。cold 短距�
 ![短距離 cold](measurements/defer-cold100.svg)
 ![長距離 warm](measurements/defer-warm1000000.svg)
 ![長距離 cold](measurements/defer-cold1000000.svg)
+
+### 205. Linux の履歴 GC でディレクトリを再利用
+
+d8044bb → [c4e1924](https://github.com/YoshiakiNishimura/persist-collections/commit/c4e1924b6b305258ab43021081f18fe074c8ca78)。排他ロック中に同じディレクトリを基準に delta を statat・unlinkat する。削除直前の通常ファイル検査、リンク追跡禁止、保護判定、同期を維持。ディレクトリを開けない場合は従来のパス処理を使う。
+
+WSL ネイティブ release、GC_BULK=1、history_latency の orphan_delta_budget、前後交互7組。空の孤立 delta 8,192件、読者なし。Watermark で毎回512件を4回ずつ回収し、残存世代を全件確認。各列は7試行の中央値、括弧は最小–最大。
+
+|開始件数・keep|4回合計 ms 前→後|4回中の最大 ms 前→後|件/秒 前→後|生データ|
+|---|---:|---:|---:|---|
+|8192・0|24.262 (22.873–27.403) → 21.853 (19.891–23.043)|8.130→7.254|84412→93717|[CSV](measurements/delta-relative0.csv)|
+|6144・8|19.541 (17.461–29.090) → 17.476 (16.958–18.606)|5.867→4.935|104805→117189|[CSV](measurements/delta-relative8.csv)|
+
+合計時間は順に9.9%、10.6%短縮。後半は同じディレクトリの続きで、keep 単独の効果は比較できない。実データの解放や長期競合時の遅延は未測定。Lean の relativeUnlink はサイズ取得と削除の成功・エラーが一致する条件で抽出済み処理の結果が保存されることを示す。OS の名前解決は仮定に残る。
+
+![前半](measurements/delta-relative0.svg)
+![後半](measurements/delta-relative8.svg)
