@@ -4436,6 +4436,15 @@ fn grouped_range_phantoms_include_endpoints_and_deletions() -> io::Result<()> {
 
 #[test]
 fn grouped_range_checks_stale_versions_in_both_layouts() -> io::Result<()> {
+    check_stale_ranges(false)
+}
+
+#[test]
+fn admission_counter_changes_cannot_bypass_range_validation() -> io::Result<()> {
+    check_stale_ranges(true)
+}
+
+fn check_stale_ranges(feedback: bool) -> io::Result<()> {
     use persist_collections::CowTransactions;
     for inline in [None, Some(4096.try_into().unwrap())] {
         let dir = tempfile::tempdir()?;
@@ -4444,7 +4453,24 @@ fn grouped_range_checks_stale_versions_in_both_layouts() -> io::Result<()> {
         writer.load_sorted(0, [(1, 10), (4, 40)])?;
         let (tx, rx) = CowTransactions::channel(open()?, 2);
         let worker = std::thread::spawn(move || {
-            rx.serve(2.try_into().unwrap(), std::time::Duration::ZERO, inline)
+            if feedback {
+                use persist_collections::{CertificationWindow, ConflictReply};
+                let mut counter = 0;
+                rx.serve_with_admission(
+                    2.try_into().unwrap(),
+                    CertificationWindow::Fixed(std::time::Duration::from_millis(1)),
+                    ConflictReply::AfterPublication,
+                    inline,
+                    || {
+                        counter += 1;
+                        counter
+                    },
+                )?;
+                assert_eq!(counter, 4);
+                Ok(())
+            } else {
+                rx.serve(2.try_into().unwrap(), std::time::Duration::ZERO, inline)
+            }
         });
         for deleting in [false, true] {
             let mut reader = open()?;

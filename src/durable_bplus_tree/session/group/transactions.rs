@@ -25,6 +25,14 @@ pub enum CertificationWindow {
 }
 
 impl CertificationWindow {
+    fn admission_delay(self, conflict: bool, previous: Option<usize>, blocked: usize) -> Duration {
+        if previous.is_some_and(|old| old != blocked) {
+            Duration::ZERO
+        } else {
+            self.delay(conflict)
+        }
+    }
+
     fn delay(self, conflict: bool) -> Duration {
         match self {
             Self::ConflictAware(_) if conflict => Duration::ZERO,
@@ -180,12 +188,42 @@ impl<
     /// Choose gathering and conflict notification independently. The same
     /// validation and local durability rules as serve apply to every group.
     pub fn serve_with(
-        mut self,
+        self,
         limit: NonZeroUsize,
         window: CertificationWindow,
         notify: ConflictReply,
         inline: Option<NonZeroUsize>,
     ) -> io::Result<()> {
+        self.serve_inner::<false>(limit, window, notify, inline, || 0)
+            .map(|_| ())
+    }
+
+    /// Sample a process-local cumulative count of blocked admissions once
+    /// per group. When it changes, drain ready requests without waiting.
+    /// The first group uses the normal window. Stale hints affect batching
+    /// only. Use a fast nonblocking counter, never acquire an admission permit
+    /// here. Returns cumulative gathering time, excluding validation and I/O.
+    pub fn serve_with_admission(
+        self,
+        limit: NonZeroUsize,
+        window: CertificationWindow,
+        notify: ConflictReply,
+        inline: Option<NonZeroUsize>,
+        blocked: impl FnMut() -> usize,
+    ) -> io::Result<Duration> {
+        self.serve_inner::<true>(limit, window, notify, inline, blocked)
+    }
+
+    fn serve_inner<const OBSERVE: bool>(
+        mut self,
+        limit: NonZeroUsize,
+        window: CertificationWindow,
+        notify: ConflictReply,
+        inline: Option<NonZeroUsize>,
+        mut blocked: impl FnMut() -> usize,
+    ) -> io::Result<Duration> {
+        let mut previous = None;
+        let mut gathering = Duration::ZERO;
         let mut rejected = Vec::new();
         let mut conflict_seen = false;
         let tree = &mut self.tree;
@@ -193,7 +231,9 @@ impl<
         let mut accepted = Vec::new();
         while let Ok(first) = self.rx.recv() {
             let start = Instant::now();
-            let delay = window.delay(conflict_seen);
+            let count = blocked();
+            let delay = window.admission_delay(conflict_seen, previous, count);
+            previous = Some(count);
             conflict_seen = false;
             group.push(first);
             while group.len() < limit.get() {
@@ -201,6 +241,9 @@ impl<
                     break;
                 };
                 group.push(next);
+            }
+            if OBSERVE {
+                gathering = gathering.saturating_add(start.elapsed());
             }
             let lock = open_lock(&tree.directory)?;
             lock.lock()?;
@@ -272,7 +315,7 @@ impl<
                 let _ = r.tx.send(Ok(tree.state.clone()));
             }
         }
-        Ok(())
+        Ok(gathering)
     }
 }
 
@@ -286,4 +329,18 @@ fn only_conflict_aware_gathering_skips_the_wait() {
             if conflict { Duration::ZERO } else { cap }
         );
     }
+}
+
+#[test]
+fn admission_changes_skip_one_wait_then_resume() {
+    let cap = Duration::from_millis(1);
+    let w = CertificationWindow::ConflictAware(cap);
+    assert_eq!(w.admission_delay(false, None, 7), cap);
+    assert_eq!(w.admission_delay(false, Some(7), 8), Duration::ZERO);
+    assert_eq!(w.admission_delay(false, Some(8), 8), cap);
+    assert_eq!(w.admission_delay(true, Some(8), 8), Duration::ZERO);
+    assert_eq!(
+        w.admission_delay(false, Some(usize::MAX), 0),
+        Duration::ZERO
+    );
 }

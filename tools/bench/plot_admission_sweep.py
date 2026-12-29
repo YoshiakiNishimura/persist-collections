@@ -1,10 +1,12 @@
 """Paired ratios and batch statistics. Lower elapsed time improves throughput."""
 import csv
+import sys
 from itertools import product
 from pathlib import Path
 from statistics import median
 
-path = Path("measurements/admission344.csv")
+feedback = sys.argv[1:] == ["feedback"]
+path = Path("measurements/admission345.csv" if feedback else "measurements/admission344.csv")
 rows = list(csv.DictReader(path.open()))
 assert len(rows)==96
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="930" height="458">',
@@ -12,10 +14,12 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="930" height="458">',
        '<g font-family="sans-serif" font-size="14" fill="#143553">',
        '<text x="18" y="25">MVCC admission / baseline · six paired runs · 256 updates each</text>',
        '<text x="18" y="56">Writers / rows / range</text>']
+if feedback:
+    svg[-2] = svg[-2].replace("MVCC admission / baseline", "Admission feedback / ordinary gathering")
 values = []
 for n,w,key in product(["4","8"], ["64","1024"], ["partition","shared"]):
     subset = [r for r in rows if (r["clients"],r["width"],r["keys"])==(n,w,key)]
-    off,on = [[r for r in subset if r["gate"]==flag] for flag in "01"]
+    off,on = [[r for r in subset if r["feedback" if feedback else "gate"]==flag] for flag in "01"]
     for group in (off,on):
         assert [int(r["round"]) for r in group]==list(range(1,7))
     rate = [int(a["wall_ns"])/int(b["wall_ns"]) for a,b in zip(off,on)]
@@ -26,6 +30,12 @@ for n,w,key in product(["4","8"], ["64","1024"], ["partition","shared"]):
         return median(sum(int(r[f"b{i}"]) for i in range(1,9)) for r in rs)
     label = f"{n} / {w} / {key}"
     values.append((label,median(rate),median(tail)))
+    if feedback:
+        print(f"|{label}|{median(rate):.2f} ({min(rate):.2f}–{max(rate):.2f})|"
+              f"{median(tail):.2f} ({min(tail):.2f}–{max(tail):.2f})|"
+              f"{field(off,'gather_ns')/1e6:.2f}→{field(on,'gather_ns')/1e6:.2f}|"
+              f"{groups(off):g}→{groups(on):g}|")
+        continue
     print(f"|{label}|{median(rate):.2f} ({min(rate):.2f}–{max(rate):.2f})|"
           f"{median(tail):.2f} ({min(tail):.2f}–{max(tail):.2f})|"
           f"{field(off,'retries'):g}→{field(on,'retries'):g}|{groups(off):g}→{groups(on):g}|"

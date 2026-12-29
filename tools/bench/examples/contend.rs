@@ -489,6 +489,9 @@ fn main() {
             let window = std::env::var("PC_CERTIFY_US")
                 .ok()
                 .map(|v| Duration::from_micros(v.parse().unwrap()));
+            let gate = std::env::var_os("PC_ADMISSION")
+                .map(|_| Arc::new(admission::Admission::<u64>::default()));
+            let signal = gate.clone();
             let (sender, server) = if let Some(window) = window {
                 let (sender, rx) = persist_collections::CowTransactions::channel(open(), n);
                 (
@@ -505,8 +508,26 @@ fn main() {
                         } else {
                             ConflictReply::Immediate
                         };
-                        rx.serve_with(n.try_into().unwrap(), policy, notify, inline)
-                            .unwrap()
+                        if let Ok(mode) = std::env::var("PC_FEEDBACK") {
+                            let gate = signal.unwrap();
+                            let elapsed = rx
+                                .serve_with_admission(
+                                    n.try_into().unwrap(),
+                                    policy,
+                                    notify,
+                                    inline,
+                                    || {
+                                        let count = gate.stats()[1];
+                                        if mode == "on" { count } else { 0 }
+                                    },
+                                )
+                                .unwrap();
+                            Some(elapsed)
+                        } else {
+                            rx.serve_with(n.try_into().unwrap(), policy, notify, inline)
+                                .unwrap();
+                            None
+                        }
                     })),
                 )
             } else {
@@ -514,7 +535,7 @@ fn main() {
             };
             let stats = std::env::var_os("PC_CERT_STATS")
                 .map(|_| std::sync::Mutex::new(std::collections::BTreeMap::new()));
-            let gate = std::env::var_os("PC_ADMISSION").map(|_| admission::Admission::default());
+
             run((0..n).map(|_| open()).collect(), hot, |db, k| {
                 let k = k * stride;
                 let _permit = gate.as_ref().map(|g| {
@@ -586,9 +607,7 @@ fn main() {
                     }
                 }
             }
-            if let Some(server) = server {
-                server.join().unwrap();
-            }
+            let gathering = server.and_then(|s| s.join().unwrap());
             if let Some(stats) = stats {
                 let groups = stats.into_inner().unwrap();
                 let mut hist = [0; 8];
@@ -599,6 +618,9 @@ fn main() {
                 eprintln!("{}", hist.map(|v| v.to_string()).join(","));
                 if let Some(g) = gate {
                     eprintln!("{}", g.stats().map(|v| v.to_string()).join(","));
+                    if let Some(elapsed) = gathering {
+                        eprintln!("{}", elapsed.as_nanos());
+                    }
                 }
             }
             if let Some(mut t) = pin {

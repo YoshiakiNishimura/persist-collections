@@ -2716,3 +2716,29 @@ theorem admissionSerial {s final : Values} {events : List (Option (List Program)
   batchesSerial (eraseAdmission h)
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- Ready requests remain eligible even when a changed counter removes
+    the waiting budget. Additional arrivals depend on the actual scheduler. -/
+def admissionBudget (base : Nat) (prev : Option Nat) (now : Nat) : Nat :=
+  match prev with
+  | none => base
+  | some n => if n = now then base else 0
+
+theorem admissionBound (base : Nat) (prev : Option Nat) (now : Nat) :
+    admissionBudget base prev now ≤ base := by
+  cases prev with
+  | none => exact Nat.le_refl _
+  | some n => simp [admissionBudget]; split <;> omega
+
+/-- For the same FIFO input of accepted programs, any two gathering
+    schedules with certified groups yield the same final state.
+    Rejections may change which programs enter this list. -/
+theorem feedbackSerial (s a b : Values) (extra : Nat) (left right : List Nat)
+    (xs : List Program)
+    (h : CertifiedBatches s (Overlay.gather extra left xs) a)
+    (k : CertifiedBatches s (Overlay.gather extra right xs) b) : a = b := by
+  rw [batchesSerial h, batchesSerial k, Overlay.gatherFIFO, Overlay.gatherFIFO]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC
