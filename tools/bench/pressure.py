@@ -14,7 +14,8 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-startup = sys.argv[7:]==["--startup"]
+prefix = sys.argv[7:]==["--prefix"]
+startup = prefix or sys.argv[7:]==["--startup"]
 mapped_phase = startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
 five_phase = mapped_phase or warm or sys.argv[7:]==["--five-phase"]
@@ -63,6 +64,8 @@ if phase_change:
 if five_phase:
     plans = ["pread","lmdb-random","mapped" if mapped_phase else "repeat32","redb","sqlite","rocksdb"]
 
+if prefix:
+    plans = ["pread","mapped"]
 if handoff:
     plans = ["repeat32","trim","reserve","normal","both","reserveTrim"]
     periods = dict.fromkeys(plans,32768)
@@ -161,15 +164,15 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []))
     paths = {}
     if locality:
         if len(caps)!=1:
             raise ValueError("locality requires one cap")
         variants = ["clustered","scattered"]
-        schedule = [[(p, caps[0], layout) for p in plans[i:]+plans[:i]
+        schedule = [[(p, caps[0], layout) for p in plans[i%len(plans):]+plans[:i%len(plans)]
                      for layout in (variants if i%2==0 else variants[::-1])]
-                    for i in range(len(plans))]
+                    for i in range(6 if prefix else len(plans))]
     elif capacity:
         if len(caps)!=2:
             raise ValueError("paired capacity comparison requires two caps")
@@ -215,13 +218,16 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    "bash", "-c", wrapper, "probe", str(limit), str(d) if warm else "-", "taskset", "-c", cpu,
                    *command(plan, d, "profile", second, trace)]
             if startup:
+                if prefix and variant[1]:
+                    cmd.insert(cmd.index(rust), "PC_WARM_SCRATCH="+str(os.statvfs(d).f_bsize*32))
                 start_at = cmd.index("/usr/bin/env")
                 cmd[start_at:start_at] = [sys.executable, "-B", str(Path(__file__).resolve().with_name("timed_probe.py")),
-                                          str(d) if variant[1] else "-"]
+                                          str(d) if variant[1] and not prefix else "-"]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
             if startup:
+                read_size, read_time = (map(int,lines.pop(0).split(",")) if prefix and variant[1] else (0,0))
                 touched, warm_ns, process_ns, total_ns = map(int,lines.pop(3).split(","))
-                if touched != size*variant[1] or warm_ns+process_ns != total_ns or int(lines[4]):
+                if touched != (0 if prefix else size*variant[1]) or warm_ns+process_ns != total_ns or int(lines[4]):
                     raise RuntimeError("invalid timing or memory pressure")
             if values:
                 counters = lines.pop(3).split(",") if plan in budgets else ["","","",""]
@@ -231,6 +237,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 if phase_change:
                     details += [lines.pop(3) if plan in budgets else ""]
             if startup: details += [variant[1],warm_ns,process_ns,total_ns]
+            if prefix: details += [read_size,read_time]
             if handoff: details += [lines.pop(3)]
             if warm:
                 if int(lines[4]) or int(lines[3]) >= limit:

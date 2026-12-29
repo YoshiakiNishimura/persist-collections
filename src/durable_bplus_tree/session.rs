@@ -2807,3 +2807,35 @@ fn overlay_replacement_preserves_original_key_object() {
     let result = merge_overlay(vec![(Key(1, "original"), 1)], changes.iter());
     assert_eq!((result[0].0.1, result[0].1), ("original", 2));
 }
+
+#[cfg(unix)]
+impl<K, V, F> ReadSession<K, V, F> {
+    /// Read the first `bytes` of the pinned page file, clamped to its
+    /// published end. Returns bytes read, not a guarantee of residency.
+    /// Includes obsolete pages in that prefix. The kernel may read ahead.
+    /// The caller supplies scratch space; no cache entries are admitted.
+    /// Positioned reads leave the cursor untouched. On failure earlier
+    /// chunks may already have been fetched. An empty request is a no-op.
+    pub fn warm_prefix(&self, bytes: u64, scratch: &mut [u8]) -> io::Result<u64> {
+        use std::os::unix::fs::FileExt;
+        let Some(reader) = &self.pages else {
+            return Ok(0);
+        };
+        let limit = bytes.min(reader.end);
+        if limit != 0 && scratch.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty warmup buffer",
+            ));
+        }
+        let mut offset = 0;
+        while offset < limit {
+            let n = (limit - offset).min(scratch.len() as u64);
+            reader
+                .file
+                .read_exact_at(&mut scratch[..n as usize], offset)?;
+            offset += n;
+        }
+        Ok(offset)
+    }
+}

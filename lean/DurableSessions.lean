@@ -3162,3 +3162,37 @@ theorem pageReadsExact (source : K → Option V) (load : H → K → Option V)
     · exact updateExact source _ (same hint) c ok r
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Byte offsets touched by successful positioned reads, ignoring speculative
+    kernel readahead. The final read may be shorter than the scratch buffer. -/
+def warmOffsets (capacity : Nat) (positive : 0 < capacity) (start remaining : Nat) : List Nat :=
+  if _h : remaining = 0 then [] else
+    let n := min remaining capacity
+    List.range' start n ++ warmOffsets capacity positive (start+n) (remaining-n)
+termination_by remaining
+decreasing_by simp_wf; omega
+
+theorem warmCoverage (capacity : Nat) (positive : 0 < capacity) (start remaining : Nat) :
+    warmOffsets capacity positive start remaining = List.range' start remaining := by
+  induction remaining using Nat.strongRecOn generalizing start with
+  | ind remaining ih =>
+    rw [warmOffsets]
+    split
+    · subst remaining; simp
+    · simp only
+      rw [ih (remaining - min remaining capacity) (by omega)]
+      rw [List.range'_append_1]
+      congr 1
+      omega
+
+theorem warmBound (capacity : Nat) (positive : 0 < capacity) (requested published i : Nat)
+    (hit : i ∈ warmOffsets capacity positive 0 (min requested published)) :
+    i < requested ∧ i < published := by
+  rw [warmCoverage, List.mem_range'] at hit
+  obtain ⟨j, hj, eq⟩ := hit
+  simp at eq
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions

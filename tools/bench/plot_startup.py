@@ -9,6 +9,13 @@ path = Path(sys.argv[1])
 with path.open() as f:
     rows = list(csv.DictReader(f))
 plans = ["pread", "mapped", "lmdb-random", "redb", "sqlite", "rocksdb"]
+prefix = "prefix_ns" in rows[0]
+if prefix:
+    plans = ["pread", "mapped"]
+    sizes = {int(r["prefix_bytes"]) for r in rows if r["warmed"]=="1"}
+    assert len(sizes)==1 and min(sizes)>0
+    assert all(int(r["prefix_ns"]) <= int(r["open_ns"]) and
+               (int(r["prefix_bytes"])>0)==bool(int(r["warmed"])) for r in rows)
 layouts = ["clustered", "scattered"]
 cases = list(product(plans, range(1, 7), layouts, range(2)))
 runs = {(r["plan"], int(r["round"]), r["layout"], int(r["warmed"]), int(r["pass"])): r
@@ -45,7 +52,7 @@ for i,plan in enumerate(plans):
         duration = f"{t/1e6:,.0f} ({min(times)/1e6:,.0f}–{max(times)/1e6:,.0f})"
         cells.append(f"{duration}|{median(count*1e9/x for x in times):,.0f}")
         if w:
-            cells.append(f'{median(int(r["warmup_ns"]) for r in group)/1e6:.0f}')
+            cells.append(f'{median(int(r["prefix_ns" if prefix else "warmup_ns"]) for r in group)/1e6:.0f}')
         width = t*scale
         top = y+22*w
         svg.extend([f'<rect x="160" y="{top}" width="{width:.2f}" height="18" fill="{color}"/>',
@@ -53,4 +60,6 @@ for i,plan in enumerate(plans):
     ratios = [a/b for a,b in zip(*totals)]
     print(f"|{plan}|{'|'.join(cells)}|{median(ratios):.2f}×|{sum(x>1 for x in ratios)}/12|")
 svg.append('<text x="24" y="467">Both phase directions pooled. Includes launch, open, trace parsing, verification and exit. Excludes cgroup setup.</text></g></svg>')
+if prefix:
+    svg = [line.replace('height="492"', 'height="252"').replace('y="467"', 'y="227"').replace('Preload + process', 'Process including prefix read') for line in svg]
 path.with_suffix(".svg").write_text("\n".join(svg)+"\n")

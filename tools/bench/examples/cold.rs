@@ -147,6 +147,13 @@ fn main() -> Result<()> {
                 pages: 4096,
                 bytes: 4 << 20,
             })?;
+            if let Ok(width) = std::env::var("PC_WARM_SCRATCH") {
+                let started = Instant::now();
+                let mut scratch = vec![0; width.parse()?];
+                let bytes = view.warm_prefix(u64::MAX, &mut scratch)?;
+                drop(scratch);
+                println!("{bytes},{}", started.elapsed().as_nanos());
+            }
             let pattern = if std::env::var_os("PC_NORMAL").is_some()
                 || std::env::var("PC_MAPPING").as_deref() == Ok("normal")
             {

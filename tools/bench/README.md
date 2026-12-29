@@ -288,3 +288,20 @@ engine process creation, both verified passes and shutdown, and excludes
 database creation, eviction, systemd setup and Python helper startup.
 Preload reads all database files, not just reachable pages. The OS decides
 how long to keep them. Neither measurement evicts the host page cache.
+
+### Warm a pinned COW page prefix from Rust
+
+Replace --startup with --prefix, keeping the same workload and CPU.
+Only pread and mapped participate. Each has six trials per direction and
+condition. The preload happens inside the Rust process before random file
+advice and mapping. prefix_ns includes allocating and dropping the scratch
+buffer. It is included in open_ns and process_ns, so do not add it again.
+warmup_ns is the outer helper overhead in this mode. Scratch size for this
+experiment is 32 filesystem blocks (128 KiB here), an experimental batching
+choice, not a library default or alignment requirement. Run plot_startup.py
+on the resulting CSV. The library accepts any positive scratch length.
+
+On Unix, call `session.warm_prefix(byte_budget, &mut scratch)?` before the
+lookup loop. The return value counts bytes read through the pinned end,
+including obsolete pages. No mapped access is required. The kernel may
+read additional pages or evict them; do not use this to enforce a RAM cap.

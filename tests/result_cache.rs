@@ -231,3 +231,36 @@ fn handoff_releases_once_after_confirmation() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn warm_prefix_stays_inside_pinned_version() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 17)?;
+    assert_eq!(
+        tree.read_session(CachePolicy::Disabled)?
+            .warm_prefix(u64::MAX, &mut [])?,
+        0
+    );
+    tree.load_sorted(0, (0..128).map(|k| (k, k + 1)))?;
+    let mut view = tree.read_session(CachePolicy::Disabled)?;
+    assert_eq!(view.warm_prefix(0, &mut [])?, 0);
+    assert_eq!(
+        view.warm_prefix(1, &mut []).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    let mut buf = [0u8; 37];
+    assert_eq!(view.warm_prefix(39, &mut buf)?, 39);
+    let end = view.warm_prefix(u64::MAX, &mut buf)?;
+    assert!(end > 39);
+    let mut tx = tree.begin_write();
+    tx.put(1, 999);
+    tx.commit()?;
+    assert_eq!(view.warm_prefix(u64::MAX, &mut buf)?, end);
+    assert_eq!(view.get(&1)?, Some(2));
+    assert_eq!(
+        tree.read_session(CachePolicy::Disabled)?.get(&1)?,
+        Some(999)
+    );
+    Ok(())
+}
