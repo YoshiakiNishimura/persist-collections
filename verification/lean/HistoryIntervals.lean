@@ -244,6 +244,37 @@ theorem rangesExact {qs bs out} (w : RangeWalk qs bs out) :
 def requests (ranges : List Range) (points : List Nat) :=
   ranges ++ points.map (fun k => (k,k))
 
+-- The two input cursors emit either a singleton or a whole interval.
+-- RangeWalk carries the ordering and partition obligations separately.
+inductive Interleave : List Nat → List Range → List Range → Prop where
+  | done : Interleave [] [] []
+  | point {ks rs qs k} (rest : Interleave ks rs qs) :
+      Interleave (k :: ks) rs ((k,k) :: qs)
+  | interval {ks rs qs r} (rest : Interleave ks rs qs) :
+      Interleave ks (r :: rs) (r :: qs)
+
+theorem mixedExact {ks rs qs bs out} (merge : Interleave ks rs qs)
+    (walk : RangeWalk qs bs out) :
+    bs.filter (touches (requests rs ks)) = out := by
+  have mem : ∀ r, r ∈ qs ↔ r ∈ requests rs ks := by
+    clear walk
+    induction merge with
+    | done => simp [requests]
+    | point rest ih =>
+      intro r
+      rw [List.mem_cons, ih]
+      simp only [requests, List.map_cons, List.mem_append, List.mem_cons]
+      tauto
+    | interval rest ih =>
+      intro r
+      rw [List.mem_cons, ih]
+      simp [requests]
+  rw [← rangesExact walk]
+  apply List.filter_congr
+  intro b _
+  apply Bool.eq_iff_iff.mpr
+  simp only [touches, List.any_eq_true, mem]
+
 theorem search_spec {ranges} (p : Plan ranges) (points : List Nat)
     {lo hi : Nat} (ok : lo ≤ hi) :
     search p points lo hi = true ↔ hit (requests ranges points) lo hi := by

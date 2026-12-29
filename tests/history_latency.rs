@@ -249,6 +249,8 @@ fn delta_index_io() -> io::Result<()> {
     let sparse = std::env::var_os("SPARSE_DELTA").is_some();
     let range = std::env::var_os("RANGE_DELTA").is_some();
     let multi = std::env::var_os("MULTI_DELTA").is_some();
+    let mixed = std::env::var_os("MIXED_DELTA").is_some();
+    assert!(!mixed || multi);
     assert!(!multi || range);
     assert!(!sparse || wide);
     assert!(!range || (wide && !sparse));
@@ -266,7 +268,11 @@ fn delta_index_io() -> io::Result<()> {
                 if multi {
                     for j in (0..15).rev() {
                         let k = j * 8192 + 1;
-                        assert!(tx.range(&k, &k)?.is_empty());
+                        if mixed && j % 2 == 0 {
+                            assert_eq!(tx.get(&k)?, None);
+                        } else {
+                            assert!(tx.range(&k, &k)?.is_empty());
+                        }
                     }
                 }
             } else {

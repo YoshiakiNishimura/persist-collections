@@ -500,12 +500,27 @@ where
     Ok(())
 }
 
+// Merge by lower bound without copying keys. Ties and overlaps are safe:
+// the directory cursor consumes each selected block exactly once.
+fn mixed_ranges<'a, K: Ord>(
+    points: &'a BTreeSet<K>,
+    intervals: &'a [(&'a K, &'a K)],
+) -> impl Iterator<Item = (&'a K, &'a K)> {
+    let mut keys = points.iter().peekable();
+    let mut ranges = intervals.iter().copied().peekable();
+    std::iter::from_fn(move || match (keys.peek(), ranges.peek()) {
+        (Some(k), Some((lo, _))) if k > lo => ranges.next(),
+        (Some(_), _) => keys.next().map(|k| (k, k)),
+        (None, _) => ranges.next(),
+    })
+}
+
 // Only called after validating strict separation of block fences.
 fn range_blocks<'a, K: Ord>(
     mut rest: &'a [Block<K>],
-    intervals: &'a [(&'a K, &'a K)],
+    intervals: impl Iterator<Item = (&'a K, &'a K)>,
 ) -> impl Iterator<Item = &'a Block<K>> {
-    intervals.iter().flat_map(move |&(lo, hi)| {
+    intervals.flat_map(move |(lo, hi)| {
         let tail = &rest[rest.partition_point(|b| &b.hi < lo)..];
         let (matches, remaining) = tail.split_at(tail.partition_point(|b| &b.lo <= hi));
         // visit checks all intervals, including later ones in the same block.
@@ -639,7 +654,13 @@ where
             } else if points.is_empty()
                 && (intervals.len() == 1 || intervals.len() <= blocks.len() / (2 * probes))
             {
-                for block in range_blocks(&blocks, &intervals) {
+                for block in range_blocks(&blocks, intervals.iter().copied()) {
+                    visit(block)?;
+                }
+            } else if !intervals.is_empty()
+                && points.len().saturating_add(intervals.len()) <= blocks.len() / (2 * probes)
+            {
+                for block in range_blocks(&blocks, mixed_ranges(points, &intervals)) {
                     visit(block)?;
                 }
             } else {
@@ -2084,18 +2105,38 @@ fn range_candidates_match_full_directory() {
             .iter()
             .filter(|b| starts.iter().any(|k| b.lo <= *k && *k <= b.hi));
         assert!(
-            range_blocks(&blocks, &intervals)
+            range_blocks(&blocks, intervals.iter().copied())
                 .map(|b| b.offset)
                 .eq(expected.map(|b| b.offset))
         );
     }
     let spanning = [(&0, &3), (&6, &31), (&32, &33), (&35, &80)];
-    assert!(range_blocks(&blocks, &spanning).map(|b| b.offset).eq(0..8));
+    assert!(
+        range_blocks(&blocks, spanning.into_iter())
+            .map(|b| b.offset)
+            .eq(0..8)
+    );
+    for stride in 1..=85 {
+        let points: BTreeSet<_> = (0..85)
+            .step_by(stride)
+            .chain([2, 4, 14, 19, 39, 81])
+            .collect();
+        let ranges = [(&2, &3), (&12, &17), (&31, &44), (&48, &49)];
+        let expected = blocks.iter().filter(|b| {
+            points.range(b.lo..=b.hi).next().is_some()
+                || ranges.iter().any(|&(lo, hi)| *lo <= b.hi && b.lo <= *hi)
+        });
+        assert!(
+            range_blocks(&blocks, mixed_ranges(&points, &ranges))
+                .map(|b| b.offset)
+                .eq(expected.map(|b| b.offset))
+        );
+    }
     for lo in 0..82 {
         for hi in lo..82 {
             let expected = blocks.iter().filter(|b| b.hi >= lo && b.lo <= hi);
             let intervals = [(&lo, &hi)];
-            let got = range_blocks(&blocks, &intervals);
+            let got = range_blocks(&blocks, intervals.iter().copied());
             assert!(got.map(|b| b.offset).eq(expected.map(|b| b.offset)));
         }
     }
