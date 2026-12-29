@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 496">
+<rect width="940" height="496" rx="12" fill="#f3f7fa"/>
+<g font-family="sans-serif" font-size="16" fill="#132e41">
+<text x="30" y="42" font-size="26">Durable new keys per second</text>
+<text x="30" y="73" font-size="16">12 runs · 8 groups of 128 keys · median and middle 50%</text>
+<text x="730" y="108" font-size="16">puts/s</text>
+<text x="825" y="108" font-size="16">p99 ms</text>
+<text x="30" y="144" font-size="16">RocksDB</text>
+<rect x="150" y="126" width="486.39890433157797" height="26" rx="4" fill="#6596cc"/>
+<path d="M618.026247877683 139H680.0" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="144" font-size="16">76635</text>
+<text x="825" y="144" font-size="16">6.39</text>
+<text x="30" y="196" font-size="16">LMDB</text>
+<rect x="150" y="178" width="258.2282736370351" height="26" rx="4" fill="#6596cc"/>
+<path d="M391.8249799173609 191H426.10069046208844" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="196" font-size="16">40686</text>
+<text x="825" y="196" font-size="16">10.42</text>
+<text x="30" y="248" font-size="16">COW</text>
+<rect x="150" y="230" width="214.05764796553606" height="26" rx="4" fill="#108272"/>
+<path d="M352.13883194977217 243H382.11733079288854" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="248" font-size="16">33726</text>
+<text x="825" y="248" font-size="16">14.39</text>
+<text x="30" y="300" font-size="16">RedoTree</text>
+<rect x="150" y="282" width="199.72222026559675" height="26" rx="4" fill="#108272"/>
+<path d="M342.30372664007086 295H361.80402111690466" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="300" font-size="16">31468</text>
+<text x="825" y="300" font-size="16">18.90</text>
+<text x="30" y="352" font-size="16">redb</text>
+<rect x="150" y="334" width="185.30348660685127" height="26" rx="4" fill="#6596cc"/>
+<path d="M331.6474737440216 347H349.0998793039578" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="352" font-size="16">29196</text>
+<text x="825" y="352" font-size="16">7.17</text>
+<text x="30" y="404" font-size="16">SQLite</text>
+<rect x="150" y="386" width="135.6508600406697" height="26" rx="4" fill="#6596cc"/>
+<path d="M280.2106800453437 399H296.8233895696776" stroke="#142d41" stroke-width="3"/>
+<text x="730" y="404" font-size="16">21373</text>
+<text x="825" y="404" font-size="16">9.98</text>
+<text x="30" y="455" font-size="15">Throughput includes final redo drain. p99 is per group. Redo groups do not provide atomicity.</text>
+<text x="30" y="478" font-size="15">WSL2 · ext4 · one client · 100,000 existing keys · warm-up reads before writes</text>
+</g></svg>
