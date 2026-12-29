@@ -3480,3 +3480,44 @@ fn pipeline_recovers_unpublished_segment_before_partial_active_tail() -> io::Res
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prepared_epoch_handles_explicit_checkpoint_reuse_and_restart() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        PipelinedRedo::<u64, u64, Postcard>::open(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 1,
+                bytes: 1024,
+            },
+        )
+    };
+    let mut db = open()?.with_preparation();
+    db.put(1, 10)?;
+    db.put(2, 20)?;
+    db.checkpoint()?;
+    let segment = |epoch: u64| dir.path().join(format!("segment-{epoch:020}"));
+    assert!(!segment(0).exists());
+    assert_eq!(std::fs::metadata(segment(2))?.len(), 0);
+    // The root has advanced since the worker prepared epoch 2.
+    db.put(1, 11)?;
+    db.put(3, 30)?;
+    db.put(4, 40)?;
+    assert_eq!(db.lookup(CachePolicy::Disabled)?(&2)?, Some(20));
+    drop(db);
+    assert!(!segment(2).exists());
+    assert!(std::fs::metadata(segment(3))?.len() > 0);
+    assert_eq!(std::fs::metadata(segment(4))?.len(), 0);
+    let mut recovered = open()?;
+    for (key, value) in [(1, 11), (2, 20), (3, 30), (4, 40)] {
+        assert_eq!(recovered.lookup(CachePolicy::Disabled)?(&key)?, Some(value));
+    }
+    recovered.put(5, 50)?;
+    drop(recovered);
+    assert_eq!(open()?.lookup(CachePolicy::Disabled)?(&5)?, Some(50));
+    Ok(())
+}

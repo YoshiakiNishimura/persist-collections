@@ -1139,3 +1139,40 @@ theorem pipelineRecover (k : Nat) (base : Values) (older newer : List Change)
   exact congrFun (redoCheckpoint base older newer published retired order) k
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Directory sync after unlink precedes creation of an empty successor.
+-- Its name may survive even before the worker returns the synced handle.
+def epochNames (first : Nat) (removed spare : Bool) : List Nat :=
+  (if removed then [] else [first]) ++ [first+1] ++
+    (if spare then [first+2] else [])
+
+theorem preparedEpochs (first : Nat) (removed spare : Bool)
+    (barrier : spare = true → removed = true) :
+    let names := epochNames first removed spare
+    names = [first, first+1] ∨ names = [first+1] ∨ names = [first+1, first+2] := by
+  cases removed <;> cases spare <;> simp_all [epochNames]
+
+-- If the newer empty file survives, recovery publishes the active segment
+-- before opening it. Otherwise that same segment remains the live log.
+theorem preparedRecovery (s : Values) (sealed live later : List Change)
+    (published removed spare : Bool)
+    (commit : removed = true → published = true)
+    (barrier : spare = true → removed = true) :
+    let base := if published then run s (grouped sealed) else s
+    let recovered := if spare then run base (grouped live)
+                     else run base ((if removed then [] else sealed) ++ live)
+    run recovered later = run s (sealed ++ live ++ later) := by
+  have append (a : Values) (xs ys : List Change) :
+      run a (xs ++ ys) = run (run a xs) ys := List.foldl_append
+  cases spare with
+  | false =>
+    rw [append s (sealed ++ live) later]
+    exact congrArg (fun a => run a later) (redoCheckpoint s sealed live published removed commit)
+  | true =>
+    have gone := barrier rfl
+    have done := commit gone
+    simp only [done, ite_true, grouped_eq, append]
+
+end PersistCollections.BPlusTree.Cow.Sessions

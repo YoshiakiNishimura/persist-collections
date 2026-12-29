@@ -94,14 +94,19 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
 impl Store for persist_collections::PipelinedRedo<u64, u64, Postcard> {
     fn open(dir: &Path, _: bool) -> Result<Self> {
         if let Ok(keys) = std::env::var("PC_REDO_KEYS") {
-            return Ok(Self::open(
+            let db = Self::open(
                 dir,
                 1,
                 persist_collections::RedoLimits {
                     keys: keys.parse()?,
                     bytes: 65536,
                 },
-            )?);
+            )?;
+            return Ok(if std::env::var_os("PC_PREPARE").is_some() {
+                db.with_preparation()
+            } else {
+                db
+            });
         }
         Err("set PC_REDO_KEYS".into())
     }
@@ -325,6 +330,20 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         let mut reopened = S::open(dir, false)?;
         let open = t.elapsed().as_nanos();
         reopened.probe(checks(true))?;
+        if std::env::var_os("PC_PHASE").is_some() {
+            assert_eq!(std::env::var("PC_REDO_KEYS")?, "64");
+            // In this trace all keys are distinct. The first put after a
+            // full 64-key segment rotates before appending the new frame.
+            let mut rotation: Vec<_> = writes.iter().skip(64).step_by(64).copied().collect();
+            assert_eq!(rotation.len(), 15);
+            rotation.sort_unstable();
+            print!(
+                "{},{},{},",
+                rotation[7],
+                rotation[14],
+                rotation.iter().sum::<u128>()
+            );
+        }
         writes.sort_unstable();
         if sustained {
             print!("{drain},{open},{},", writes[1023]);

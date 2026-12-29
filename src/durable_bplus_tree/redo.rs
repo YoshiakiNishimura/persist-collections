@@ -234,8 +234,9 @@ impl<
         })
     }
 
-    /// Publish the last put per key before retiring any redo bytes.
-    pub fn checkpoint(&mut self) -> io::Result<()> {
+    // A sealed segment is unlinked after publication. Do not truncate and
+    // sync it first: until unlink is durable it can safely replay in full.
+    fn publish_pending(&mut self) -> io::Result<()> {
         self.ready()?;
         if self.pending.is_empty() {
             return Ok(());
@@ -246,6 +247,15 @@ impl<
             batch.put(k, v);
         }
         batch.commit()?;
+        Ok(())
+    }
+
+    /// Publish the last put per key before retiring any redo bytes.
+    pub fn checkpoint(&mut self) -> io::Result<()> {
+        self.publish_pending()?;
+        if self.end == 0 {
+            return Ok(());
+        }
         self.log.set_len(0)?;
         self.log.rewind()?;
         self.log.sync_all()?;
@@ -268,7 +278,9 @@ type Frozen<K, V, F> = (BTreeMap<K, V>, ReadSession<K, V, F>);
 pub struct PipelinedRedo<K, V, F> {
     active: RedoTree<K, V, F>,
     frozen: Option<Frozen<K, V, F>>,
-    worker: Option<std::thread::JoinHandle<io::Result<()>>>,
+    worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
+    prepare: bool,
+    spare: Option<File>,
     epoch: u64,
     dir: PathBuf,
     _guard: File,
@@ -324,7 +336,7 @@ impl<
         };
         if epochs.len() == 2 {
             let mut old = open(epochs[0], false)?;
-            old.checkpoint()?;
+            old.publish_pending()?;
             fs::remove_file(segment_path(&dir, epochs[0]))?;
             sync_directory(&dir)?;
         }
@@ -333,10 +345,20 @@ impl<
             active,
             frozen: None,
             worker: None,
+            prepare: false,
+            spare: None,
             dir,
             epoch,
             _guard: guard,
         })
+    }
+
+    /// After retiring the previous segment, prepare a durable empty
+    /// successor in the same worker. The first rotation is still inline.
+    /// This can leave an empty newest epoch on disk after drop.
+    pub fn with_preparation(mut self) -> Self {
+        self.prepare = true;
+        self
     }
 
     /// Seed a fresh store.
@@ -350,7 +372,8 @@ impl<
     fn finish(&mut self) -> io::Result<()> {
         if let Some(job) = self.worker.take() {
             self.active.stopped = true;
-            job.join()
+            self.spare = job
+                .join()
                 .map_err(|_| io::Error::other("checkpoint panicked"))??;
             self.active.tree.refresh()?;
             self.frozen = None;
@@ -367,13 +390,27 @@ impl<
             .ok_or_else(|| invalid("redo epoch exhausted"))?;
         let view = self.active.tree.read_session(CachePolicy::Disabled)?;
         self.active.stopped = true;
-        let newer = RedoTree::segment(
-            &self.dir,
-            self.active.tree.schema,
-            self.active.limits,
-            segment_path(&self.dir, next),
-            true,
-        )?;
+        let newer = if let Some(log) = self.spare.take() {
+            // The current tree can have advanced via an explicit checkpoint
+            // since the worker prepared the file. Capture its current root.
+            RedoTree {
+                tree: DurableBPlusTree::open(self.dir.join("base"), self.active.tree.schema)?,
+                log,
+                pending: BTreeMap::new(),
+                stopped: false,
+                limits: self.active.limits,
+                end: 0,
+            }
+        } else {
+            RedoTree::segment(
+                &self.dir,
+                self.active.tree.schema,
+                self.active.limits,
+                segment_path(&self.dir, next),
+                true,
+            )?
+        };
+        let prepare = self.prepare;
         let dir = self.dir.clone();
         let sealed = segment_path(&dir, self.epoch);
         let mut old = std::mem::replace(&mut self.active, newer);
@@ -381,9 +418,23 @@ impl<
         old.stopped = false;
         self.frozen = Some((old.pending.clone(), view));
         self.worker = Some(std::thread::Builder::new().spawn(move || {
-            old.checkpoint()?;
+            old.publish_pending()?;
             fs::remove_file(sealed)?;
-            sync_directory(&dir)
+            // A third epoch must never survive a crash, even if the
+            // filesystem reorders unrelated directory updates.
+            sync_directory(&dir)?;
+            if prepare && let Some(epoch) = next.checked_add(1) {
+                let file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create_new(true)
+                    .open(segment_path(&dir, epoch))?;
+                file.try_lock()?;
+                file.sync_all()?;
+                sync_directory(&dir)?;
+                return Ok(Some(file));
+            }
+            Ok(None)
         })?);
         self.epoch = next;
         self.active.stopped = false;
