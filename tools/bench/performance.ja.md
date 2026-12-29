@@ -287,3 +287,20 @@ WSL Linux 領域の release で abandoned_pins を実行。未使用の合成 pi
 ![最長の1回](measurements/stale-pins-max_us.svg)
 ![合計](measurements/stale-pins-total_us.svg)
 [生データ](measurements/stale-pins.csv)
+
+### 165　キャッシュヒット時のキー複製を省く
+
+[変更 105ab65](https://github.com/YoshiakiNishimura/persist-collections/commit/105ab65)。固定版のルートとキャッシュ上の子リンクは参照でたどり、ミス時はページを登録する前に次のリンクを所有する。境界キー検査とFIFO退避は維持。Lean の hit_or_miss と cachedFile_eq はキャッシュとファイルの一致を確認する。Rust の借用処理自体は証明対象外。
+
+WSL、release の tools/bench/examples/cached_keys.rs を変更前（948e539 に同じ測定コードを追加）と変更後で各7回、順番を交互に実行。16,384件を予熱し、順序を変えて32周。各524,288検索の全結果を検算し、全2,097,152ページ参照でミスなし。時間は7回の中央値（最小〜最大）。1件あたりは各周の平均の下側中央値を取り、さらに7回の中央値を示す。
+
+|キー|変更前 ms|変更後 ms|百万検索/秒|1件あたり ns|
+|---|---:|---:|---:|---:|
+|64バイト文字列|193.07（184.98〜206.00）|157.25（150.48〜183.03）|2.72→3.33|353.52→280.40|
+|u64|50.96（49.18〜52.01）|50.39（49.59〜52.72）|10.29→10.40|95.76→93.96|
+
+文字列で18.6%短縮。整数は1.1%短縮だがばらつきの範囲内。キャッシュに収まらない負荷やディスク読み取りの改善は測っていない。
+
+![文字列](measurements/borrow-string.svg)
+![整数](measurements/borrow-u64.svg)
+[文字列 CSV](measurements/borrow-string.csv) · [整数 CSV](measurements/borrow-u64.csv)
