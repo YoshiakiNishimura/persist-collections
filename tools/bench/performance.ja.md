@@ -2657,3 +2657,30 @@ Postcardでは同じスキーマの `DurableBPlusTree<u64, Vec<u8>, Postcard>` �
 ![再読](measurements/binary294-repeat.svg)
 
 [初回CSV](measurements/binary294-cold.csv)・[再読CSV](measurements/binary294-repeat.csv)。Rustライブラリ268件と対象統合110件成功、計20件ignore。Clippy通過。Lean SessionRead の bulkEquivalent と bulkFrame は、同じ長さを復号し各u8が1バイトである前提で、逐次版と一括版の値・未消費部分・短い入力時の失敗が一致することを示す。既存Aeneasカーネル再抽出一致。SerdeやPostcard本体の直接証明は含まない。
+
+### 295. 一括デコード後の5エンジン比較
+
+[測定コード 48098fc](https://github.com/YoshiakiNishimura/persist-collections/commit/48098fc55f0001c918c5b780b3e37cf40bc1bd81)・[全162試行](measurements/cold295.csv)・[周別比の集計](measurements/cold295.ratios.csv)・[環境](measurements/cold295.csv.host.json)。Claudeと協議し、初回と再読を分けて292節の条件で再比較。WSL2 ext4、CPU 3、release、単一クライアント。262144件×1 KiB。新プロセスごとに対象ファイルのOSキャッシュ残留0を確認して開き、同じ2048キーを2回読み全値照合。9構成を正逆に巡回し、構成ごとに18試行。ホスト側キャッシュは未制御。
+
+|構成|初回 件/秒|再読 件/秒|再読 p99 µs|初回読み込み MiB|
+|---|---:|---:|---:|---:|
+|LMDB 通常|11015|1346349|1.54|342.71|
+|LMDB MDB_NORDAHEAD|6541|1106268|1.84|9.46|
+|自作 ページ幅＋BinaryValue|7268|767231|3.22|8.61|
+|SQLite|7445|531692|4.36|8.87|
+|redb|5329|368358|5.64|12.15|
+|自作 ページ幅＋Vec|7032|272965|8.03|8.61|
+|自作 512 B＋Vec|7502|257394|6.32|8.61|
+|RocksDB|7290|252774|7.50|15.75|
+|自作 件数基準|3333|56305|39.27|124.69|
+
+各列は試行別の中央値。読み取り中のread_bytesを使い、再オープン・読み取り準備と照合を時間外にした。自作の件数基準以外は幅予測・境界内配置・Randomを共通化し、同じVec形式で保存。ページ幅には実測したOSページ4096 Bを指定。キャッシュの対象と管理方式は292節と同じで、全プロセスのメモリ量を揃えた試験ではない。
+
+![再読結果](measurements/cold295.repeat.svg)
+![初回結果](measurements/cold295.svg)
+
+再読はBinaryValueがSQLiteを18周中17周で上回った。同じ周の速度比の中央値は1.43倍（区間1.27〜1.56）。LMDB通常に対しては0.54倍（0.50〜0.61）。初回のSQLite比は1.02倍（0.89〜1.12）、RocksDB比は1.02倍（0.95〜1.18）で、優劣は判定できない。区間は18個の周別比を昇順にした第5〜14順位。各周が独立かつ共通の連続分布なら母中央値に対する被覆率は約96.9%。ホスト負荷の時間変動や多重比較は補正していない。
+
+`taskset -c 3 python3 cold.py RUST NATIVE OUT.csv --compare-binary` と `python3 cold_compare.py OUT.csv` で再現できる。別途両ページ幅構成をstraceで検査し、初回4194回・再読2048回のpread64と[初回オフセット列](measurements/trace293-boundary.csv)が一致した。デコード比較の差をシステムコール数の違いでは説明できない。
+
+Rust対象378件成功、20件ignore。Clippy、既存Leanの配置・探索証明、Aeneasカーネル再抽出一致を確認。実測比やベンチマーク自体は証明対象外。

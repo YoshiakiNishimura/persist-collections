@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 670">
+<rect width="1140" height="670" rx="14" fill="#f5f8fb"/>
+<g font-family="sans-serif" font-size="15" fill="#142d41">
+<text x="30" y="41" font-size="26">Repeat lookups · 262,144 keys × 1 KiB</text>
+<text x="30" y="72" font-size="15">Same 2,048 keys, same process · 18 runs · bars show medians · lines show middle 50%</text>
+<text x="30" y="115" font-size="15">Configuration</text>
+<text x="250" y="115" font-size="15">Repeat (lookups/s)</text>
+<text x="720" y="115" font-size="15">p50 µs</text>
+<text x="820" y="115" font-size="15">p99 µs</text>
+<text x="925" y="115" font-size="15">Total ms</text>
+<text x="1030" y="115" font-size="15">File MiB</text>
+<text x="30" y="160" font-size="15">LMDB</text>
+<rect x="250" y="143" width="313.8034154953692" height="24" rx="3" fill="#6596cc"/>
+<path d="M535.447216984426 155H585.0" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="160" font-size="15">1,346,349</text>
+<text x="720" y="160" font-size="15">0.66</text>
+<text x="820" y="160" font-size="15">1.54</text>
+<text x="925" y="160" font-size="15">1.52</text>
+<text x="1030" y="160" font-size="15">342.88</text>
+<text x="30" y="211" font-size="15">LMDB no readahead</text>
+<rect x="250" y="194" width="257.84602128801623" height="24" rx="3" fill="#6596cc"/>
+<path d="M484.05309486535214 206H516.5179356907531" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="211" font-size="15">1,106,268</text>
+<text x="720" y="211" font-size="15">0.78</text>
+<text x="820" y="211" font-size="15">1.84</text>
+<text x="925" y="211" font-size="15">1.85</text>
+<text x="1030" y="211" font-size="15">342.88</text>
+<text x="30" y="262" font-size="15">COW page binary</text>
+<rect x="250" y="245" width="178.82414424335778" height="24" rx="3" fill="#108272"/>
+<path d="M413.16493730731514 257H436.33385791084595" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="262" font-size="15">767,231</text>
+<text x="720" y="262" font-size="15">1.18</text>
+<text x="820" y="262" font-size="15">3.22</text>
+<text x="925" y="262" font-size="15">2.67</text>
+<text x="1030" y="262" font-size="15">342.04</text>
+<text x="30" y="313" font-size="15">SQLite</text>
+<rect x="250" y="296" width="123.92548545502926" height="24" rx="3" fill="#6596cc"/>
+<path d="M369.5070231685409 308H381.11664298109486" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="313" font-size="15">531,692</text>
+<text x="720" y="313" font-size="15">1.65</text>
+<text x="820" y="313" font-size="15">4.36</text>
+<text x="925" y="313" font-size="15">3.85</text>
+<text x="1030" y="313" font-size="15">342.20</text>
+<text x="30" y="364" font-size="15">redb</text>
+<rect x="250" y="347" width="85.85595720998107" height="24" rx="3" fill="#6596cc"/>
+<path d="M325.10126479357206 359H341.9633075354231" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="364" font-size="15">368,358</text>
+<text x="720" y="364" font-size="15">2.51</text>
+<text x="820" y="364" font-size="15">5.64</text>
+<text x="925" y="364" font-size="15">5.56</text>
+<text x="1030" y="364" font-size="15">538.68</text>
+<text x="30" y="415" font-size="15">COW page Vec</text>
+<rect x="250" y="398" width="63.62194084731417" height="24" rx="3" fill="#108272"/>
+<path d="M309.1391249403929 410H317.4809002441471" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="415" font-size="15">272,965</text>
+<text x="720" y="415" font-size="15">3.25</text>
+<text x="820" y="415" font-size="15">8.03</text>
+<text x="925" y="415" font-size="15">7.50</text>
+<text x="1030" y="415" font-size="15">342.04</text>
+<text x="30" y="466" font-size="15">COW predicted + aligned</text>
+<rect x="250" y="449" width="59.9926204549759" height="24" rx="3" fill="#108272"/>
+<path d="M309.0917766815592 461H312.43841907174993" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="466" font-size="15">257,394</text>
+<text x="720" y="466" font-size="15">3.58</text>
+<text x="820" y="466" font-size="15">6.32</text>
+<text x="925" y="466" font-size="15">7.96</text>
+<text x="1030" y="466" font-size="15">342.04</text>
+<text x="30" y="517" font-size="15">RocksDB</text>
+<rect x="250" y="500" width="58.91595712211534" height="24" rx="3" fill="#6596cc"/>
+<path d="M305.675256812155 512H312.196587612479" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="517" font-size="15">252,774</text>
+<text x="720" y="517" font-size="15">3.62</text>
+<text x="820" y="517" font-size="15">7.50</text>
+<text x="925" y="517" font-size="15">8.10</text>
+<text x="1030" y="517" font-size="15">262.01</text>
+<text x="30" y="568" font-size="15">COW count</text>
+<rect x="250" y="551" width="13.123332562437941" height="24" rx="3" fill="#108272"/>
+<path d="M262.2803233713063 563H263.7981556527354" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="568" font-size="15">56,305</text>
+<text x="720" y="568" font-size="15">16.25</text>
+<text x="820" y="568" font-size="15">39.27</text>
+<text x="925" y="568" font-size="15">36.37</text>
+<text x="1030" y="568" font-size="15">257.53</text>
+<text x="30" y="615" font-size="15">COW page variants share the same aligned layout, page-limited reads and Linux random advice.</text>
+<text x="30" y="644" font-size="15">File MiB measures logical file lengths. All lookups return owned values checked outside the timed region.</text>
+</g></svg>
