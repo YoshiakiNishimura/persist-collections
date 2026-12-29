@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="252">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#183348" font-size="14">
+<text x="24" y="32" font-size="20">Total time · 1,024 verified point reads · median of 12 runs</text>
+<text x="24" y="60" fill="#aa481e">On demand</text>
+<text x="164" y="60" fill="#007462">Process including prefix read</text>
+<text x="24" y="108">pread</text>
+<rect x="160" y="83" width="286.23" height="18" fill="#aa481e"/>
+<text x="456.2" y="97">189 ms</text>
+<rect x="160" y="105" width="224.91" height="18" fill="#007462"/>
+<text x="394.9" y="119">149 ms</text>
+<text x="24" y="168">mapped</text>
+<rect x="160" y="143" width="277.34" height="18" fill="#aa481e"/>
+<text x="447.3" y="157">183 ms</text>
+<rect x="160" y="165" width="200.91" height="18" fill="#007462"/>
+<text x="370.9" y="179">133 ms</text>
+<text x="24" y="227">Both phase directions pooled. Includes launch, open, trace parsing, verification and exit. Excludes cgroup setup.</text></g></svg>
