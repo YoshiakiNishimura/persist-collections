@@ -15,7 +15,10 @@ p.add_argument("--redo-keys", type=int, help="redo segment capacity (defaults to
 p.add_argument("--blocks", type=int, default=5)
 p.add_argument("--barriers", action="store_true", help="alternate two local redo sync policies")
 p.add_argument("--width",type=int,choices=(1,128),default=1)
+p.add_argument("--pipeline",action="store_true",help="compare inline, background and prepared redo publication")
 args = p.parse_args()
+if args.pipeline and (args.width!=128 or args.barriers):
+    p.error("pipeline needs width 128 without --barriers")
 if args.keys % args.width or (args.redo_keys or args.keys) % args.width:
     p.error("trial and segment must contain whole groups")
 if not 1 <= args.keys <= 1024 or args.blocks < 1:
@@ -27,6 +30,8 @@ env.update(PC_INSERT_DETAIL="1", PC_REDO_KEYS=str(args.redo_keys or args.keys), 
 engines = ["pc", "redo", "lmdb", "sqlite", "redb", "rocksdb"]
 if args.barriers:
     engines = ["data","sync"]
+if args.pipeline:
+    engines=["redo","pipeline","prepared"]
 with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     w, trace = (csv.writer(file, lineterminator="\n") for file in (f,g))
     capacity = [] if args.redo_keys is None else [args.redo_keys]
@@ -41,9 +46,13 @@ with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
             env.pop("PC_SYNC_WRITE", None)
             if args.barriers and engine=="sync":
                 env["PC_SYNC_WRITE"]="1"
+            env.pop("PC_PREPARE",None)
+            if engine=="prepared":
+                env["PC_PREPARE"]="1"
+            target = "pipeline" if engine=="prepared" else "redo" if args.barriers else engine
             binary = args.native if engine in ("lmdb", "rocksdb") else args.rust
             with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
-                log = subprocess.check_output([binary,"redo" if args.barriers else engine,d,str(args.width),"insert"],
+                log = subprocess.check_output([binary,target,d,str(args.width),"insert"],
                                               env=env,text=True,timeout=180).splitlines()
                 wall, drain, reopen = map(int, log[0].split(","))
                 times = list(map(int, log[1:]))

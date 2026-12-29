@@ -250,11 +250,21 @@ impl<
         if rows.is_empty() {
             return Ok(());
         }
+        let (rotate, buffer) = self.prepare_group(&rows)?;
+        if rotate {
+            self.checkpoint()?;
+        }
+        self.append_group(rows, &buffer)
+    }
+
+    // Encode relative to the future log before starting any I/O. Both
+    // rotation mechanisms start the successor at byte zero.
+    fn prepare_group(&self, rows: &[(K, V)]) -> io::Result<(bool, Vec<u8>)> {
         let too_large = || io::Error::new(io::ErrorKind::InvalidInput, "group exceeds redo limits");
         let mut frames = Vec::new();
         let mut distinct = std::collections::BTreeSet::new();
         let mut bytes = 0usize;
-        for (k, v) in &rows {
+        for (k, v) in rows {
             distinct.insert(k);
             if distinct.len() > self.limits.keys {
                 return Err(too_large());
@@ -272,16 +282,18 @@ impl<
             .count();
         let mut buffer = Vec::new();
         buffer.try_reserve_exact(bytes).map_err(io::Error::other)?;
-        if new_keys > self.limits.keys - self.pending.len()
-            || bytes as u64 > self.limits.bytes - self.end
-        {
-            self.checkpoint()?;
-        }
+        let rotate = new_keys > self.limits.keys - self.pending.len()
+            || bytes as u64 > self.limits.bytes - self.end;
+        let start = if rotate { 0 } else { self.end };
         for mut frame in frames {
-            self.seal(&mut frame, self.end + buffer.len() as u64);
+            self.seal(&mut frame, start + buffer.len() as u64);
             buffer.extend_from_slice(&frame);
         }
-        self.commit_bytes(&buffer)?;
+        Ok((rotate, buffer))
+    }
+
+    fn append_group(&mut self, rows: Vec<(K, V)>, buffer: &[u8]) -> io::Result<()> {
+        self.commit_bytes(buffer)?;
         for (k, v) in rows {
             self.pending.insert(k, v);
         }
@@ -557,6 +569,22 @@ impl<
             self.rotate()?;
         }
         self.active.append(key, value, frame)
+    }
+
+    /// Sync independent puts in input order, rotating before the group if
+    /// needed. At most one older publication can overlap. As with
+    /// [RedoTree::put_group], a crash can expose a prefix, not atomicity.
+    /// Success covers the active log; call checkpoint to await publication.
+    pub fn put_group(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+        self.active.ready()?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let (rotate, buffer) = self.active.prepare_group(&rows)?;
+        if rotate {
+            self.rotate()?;
+        }
+        self.active.append_group(rows, &buffer)
     }
 
     /// Newest write wins even while the underlying root is changing.

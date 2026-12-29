@@ -1500,3 +1500,22 @@ theorem redoGroupPrefix (s : Values) (prior batch : List Change) (n : Nat)
   exact List.foldl_append
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- The last submitted group can be interrupted at any frame boundary.
+-- A completed older publication may also have prepared a spare file.
+theorem pipelineGroupPrefix (s : Values) (sealed active batch later : List Change)
+    (n : Nat) (published removed spare : Bool)
+    (commit : removed = true → published = true)
+    (barrier : spare = true → removed = true) :
+    let live := active ++ batch.take n
+    let base := if published then run s (grouped sealed) else s
+    let recovered := if spare then run base (grouped live)
+                     else run base ((if removed then [] else sealed) ++ live)
+    run recovered later = run (run (run s (sealed ++ active)) (batch.take n)) later := by
+  have h := preparedRecovery s sealed (active ++ batch.take n) later
+    published removed spare commit barrier
+  simpa only [List.append_assoc, run, List.foldl_append] using h
+
+end PersistCollections.BPlusTree.Cow.Sessions

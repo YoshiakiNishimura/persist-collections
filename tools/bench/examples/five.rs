@@ -130,6 +130,9 @@ impl Store for persist_collections::PipelinedRedo<u64, u64, Postcard> {
         if load {
             self.load_sorted(rows)?;
         } else {
+            if rows.size_hint().0 > 1 {
+                return Ok(self.put_group(rows.collect())?);
+            }
             let (k, v) = rows.next().unwrap();
             assert!(rows.next().is_none());
             self.put(k, v)?;
@@ -433,7 +436,7 @@ fn main() -> Result<()> {
     assert!(matches!(width, 9 | 0 | 1 | 128));
     match args[1].as_str() {
         #[cfg(target_os = "linux")]
-        "pipeline" if width == 9 => {
+        "pipeline" if matches!(width, 9 | 128) => {
             run::<persist_collections::PipelinedRedo<u64, u64, Postcard>>(dir, width)
         }
         #[cfg(target_os = "linux")]

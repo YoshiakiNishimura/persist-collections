@@ -3856,3 +3856,73 @@ fn point_hints_keep_order_stats_and_snapshot() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pipeline_group_exit_and_order() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    let open = |path: &std::path::Path| {
+        PipelinedRedo::<u64, u64, Postcard>::open(
+            path,
+            17,
+            RedoLimits {
+                keys: 3,
+                bytes: 256,
+            },
+        )
+    };
+    if let Some(path) = std::env::var_os("PC_PIPE_GROUP_EXIT") {
+        let mut db = open(std::path::Path::new(&path))?;
+        if std::env::var_os("PC_PIPE_GROUP_SPARE").is_some() {
+            db = db.with_preparation();
+        }
+        db.put_group(vec![])?;
+        db.put_group(vec![(1, 10), (2, 20), (3, 30)])?;
+        assert_eq!(
+            db.put_group(vec![(4, 1), (5, 2), (6, 3), (7, 4)])
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            db.put_group(vec![(1, 0); 10]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        db.put_group(vec![(4, 40), (1, 11), (1, 12)])?;
+        db.put_group(vec![(5, 50)])?;
+        {
+            let mut get = db.lookup(CachePolicy::Disabled)?;
+            assert_eq!(get(&1)?, Some(12));
+            assert_eq!(get(&3)?, Some(30));
+            assert_eq!(get(&5)?, Some(50));
+        }
+        db.put_group(vec![(6, 60), (2, 22)])?;
+        std::process::exit(42);
+    }
+    for prepare in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        if prepare {
+            command.env("PC_PIPE_GROUP_SPARE", "1");
+        } else {
+            command.env_remove("PC_PIPE_GROUP_SPARE");
+        }
+        let status = command
+            .args(["--exact", "pipeline_group_exit_and_order"])
+            .env("PC_PIPE_GROUP_EXIT", dir.path())
+            .status()?;
+        assert_eq!(status.code(), Some(42));
+        for _ in 0..2 {
+            let mut db = open(dir.path())?;
+            {
+                let mut get = db.lookup(CachePolicy::Disabled)?;
+                for (k, v) in [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)] {
+                    assert_eq!(get(&k)?, Some(v));
+                }
+                assert_eq!(get(&7)?, None);
+            }
+            db.checkpoint()?;
+        }
+    }
+    Ok(())
+}

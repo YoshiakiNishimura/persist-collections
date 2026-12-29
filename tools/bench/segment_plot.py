@@ -11,6 +11,9 @@ with source.with_suffix(".puts.csv").open() as f:
     puts = list(csv.DictReader(f))
 labels = {"pc":"COW", "redo":"RedoTree", "redb":"redb", "lmdb":"LMDB",
           "rocksdb":"RocksDB", "sqlite":"SQLite"}
+pipeline = any(r["engine"]=="pipeline" for r in rows)
+if pipeline:
+    labels = {"redo":"Inline", "pipeline":"Worker", "prepared":"Prepared"}
 count = int(rows[0]["keys"])
 width=int(rows[0].get("width",1))
 assert all(int(r.get("width",1))==width for r in rows)
@@ -52,11 +55,28 @@ for i,e in enumerate(sorted(labels,key=lambda k: median(data[k]),reverse=True)):
     svg.append(f'<path d="M{150+lo*scale} {y}H{150+hi*scale}" stroke="#142d41" stroke-width="3"/>')
     label(730,y+5,f"{m:.0f}")
     label(825,y+5,f"{tail:.2f}")
-label(30,455,"Throughput includes final redo drain. p99 is per group. Redo groups do not provide atomicity." if width>1 else "RedoTree final checkpoint included in throughput. p99 pools individual responses only.",15)
+label(30,455,"All plans include final drain. p99 measures responses per non-atomic group." if pipeline else "Throughput includes final redo drain. p99 is per group. Redo groups do not provide atomicity." if width>1 else "RedoTree final checkpoint included in throughput. p99 pools individual responses only.",15)
 label(30,478,"WSL2 · ext4 · one client · 100,000 existing keys · warm-up reads before writes",15)
 source.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
 
-if "redo_keys" in rows[0]:
+if pipeline:
+    capacity=int(rows[0]["redo_keys"])
+    assert capacity%width==0 and all(int(r["redo_keys"])==capacity for r in rows)
+    with source.with_suffix(".phases.csv").open("w") as f:
+        w=csv.writer(f,lineterminator="\n")
+        w.writerow(["engine","phase","count","median_ns","p99_ns","sum_ns"])
+        for e in labels:
+            groups={"ordinary":[],"boundary":[],"drain":[]}
+            for r in puts:
+                if r["engine"]==e:
+                    idx=int(r["index"])*width
+                    assert 0<=idx<count
+                    groups["boundary" if idx and idx%capacity==0 else "ordinary"].append(int(r["ns"]))
+            groups["drain"]=[int(r["drain_ns"]) for r in rows if r["engine"]==e]
+            for name,samples in groups.items():
+                if samples:
+                    w.writerow([e,name,len(samples),median(samples),sorted(samples)[(99*len(samples)-1)//100],sum(samples)])
+elif "redo_keys" in rows[0]:
     capacity = int(rows[0]["redo_keys"])
     assert all(int(r["redo_keys"])==capacity for r in rows)
     # Unique inserted keys. Check the byte budget separately when attributing
