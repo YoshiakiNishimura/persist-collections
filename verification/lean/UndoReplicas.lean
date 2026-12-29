@@ -85,6 +85,18 @@ theorem syncOrder (slots completed : List Nat) (success : Nat → Bool)
   exact ⟨fun h i hi => h i (joined.mem_iff.mpr hi),
     fun h i hi => h i (joined.mem_iff.mp hi)⟩
 
+-- A fresh batch channel receives at most one reply per dispatched job.
+-- A missing response prevents publication even if all replies succeeded.
+theorem allResponses (slots localDone replies missing : List Nat) (success : Nat → Bool)
+    (accounted : (localDone ++ replies ++ missing).Perm slots)
+    (count : localDone.length + replies.length = slots.length) :
+    (localDone ++ replies).all success = true ↔ ∀ i ∈ slots, success i = true := by
+  have h := accounted.length_eq
+  simp only [List.length_append] at h
+  have empty : missing = [] := List.eq_nil_of_length_eq_zero (by omega)
+  apply syncOrder
+  simpa [empty] using accounted
+
 theorem privateStage (r : Replicas old noGaps) (kept : Bool)
     (fresh : Physical.Bytes) (d : Nat → UInt8) :
     restart r .preparing kept fresh d = some old := by

@@ -278,6 +278,7 @@ fn frame_io_latency() -> io::Result<()> {
     for width in [1, 16] {
         let dir = tempfile::tempdir()?;
         let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+        db.reuse_sync_workers(std::env::var("WAL_WORKERS").as_deref() == Ok("new"));
         db.insert("warm".into())?;
         let text = "x".repeat(16384);
         let mut times = Vec::new();
@@ -350,4 +351,23 @@ fn dense_group_latency() -> io::Result<()> {
         assert_eq!((row.id(), row.text()), (i as u64 + 2, ""));
     }
     Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn pooled_sync_toggle_preserves_checkpoint_and_replay() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    for i in 0..4 {
+        db.reuse_sync_workers(i != 2);
+        db.insert(format!("item-{i}"))?;
+        if i == 1 {
+            db.checkpoint()?;
+        }
+    }
+    drop(db);
+    check(
+        dir.path(),
+        &[(1, "item-0"), (2, "item-1"), (3, "item-2"), (4, "item-3")],
+    )
 }

@@ -44,6 +44,8 @@ struct Entry<T> {
 /// Low-level CLI adapter. The sidecar lock covers replay and publication.
 pub struct Wal<F> {
     _lock: crate::record_store::StoreLock,
+    #[cfg(unix)]
+    workers: Option<crate::sector::SyncWorkers>,
     directory: PathBuf,
     codec: String,
     initialized: bool,
@@ -115,6 +117,8 @@ impl<F: SnapshotFormat> Wal<F> {
         Ok((
             Self {
                 _lock: lock,
+                #[cfg(unix)]
+                workers: None,
                 directory,
                 codec: codec.into(),
                 initialized,
@@ -176,7 +180,14 @@ impl<F: SnapshotFormat> Wal<F> {
             .truncate(false)
             .open(self.directory.join(LOG))?;
         #[cfg(unix)]
-        let physical = crate::sector::begin_with(&file, &self.directory, LOG, self.log_bytes, [])?;
+        let physical = crate::sector::begin_using(
+            &file,
+            &self.directory,
+            LOG,
+            self.log_bytes,
+            [],
+            self.workers.as_mut(),
+        )?;
         #[cfg(not(unix))]
         let physical = file.metadata()?.len();
         if physical != self.log_bytes {
@@ -187,7 +198,7 @@ impl<F: SnapshotFormat> Wal<F> {
         let result = (|| {
             crate::byte_writer::exact(&mut file, &frames)?;
             file.sync_all()?;
-            // On Unix begin_with already synced the log name and published
+            // On Unix begin_using already synced the log name and published
             // undo. Only file contents changed since then. Retirement still
             // syncs the directory after its rename, before acknowledgement.
             #[cfg(unix)]
@@ -432,6 +443,17 @@ impl<F: WalFormat> IndexedWal<F> {
             failed: false,
             index_error: None,
         })
+    }
+
+    /// Opt into reusing up to four local undo sync threads per writer.
+    /// Disabling joins them. All replicas still sync before publication.
+    #[cfg(unix)]
+    pub fn reuse_sync_workers(&mut self, enabled: bool) {
+        if enabled {
+            self.wal.workers.get_or_insert_default();
+        } else {
+            self.wal.workers = None;
+        }
     }
 
     /// Report for the initial open, unaffected by subsequent writes.

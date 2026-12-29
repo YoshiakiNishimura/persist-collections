@@ -11,6 +11,7 @@ use std::{
 };
 
 mod replicas;
+pub(crate) use replicas::SyncWorkers;
 pub use replicas::UndoStrategy;
 
 const SIZE: u64 = 4096;
@@ -51,6 +52,17 @@ pub(super) fn begin_with(
     len: u64,
     boundaries: impl IntoIterator<Item = u64>,
 ) -> io::Result<u64> {
+    begin_using(file, dir, target, len, boundaries, None)
+}
+
+pub(super) fn begin_using(
+    file: &File,
+    dir: &Path,
+    target: &str,
+    len: u64,
+    boundaries: impl IntoIterator<Item = u64>,
+    workers: Option<&mut SyncWorkers>,
+) -> io::Result<u64> {
     // Pin the selected generation and even a newly created empty file
     // before any crash can expose a journal naming its inode.
     File::open(dir)?.sync_all()?;
@@ -79,7 +91,7 @@ pub(super) fn begin_with(
         file.read_exact_at(&mut bytes, start)?;
         undo.sectors.push((start, bytes));
     }
-    replicas::publish(dir, &dir.join(name(target)), &undo)?;
+    replicas::publish(dir, &dir.join(name(target)), &undo, workers)?;
     Ok(meta.len())
 }
 

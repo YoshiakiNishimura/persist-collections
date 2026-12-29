@@ -28,15 +28,123 @@ impl UndoStrategy {
     }
 }
 
-pub(super) fn publish(dir: &Path, active: &Path, undo: &Undo) -> io::Result<()> {
-    publish_with(dir, active, undo, File::sync_all)
+use std::sync::mpsc::{Sender, channel};
+
+type Job = (File, Sender<io::Result<()>>);
+
+struct Worker {
+    jobs: Option<Sender<Job>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Worker {
+    fn start(sync: fn(&File) -> io::Result<()>) -> io::Result<Self> {
+        let (jobs, incoming) = channel::<Job>();
+        let thread = std::thread::Builder::new().spawn(move || {
+            for (file, done) in incoming {
+                let result = sync(&file);
+                drop(file);
+                let _ = done.send(result);
+            }
+        })?;
+        Ok(Self {
+            jobs: Some(jobs),
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.jobs.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct SyncWorkers(Vec<Worker>);
+
+impl SyncWorkers {
+    // A fresh response channel isolates each submission. Even on failure,
+    // wait until every submitted descriptor has been released.
+    fn flush(&mut self, files: Vec<File>, sync: fn(&File) -> io::Result<()>) -> io::Result<()> {
+        let mut files = files.into_iter();
+        let first = files.next().ok_or_else(invalid)?;
+        let (done, replies) = channel();
+        let mut sent = 0;
+        let mut result = Ok(());
+        for (i, file) in files.enumerate() {
+            if i == self.0.len()
+                && let Ok(worker) = Worker::start(sync)
+            {
+                self.0.push(worker);
+            }
+            let Some(worker) = self.0.get(i) else {
+                result = result.and(sync(&file));
+                continue;
+            };
+            if let Err(e) = worker.jobs.as_ref().unwrap().send((file, done.clone())) {
+                result = result.and(sync(&e.0.0));
+            } else {
+                sent += 1;
+            }
+        }
+        drop(done);
+        result = result.and(sync(&first));
+        for reply in replies {
+            sent -= 1;
+            result = result.and(reply);
+        }
+        if sent != 0 {
+            return Err(io::Error::other("missing undo sync response"));
+        }
+        result
+    }
+}
+
+pub(super) fn publish(
+    dir: &Path,
+    active: &Path,
+    undo: &Undo,
+    workers: Option<&mut SyncWorkers>,
+) -> io::Result<()> {
+    publish_with(dir, active, undo, |pending| match workers {
+        Some(pool) => pool.flush(pending, File::sync_all),
+        None => scoped_flush(pending, File::sync_all),
+    })
+}
+
+fn scoped_flush(
+    pending: Vec<File>,
+    sync: impl Fn(&File) -> io::Result<()> + Sync,
+) -> io::Result<()> {
+    let sync = &sync;
+    std::thread::scope(|scope| -> io::Result<()> {
+        let mut workers = Vec::new();
+        for file in &pending[1..] {
+            match std::thread::Builder::new().spawn_scoped(scope, move || sync(file)) {
+                Ok(worker) => workers.push(worker),
+                Err(_) => sync(file)?,
+            }
+        }
+        sync(&pending[0])?;
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("undo sync worker failed"))??;
+        }
+        Ok(())
+    })?;
+    Ok(())
 }
 
 fn publish_with(
     dir: &Path,
     active: &Path,
     undo: &Undo,
-    sync: impl Fn(&File) -> io::Result<()> + Sync,
+    flush: impl FnOnce(Vec<File>) -> io::Result<()>,
 ) -> io::Result<()> {
     match fs::symlink_metadata(active) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
@@ -59,26 +167,7 @@ fn publish_with(
         file.write_all(&bytes)?;
         pending.push(file);
     }
-    // Majority3 and Majority5 require two or four helpers respectively.
-    // The scope joins all of them even on error.
-    let sync = &sync;
-    std::thread::scope(|scope| -> io::Result<()> {
-        let mut workers = Vec::new();
-        for file in &pending[1..] {
-            match std::thread::Builder::new().spawn_scoped(scope, move || sync(file)) {
-                Ok(worker) => workers.push(worker),
-                Err(_) => sync(file)?,
-            }
-        }
-        sync(&pending[0])?;
-        for worker in workers {
-            worker
-                .join()
-                .map_err(|_| io::Error::other("undo sync worker failed"))??;
-        }
-        Ok(())
-    })?;
-    drop(pending);
+    flush(pending)?;
     File::open(&group)?.sync_all()?;
     File::open(staging.path())?.sync_all()?;
     fs::rename(staging.path(), active)?;
@@ -171,11 +260,13 @@ fn failed_private_sync_never_publishes_or_leaves_workers() -> io::Result<()> {
         };
         for fail in 0..policy.width() {
             let calls = AtomicUsize::new(0);
-            let err = publish_with(dir.path(), &active, &undo, |file| {
-                if calls.fetch_add(1, Ordering::SeqCst) == fail {
-                    return Err(io::Error::other("sync fault"));
-                }
-                file.sync_all()
+            let err = publish_with(dir.path(), &active, &undo, |files| {
+                scoped_flush(files, |file| {
+                    if calls.fetch_add(1, Ordering::SeqCst) == fail {
+                        return Err(io::Error::other("sync fault"));
+                    }
+                    file.sync_all()
+                })
             })
             .unwrap_err();
             assert_eq!(err.to_string(), "sync fault");
@@ -183,4 +274,48 @@ fn failed_private_sync_never_publishes_or_leaves_workers() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn pooled_failure_drains_all_replies_before_retry() -> io::Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn inject(file: &File) -> io::Result<()> {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        if file.metadata()?.len() == 1 {
+            return Err(io::Error::other("worker fault"));
+        }
+        file.sync_all()
+    }
+    let mut pool = SyncWorkers::default();
+    for fail in 0..=5 {
+        let files = (0..5)
+            .map(|i| {
+                let file = tempfile::tempfile()?;
+                if i == fail {
+                    file.set_len(1)?;
+                }
+                Ok(file)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let result = pool.flush(files, inject);
+        assert_eq!(result.is_err(), fail < 5);
+        assert_eq!(CALLS.swap(0, Ordering::SeqCst), 5);
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_worker_reply_fails_closed_and_later_calls_fall_back() -> io::Result<()> {
+    fn fault(file: &File) -> io::Result<()> {
+        assert_eq!(file.metadata()?.len(), 0);
+        file.sync_all()
+    }
+    let mut pool = SyncWorkers::default();
+    assert!(pool.flush(Vec::new(), fault).is_err());
+    let bad = tempfile::tempfile()?;
+    bad.set_len(1)?;
+    let result = pool.flush(vec![tempfile::tempfile()?, bad], fault);
+    assert!(result.is_err());
+    pool.flush(vec![tempfile::tempfile()?, tempfile::tempfile()?], fault)
 }
