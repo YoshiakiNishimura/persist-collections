@@ -9,7 +9,10 @@ import tempfile
 from private_cache import evict
 
 rust, native, output, mib, probes, cpu = sys.argv[1:]
-limit = int(mib) << 20
+# One cap compares engines. A list compares physical access strategies.
+caps = [int(x) << 20 for x in mib.split(",")]
+if len(set(caps)) != len(caps) or min(caps) <= 0:
+    raise ValueError("expected distinct positive MiB caps")
 page = str(os.sysconf("SC_PAGE_SIZE"))
 plans = ["pread", "lmdb-random", "redb", "mapped", "sqlite", "rocksdb"]
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
@@ -44,8 +47,14 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
     w = csv.writer(out, lineterminator="\n")
     w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after".split(","))
     paths = {}
-    for i in range(len(plans)):
-        for plan in plans[i:] + plans[:i]:
+    if len(caps) == 1:
+        schedule = [[(p, caps[0]) for p in plans[i:] + plans[:i]] for i in range(len(plans))]
+    else:
+        schedule = [[(p, cap) for cap in caps[i:] + caps[:i]
+                     for p in (["mapped", "pread"] if i % 2 else ["pread", "mapped"])]
+                    for i in range(len(caps))]
+    for i, trial in enumerate(schedule):
+        for plan, limit in trial:
             name = "pread" if plan == "mapped" else plan
             if name not in paths:
                 paths[name] = Path(tmp) / name
@@ -55,7 +64,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             size, pages, before, left = evict(d)
             if left:
                 raise RuntimeError((plan, left, pages))
-            print(i, plan, flush=True)
+            print(i, plan, limit, flush=True)
             cmd = ["systemd-run", "--user", "--quiet", "--pipe", "--wait",
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
                    "bash", "-c", wrapper, "probe", str(limit), "taskset", "-c", cpu,
