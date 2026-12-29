@@ -54,7 +54,7 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
                 1,
                 persist_collections::RedoLimits {
                     keys: keys.parse()?,
-                    bytes: 65536,
+                    bytes: 64 * 1024, // 64 KiB workload cap retained from section 272
                 },
             )?);
         }
@@ -99,7 +99,7 @@ impl Store for persist_collections::PipelinedRedo<u64, u64, Postcard> {
                 1,
                 persist_collections::RedoLimits {
                     keys: keys.parse()?,
-                    bytes: 65536,
+                    bytes: 64 * 1024, // 64 KiB workload cap retained from section 272
                 },
             )?;
             return Ok(if std::env::var_os("PC_PREPARE").is_some() {
@@ -364,8 +364,10 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         );
         return Ok(());
     }
-    let mut times = Vec::new();
+    let detail = std::env::var_os("PC_INSERT_DETAIL").is_some();
+    let mut times = Vec::with_capacity(1024 / width);
     eprintln!("BEGIN-UPDATES");
+    let wall = Instant::now();
     for start in (0..1024).step_by(width) {
         let t = Instant::now();
         db.write(
@@ -374,6 +376,12 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         )?;
         times.push(t.elapsed().as_nanos());
     }
+    let finish = Instant::now();
+    if detail {
+        db.drain()?;
+    }
+    let drain_ns = finish.elapsed().as_nanos();
+    let elapsed_ns = wall.elapsed().as_nanos();
     eprintln!("END-UPDATES");
     drop(db);
     let original = (0..100000).map(|i| {
@@ -383,7 +391,17 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         )
     });
     let inserted = (0..1024 * offset).map(|i| (stride * key(i) + 1, key(i) * 31 + 8));
-    S::open(dir, false)?.probe(original.chain(inserted))?;
+    let t = Instant::now();
+    let mut reopened = S::open(dir, false)?;
+    let open_ns = t.elapsed().as_nanos();
+    reopened.probe(original.chain(inserted))?;
+    if detail {
+        println!("{elapsed_ns},{drain_ns},{open_ns}");
+        for ns in times {
+            println!("{ns}");
+        }
+        return Ok(());
+    }
     times.sort_unstable();
     let n = times.len();
     println!(
@@ -405,7 +423,7 @@ fn main() -> Result<()> {
             run::<persist_collections::PipelinedRedo<u64, u64, Postcard>>(dir, width)
         }
         #[cfg(target_os = "linux")]
-        "redo" if width == 9 => {
+        "redo" if matches!(width, 1 | 9) => {
             run::<persist_collections::RedoTree<u64, u64, Postcard>>(dir, width)
         }
         "pc" => run::<Tree>(dir, width),
