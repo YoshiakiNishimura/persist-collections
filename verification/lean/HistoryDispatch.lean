@@ -21,12 +21,14 @@ theorem strict {xs : List K} (nd : xs.Nodup) : (reference xs).Pairwise lt := by
   exact (asc.and ne).imp fun {_ _} h =>
     Nat.lt_of_le_of_ne h.1 (fun e => h.2 (UScalar.eq_of_val_eq e))
 
--- The three successful paths after retain. In the pivot case only
+-- The successful paths after retain. In the pivot case only
 -- the prefix is sorted, so the suffix carries no order assumption.
 inductive Selection (xs : List K) (limit : Nat) : List K → List K → Prop
   | all {front} (fits : xs.length ≤ limit) (p : front.Perm xs) :
       Selection xs limit front []
   | zero (h : limit = 0) : Selection xs limit [] xs
+  | one {b rest} (h : limit = 1) (p : (b::rest).Perm xs)
+      (least : ∀ x ∈ rest, lt b x) : Selection xs limit [b] rest
   | split {front pivot rest} (p : (front ++ pivot :: rest).Perm xs)
       (size : front.length = limit)
       (left : ∀ a ∈ front, lt a pivot) (right : ∀ b ∈ rest, lt pivot b) :
@@ -39,10 +41,73 @@ theorem contract {xs front tail : List K} {limit : Nat}
   cases sel with
   | all fits p => simp [p,p.length_eq,min_eq_right fits]
   | zero h => simp [h]
+  | one h p least =>
+    have len := p.length_eq
+    simp only [List.length_cons] at len
+    exact ⟨p,by simp [h,← len],by simpa using least⟩
   | split p size left right =>
     have len := p.length_eq
     simp only [List.length_append,List.length_cons] at len
     exact ⟨p,by omega,pivot_separates left right⟩
+
+-- The accumulator models the generation at the retained index.
+def improve (best : Option K) (g : K) : Option K :=
+  match best with
+  | none => some g
+  | some b => if g.val < b.val then some g else some b
+
+def smallest (xs : List K) := xs.foldl improve none
+
+theorem minimum (xs : List K) :
+    match smallest xs with
+    | none => xs = []
+    | some g => g ∈ xs ∧ ∀ x ∈ xs, g.val ≤ x.val := by
+  induction xs using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton xs g ih =>
+    have eq : smallest (xs ++ [g]) = improve (smallest xs) g := by
+      simp [smallest]
+    rw [eq]
+    cases h : smallest xs with
+    | none =>
+      rw [h] at ih
+      change xs = [] at ih
+      simp [improve,ih]
+    | some b =>
+      rw [h] at ih
+      obtain ⟨mem,low⟩ := ih
+      simp only [improve]
+      by_cases better : g.val < b.val
+      · rw [ite_eq_left better]
+        exact ⟨by simp,fun x hx => by
+          rcases List.mem_append.mp hx with old | last
+          · exact better.le.trans (low x old)
+          · simp at last; subst x; exact Nat.le_refl _⟩
+      · rw [ite_eq_right better]
+        exact ⟨List.mem_append_left _ mem,fun x hx => by
+          rcases List.mem_append.mp hx with old | last
+          · exact low x old
+          · simp at last; subst x; exact Nat.le_of_not_gt better⟩
+
+theorem singleSlot (xs : List K) (nd : xs.Nodup) :
+    ∃ tail, Selection xs 1 (smallest xs).toList tail := by
+  have spec := minimum xs
+  cases eq : smallest xs with
+  | none =>
+    rw [eq] at spec
+    change xs = [] at spec
+    subst xs
+    exact ⟨[],.all (by simp) (.refl _)⟩
+  | some b =>
+    rw [eq] at spec
+    obtain ⟨mem,low⟩ := spec
+    obtain ⟨l,r,rfl⟩ := List.append_of_mem mem
+    have perm : (b::(l ++ r)).Perm (l ++ b::r) := List.perm_middle.symm
+    have fresh := (List.nodup_cons.mp (perm.nodup_iff.mpr nd)).1
+    refine ⟨l ++ r,.one rfl perm ?_⟩
+    intro x hx
+    exact Nat.lt_of_le_of_ne (low x (perm.mem_iff.mp (List.mem_cons_of_mem _ hx)))
+      (fun e => fresh (UScalar.eq_of_val_eq e ▸ hx))
 
 -- Already ordered, sparse, allocation failure and small inputs share
 -- the full path. Only the partial path can discard generations.
@@ -53,6 +118,29 @@ inductive Success (ctx : Context) (xs front : List K) : Prop
       (fresh : scan (xs.foldl span s).1 (fun _ => 0#u8) xs = ok true)
       (sel : Selection (xs.filter (eligible ctx)) ctx.budget.val front tail)
       (check : front.IsChain lt)
+
+def scanOne (ctx : Context) (xs : List K) :=
+  xs.foldl (fun best g => if eligible ctx g then improve best g else best) none
+
+theorem denseOne (ctx : Context) (xs : List K) (s : K × K)
+    (budget : ctx.budget.val = 1)
+    (dense : byteAt (xs.foldl span s).1 (xs.foldl span s).2 < xs.length)
+    (fresh : scan (xs.foldl span s).1 (fun _ => 0#u8) xs = ok true) :
+    Success ctx xs (scanOne ctx xs).toList := by
+  have nd : xs.Nodup := by
+    rw [(dense_scan xs s dense).2.2.2] at fresh
+    simpa using fresh
+  have eq : scanOne ctx xs = smallest (xs.filter (eligible ctx)) := by
+    clear nd fresh dense
+    unfold scanOne smallest
+    induction xs using List.reverseRecOn with
+    | nil => rfl
+    | append_singleton xs g ih =>
+      by_cases h : eligible ctx g = true <;> simp [List.foldl_append,ih,h]
+  rw [eq]
+  obtain ⟨tail,sel⟩ := singleSlot _ (nd.filter (eligible ctx))
+  refine .partialSort s tail dense fresh (budget.symm ▸ sel) ?_
+  cases smallest (xs.filter (eligible ctx)) <;> simp
 
 theorem canonical {ctx : Context} {xs front : List K} (n : Nat)
     (success : Success ctx xs front)

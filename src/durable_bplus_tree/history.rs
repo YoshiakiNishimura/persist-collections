@@ -1072,6 +1072,23 @@ fn incremental_front<T>(
         return Ok(());
     }
     if deltas.len() >= 4096 && limit <= deltas.len() / 4 && dense_unique(deltas)? {
+        // For a single slot, move only the winner. The bitmap above must
+        // still reject duplicate generations, even among ineligible files.
+        if limit == 1 {
+            let mut best: Option<(u64, usize)> = None;
+            for (i, (g, _)) in deltas.iter().enumerate() {
+                if eligible(*g) && best.is_none_or(|(key, _)| *g < key) {
+                    best = Some((*g, i));
+                }
+            }
+            if let Some((_, i)) = best {
+                deltas.swap(0, i);
+                deltas.truncate(1);
+            } else {
+                deltas.clear();
+            }
+            return Ok(());
+        }
         deltas.retain(|(g, _)| eligible(*g));
         if limit < deltas.len() {
             if limit != 0 {
@@ -1281,6 +1298,21 @@ fn incremental_front_matches_full_sort_and_filter() {
     let mut duplicate: Vec<_> = (0..4096).map(|i| (i, ())).collect();
     duplicate.push((999, ()));
     assert!(incremental_front(&mut duplicate, 1, |_| false).is_err());
+}
+
+#[test]
+fn single_slot_keeps_the_oldest_eligible_handle_or_none() -> io::Result<()> {
+    let rows: Vec<_> = (0..4096).map(|i| (u64::MAX - i, Box::new(i))).collect();
+    let mut none = rows.clone();
+    incremental_front(&mut none, 1, |_| false)?;
+    assert!(none.is_empty());
+    let mut one = rows.clone();
+    incremental_front(&mut one, 1, |g| g == u64::MAX)?;
+    assert_eq!(one, [rows[0].clone()]);
+    let mut many = rows.clone();
+    incremental_front(&mut many, 1, |g| g >= u64::MAX - 2048)?;
+    assert_eq!(many, [rows[2048].clone()]);
+    Ok(())
 }
 
 #[test]

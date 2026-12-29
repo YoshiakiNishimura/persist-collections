@@ -4654,3 +4654,12 @@ proves strict generation order in this branch. Non-incremental policies
 retain measurement order. This compares equal prefix lengths, not elapsed
 times. The partition and ordering contracts for Rust library calls remain
 assumptions. Protection and conflict safety do not require these contracts.
+
+For unsorted dense inputs passing the bitmap uniqueness check and a
+one-file budget, Rust now scans for the minimum eligible generation,
+swaps its handle to the front and truncates, or clears the list if none
+qualify. This avoids retaining and partitioning the eligible vector.
+`HistoryDispatch.denseOne` shows the generation-level fold satisfies the
+same preparation contract as the full and partial sorts. Vector indices,
+handle movement and truncation are tested, not extracted by this proof.
+Already sorted and sparse paths still enforce the limit in the sweep.
