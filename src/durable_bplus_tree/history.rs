@@ -1085,6 +1085,31 @@ fn history_id_matches_canonical_decimal() {
 }
 
 #[test]
+fn pin_stems_match_unpadded_generation_digits() {
+    use persist_collections_proof_kernel::replica::generation_digit;
+
+    let boundaries = (0..20).flat_map(|k| {
+        let n = 10u64.pow(k);
+        [n - 1, n, n + 1]
+    });
+    for n in boundaries.chain([u64::MAX - 1, u64::MAX]) {
+        let mut digits = Vec::new();
+        let mut rest = n;
+        loop {
+            let (q, digit) = generation_digit(rest);
+            digits.push(digit);
+            if q == 0 {
+                break;
+            }
+            rest = q;
+        }
+        digits.reverse();
+        assert_eq!(digits, n.to_string().as_bytes());
+        assert_eq!(history_id(std::str::from_utf8(&digits).unwrap()), Some(n));
+    }
+}
+
+#[test]
 fn pin_counts_match_partition_point() {
     use persist_collections_proof_kernel::history_gc::pin_count;
     let mut pins = Vec::new();

@@ -4574,6 +4574,13 @@ when the sweep starts. The pin directory trace records canonical name creation, 
 and stale-file removal. A successful pass derives probe coverage from
 the extracted number parser and lock outcomes, including releases during
 enumeration. It assumes a stable, complete OS listing of regular pin files,
-canonical formatting at capture, correct lock semantics, alignment with
+agreement with the modeled renderer at capture, correct lock semantics, alignment with
 the batch history, consistent retry inputs, codec and block bounds, and
 exact mapping of deleted generation IDs to sidecars. This does not model OS directory aliasing or power loss.
+
+`HistoryDecimal.roundtrip` models unpadded pin stems with the extracted
+Rust generation digit step. Twenty steps suffice for every u64, including
+zero. The resulting ASCII bytes are canonical and the extracted history
+parser returns the original generation. The capture trace uses this renderer.
+Equivalence to Rust standard decimal formatting is tested at every power
+of ten and its neighbors and near u64::MAX, not proved for std::fmt.

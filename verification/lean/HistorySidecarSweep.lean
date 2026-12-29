@@ -1,3 +1,4 @@
+import HistoryDecimal
 import HistoryRetrySweep
 
 namespace PersistCollectionsProofKernel.HistorySidecarSweep
@@ -178,7 +179,7 @@ inductive Trace : K → HistoryHolders.Counts → List Batch → (Stem → Prop)
       (forward : g.val < next.val) (base : b.base = g.val) :
       Trace next c (bs ++ [b]) f
   | capture {g c bs f} (prior : Trace g c bs f) (n : Stem)
-      (name : HistoryNames.canonical n.val g) :
+      (rendered : HistoryDecimal.render 20 g = ok n.val) :
       Trace g (HistoryHolders.add c g) bs (fun m => f m ∨ m = n)
   | release {g c bs f} (prior : Trace g c bs f) (k : K) (held : live c k) :
       Trace g (dropOne c k) bs f
@@ -191,14 +192,14 @@ theorem present {g c bs f} (trace : Trace g c bs f) :
   induction trace with
   | start g f => exact ⟨.start _,fun _ h => False.elim (Nat.lt_irrefl 0 h)⟩
   | publish _ next b forward base ih => exact ⟨.publish ih.1 next b forward base,ih.2⟩
-  | capture _ n name ih =>
+  | capture _ n rendered ih =>
     refine ⟨.capture ih.1,?_⟩
     rw [HistoryHolders.acquired]
     intro k h
     rcases h with old | rfl
     · obtain ⟨m,mem,id⟩ := ih.2 k old
       exact ⟨m,.inl mem,id⟩
-    · exact ⟨n,.inr rfl,(HistoryNames.recognized n _).mpr name⟩
+    · exact ⟨n,.inr rfl,HistoryDecimal.roundtrip _ n rendered⟩
   | release _ k held ih =>
     refine ⟨.release ih.1 k held,?_⟩
     intro j h
