@@ -502,3 +502,20 @@ WSL Linux 領域、release、history_latency の abandoned_pins に PIN_PAIR=1 �
 ![一括](measurements/pin-path-all.svg)
 ![分割](measurements/pin-path-paced.svg)
 [一括 CSV](measurements/pin-path-all.csv) · [分割 CSV](measurements/pin-path-paced.csv)
+
+### 176　B+木のルートを専用のキャッシュ枠から取得
+
+[変更 1ff1e53](https://github.com/YoshiakiNishimura/persist-collections/commit/1ff1e53)。固定版のルートのアドレスは既知なので、キャッシュ内のルートを直接参照する。ほかのページと同じFIFO・ページ数・バイト数の制限を適用し、ルートも退避対象とした。Lean の splitLookup_eq は同一のFIFOをルートと残りのページに分けて検索しても結果が同じことを示す。Rustでの退避と占有量はモデルとの比較テストで確認した。
+
+WSL Linux 領域の release で cached_keys を4d5b7a9と変更後で7組交互に実行。16,384件の木を予熱し、順序を変えて32周、合計524,288検索を検算。各試行2,097,152ページすべてヒット。各指標は7回の中央値。p50とp95は1周の時間を検索数で割った値の分布。
+
+|キー|総時間 ms（最小〜最大）変更前→後|百万検索/秒|p50 / p95 ns|
+|---|---|---|---|
+|u64|52.53（50.62〜53.77）→42.07（41.44〜45.99）|9.98→12.46|96.32 / 119.23 → 79.33 / 88.89|
+|64バイト文字列|157.35（148.41〜165.26）→147.49（144.61〜168.12）|3.33→3.55|281.13 / 374.49 → 270.17 / 361.97|
+
+整数キーで19.9%、文字列で6.3%短縮。文字列の試行時間には重なりがある。各セッションに専用枠の固定領域が増える。キャッシュミスやディスクI/Oを伴う場合の速度差は未測定。
+
+![整数キー](measurements/root-slot-u64.svg)
+![文字列キー](measurements/root-slot-string.svg)
+[整数 CSV](measurements/root-slot-u64.csv) · [文字列 CSV](measurements/root-slot-string.csv)
