@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="360">
+<rect width="100%" height="100%" fill="#f8fafc"/>
+<g font-family="sans-serif" font-size="14" fill="#163452">
+<text x="20" y="27">MVCC · 128 synchronous writes per pinned reader · median and range of 8 trials</text>
+<text x="20" y="69">Updates/s through compaction</text>
+<text x="20" y="115">Sidecar</text>
+<rect x="92" y="99" width="103.72002839417155" height="19" fill="#537495"/>
+<path d="M185.6809990443267 109 H205.06703736286312" stroke="#163452"/>
+<text x="335" y="115">223.077</text>
+<text x="20" y="161">Inline</text>
+<rect x="92" y="145" width="209.47597911782057" height="19" fill="#00776b"/>
+<path d="M280.4440225979895 155 H317.0" stroke="#163452"/>
+<text x="335" y="161">450.533</text>
+<text x="460" y="69">Commit p99 ms</text>
+<text x="460" y="115">Sidecar</text>
+<rect x="532" y="99" width="101.68209343697943" height="19" fill="#537495"/>
+<path d="M605.9688935943008 109 H757.0" stroke="#163452"/>
+<text x="775" y="115">7.115</text>
+<text x="460" y="161">Inline</text>
+<rect x="532" y="145" width="46.82065282635315" height="19" fill="#00776b"/>
+<path d="M573.3920165141664 155 H588.5943905113286" stroke="#163452"/>
+<text x="775" y="161">3.276</text>
+<text x="20" y="219">Validation ms</text>
+<text x="20" y="265">Sidecar</text>
+<rect x="92" y="249" width="96.38468909548699" height="19" fill="#537495"/>
+<path d="M183.73376380793866 259 H317.0" stroke="#163452"/>
+<text x="335" y="265">0.423</text>
+<text x="20" y="311">Inline</text>
+<rect x="92" y="295" width="43.10924254895231" height="19" fill="#00776b"/>
+<path d="M132.30809508912708 305 H184.42510987125246" stroke="#163452"/>
+<text x="335" y="311">0.189</text>
+<text x="460" y="219">History GC ms</text>
+<text x="460" y="265">Sidecar</text>
+<rect x="532" y="249" width="149.45697687600975" height="19" fill="#537495"/>
+<path d="M657.0065634324154 259 H757.0" stroke="#163452"/>
+<text x="775" y="265">1.893</text>
+<text x="460" y="311">Inline</text>
+<rect x="532" y="295" width="88.279552380929" height="19" fill="#00776b"/>
+<path d="M600.5418194185642 305 H689.6955894085154" stroke="#163452"/>
+<text x="775" y="311">1.118</text>
+</g></svg>
