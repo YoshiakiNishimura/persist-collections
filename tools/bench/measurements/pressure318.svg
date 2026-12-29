@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390">
+<rect width="100%" height="100%" fill="#f8fafc"/>
+<g font-family="sans-serif" font-size="15" fill="#163452">
+<text x="20" y="28">Ordered batches of 64 keys · 64 MiB limit · medians and ranges</text>
+<text x="153" y="60">Lookups/s</text>
+<text x="610" y="60">Batch p99 ms</text>
+<text x="751" y="60">Read MiB</text>
+<text x="20" y="91">Cold start</text>
+<text x="33" y="127">direct</text>
+<rect x="153" y="111" width="129.35014926145166" height="18" fill="#577695"/>
+<path d="M271.95648756087576 120 H300.02770666788854" stroke="#1d3447"/>
+<text x="520" y="127">8,892</text>
+<text x="610" y="127">15.66</text>
+<text x="751" y="127">111.9</text>
+<text x="33" y="163">ahead</text>
+<rect x="153" y="147" width="270.03578127874135" height="18" fill="#00776b"/>
+<path d="M420.8683390072054 156 H440.96096432190484" stroke="#1d3447"/>
+<text x="520" y="163">18,563</text>
+<text x="610" y="163">10.03</text>
+<text x="751" y="163">111.9</text>
+<text x="33" y="199">adaptive</text>
+<rect x="153" y="183" width="217.80408339474224" height="18" fill="#855491"/>
+<path d="M322.7636846434359 192 H425.3990705822002" stroke="#1d3447"/>
+<text x="520" y="199">14,973</text>
+<text x="610" y="199">12.69</text>
+<text x="751" y="199">111.9</text>
+<text x="20" y="244">Changed keys</text>
+<text x="33" y="280">direct</text>
+<rect x="153" y="264" width="143.61095971335592" height="18" fill="#577695"/>
+<path d="M267.17593869032714 273 H315.4714469118511" stroke="#1d3447"/>
+<text x="520" y="280">9,872</text>
+<text x="610" y="280">16.03</text>
+<text x="751" y="280">105.8</text>
+<text x="33" y="316">ahead</text>
+<rect x="153" y="300" width="329.3788905771841" height="18" fill="#00776b"/>
+<path d="M451.12179544071734 309 H503.0" stroke="#1d3447"/>
+<text x="520" y="316">22,643</text>
+<text x="610" y="316">5.52</text>
+<text x="751" y="316">105.9</text>
+<text x="33" y="352">adaptive</text>
+<rect x="153" y="336" width="273.6714366173333" height="18" fill="#855491"/>
+<path d="M386.19544755512993 345 H456.5505605068421" stroke="#1d3447"/>
+<text x="520" y="352">18,813</text>
+<text x="610" y="352">8.93</text>
+<text x="751" y="352">105.8</text>
+</g></svg>
