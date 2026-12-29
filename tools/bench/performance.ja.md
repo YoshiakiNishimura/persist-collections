@@ -2385,3 +2385,23 @@ Rust 関連200テスト成功。ファイル内の葉のサイズ、異なる設
 ![履歴保持中のGC比較](measurements/pins283.svg)
 
 [集計](measurements/pins283.csv)・[全更新と周期別回収](measurements/pins283.steps.csv)。Rust対象201件成功、17件ignoreのうちpin_cyclesを別途releaseで実行。Clippy通過。既存Lean Adaptive.defer を含む adaptive_safe と adaptive_iff_scan を再確認しAeneas再抽出一致。性能や回収完了時間を保証する定理ではない。
+
+### 284. 空振りを観測して履歴回収の間隔を自動調整
+
+[実装 f0588aa](https://github.com/YoshiakiNishimura/persist-collections/commit/f0588aa23fe3e0d906f8756d52452d098e979e14)。Claudeと協議し、呼び出し側がストアごとに保持する `HistoryThrottle::new(max_skips)` を追加。既定値0は常に実行。最古の保持世代が同じで削除ゼロの観測が続いたとき、次の回収を1、2、4…回と上限まで延期する。回収方式と独立に `gate.tick(|| tree.collect_history_paced(strategy, keep, cap))?` で選べる。None は未走査。エラー後は次回再走査する。解放通知、容量逼迫、ポリシー変更時は `gate.reset()` して次回を即実行する。必須の永続化処理は延期しない。
+
+283節と同条件、同一releaseバイナリで `taskset -c 3 python3 pin_cycles.py BIN OUT.csv --throttle`。延期上限は1回の回収枠16件に合わせ、毎更新1件の到着を想定。保持終了を通知して全回収する。WSL2 ext4、8周期×128更新、3組交互。
+
+|中央値|毎回実行|自動延期|
+|---|---:|---:|
+|1024更新＋検証＋全回収 秒（範囲）|5.878 (5.83–28.10)|5.291 (4.82–21.75)|
+|更新/秒|174|194|
+|保持中のGC処理時間 ms|1060.6|124.1|
+|更新＋直後処理 p50 / p99 ms|5.38 / 16.26|4.80 / 10.28|
+|解放後の回収合計 ms|190.6|163.5|
+
+保持中の1024回中928回を延期。全試行で旧版参照と競合検出、解放後の1024件・37823 Bの全回収、最新値を確認。合計の中央値は10.0%減。第1組は双方とも大幅に遅く、除外していない。第3組のp99は9.38→10.28 msと悪化。延期上限は呼び出し回数に対するもので、時間や容量を保証しない。未通知の解放を発見するには更新停止後も定期的に呼ぶ必要がある。
+
+![自動延期比較](measurements/pins284.svg)
+
+[集計](measurements/pins284.csv)・[全更新と周期別回収](measurements/pins284.steps.csv)。Rust対象202件成功、17件ignoreのうちpin_cyclesはreleaseで別途実行。Clippy通過。Leanの throttleBound、throttleSafe はカウントダウンの上限と既存の Adaptive.defer による必要履歴の保存を確認。Aeneas既存カーネル再抽出一致。新しいRust制御器自体の抽出、実時間での回収保証は含まない。
