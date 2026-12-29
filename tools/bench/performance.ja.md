@@ -593,3 +593,20 @@ WSL Linux 領域の release、history_latency の retained_gc_latency。ee672d8 
 ![2048件](measurements/retained-2048.svg)
 ![8192件](measurements/retained-8192.svg)
 [2048件 CSV](measurements/retained-2048.csv) · [8192件 CSV](measurements/retained-8192.csv)
+
+### 181　B+木の点検索で最初に読むバイト数を選択
+
+[変更 0bc21e9](https://github.com/YoshiakiNishimura/persist-collections/commit/0bc21e9)。Unix の固定版で `view.get_with_read_prefix::<2048>(&key, levels)?` のように4〜4,096バイトをコンパイル時に選択できる。既定は512バイト。キャッシュを使う階層数は levels で指定する。非Unixでは従来の経路を使用。Lean の prefixCharge は固定されたバイト列に対するデコード結果とキャッシュに計上するサイズが読み取り幅に依存しないことを示す。実際の退避とカウンタはRustで比較した。
+
+WSL Linux 領域、release の page_prefix を引数512と2048で各7回交互に実行。Postcard、65,536件、分岐を予熱し、葉をキャッシュせず16,384検索。全条件で49,152ヒット、16,384ミス。表は512→2048の順で7回の中央値。p50とp99は128検索ずつの平均の分布。読み取り量と回数は /proc/self/io の rchar、syscr の差分で計測処理も含む。
+
+|値の長さ|総時間 ms（最小〜最大）|百万検索/秒|p50 / p99 ns|読み取り回数|読取 MB|図|
+|---|---|---|---|---|---|---|
+|[0 B](measurements/prefix-0.csv)|7.60（7.27〜8.33）→8.34（8.26〜10.82）|2.16→1.97|435 / 811 → 488 / 967|16388→16388|8.39→33.55|[比較](measurements/prefix-0.svg)|
+|[32 B](measurements/prefix-32.csv)|15.76（15.24〜23.59）→16.05（13.38〜21.30）|1.04→1.02|924 / 1392 → 884 / 1926|32772→16388|9.55→33.55|[比較](measurements/prefix-32.svg)|
+|[96 B](measurements/prefix-96.csv)|20.91（19.84〜29.35）→18.03（15.82〜19.26）|0.78→0.91|1233 / 1754 → 1053 / 1914|32772→16388|26.33→33.55|[比較](measurements/prefix-96.svg)|
+|[256 B](measurements/prefix-256.csv)|32.69（27.50〜40.44）→33.28（28.68〜38.70）|0.50→0.49|1843 / 3445 → 1918 / 3958|32772→32772|68.53→68.53|[比較](measurements/prefix-256.svg)|
+
+96 Bの値では総時間が13.8%短縮したが、p99は悪化した。空文字は9.7%、32 Bと256 Bはともに約1.8%遅くなった。OSキャッシュが温かい条件であり、物理ディスクからの読み込みは未測定。
+
+![96 Bの値](measurements/prefix-96.svg)
