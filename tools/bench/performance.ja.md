@@ -2986,3 +2986,26 @@ WSL2 ext4、CPU 3、release、1クライアント。10万件に1024件挿入、R
 ![連続64組](measurements/cycles306.svg)
 
 [5エンジン](measurements/sweep306.csv)・[応答](measurements/sweep306.puts.csv)・[連続試行](measurements/cycles306.csv)・[再起動](measurements/replay306.csv)。再現は `segment.py RUST NATIVE OUT.csv --keys 1024 --width 128 --blocks 2 --sweep`、`redo_replay.py REPLAY RESTART.csv` と `redo_replay.py REPLAY CYCLES.csv --cycles`。描画は `plot_checkpoint.py OUT.csv RESTART.csv` と `plot_redo_cycles.py CYCLES.csv`。再起動測定例のClippyと既存RedoTreeテスト6件通過。測定のみで、ライブラリ・Leanモデル・Aeneas抽出対象に変更なし。
+
+### 307. COWの連続ページを書き込み前にまとめる
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/0f65c7541289fef2604cc66c0fbb487613beddc3)。Claudeと検討し、ソート済みの更新列を各葉へ一度だけ振り分ける既存の経路を調査した。第306節の1024件上限で、更新と最終処理中に5777回のwrite系呼び出しを観測。既存の一括構築用バッファを流用し、`WriteBatch::commit_buffered(bytes)` と `RedoTree::with_checkpoint_buffer(bytes)` を追加した。bytes は NonZeroUsize。既定は従来通り。旧版のリンクだけを読む処理に限定し、書き込み先の連続するレコードを指定した符号化バイト数までまとめる。隙間を含めて上限を超える単独レコードは直接書く。保留量の上限はヒープ全体の上限ではない。履歴の確定前にバッファを空にし、ページ同期とルート公開の順序を維持。
+
+WSL2 ext4、CPU 3、release。10万件から128件×8組の新規挿入。各上限で直接とバッファ利用を24組ずつ交互に実行。既存の一括構築と同じ64 KiBを比較用に選択。ハードウェアの固定要件ではない。最終処理込み、再オープン後に毎回101024件を照合。応答p99は各条件192組をプール、最後のチェックポイントは別計上。
+
+|保留キー上限|出力|件/秒 中央値 (最小–最大)|応答p99 ms|最終処理中央値 ms|
+|---|---|---:|---:|---:|
+|256|直接|30096 (15310–37752)|17.54|5.66|
+|256|まとめる|34541 (17163–40152)|17.93|5.22|
+|1024|直接|54493 (17882–63696)|9.01|8.45|
+|1024|まとめる|62593 (28475–75356)|6.23|6.00|
+
+256上限で21/24組、1024上限で19/24組の時間が短縮。組内速度比中央値は1.13倍と1.15倍。256上限の応答p99は改善しなかった。[別実行のstrace](measurements/buf307.trace.csv)では1024上限でwrite系呼び出しが5777回から14回へ減少。どちらも書き込み232339バイト、fsync 3回、fdatasync 8回。物理SSDへの転送回数や寿命は未測定。
+
+![256キー](measurements/buf307-256.svg)
+![1024キー](measurements/buf307-1024.svg)
+
+[上限256の試行](measurements/buf307-256.csv)・[上限256の応答](measurements/buf307-256.puts.csv)・[上限1024の試行](measurements/buf307-1024.csv)・[上限1024の応答](measurements/buf307-1024.puts.csv)。再現は `segment.py RUST NATIVE OUT.csv --keys 1024 --redo-keys CAP --width 128 --blocks 12 --checkpoint-buffer 65536`。segment_trace.py では --width と --blocks を省略。
+
+Lean 4 stagedBytes と stageBound は、整列用の隙間を含む各レコードを入力とし、途中の排出や大きいレコードの直接書き込みを含む成功時のバイト列一致と保留量の上限を検証。Rustでは1〜65536バイトの5設定で、挿入・削除・更新後のページファイルを直接書き込みと全バイト比較し、旧版の読み取りと履歴による競合検出を検査した。OSの障害挙動や新しいRust経路全体の同値性までは証明していない。
+Rust対象388件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
