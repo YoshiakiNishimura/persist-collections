@@ -14,8 +14,10 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-five_phase = sys.argv[7:]==["--five-phase"]
-phase_change = five_phase or sys.argv[7:]==["--phase-cache"]
+warm = sys.argv[7:]==["--warm-phase"]
+five_phase = warm or sys.argv[7:]==["--five-phase"]
+handoff = sys.argv[7:]==["--handoff"]
+phase_change = handoff or five_phase or sys.argv[7:]==["--phase-cache"]
 auto = phase_change or sys.argv[7:]==["--auto-cache"]
 values = auto or sys.argv[7:]==["--value-cache"]
 locality = values or sys.argv[7:]==["--locality"]
@@ -59,6 +61,12 @@ if phase_change:
 if five_phase:
     plans = ["pread","lmdb-random","repeat32","redb","sqlite","rocksdb"]
 
+if handoff:
+    plans = ["repeat32","trim","reserve","normal","both","reserveTrim"]
+    periods = dict.fromkeys(plans,32768)
+    windows = dict.fromkeys(plans,2048)
+    budgets.update({name: ("bypass",32) for name in plans})
+
 def uses_pc(plan):
     return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped")
 
@@ -70,7 +78,10 @@ set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
 test "$(cat "$cg/memory.max")" = "$1"
 test "$(cat "$cg/memory.swap.max")" = 0
-shift
+if test "$2" != "-"; then
+    find "$2" -type f -exec cat {} + >/dev/null
+fi
+shift 2
 "$@"
 cat "$cg/memory.peak"
 awk '$1=="max" || $1=="oom_kill" {print $2}' "$cg/memory.events"
@@ -91,6 +102,14 @@ def command(plan, directory, mode, second=17, trace=None):
         env["PC_PHASE"]="1"
         if plan in periods:
             env["PC_REPEAT"]=str(periods[plan])
+    if handoff:
+        env.update(PC_HANDOFF="1",PC_LIMIT=str(caps[0]))
+        if plan in ("reserve","reserveTrim"):
+            env["PC_RESERVE"]=str(3*caps[0]//4)
+        if plan in ("trim","both","reserveTrim"):
+            env["PC_TRIM"]="1"
+        if plan in ("normal","both"):
+            env["PC_BYPASS_NORMAL"]="1"
     if trace:
         env["PC_POINT_TRACE"]=str(trace)
     if batch:
@@ -140,7 +159,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []))
     paths = {}
     if locality:
         if len(caps)!=1:
@@ -189,7 +208,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             print(i, plan, limit, *variant, flush=True)
             cmd = ["systemd-run", "--user", "--quiet", "--pipe", "--wait",
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
-                   "bash", "-c", wrapper, "probe", str(limit), "taskset", "-c", cpu,
+                   "bash", "-c", wrapper, "probe", str(limit), str(d) if warm else "-", "taskset", "-c", cpu,
                    *command(plan, d, "profile", second, trace)]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
             if values:
@@ -199,6 +218,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 details = details + counters
                 if phase_change:
                     details += [lines.pop(3) if plan in budgets else ""]
+            if handoff: details += [lines.pop(3)]
+            if warm:
+                if int(lines[4]) or int(lines[3]) >= limit:
+                    raise RuntimeError("insufficient headroom for full-file warmup")
+                details += [size]
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):

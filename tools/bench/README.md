@@ -234,3 +234,32 @@ after each window (B bypass, F FIFO). Counters span both passes and include
 all observation probes exactly once. The graph reports pass two, including
 resampling and cache warm-up. The final table columns count runs ending
 in FIFO and show elapsed microseconds per lookup over both passes.
+
+### Page-cache handoff and five-engine controls
+
+Use the phase-change command above with --five-phase for pread, repeat32,
+LMDB (MDB_NORDAHEAD), redb, SQLite and RocksDB. All return owned bytes.
+Use --handoff on Linux/glibc for the following controlled comparisons
+(64 MiB limit, 32,768 lookups per pass). Rebuild the release example first.
+
+* repeat32 uses random advice with a 32 MiB local value payload ceiling.
+* trim additionally requests glibc malloc_trim(0) on exit from local caching.
+  This affects the entire benchmark process. The library calls no allocator
+  API itself. Choose a release callback only if that scope is appropriate.
+* normal changes bypass advice to NORMAL. both combines normal and trim.
+* reserve leaves 3/4 of the total outside the payload budget, which also
+  changes controller scores. reserveTrim adds the trim request.
+
+All handoff arms reassert file advice after each window, inside timing.
+anon_kib is Linux RssAnon sampled once after both passes, while the reader
+is still live. It includes other anonymous allocations. file_after is a
+cgroup counter taken after process exit. Neither is peak cache occupancy.
+The graph uses pass two; clustered means initially clustered.
+
+For a preloaded control, run --warm-phase with 1024 instead of 64 MiB,
+otherwise keeping --five-phase settings. After cold eviction, the wrapper
+reads every database file inside the measured cgroup before starting the
+engine. resident_before refers to the checkpoint before this warmup.
+Check max_events and io_bytes as well as preloaded_bytes. This measures
+a warm OS cache, not an in-memory storage engine. The repeat32 controller
+receives the larger page budget, so its selected plans may change.

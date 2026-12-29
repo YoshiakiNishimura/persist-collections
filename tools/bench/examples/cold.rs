@@ -6,6 +6,16 @@ use std::{path::Path, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("items");
 const N: u64 = 1 << 18;
+#[cfg(target_env = "gnu")]
+fn trim() {
+    unsafe extern "C" {
+        fn malloc_trim(pad: usize) -> i32;
+    }
+    // SAFETY: glibc accepts any padding; this isolated benchmark uses its system allocator.
+    unsafe {
+        malloc_trim(0);
+    }
+}
 fn value(k: u64) -> Vec<u8> {
     let mut bytes = vec![0; 1024];
     for (i, part) in bytes.as_chunks_mut::<8>().0.iter_mut().enumerate() {
@@ -137,7 +147,9 @@ fn main() -> Result<()> {
                 pages: 4096,
                 bytes: 4 << 20,
             })?;
-            let pattern = if std::env::var("PC_MAPPING").as_deref() == Ok("normal") {
+            let pattern = if std::env::var_os("PC_NORMAL").is_some()
+                || std::env::var("PC_MAPPING").as_deref() == Ok("normal")
+            {
                 persist_collections::AccessPattern::Normal
             } else {
                 persist_collections::AccessPattern::Random
@@ -283,7 +295,38 @@ fn main() -> Result<()> {
             }
             if let Ok(mode) = std::env::var("PC_VALUE_CACHE") {
                 use persist_collections::result_cache::{Group, Plan, Replacement};
-                let entries = std::env::var("PC_VALUE_ENTRIES")?.parse()?;
+                let mut entries = std::env::var("PC_VALUE_ENTRIES")?.parse()?;
+                use persist_collections::{
+                    AccessPattern,
+                    result_cache::{PageHandoff, PayloadBudget},
+                };
+                let handoff = std::env::var_os("PC_HANDOFF").is_some();
+                let normal = std::env::var_os("PC_BYPASS_NORMAL").is_some();
+                let mut policy = PageHandoff {
+                    release: None,
+                    bypass_access: if normal {
+                        AccessPattern::Normal
+                    } else {
+                        AccessPattern::Random
+                    },
+                    cached_access: AccessPattern::Random,
+                };
+                if std::env::var_os("PC_TRIM").is_some() {
+                    #[cfg(target_env = "gnu")]
+                    {
+                        policy.release = Some(trim);
+                    }
+                    #[cfg(not(target_env = "gnu"))]
+                    return Err("requires glibc".into());
+                }
+                if let Ok(reserve) = std::env::var("PC_RESERVE") {
+                    entries = PayloadBudget {
+                        available: std::env::var("PC_LIMIT")?.parse()?,
+                        reserve: reserve.parse()?,
+                        bytes_per_entry: value(0).len().try_into()?,
+                    }
+                    .entries();
+                }
                 let plan = match mode.as_str() {
                     "fifo" => Plan::Local(Replacement::Fifo),
                     "lru" => Plan::Local(Replacement::Lru),
@@ -317,11 +360,22 @@ fn main() -> Result<()> {
                                 prior.misses += prev.misses;
                                 prior.bypasses += prev.bypasses;
                                 prior.evictions += prev.evictions;
-                                let chosen = reader.adapt_locality(
-                                    std::mem::take(&mut sample),
-                                    slots,
-                                    Replacement::Fifo,
-                                );
+                                let chosen = if handoff {
+                                    let (plan, hint) = reader.adapt_pages(
+                                        std::mem::take(&mut sample),
+                                        slots,
+                                        Replacement::Fifo,
+                                        &policy,
+                                    );
+                                    hint?;
+                                    plan
+                                } else {
+                                    reader.adapt_locality(
+                                        std::mem::take(&mut sample),
+                                        slots,
+                                        Replacement::Fifo,
+                                    )
+                                };
                                 if phase {
                                     decisions.push(if chosen == Plan::Bypass { 'B' } else { 'F' });
                                 }
@@ -345,6 +399,19 @@ fn main() -> Result<()> {
                 );
                 if phase {
                     println!("{decisions}");
+                    if handoff {
+                        let status = std::fs::read_to_string("/proc/self/status")?;
+                        println!(
+                            "{}",
+                            status
+                                .lines()
+                                .find_map(|s| s.strip_prefix("RssAnon:"))
+                                .unwrap()
+                                .split_whitespace()
+                                .next()
+                                .unwrap()
+                        );
+                    }
                 }
                 return Ok(());
             }

@@ -3126,3 +3126,39 @@ theorem localityReads {K V : Type} [DecidableEq K] (source load : K → Option V
   simp [Function.comp_def]
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- Payload accounting only. Metadata and allocator retention are extra. -/
+theorem payloadBound (total reserve size : Nat) :
+    ((total - reserve) / size) * size + min reserve total ≤ total := by
+  have h := Nat.div_mul_le_self (total - reserve) size
+  omega
+
+variable {K V H : Type} [DecidableEq K]
+
+/-- A hint can change the next load path. A handoff may discard all local
+    entries after the current lookup, in addition to ordinary evictions. -/
+def pageReads (load : H → K → Option V) (c : Entries K V) :
+    List (Request K × H × Bool) → List (Option V)
+  | [] => []
+  | (r, hint, release) :: rs =>
+    probe (load hint) c r :: pageReads load
+      (if release then fun _ => none else update (load hint) c r) rs
+
+theorem pageReadsExact (source : K → Option V) (load : H → K → Option V)
+    (same : ∀ h k, load h k = source k) (c : Entries K V)
+    (ok : exactFor source c) (rs : List (Request K × H × Bool)) :
+    pageReads load c rs = rs.map (fun r => source r.1.key) := by
+  induction rs generalizing c with
+  | nil => rfl
+  | cons a rs ih =>
+    rcases a with ⟨r, hint, release⟩
+    rw [pageReads, List.map_cons, probeExact source _ (same hint) c ok r]
+    congr 1
+    apply ih
+    split
+    · intro k v h; contradiction
+    · exact updateExact source _ (same hint) c ok r
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

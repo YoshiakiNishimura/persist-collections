@@ -422,3 +422,59 @@ fn pair_coverage_depends_on_pages_even_with_identical_key_reuse() {
     assert!(!sparse.prefers_values(1, 1));
     assert!(!sparse.prefers_values(0, 0));
 }
+
+/// Local value payload allowance. Indexes, allocation overhead and other
+/// readers are additional. This is not a process memory limit.
+#[derive(Clone, Copy, Debug)]
+pub struct PayloadBudget {
+    pub available: usize,
+    pub reserve: usize,
+    pub bytes_per_entry: std::num::NonZeroUsize,
+}
+impl PayloadBudget {
+    pub fn entries(self) -> usize {
+        self.available.saturating_sub(self.reserve) / self.bytes_per_entry
+    }
+}
+
+/// Actions after a local cache is emptied. The optional hook runs without
+/// store/session locks. Process-wide allocator effects are caller policy.
+#[cfg(target_os = "linux")]
+pub struct PageHandoff {
+    pub release: Option<fn()>,
+    pub bypass_access: crate::AccessPattern,
+    pub cached_access: crate::AccessPattern,
+}
+
+#[cfg(all(target_os = "linux", feature = "postcard"))]
+impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate::Postcard> {
+    /// As adapt_locality, with a caller-selected Linux read hint on each
+    /// completed window. File advice affects all users of this lane.
+    /// Hint failures do not roll back the decision or change the data.
+    pub fn adapt_pages(
+        &mut self,
+        window: Locality<K>,
+        page_slots: usize,
+        replacement: Replacement,
+        policy: &PageHandoff,
+    ) -> (Plan, io::Result<()>) {
+        let old = self.plan();
+        let plan = self.adapt_locality(window, page_slots, replacement);
+        if matches!(old, Plan::Local(_))
+            && old != plan
+            && let Some(release) = policy.release
+        {
+            release();
+        }
+        let hint = if plan == Plan::Bypass {
+            policy.bypass_access
+        } else {
+            policy.cached_access
+        };
+        let result = self.group.sources[self.lane]
+            .lock()
+            .map_err(|_| io::Error::other("snapshot poisoned"))
+            .and_then(|session| session.advise_access(hint));
+        (plan, result)
+    }
+}

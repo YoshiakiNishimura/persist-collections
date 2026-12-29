@@ -173,3 +173,61 @@ fn locality_windows_choose_without_changing_pinned_answers() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn handoff_releases_once_after_confirmation() -> io::Result<()> {
+    use persist_collections::{
+        AccessPattern, BinaryValue,
+        result_cache::{Locality, PageHandoff, PayloadBudget},
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static RELEASES: AtomicUsize = AtomicUsize::new(0);
+    let budget = PayloadBudget {
+        available: 1024,
+        reserve: 511,
+        bytes_per_entry: 256.try_into().unwrap(),
+    };
+    assert_eq!(budget.entries(), 2);
+    assert_eq!(
+        PayloadBudget {
+            reserve: usize::MAX,
+            ..budget
+        }
+        .entries(),
+        0
+    );
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 17)?;
+    tree.load_sorted(0, (0..8).map(|k| (k, BinaryValue(vec![k as u8; 256]))))?;
+    let group = Group::new(tree.read_session(CachePolicy::Disabled)?, 0);
+    let mut r = group.reader(Bypass, budget.entries());
+    let unit = 4096.try_into().unwrap();
+    let policy = PageHandoff {
+        release: Some(|| {
+            RELEASES.fetch_add(1, Ordering::Relaxed);
+        }),
+        bypass_access: AccessPattern::Normal,
+        cached_access: AccessPattern::Random,
+    };
+    for cycle in 0..3 {
+        for (slots, expected) in [
+            (0, Bypass),
+            (0, Local(Fifo)),
+            (usize::MAX, Local(Fifo)),
+            (usize::MAX, Bypass),
+        ] {
+            let mut sample = Locality::default();
+            for _ in 0..2 {
+                r.sample_binary(&1, unit, &mut sample)?;
+            }
+            let (plan, hint) = r.adapt_pages(sample, slots, Fifo, &policy);
+            hint?;
+            assert_eq!(plan, expected);
+            assert_eq!(r.get_binary(&1, unit)?, Some(BinaryValue(vec![1; 256])));
+            assert_eq!(r.get_binary(&99, unit)?, None);
+        }
+        assert_eq!(RELEASES.load(Ordering::Relaxed), cycle + 1);
+    }
+    Ok(())
+}

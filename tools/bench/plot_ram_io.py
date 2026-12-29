@@ -14,13 +14,19 @@ if values:
 auto = any(r["plan"]=="medium" for r in rows)
 if auto:
     plans = ["pread","bypass","fifo32","short","medium","long"]
+handoff = "anon_kib" in rows[0]
 change = "decisions" in rows[0]
 if change:
     plans = ["pread","bypass","fifo32","medium","repeat16","repeat32"]
     if any(r["plan"]=="sqlite" for r in rows):
         plans = ["pread","repeat32","lmdb-random","redb","sqlite","rocksdb"]
+    if handoff:
+        plans = ["repeat32","trim","reserve","normal","both","reserveTrim"]
     for r in rows:
-        assert len(r["decisions"]) == {"medium":2,"repeat16":8,"repeat32":4}.get(r["plan"],0)
+        if handoff:
+            assert len(r["decisions"]) == 4 and int(r["anon_kib"]) > 0
+        else:
+            assert len(r["decisions"]) == {"medium":2,"repeat16":8,"repeat32":4}.get(r["plan"],0)
         assert set(r["decisions"]) <= {"B","F"}
 locality = "layout" in rows[0]
 def arm(row):
@@ -76,7 +82,7 @@ for plan in plans:
             evictions = [median(int(r["evictions_both"]) for r in pair if arm(r)==c)
                          for c in caps]
             suffix = f"{ratios[0]:.1f}/{ratios[1]:.1f}|{evictions[0]:,.0f}/{evictions[1]:,.0f}"
-    if auto:
+    if auto or handoff:
         choices=[]
         totals=[]
         for c in caps:
@@ -89,6 +95,9 @@ for plan in plans:
                 for r in runs for start in rows if start["pass"]=="1" and
                 start["plan"]==plan and arm(start)==c and start["round"]==r["round"]))
         suffix=f"{choices[0]}/{choices[1]}|{totals[0]:.1f}/{totals[1]:.1f}"
+    if handoff:
+        rss = [median(int(r["anon_kib"])/1024 for r in pair if arm(r)==c) for c in caps]
+        suffix = f"{rss[0]:.1f}/{rss[1]:.1f}|" + suffix.split("|")[1]
     print(f"|{plan}|{rate(lo)}|{rate(hi)}|{a[1]:.0f} / {b[1]:.0f}|"
           f"{a[2]:.2f} / {b[2]:.2f}|{suffix}|")
     data.append((plan,a,b))
@@ -100,6 +109,9 @@ if values:
     heading = ("Adaptive cache · " if auto else "Value cache · ") + heading
 if change:
     heading = f'Locality change · {int(rows[0]["cap_bytes"])>>20} MiB cap · pass 2'
+if "preloaded_bytes" in rows[0]:
+    assert all(r["db_bytes"]==r["preloaded_bytes"] and int(r["max_events"])==0 for r in rows)
+    heading = "Preloaded · " + heading
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">',
      '<rect width="100%" height="100%" fill="#f8fafc"/>',
      '<g font-family="sans-serif" font-size="14" fill="#17344f">',
