@@ -325,3 +325,15 @@ The benchmark approximates every lookup as cold and allows the full cgroup
 limit for the prefix, justified here only by the large headroom. Repeated
 keys and pages can make this overpredict benefits. Do not copy these
 parameters as production defaults.
+
+### Skewed point mix including immediate readback
+
+Rebuild the release five example and the five_native.cc adapter. Run
+point_mix.py with the Rust executable, native executable, output CSV
+and skew as the final argument. Save as measurements/points378.csv and
+run plot_points.py skew. TMPDIR must be on the Linux filesystem.
+Each round uses the same write sequence for all widths. The first read
+always checks the just-written key. Subsequent cycles also sample earlier
+writes (with replacement) at positions 2, 12, 22, etc. Remaining draws
+and writes target the first floor(16384/10) keys with probability 0.9.
+Width 1 is a read-your-write test, not an independent random read.

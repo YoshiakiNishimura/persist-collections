@@ -6,7 +6,7 @@ const N: usize = 16384;
 const STEPS: usize = 128;
 
 pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
-    assert!(matches!(width, 19 | 99));
+    assert!(matches!(width, 1 | 19 | 99));
     let trace: Vec<u64> = std::io::read_to_string(std::io::stdin())?
         .split_whitespace()
         .map(str::parse)

@@ -1,7 +1,7 @@
 // Same stdin trace and timing boundaries as examples/five/points.rs.
 namespace pinned {
 template<class Store> void points(const char* path,U width){
-    require(width==19 || width==99);
+    require(width==1 || width==19 || width==99);
     vector<U> trace(steps*(width+1)),expected(count),answers(steps*width),times(steps*width);
     for(auto& k:trace)require(bool(cin>>k) && k<count);
     vector<pair<U,U>> batches(steps);

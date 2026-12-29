@@ -7,9 +7,28 @@ import sys
 import tempfile
 
 rust, native, out = sys.argv[1:4]
+skew = sys.argv[4:]==["skew"]
+
+def mixed_keys(seed, width):
+    rng = random.Random(seed)
+    hot = 16384 // 10
+    def draw():
+        return rng.randrange(hot) if rng.randrange(10) else rng.randrange(hot,16384)
+    written = []
+    for _ in range(128):
+        key = draw()
+        yield key
+        yield key
+        # Always generate the same 98 remaining slots to nest all widths.
+        other = [rng.choice(written) if written and i%10==0 else draw() for i in range(98)]
+        yield from other[:width-1]
+        written.append(key)
+
 reuse = sys.argv[4:]==["reuse"]
 cache = reuse or sys.argv[4:]==["cache"]
 plans = ["plain", "lmdb", "redb", "branch", "sqlite", "rocksdb"]
+if skew:
+    plans[3] = "move"
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 if cache:
     plans = ["plain","frozen","lmdb","branch","hot","redb"]
@@ -24,12 +43,15 @@ with open(out, "w") as f:
         order = plans[shift:] + plans[:shift]
         if i >= len(plans):
             order.reverse()
-        for width in ([19,99] if i%2==0 else [99,19]):
+        widths = [1,19,99] if skew else [19,99]
+        for width in (widths if i%2==0 else widths[::-1]):
             rand = random.Random(i)
             trace = []
             for j in range(128):
                 trace.append(((j*79+17)%128)*128)
                 trace.extend([rand.randrange(16384) for _ in range(99)][:width])
+            if skew:
+                trace = list(mixed_keys(i,width))
             payload = " ".join(map(str, trace))
             for plan in order:
                 binary = native if plan in ("lmdb","rocksdb") else rust

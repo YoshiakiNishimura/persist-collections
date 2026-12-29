@@ -10,19 +10,24 @@ cache = sys.argv[1:]==["cache"]
 path = Path("measurements/points361.csv" if cache else "measurements/points360.csv")
 if reuse:
     path = Path("measurements/points362.csv")
+skew = sys.argv[1:]==["skew"]
+if skew:
+    path = Path("measurements/points378.csv")
 groups = defaultdict(list)
 for r in csv.DictReader(path.open()):
     groups[int(r["width"]),r["engine"],int(r["round"])].append(r)
-assert len(groups)==144
+assert len(groups)==(216 if skew else 144)
 
 def q(xs, mil):
     return sorted(xs)[(len(xs)*mil-1)//1000]/1000
 
 data = []
-for width in (19,99):
+for width in ((1,19,99) if skew else (19,99)):
     plans = ("plain","branch","frozen","hot","lmdb","redb") if cache else ("plain","branch","sqlite","lmdb","redb","rocksdb")
     if reuse:
         plans=("frozen","reuse","carry","hot","keep","move")
+    if skew:
+        plans=("plain","move","sqlite","lmdb","redb","rocksdb")
     for engine in plans:
         stats = []
         phases = []
@@ -64,6 +69,8 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="964" height="500">',
        '<g font-family="sans-serif" font-size="14" fill="#16344c">',
        '<text x="16" y="25">Reads / engine</text><text x="160" y="25">Operations/s</text>',
        '<text x="425" y="25">Write median (µs)</text><text x="690" y="25">Read batch mean (µs)</text>']
+if skew:
+    svg[0]=svg[0].replace('height="500"', 'height="730"')
 for i,row in enumerate(data):
     y=45+i*36+(i//6)*12
     svg.append(f'<text x="16" y="{y+15}">{row[0]}</text>')
