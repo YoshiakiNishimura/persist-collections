@@ -1929,3 +1929,22 @@ LeanのcounterSequenceとequalQuotaは検証時に現値と一致する読み取
 
 ![cold](measurements/mixed262-cold-wide.svg)
 ![warm](measurements/mixed262-warm-wide.svg)
+
+### 263. 継続投入で残る履歴に回収目標の下限を設定する
+
+[実装と証明 0f9f7f07b3f2987e1daee177b0f372fffefe531a](https://github.com/YoshiakiNishimura/persist-collections/commit/0f9f7f07b3f2987e1daee177b0f372fffefe531a)・[全試行CSV](measurements/gc263.csv)。HistoryRamp::new(16, 256).with_minimum_batch(16) で通常の4分の1の目標に下限を設定できる。実際の枠は毎回の上限と回収可能数を超えない。既定の下限は0。保護判定と古いピンの掃除枠は変更しない。
+
+第258節と同じWSLネイティブ release、sustained_backlog、Watermark、毎回8個と50回ごとに追加1,024個、200回投入後に残りも回収。空の一時ファイル計5,696個。比例方式のままGC_RAMP=proportional、floor8、floor16を順番を回して各7回測定。
+
+|下限|合計 ms 中央値（範囲）|ファイル/秒|p95 / p99 ms|周期末の最大残数|停止後の追加回数|
+|---|---|---|---|---|---|
+|0|279.81（271–337）|20,357|2.20 / 2.84|24|9|
+|8|256.48（247–338）|22,208|2.07 / 2.52|24|3|
+|16|273.71（248–468）|20,811|2.02 / 2.70|0|0|
+
+下限8は合計の中央値を8.3%短縮したが、投入中の残数は変わらなかった。下限16では全試行の各周期末で空になった。一方でp99は2.26〜8.37 msと幅があり、時間の保証はない。読み手のいる長期運用は未測定。
+
+LeanのfloorBoundsは抽出済みの回収量計算に下限を加えたモデルの上下限と既定値の同値性を示す。catchUpEightは上限と下限がともに16以上で予算通り回収できれば、毎回8個追加しても残数が8個以上減るかゼロになることを示す。Rustの新しい呼び出し部分は直接抽出していない。3方式でピン保護・上限0・対象不足・競合検出を確認。関連143件合格、既存カーネルのAeneas再抽出一致。
+
+![下限8のp99](measurements/gc263-floor8.svg)
+![下限16のp99](measurements/gc263-floor16.svg)
