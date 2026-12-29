@@ -1270,3 +1270,25 @@ WSL ネイティブ release、Postcard、delta_index_io。WIDE_DELTA、RANGE_DEL
 
 ![競合なし](measurements/dense-false.svg)
 ![競合あり](measurements/dense-true.svg)
+
+### 220. 範囲走査で開始幅と先読み依頼を独立に選ぶ
+
+5a0188a → [77237da](https://github.com/YoshiakiNishimura/persist-collections/commit/77237da77641336b210023b7fbff67b3f28d562b)。`ScanBuffers::<false>::adaptive_dual(4096, 256 * 1024, 16384)?` は Linux の WILLNEED を使わず葉の窓を4 KiBから倍増する。true なら上限到達時に先読みを依頼する。4バイト未満の主窓予算では通常の読み取りに戻る。
+
+WSL ネイティブ release、range_io、Postcard 1,600万件、プロセスのアドレス空間32 MiB、主窓上限256 KiB、副窓16 KiB、バッファ再利用。アプリキャッシュ無効、cold は対象ファイルに DONTNEED、warm は事前全走査。100件×256走査または100万件×16走査、全キーと値を照合。A は初期4 KiBで grow → adaptive（依頼あり→なし）、B は adaptive の初期幅4096→65536バイト。独立に交互7組の中央値（最小–最大）。
+
+|条件|合計 ms 前→後|百万件/秒 前→後|走査中央値 µs 前→後|比較図・生データ|
+|---|---:|---:|---:|---|
+|A cold100|118.669 (101.090–130.883) → 123.221 (117.608–155.082)|0.216→0.208|435.235→457.281|[図](measurements/nohint-cold100.svg)・[CSV](measurements/nohint-cold100.csv)|
+|A warm100|1.389 (1.295–1.507) → 1.499 (1.385–1.693)|18.435→17.083|4.902→5.251|[図](measurements/nohint-warm100.svg)・[CSV](measurements/nohint-warm100.csv)|
+|A cold 100万|202.605 (195.844–212.760) → 194.923 (192.282–210.462)|78.971→82.084|12379.949→11736.071|[図](measurements/nohint-cold1000000.svg)・[CSV](measurements/nohint-cold1000000.csv)|
+|A warm 100万|158.212 (156.069–163.903) → 153.366 (150.825–156.649)|101.130→104.326|9825.604→9428.704|[図](measurements/nohint-warm1000000.svg)・[CSV](measurements/nohint-warm1000000.csv)|
+|B cold100|144.322 (125.812–182.873) → 205.338 (158.814–295.500)|0.177→0.125|529.565→763.014|[図](measurements/initial-cold100.svg)・[CSV](measurements/initial-cold100.csv)|
+|B warm100|1.636 (1.494–2.676) → 3.147 (3.060–3.398)|15.650→8.134|5.533→10.857|[図](measurements/initial-warm100.svg)・[CSV](measurements/initial-warm100.csv)|
+|B cold 100万|215.286 (189.920–221.788) → 221.008 (211.333–276.880)|74.320→72.396|12187.691→13282.164|[図](measurements/initial-cold1000000.svg)・[CSV](measurements/initial-cold1000000.csv)|
+|B warm 100万|157.511 (154.222–160.049) → 155.737 (152.854–159.443)|101.580→102.737|9742.260→9650.497|[図](measurements/initial-warm1000000.svg)・[CSV](measurements/initial-warm1000000.csv)|
+
+A の100万件では依頼なしで冷間3.8%、暖機後3.1%短縮。100件では通常ヒントを出す幅に達しないため、差を依頼の効果とは解釈しない。B は64 KiB開始で暖機後100件の時間が約1.92倍に増加し、暖機後100万件の短縮は1.1%にとどまる。既定の streaming は変更なし。Lean の customWidth は初期幅と飽和倍増の上下限とレコードの一致を確認する。OS の先読み効果はモデル外。
+
+![先読み依頼の有無](measurements/nohint-warm1000000.svg)
+![初期幅の比較](measurements/initial-warm100.svg)
