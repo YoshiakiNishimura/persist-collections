@@ -199,4 +199,11 @@ theorem secondaryWidths (size : Bytes → Nat) (bytes : Bytes)
     sized size bytes (min remaining a) = sized size bytes (min remaining b) := by
   rw [anyWindow, anyWindow]
 
+-- The observer may include header, exact decoding, and fence checks.
+theorem pageSlice {α : Type} (observe : Bytes → α) (size : Bytes → Nat)
+    (bytes : Bytes) (count : Nat) :
+    (sized size bytes count).map (fun p => observe p.1) =
+      (record size bytes).map (fun p => observe (p.1.map id)) := by
+  simp [anyWindow]
+
 end PersistCollectionsProofKernel.SessionRead

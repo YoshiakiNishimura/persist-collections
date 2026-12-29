@@ -755,7 +755,7 @@ impl<F: SnapshotFormat> PageReader<F> {
         link: &Link<K>,
         payload: &[u8],
     ) -> io::Result<Page<K, V>> {
-        let page: Page<K, V> = F::decode(payload)?;
+        let page: Page<K, V> = F::decode_slice(payload)?;
         let valid = page.matches_fence(link)
             && match &page {
                 Page::Leaf(rows) => {
