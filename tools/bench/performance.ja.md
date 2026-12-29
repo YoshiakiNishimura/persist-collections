@@ -2704,3 +2704,24 @@ Rust対象378件成功、20件ignore。Clippy、既存Leanの配置・探索証�
 ![再読](measurements/borrow296-repeat.svg)
 
 [初回CSV](measurements/borrow296-cold.csv)・[再読CSV](measurements/borrow296-repeat.csv)。Rust対象379件成功、20件ignore。空の木、ヒットと欠落、長い値、全キャッシュ方針の統計、旧版を保持した更新を検査。Clippy通過。Lean SessionRead.copySelected は検証後のキー列だけから位置を選ぶ場合、選択と所有値への変換の順序を入れ替えても結果が一致することを示す。既存Aeneasカーネル再抽出一致。新しい借用経路のRustコード自体は抽出対象外。
+
+### 297. 同じ確定版の物理アクセスを選ぶ
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/d45b10dc51a932dc911c9e53dea0f4dc318d59cf)。Linux の任意機能 `mmap` を有効にすると、COW の ReadSession で `unsafe { view.map_committed(AccessPattern::Random)? }` と `view.use_positioned_reads()` を切り替えられる。対象は read_prefix を通るページ取得。既定は従来の位置指定読み取り。論理木・ファイル形式・確定方法は共通。マップの長さは公開済み末尾まで。マップを解放してから arena の保護を解除する。外部の書き換え・切り詰め・穴開けを防げる環境に限る。ページフォルト時の I/O 障害で SIGBUS が起き得る。
+
+第296節と同じ借用デコーダ、ホスト由来の4 KiB境界、ランダムアクセスのヒントを使用。`cold.py RUST NATIVE OUTPUT --mapped`。WSL、release、CPU 3、262144件、1 KiB値、20組交互実行。[環境](measurements/cold297.csv.host.json)。対象ファイルの常駐ゼロを確認し、各回2048件を同じプロセスで2周。各値を照合。オープン・マップ作成・結果照合は時間外。
+
+|検索|合計ms 中央値 (最小–最大)|件/秒|p50 / p99 µs|
+|---|---:|---:|---:|
+|初回 pread|288.36 (231.37–470.12)|7102|120.78 / 359.22|
+|初回 mmap|290.59 (228.48–384.99)|7048|111.88 / 413.19|
+|再読 pread|2.95 (2.71–5.35)|694040|1.26 / 3.56|
+|再読 mmap|1.57 (1.28–2.17)|1306519|0.67 / 1.59|
+
+再読は全20組で短縮、組内速度比の中央値1.88倍。初回は9組で短縮、中央値0.96倍で改善は確認できない。両方式の read_bytes 中央値は初回8.61 MiB、再読0。ホスト側のキャッシュは制御していない。
+
+![初回](measurements/mapping297-cold.svg)
+![再読](measurements/mapping297-repeat.svg)
+
+[初回CSV](measurements/mapping297-cold.csv)・[再読CSV](measurements/mapping297-repeat.csv)。Lean 4 の SessionRead.mappedPinned は不変な公開済みバイト列に任意の末尾を追記しても、公開長に制限したマップのレコード解釈と任意の先読み幅による旧版の読み取りが一致することを証明。既存Aeneasカーネルの再抽出一致。新規のRust経路、OSのマッピング、ロック実装自体は証明対象外。
+Rust対象380件成功、20件ignore。更新後の旧版参照と位置指定読み取りへの復帰を検査。Clippy通過。
