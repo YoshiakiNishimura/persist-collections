@@ -1090,6 +1090,12 @@ where
         let mut stages = Vec::new();
         let mut stale_pins = Vec::new();
         let mut pin_path = path.clone();
+        // Keep a single directory handle for pin probes, retirement and
+        // adaptive sampling. Manual delta-only sweeps need no extra fd.
+        #[cfg(target_os = "linux")]
+        let handle = std::cell::OnceCell::new();
+        #[cfg(target_os = "linux")]
+        let directory = || handle.get_or_init(|| File::open(&path).ok()).as_ref();
         for entry in fs::read_dir(&path)? {
             let entry = entry?;
             if !entry.file_type()?.is_file() {
@@ -1107,9 +1113,24 @@ where
             };
             match kind {
                 HistoryFile::Pin => {
-                    pin_path.push(name);
-                    let f = OpenOptions::new().read(true).write(true).open(&pin_path)?;
-                    pin_path.pop();
+                    #[cfg(target_os = "linux")]
+                    let relative = if let Some(dir) = directory() {
+                        use rustix::fs::{Mode, OFlags, openat};
+                        let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+                        Some(File::from(openat(dir, name, flags, Mode::empty())?))
+                    } else {
+                        None
+                    };
+                    #[cfg(not(target_os = "linux"))]
+                    let relative: Option<File> = None;
+                    let f = if let Some(file) = relative {
+                        file
+                    } else {
+                        pin_path.push(name);
+                        let file = OpenOptions::new().read(true).write(true).open(&pin_path)?;
+                        pin_path.pop();
+                        file
+                    };
                     let exclusive = match f.try_lock() {
                         Ok(()) => Ok(true),
                         Err(fs::TryLockError::WouldBlock) => Ok(false),
@@ -1152,7 +1173,14 @@ where
         // Keep the directory stable during enumeration. The exclusive anchor
         // still prevents any new subscription while stale files are unlinked.
         for stale in stale_pins {
-            pin_path.push(HistoryFile::Pin.name(stale, &mut [0; 26]));
+            let mut buf = [0; 26];
+            let name = HistoryFile::Pin.name(stale, &mut buf);
+            #[cfg(target_os = "linux")]
+            if let Some(dir) = directory() {
+                rustix::fs::unlinkat(dir, name, rustix::fs::AtFlags::empty())?;
+                continue;
+            }
+            pin_path.push(name);
             fs::remove_file(&pin_path)?;
             pin_path.pop();
         }
@@ -1166,11 +1194,11 @@ where
             // Resolve canonical names relative to one open directory.
             // If the extra descriptor is unavailable, retain path lookup.
             #[cfg(target_os = "linux")]
-            let directory = File::open(&path).ok();
+            let directory = directory();
             let mut sample = |generation, name: &std::ffi::OsStr| -> io::Result<()> {
                 let size = sample_size(
                     #[cfg(target_os = "linux")]
-                    directory.as_ref(),
+                    directory,
                     &mut pin_path,
                     name,
                 )?;

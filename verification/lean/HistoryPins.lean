@@ -105,4 +105,25 @@ theorem paced_cleanup {xs pins o} (scan : Scan xs pins o)
   subst b
   exact fun h => stable g hm ((membership scan g).mp h)
 
+-- Relative and full paths resolve to the same locked files. The
+-- environmental premise concerns only probes actually made this pass.
+theorem relativeCleanup (ids : List K) (relative full : K → Bool)
+    (same : ∀ g ∈ ids, relative g = full g)
+    {pins o} (scan : Scan (ids.map fun g => (g, full g)) pins o)
+    (cap : Nat) :
+    let pending := ((ids.map fun g => (g, relative g)).filter Prod.snd).take cap
+    pending = ((ids.map fun g => (g, full g)).filter Prod.snd).take cap ∧
+      ∀ p ∈ pending, p.1.val ∉ pins := by
+  have eq : ids.map (fun g => (g, relative g)) = ids.map (fun g => (g, full g)) := by
+    apply List.map_congr_left
+    intro g hg
+    simp [same g hg]
+  have stable : ∀ g, (g,true) ∈ ids.map (fun i => (i, full i)) →
+      (g,false) ∉ ids.map (fun i => (i, full i)) := by
+    simp only [List.mem_map, Prod.mk.injEq]
+    rintro g ⟨_, _, rfl, ht⟩ ⟨_, _, rfl, hf⟩
+    simp_all
+  rw [eq]
+  exact ⟨rfl, (paced_cleanup scan stable cap 0).2.2⟩
+
 end PersistCollectionsProofKernel.HistoryPins
