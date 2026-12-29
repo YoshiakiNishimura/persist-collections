@@ -1,7 +1,7 @@
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{io, time::Instant};
 fn main() -> io::Result<()> {
-    let batch = std::env::args().nth(1).unwrap() == "batch";
+    let mode = std::env::args().nth(1).unwrap();
     let dir = tempfile::tempdir()?;
     let mut tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
     tree.load_sorted(0, (0..131072).map(|i| (i, i + 1)))?;
@@ -26,7 +26,9 @@ fn main() -> io::Result<()> {
         let before = view.stats();
         for _ in 0..32 {
             let t = Instant::now();
-            let rows = if batch {
+            let rows = if mode == "sparse" {
+                view.get_sparse_sorted_batch(&keys)?
+            } else if mode == "batch" {
                 view.get_sorted_batch(&keys)?
             } else {
                 keys.iter()

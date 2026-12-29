@@ -2628,6 +2628,11 @@ fn sorted_batch_matches_get_across_fences_gaps_and_evictions() -> io::Result<()>
         );
         assert_eq!(view.stats(), before);
         let got = view.get_sorted_batch(&keys)?;
+        assert_eq!(view.get_sparse_sorted_batch(&keys)?, got);
+        assert_eq!(
+            view.get_sparse_sorted_batch(&[3, 2]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         let expected = keys
             .iter()
             .map(|k| view.get(k))
@@ -2636,6 +2641,7 @@ fn sorted_batch_matches_get_across_fences_gaps_and_evictions() -> io::Result<()>
             let sparse: Vec<_> = keys.iter().copied().step_by(stride).collect();
             let want: Vec<_> = expected.iter().copied().step_by(stride).collect();
             assert_eq!(view.get_sorted_batch(&sparse)?, want);
+            assert_eq!(view.get_sparse_sorted_batch(&sparse)?, want);
         }
         assert_eq!(got, expected);
     }

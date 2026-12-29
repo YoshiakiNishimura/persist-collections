@@ -52,6 +52,24 @@ theorem seekMember {V : Type} (k : Nat) (v : V) (rows : List (Nat × V))
       · simp [firstValue,seekRows,h,absent,eq,Ne.symm eq]
 
 
+-- If the second probe reaches the exclusive fence, only the first goes down.
+theorem singletonFence (a b fence : Nat) (tail : List Nat)
+    (ordered : (b :: tail).Pairwise (· ≤ ·)) (first : a < fence) (next : fence ≤ b) :
+    (a :: b :: tail).filter (fun k => decide (k < fence)) = [a] ∧
+    (∀ k ∈ b :: tail, fence ≤ k) := by
+  have right : ∀ k ∈ b :: tail, fence ≤ k := by
+    intro k hk
+    rcases List.mem_cons.mp hk with rfl | mem
+    · exact next
+    · exact Nat.le_trans next ((List.pairwise_cons.mp ordered).1 k mem)
+  refine ⟨?_, right⟩
+  have empty : (b :: tail).filter (fun k => decide (k < fence)) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro k hk
+    simp [Nat.not_lt.mpr (right k hk)]
+  rw [List.filter_cons]
+  simp [first, empty]
+
 -- Each routed prefix uses one validated leaf. Under the routing
 -- contract, concatenating the runs preserves duplicates and misses.
 inductive BatchRuns {K V : Type} (get : K → Option V) :

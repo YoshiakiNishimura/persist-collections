@@ -857,6 +857,16 @@ where
     /// and returns None for each miss. Unsorted input fails before any probe.
     /// Each run sharing a leaf uses one descent and one leaf cache probe.
     pub fn get_sorted_batch(&mut self, keys: &[K]) -> io::Result<Vec<Option<V>>> {
+        self.sorted_batch::<false>(keys)
+    }
+
+    /// Like [Self::get_sorted_batch], with a shortcut for batches that
+    /// usually probe just one key per leaf. Dense probes may cost more.
+    pub fn get_sparse_sorted_batch(&mut self, keys: &[K]) -> io::Result<Vec<Option<V>>> {
+        self.sorted_batch::<true>(keys)
+    }
+
+    fn sorted_batch<const SPARSE: bool>(&mut self, keys: &[K]) -> io::Result<Vec<Option<V>>> {
         if !keys.is_sorted() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsorted keys"));
         }
@@ -879,7 +889,12 @@ where
                     let i = child_index(children, &run[0]);
                     // Intersect every ancestor's exclusive upper fence.
                     if let Some(next) = children.get(i + 1) {
-                        let end = 1 + run[1..].partition_point(|k| k < &next.first);
+                        // A sparse batch often has only one probe below this fence.
+                        let end = if SPARSE && run.get(1).is_some_and(|k| k >= &next.first) {
+                            1
+                        } else {
+                            1 + run[1..].partition_point(|k| k < &next.first)
+                        };
                         if end < run.len() {
                             pending.push((link.clone(), start + run.len()));
                             run = &run[..end];
