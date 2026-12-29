@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="558">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#203753">
+<text x="20" y="28">Updates/s · six paired rounds · direct (blue), drain (green), wait ≤180 µs (orange)</text>
+<text x="20" y="78">split × 1</text>
+<rect x="110" y="45" width="79.4119198084232" height="18" fill="#325999"/><text x="197.4119198084232" y="60">595</text>
+<rect x="110" y="67" width="79.89477989905286" height="18" fill="#118075"/><text x="197.89477989905288" y="82">598</text>
+<rect x="110" y="89" width="73.79076516801155" height="18" fill="#bd642c"/><text x="191.79076516801155" y="104">553</text>
+<text x="20" y="163">split × 4</text>
+<rect x="110" y="130" width="71.59266189033517" height="18" fill="#325999"/><text x="189.59266189033517" y="145">536</text>
+<rect x="110" y="152" width="170.92537384718858" height="18" fill="#118075"/><text x="288.92537384718855" y="167">1280</text>
+<rect x="110" y="174" width="282.53144336675217" height="18" fill="#bd642c"/><text x="400.53144336675217" y="189">2116</text>
+<text x="20" y="248">split × 8</text>
+<rect x="110" y="215" width="72.63676532860758" height="18" fill="#325999"/><text x="190.63676532860757" y="230">544</text>
+<rect x="110" y="237" width="240.56135011336195" height="18" fill="#118075"/><text x="358.561350113362" y="252">1802</text>
+<rect x="110" y="259" width="477.54724169674574" height="18" fill="#bd642c"/><text x="595.5472416967457" y="274">3577</text>
+<text x="20" y="333">hot × 1</text>
+<rect x="110" y="300" width="85.02344603043116" height="18" fill="#325999"/><text x="203.02344603043116" y="315">637</text>
+<rect x="110" y="322" width="75.61857704459317" height="18" fill="#118075"/><text x="193.61857704459317" y="337">566</text>
+<rect x="110" y="344" width="68.54327326896176" height="18" fill="#bd642c"/><text x="186.54327326896174" y="359">513</text>
+<text x="20" y="418">hot × 4</text>
+<rect x="110" y="385" width="71.19831740870498" height="18" fill="#325999"/><text x="189.19831740870498" y="400">533</text>
+<rect x="110" y="407" width="69.85684844391358" height="18" fill="#118075"/><text x="187.85684844391358" y="422">523</text>
+<rect x="110" y="429" width="58.76952475042519" height="18" fill="#bd642c"/><text x="176.7695247504252" y="444">440</text>
+<text x="20" y="503">hot × 8</text>
+<rect x="110" y="470" width="61.80748130099419" height="18" fill="#325999"/><text x="179.8074813009942" y="485">463</text>
+<rect x="110" y="492" width="60.6476357288249" height="18" fill="#118075"/><text x="178.6476357288249" y="507">454</text>
+<rect x="110" y="514" width="50.083792072493054" height="18" fill="#bd642c"/><text x="168.08379207249305" y="529">375</text>
+</g></svg>
