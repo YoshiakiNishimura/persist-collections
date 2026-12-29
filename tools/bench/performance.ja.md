@@ -3807,3 +3807,32 @@ Lean 4 の splitEdges・slideExact は分割と消去の法則、直前の集計
 ![重なり率別の更新性能](measurements/overlap339.svg)・[生データ](measurements/overlap339.csv)。§338の測定と作図の引数 slide を overlap に替える。
 
 95%で約19%向上、5%で約6%低下。中間では優劣が反転し、試行間のばらつきも大きい。Lean 4 の fringeWork で、同幅の密な区間では重なりが半分を超えると差分の寄与行数が再集計より少なくなることを証明した。端点確認、ページ読み込み、点検索、同期の時間はこの式に含まれない。実測の境界は特定できず、50%での自動切り替えは導入しない。Rust 対象423件成功、22除外。既存 Aeneas カーネルの再抽出一致。
+
+### 340. 5エンジン比較、初期版を保持した1,024行の範囲集計と更新
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/fa9adc0d56ff7eb53e8df742e6f9c2de59302349)。Claude と相談し、範囲幅をクライアント数から分離。全4,096行、4クライアントが各64回、1,024行の合計を読み自分のキーを1増やす。partition は連続した別々の区間、shared は先頭の同一区間。初期版を保持して同期確定応答まで計測し、合計値の列、初期版と再オープン後の全行を照合。WSL ネイティブ領域、CPU 0〜7、Rust release と C++ -O3。7構成の実行順を巡回し、負荷順を反転して各7反復。中央値と最小〜最大。再試行はアプリ側で数えた回数。
+
+|負荷 / 構成|件/秒|p99 ms|再試行/256件|
+|---|---:|---:|---:|
+|partition / persist|555 (534–629)|15.7|0|
+|partition / grouped|2254 (1548–2323)|2.8|0|
+|partition / ordered|2081 (1676–2360)|3.2|0|
+|partition / sqlite-wal|614 (374–633)|105.9|0|
+|partition / lmdb|595 (523–639)|125.9|0|
+|partition / redb|742 (677–789)|59.2|0|
+|partition / rocksdb|400 (372–549)|18.1|0|
+|shared / persist|496 (338–617)|60.5|303|
+|shared / grouped|533 (499–562)|38.4|352|
+|shared / ordered|2041 (1599–2714)|3.6|0|
+|shared / sqlite-wal|559 (321–723)|105.8|0|
+|shared / lmdb|568 (508–655)|152.1|0|
+|shared / redb|739 (658–844)|71.6|0|
+|shared / rocksdb|234 (210–261)|307.6|357|
+
+![初期版保持下の範囲更新](measurements/range340.svg)・[98試行](measurements/range340.csv)。range_engines.py の Rust・C++ 実行ファイルと出力先の後、plot_pin_engines.py の引数にそれぞれ wide を指定。
+
+persist は履歴検証、grouped はグループ検証と確定、ordered はサーバー内で順序付けた更新専用命令。ordered は最大180µsの事前収集と同一区間の差分集計、OSページ4枚分の先読みを使用。共有時は grouped の再試行352回が ordered で0回になり、観測した速度は約3.83倍。分割時は grouped が最高。共有時の通常の履歴検証は redb を下回る。
+
+各方式の同期回数、ロック待機、集計の実装は異なる。SQLite と redb は行を一時配列に取り出し、LMDB は点読みの反復、RocksDB は全対象キーを GetForUpdate で検証する。密な既存キー限定で挿入なし。専用命令の性能を一般の対話型トランザクションに適用できない。単一機での短期測定で、個々の最適化の因果効果は分離していない。
+
+Lean 4 の sharedCoverage と laneSeparation で共有範囲の対象包含と分割範囲の非交差・上限を証明。既存の順序実行・グループ確定証明を再検査。各DB実装の同値性は証明対象外。Rust 対象423件成功、22除外。既存 Aeneas カーネルの再抽出一致。

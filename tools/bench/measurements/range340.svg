@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="774">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#143553">
+<text x="20" y="25">Initial snapshot held · four writers · median of seven runs</text>
+<text x="202" y="55">Updates/s ↑</text><text x="540" y="55">p99 ms ↓</text>
+<text x="20" y="93">partition / persist</text>
+<rect x="202" y="76" width="55.16231198382487" height="22" fill="#167569"/><text x="263.16231198382485" y="93">555.0</text>
+<rect x="540" y="76" width="11.461323316843622" height="22" fill="#995321"/><text x="557.4613233168436" y="93">15.7</text>
+<text x="20" y="141">partition / grouped</text>
+<rect x="202" y="124" width="224.0" height="22" fill="#167569"/><text x="432.0" y="141">2253.6</text>
+<rect x="540" y="124" width="2.0606959873802135" height="22" fill="#995321"/><text x="548.0606959873802" y="141">2.8</text>
+<text x="20" y="189">partition / ordered</text>
+<rect x="202" y="172" width="206.82253719188856" height="22" fill="#167569"/><text x="414.82253719188856" y="189">2080.8</text>
+<rect x="540" y="172" width="2.300333548160551" height="22" fill="#995321"/><text x="548.3003335481606" y="189">3.2</text>
+<text x="20" y="237">partition / sqlite-wal</text>
+<rect x="202" y="220" width="60.999232884908544" height="22" fill="#167569"/><text x="268.99923288490857" y="237">613.7</text>
+<rect x="540" y="220" width="77.10642942142954" height="22" fill="#995321"/><text x="623.1064294214295" y="237">105.9</text>
+<text x="20" y="285">partition / lmdb</text>
+<rect x="202" y="268" width="59.16767297822613" height="22" fill="#167569"/><text x="267.1676729782261" y="285">595.3</text>
+<rect x="540" y="268" width="91.6961094666516" height="22" fill="#995321"/><text x="637.6961094666516" y="285">125.9</text>
+<text x="20" y="333">partition / redb</text>
+<rect x="202" y="316" width="73.76575924157125" height="22" fill="#167569"/><text x="281.76575924157123" y="333">742.1</text>
+<rect x="540" y="316" width="43.12303117410282" height="22" fill="#995321"/><text x="589.1230311741028" y="333">59.2</text>
+<text x="20" y="381">partition / rocksdb</text>
+<rect x="202" y="364" width="39.80082781079607" height="22" fill="#167569"/><text x="247.80082781079608" y="381">400.4</text>
+<rect x="540" y="364" width="13.18924208174766" height="22" fill="#995321"/><text x="559.1892420817477" y="381">18.1</text>
+<text x="20" y="443">shared / persist</text>
+<rect x="202" y="426" width="49.27927475102022" height="22" fill="#167569"/><text x="257.27927475102024" y="443">495.8</text>
+<rect x="540" y="426" width="44.09732064423402" height="22" fill="#995321"/><text x="590.0973206442341" y="443">60.5</text>
+<text x="20" y="491">shared / grouped</text>
+<rect x="202" y="474" width="52.933494188608655" height="22" fill="#167569"/><text x="260.9334941886086" y="491">532.6</text>
+<rect x="540" y="474" width="27.98610308556402" height="22" fill="#995321"/><text x="573.986103085564" y="491">38.4</text>
+<text x="20" y="539">shared / ordered</text>
+<rect x="202" y="522" width="202.8482589946493" height="22" fill="#167569"/><text x="410.8482589946493" y="539">2040.8</text>
+<rect x="540" y="522" width="2.5897758207126516" height="22" fill="#995321"/><text x="548.5897758207127" y="539">3.6</text>
+<text x="20" y="587">shared / sqlite-wal</text>
+<rect x="202" y="570" width="55.56651323401497" height="22" fill="#167569"/><text x="263.56651323401496" y="587">559.0</text>
+<rect x="540" y="570" width="77.08929762606972" height="22" fill="#995321"/><text x="623.0892976260698" y="587">105.8</text>
+<text x="20" y="635">shared / lmdb</text>
+<rect x="202" y="618" width="56.48595526778248" height="22" fill="#167569"/><text x="264.48595526778246" y="635">568.3</text>
+<rect x="540" y="618" width="110.78168768978135" height="22" fill="#995321"/><text x="656.7816876897814" y="635">152.1</text>
+<text x="20" y="683">shared / redb</text>
+<rect x="202" y="666" width="73.47991088099063" height="22" fill="#167569"/><text x="281.47991088099064" y="683">739.3</text>
+<rect x="540" y="666" width="52.17025495490221" height="22" fill="#995321"/><text x="598.1702549549022" y="683">71.6</text>
+<text x="20" y="731">shared / rocksdb</text>
+<rect x="202" y="714" width="23.294382354413152" height="22" fill="#167569"/><text x="231.29438235441316" y="731">234.4</text>
+<rect x="540" y="714" width="224.0" height="22" fill="#995321"/><text x="770.0" y="731">307.6</text>
+</g></svg>
