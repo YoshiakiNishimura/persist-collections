@@ -432,3 +432,18 @@ cargo build --locked --release --example five
 taskset -c 0-7 python3 -B prefault.py "${CARGO_TARGET_DIR:-target}/release/examples/five" results.csv 4194304
 python3 plot_prefault.py results.csv results.svg
 ```
+
+### Preload under memory pressure
+
+Use the cold and native binaries and TMPDIR from “Memory caps and random
+read targets”. Each arm evicts private files and reads them sequentially
+inside the capped group before launching the probe. Unlike --warm-map,
+--preload-sweep accepts reclaim during preload. Never infer residency
+from bytes requested. Look at read_bytes during searches and max_events
+for the whole group. DB opening and preload are outside search timing.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+  ram.csv 256,384,512 4096 3 --preload-sweep
+python3 -B plot_preload_sweep.py ram.csv ram.svg
+```

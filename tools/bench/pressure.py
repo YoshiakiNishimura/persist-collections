@@ -27,8 +27,9 @@ if calibrated:
         return ",".join(map(str,[limit,2*int(probes),*times,setup]))
 prefix = calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
-mapped_phase = startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
-warm = sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
+sweep = sys.argv[7:]==["--preload-sweep"]
+mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
+warm = sweep or sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
 five_phase = mapped_phase or warm or sys.argv[7:]==["--five-phase"]
 handoff = sys.argv[7:]==["--handoff"]
 phase_change = handoff or five_phase or sys.argv[7:]==["--phase-cache"]
@@ -178,12 +179,18 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
     w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []))
     paths = {}
     if locality:
-        if len(caps)!=1:
+        if not sweep and len(caps)!=1:
             raise ValueError("locality requires one cap")
         variants = ["clustered","scattered"]
         schedule = [[(p, caps[0], layout) for p in plans[i%len(plans):]+plans[:i%len(plans)]
                      for layout in (variants if i%2==0 else variants[::-1])]
                     for i in range(6 if prefix else len(plans))]
+        if sweep:
+            # Cycle the first cap and reverse order for each second layout.
+            schedule = [[(p, limit, layout)
+                         for p, _, layout in trial
+                         for limit in (caps[i%len(caps):]+caps[:i%len(caps)])[::1 if layout=="clustered" else -1]]
+                        for i, trial in enumerate(schedule)]
     elif capacity:
         if len(caps)!=2:
             raise ValueError("paired capacity comparison requires two caps")
@@ -255,7 +262,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             if calibrated: details += [costs(plan,limit)]
             if handoff: details += [lines.pop(3)]
             if warm:
-                if int(lines[4]) or int(lines[3]) >= limit:
+                if not sweep and (int(lines[4]) or int(lines[3]) >= limit):
                     raise RuntimeError("insufficient headroom for full-file warmup")
                 details += [size]
             if len(lines) != 7 or lines[5] != "0":
