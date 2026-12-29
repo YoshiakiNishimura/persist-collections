@@ -1436,6 +1436,32 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
     }
 }
 
+// Both inputs are strictly increasing. Match BTreeMap::insert by
+// retaining the original key object when Ord ignores a non-key field.
+fn merge_overlay<'a, K: Clone + Ord + 'a, V: Clone + 'a>(
+    rows: Vec<(K, V)>,
+    changes: impl Iterator<Item = (&'a K, &'a Option<V>)>,
+) -> Vec<(K, V)> {
+    debug_assert!(rows.windows(2).all(|w| w[0].0 < w[1].0));
+    let mut edits = changes.peekable();
+    if edits.peek().is_none() {
+        return rows;
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    let mut base = rows.into_iter().peekable();
+    for (key, value) in edits {
+        while base.peek().is_some_and(|(k, _)| k < key) {
+            out.push(base.next().unwrap());
+        }
+        let original = base.next_if(|(k, _)| k == key);
+        if let Some(v) = value {
+            out.push((original.map_or_else(|| key.clone(), |(k, _)| k), v.clone()));
+        }
+    }
+    out.extend(base);
+    out
+}
+
 /// Optimistic transaction over a single tree. Conflicts cover the entire
 /// generation. No changes are published until commit.
 #[must_use]
@@ -1480,26 +1506,14 @@ where
         if first > last {
             return Ok(Vec::new());
         }
-        let mut rows: BTreeMap<_, _> = match &mut self.snapshot {
+        let rows = match &mut self.snapshot {
             Some(view) => view.range(first, last)?,
             None => self
                 .tree
                 .read_session(CachePolicy::Disabled)?
                 .range(first, last)?,
-        }
-        .into_iter()
-        .collect();
-        for (key, change) in self.changes.range(first..=last) {
-            match change {
-                Some(v) => {
-                    rows.insert(key.clone(), v.clone());
-                }
-                None => {
-                    rows.remove(key);
-                }
-            }
-        }
-        Ok(rows.into_iter().collect())
+        };
+        Ok(merge_overlay(rows, self.changes.range(first..=last)))
     }
 
     /// Discard all staged changes without touching the page file.
@@ -2474,4 +2488,79 @@ fn checkpoint_positioned_reads_leave_cursor_and_tail_untouched() -> io::Result<(
         assert_eq!(file.stream_position()?, cursor);
     }
     Ok(())
+}
+
+#[test]
+fn overlay_merge_matches_ordered_map_for_all_small_edit_sets() {
+    // Four choices per key: untouched, deleted, changed or changed twice.
+    for mask in 0u32..16 {
+        let base: Vec<_> = (0..4)
+            .filter(|k| mask & (1 << k) != 0)
+            .map(|k| (k, k))
+            .collect();
+        for code in 0u32..256 {
+            let mut changes = BTreeMap::new();
+            for k in 0..4 {
+                match (code >> (2 * k)) & 3 {
+                    0 => continue,
+                    1 => {
+                        changes.insert(k, None);
+                    }
+                    2 => {
+                        changes.insert(k, Some(k + 10));
+                    }
+                    _ => {
+                        changes.insert(k, None);
+                        changes.insert(k, Some(k + 20));
+                    }
+                }
+            }
+            for lo in 0..4 {
+                for hi in lo..4 {
+                    let rows: Vec<_> = base
+                        .iter()
+                        .copied()
+                        .filter(|(k, _)| (lo..=hi).contains(k))
+                        .collect();
+                    let mut oracle: BTreeMap<_, _> = rows.iter().copied().collect();
+                    for (&k, &v) in changes.range(lo..=hi) {
+                        if let Some(v) = v {
+                            oracle.insert(k, v);
+                        } else {
+                            oracle.remove(&k);
+                        }
+                    }
+                    assert_eq!(
+                        merge_overlay(rows, changes.range(lo..=hi)),
+                        oracle.into_iter().collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn overlay_replacement_preserves_original_key_object() {
+    #[derive(Clone)]
+    struct Key(u64, &'static str);
+    impl PartialEq for Key {
+        fn eq(&self, other: &Self) -> bool {
+            self.0 == other.0
+        }
+    }
+    impl Eq for Key {}
+    impl PartialOrd for Key {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Key {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            self.0.cmp(&other.0)
+        }
+    }
+    let changes = BTreeMap::from([(Key(1, "replacement"), Some(2))]);
+    let result = merge_overlay(vec![(Key(1, "original"), 1)], changes.iter());
+    assert_eq!((result[0].0.1, result[0].1), ("original", 2));
 }

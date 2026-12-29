@@ -2140,3 +2140,115 @@ theorem rangeBatchesSerial (f : Nat → Values → A → String × R) (s : Value
     simp only [List.flatten_cons, append, ← eq, rangeBatches, ih]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+abbrev Sorted (xs : List Change) := xs.Pairwise (fun x y => x.1 < y.1)
+
+-- Keep deletion markers until emission, so the update semantics are explicit.
+def merge : List Change → List Change → List Change
+  | [], ds => ds
+  | x::xs, [] => x::xs
+  | x::xs, d::ds =>
+    if x.1 < d.1 then x :: merge xs (d::ds)
+    else if d.1 < x.1 then d :: merge (x::xs) ds
+    else d :: merge xs ds
+termination_by b d => b.length + d.length
+
+theorem ahead (s : Values) (xs : List Change) (d : Change)
+    (lt : ∀ x ∈ xs, d.1 < x.1) :
+    run (put s d) xs = put (run s xs) d := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [run, List.foldl_cons]
+    rw [commute s d x (Nat.ne_of_lt (lt x (by simp)))]
+    exact ih _ (fun y hy => lt y (by simp [hy]))
+
+theorem mergeRun (s : Values) (b ds : List Change) (hb : Sorted b) :
+    run s (merge b ds) = run (run s b) ds := by
+  fun_induction merge b ds generalizing s with
+  | case1 => rfl
+  | case2 => rfl
+  | case3 x xs d ds h ih =>
+    exact ih (put s x) (List.pairwise_cons.mp hb).2
+  | case4 x xs d ds h lt ih =>
+    have lower : ∀ y ∈ x::xs, d.1 < y.1 := by
+      intro y hy
+      rcases List.mem_cons.mp hy with rfl|mem
+      · exact lt
+      · exact Nat.lt_trans lt ((List.pairwise_cons.mp hb).1 y mem)
+    change run (put s d) _ = run (put (run s (x::xs)) d) ds
+    rw [ih _ hb, ahead _ _ _ lower]
+  | case5 x xs d ds h h' ih =>
+    have eq : d.1 = x.1 := by omega
+    have lower : ∀ y ∈ xs, d.1 < y.1 := eq ▸ (List.pairwise_cons.mp hb).1
+    have overwrite : put (put s x) d = put s d := by
+      funext k
+      simp only [put, eq]
+      split <;> rfl
+    change run (put s d) _ = run (put (run (put s x) xs) d) ds
+    rw [ih _ (List.pairwise_cons.mp hb).2, ← ahead _ _ _ lower, overwrite]
+
+theorem member (b ds : List Change) (e : Change) (h : e ∈ merge b ds) :
+    e ∈ b ∨ e ∈ ds := by
+  fun_induction merge b ds <;> grind
+
+theorem ordered (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
+    Sorted (merge b ds) := by
+  fun_induction merge b ds with
+  | case1 => exact hd
+  | case2 => exact hb
+  | case3 x xs d ds h ih =>
+    refine List.pairwise_cons.mpr ⟨?_,ih (List.pairwise_cons.mp hb).2 hd⟩
+    intro e he
+    rcases member _ _ _ he with mem|mem
+    · exact (List.pairwise_cons.mp hb).1 e mem
+    rcases List.mem_cons.mp mem with rfl|mem
+    · exact h
+    exact Nat.lt_trans h ((List.pairwise_cons.mp hd).1 e mem)
+  | case4 x xs d ds h lt ih =>
+    refine List.pairwise_cons.mpr ⟨?_,ih hb (List.pairwise_cons.mp hd).2⟩
+    intro e he
+    rcases member _ _ _ he with mem|mem
+    · rcases List.mem_cons.mp mem with rfl|mem
+      · exact lt
+      exact Nat.lt_trans lt ((List.pairwise_cons.mp hb).1 e mem)
+    exact (List.pairwise_cons.mp hd).1 e mem
+  | case5 x xs d ds h h' ih =>
+    refine List.pairwise_cons.mpr ⟨?_,ih (List.pairwise_cons.mp hb).2 (List.pairwise_cons.mp hd).2⟩
+    intro e he
+    rcases member _ _ _ he with mem|mem
+    · exact Nat.lt_of_le_of_lt (Nat.le_of_not_gt h) ((List.pairwise_cons.mp hb).1 e mem)
+    exact (List.pairwise_cons.mp hd).1 e mem
+
+def emit (xs : List Change) := xs.filter (fun e => e.2.isSome)
+
+theorem emitRun (xs : List Change) (s : Values) (ord : Sorted xs)
+    (fresh : ∀ e ∈ xs, s e.1 = none) : run s (emit xs) = run s xs := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨lt, tail⟩ := List.pairwise_cons.mp ord
+    have step := ih (put s x) tail (by
+      intro y hy
+      simp [put, Nat.ne_of_gt (lt y hy), fresh y (by simp [hy])])
+    unfold emit
+    rw [List.filter_cons]
+    split
+    · exact step
+    · rename_i del
+      have skip : put s x = s := by
+        funext k
+        have empty : x.2 = none := by simpa using del
+        by_cases eq : k = x.1 <;> simp [put,eq,empty,fresh x (by simp)]
+      change run s (emit xs) = run (put s x) xs
+      rw [skip] at step ⊢
+      exact step
+
+theorem rangeMerge (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
+    Sorted (emit (merge b ds)) ∧
+    run (fun _ => none) (emit (merge b ds)) = run (run (fun _ => none) b) ds := by
+  have ord := ordered b ds hb hd
+  exact ⟨List.Pairwise.filter _ ord, (emitRun _ _ ord (by simp)).trans (mergeRun _ _ _ hb)⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay
