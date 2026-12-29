@@ -888,3 +888,19 @@ WSL ネイティブ領域、release、frame_io_latency、IndexedWal、JSON、Reb
 単件14.7%、16件13.2%短縮。syscw は各256回。単件の最も遅い回は悪化。追加のファイル記述子とスレッドが必要で、他のファイルシステムや5コピーの性能は未測定。別試行で全コピー書き込み後に直列同期した案は単件555.415→572.235 ms、16件612.209→598.957 msで不採用（[単件図](measurements/undo-sync-1.svg)・[CSV](measurements/undo-sync-1.csv)、[16件図](measurements/undo-sync-16.svg)・[CSV](measurements/undo-sync-16.csv)）。
 
 Lean の syncOrder は全スロットが過不足なく完了する前提で全成功判定が完了順に依存しないことを、privateStage は準備中に旧版が読めることを示す。実スレッドの合流とOSの永続化はモデル外。Rust では3・5コピーそれぞれの同期にエラーを注入し、失敗時に退避先が公開されないことを確認。
+
+### 198　点指定と範囲指定が混在する MVCC 検証
+
+[変更 858d25c](https://github.com/YoshiakiNishimura/persist-collections/commit/858d25c6e6ffa00df7c3c59e637bb70377c21fee) と 408b97b を同一の計測コードで比較。Claude と協議し、疎な条件では点を単一キーの閉区間として、統合済みの区間と開始順に読み出す。キーは複製せず、履歴ブロックの選択だけに使用する。同一ブロックに複数条件が当たっても一度だけ読み、従来の判定でキーを照合する。密な条件は従来どおり全走査する。
+
+WSL ネイティブ領域 release、delta_index_io で WIDE_DELTA、RANGE_DELTA、MULTI_DELTA、MIXED_DELTA をすべて1に設定。VersionHistory、キャッシュ無効、空の版に8点・8区間を指定後、偶数131,072件を1世代に追加。最後の区間は競合なしが131073のみ、競合ありが131072〜131073。4スレッドで読み取り専用取引64件を検証。ビルド後に7組交互測定した中央値（最小〜最大）。
+
+|結果|合計 ms 旧→新|検証/秒|p50 µs|p95 µs|
+|---|---|---|---|---|
+|[競合なし](measurements/mixed-range-false.csv)|22.823 (21.715–23.550) → 21.194 (19.956–22.396)|2804 → 3020|861 → 742|1372 → 1325|
+|[全件競合](measurements/mixed-range-true.csv)|23.015 (21.434–24.820) → 19.553 (19.100–33.692)|2781 → 3273|829 → 741|1463 → 1174|
+
+![競合なし](measurements/mixed-range-false.svg)
+![全件競合](measurements/mixed-range-true.svg)
+
+合計時間は7.1%、15.0%短縮。全件競合の最も遅い回は33.692 msに悪化した。syscr は全条件1,412回。再試行や更新確定は計測外。Lean の mixedExact は2列の各要素を順に消費し、区間順と分割条件を満たす場合に、全件フィルタと同じブロック列になることを証明。Rust 側は同じ開始位置や重複を含む85通りを全走査と照合した。
