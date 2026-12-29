@@ -337,3 +337,13 @@ always checks the just-written key. Subsequent cycles also sample earlier
 writes (with replacement) at positions 2, 12, 22, etc. Remaining draws
 and writes target the first floor(16384/10) keys with probability 0.9.
 Width 1 is a read-your-write test, not an independent random read.
+
+### Rotation timing
+
+Set TMPDIR to a native Linux working directory and CARGO_TARGET_DIR to
+a separate absolute build directory for the instrumented binary. From
+tools/bench run taskset -c 0-7 python3 -B rotation_profile.py measurements/rotation379.csv
+then python3 -B plot_rotation.py. The profiler modifies only a temporary
+source copy and checks marker uniqueness. Timings are writer-side elapsed
+intervals. The helper emits a line after the rotating append, outside the
+last interval. Use the original binary for end-to-end results.

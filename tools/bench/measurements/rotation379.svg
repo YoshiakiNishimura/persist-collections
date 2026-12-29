@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="340">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#17344f" font-size="15">
+<text x="20" y="30">Writer rotation phases · median µs · 108 rotations, all read widths</text>
+<text x="20" y="67">join</text><rect x="130" y="50" width="2.58" height="21" fill="#087768"/><text x="142.58418767454108" y="67">5.9</text>
+<text x="20" y="106">refresh</text><rect x="130" y="89" width="12.22" height="21" fill="#087768"/><text x="152.21914341887077" y="106">28.1</text>
+<text x="20" y="145">pin</text><rect x="130" y="128" width="4.06" height="21" fill="#087768"/><text x="144.06232563707715" y="145">9.3</text>
+<text x="20" y="184">open</text><rect x="130" y="167" width="4.55" height="21" fill="#087768"/><text x="144.54743134688164" y="184">10.5</text>
+<text x="20" y="223">clone</text><rect x="130" y="206" width="0.67" height="21" fill="#087768"/><text x="140.67419261281972" y="223">1.6</text>
+<text x="20" y="262">spawn</text><rect x="130" y="245" width="17.14" height="21" fill="#087768"/><text x="157.14170579403316" y="262">39.4</text>
+<text x="20" y="301">append</text><rect x="130" y="284" width="610.00" height="21" fill="#087768"/><text x="750.0" y="301">1403.3</text>
+</g></svg>
