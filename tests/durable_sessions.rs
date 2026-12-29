@@ -2085,3 +2085,38 @@ fn key_range_validation_keeps_pinned_and_latest_cache_entries_separate() -> io::
     }
     Ok(())
 }
+
+#[test]
+fn read_ahead_matches_direct_on_dense_and_fragmented_snapshots() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, String, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(
+        0,
+        (0..8192).map(|k| {
+            (
+                k,
+                "x".repeat(if k == 1024 { 20000 } else { k as usize % 48 }),
+            )
+        }),
+    )?;
+    let mut pinned = db.read_session(CachePolicy::Disabled)?;
+    let mut tx = db.begin_write();
+    for k in (0..8192).step_by(53) {
+        tx.put(k, "changed".into());
+    }
+    tx.commit()?;
+    let mut current = db.read_session(CachePolicy::Disabled)?;
+    for view in [&mut pinned, &mut current] {
+        for (lo, hi) in [
+            (0, 8191),
+            (55, 42),
+            (1024, 1024),
+            (1811, 3800),
+            (8180, 9000),
+        ] {
+            assert_eq!(view.range_with_read_ahead(&lo, &hi)?, view.range(&lo, &hi)?);
+        }
+        assert_eq!(view.stats().pages, 0);
+    }
+    Ok(())
+}

@@ -19,8 +19,8 @@ def sized (size : Bytes → Nat) (bytes : Bytes) (count : Nat) :=
     some ((buf.drop 4).take n,n + 4)
   else record size bytes
 
-theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
-    (bound : count ≤ 512) :
+theorem boundedWindow (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
+    (bound : count ≤ 16384) :
     sized size bytes count = record size bytes := by
   unfold sized
   dsimp only
@@ -35,6 +35,18 @@ theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
     dsimp only
     rw [ite_eq_left good,List.drop_take,List.take_take,Nat.min_eq_left (by omega)]
   next => rfl
+
+theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
+    (bound : count ≤ 512) :
+    sized size bytes count = record size bytes :=
+  boundedWindow size bytes count (by omega)
+
+-- The remaining prefix of an earlier read begins at the requested record.
+theorem offsetWindow (size : Bytes → Nat) (bytes : Bytes) (n offset : Nat)
+    (bound : n ≤ 16384) :
+    (bytes.take n).drop offset = (bytes.drop offset).take (n - offset) ∧
+    sized size (bytes.drop offset) (n - offset) = record size (bytes.drop offset) :=
+  ⟨List.drop_take .., boundedWindow _ _ _ (by omega)⟩
 
 theorem cacheHit {α : Type} (size : Bytes → Nat) (bytes : Bytes)
     (decode : Bytes → Option α) (first second : Nat)

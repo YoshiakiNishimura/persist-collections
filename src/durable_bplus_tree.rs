@@ -879,7 +879,17 @@ where
     V: DeserializeOwned,
     F: SnapshotFormat,
 {
-    match pages.read_page(&link)? {
+    visit_with(&mut |link| pages.read_page(link), link, first, last, rows)
+}
+
+fn visit_with<K: Clone + Ord, V>(
+    read: &mut impl FnMut(&Link<K>) -> io::Result<Page<K, V>>,
+    link: Link<K>,
+    first: &K,
+    last: &K,
+    rows: &mut Vec<(K, V)>,
+) -> io::Result<()> {
+    match read(&link)? {
         Page::Leaf(entries) => rows.extend(
             entries
                 .into_iter()
@@ -891,7 +901,7 @@ where
                 if &child.first > last {
                     break;
                 }
-                tree_visit(pages, child, first, last, rows)?;
+                visit_with(read, child, first, last, rows)?;
             }
         }
     }

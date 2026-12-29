@@ -97,6 +97,65 @@ impl<F: SnapshotFormat> PageReader<F> {
     }
 }
 
+// Scan-local window, never shared across files or generations.
+struct RangeWindow {
+    bytes: Vec<u8>,
+    start: u64,
+    valid: usize,
+    next_leaf: Option<u64>,
+}
+
+impl RangeWindow {
+    fn payload(&self, address: u64) -> Option<&[u8]> {
+        let offset = usize::try_from(address.checked_sub(self.start)?).ok()?;
+        let tail = self.bytes[..self.valid].get(offset..)?;
+        let n = u32::from_le_bytes(tail.get(..4)?.try_into().ok()?) as usize;
+        (n > 0 && n <= MAX_RECORD_BYTES).then_some(())?;
+        tail.get(4..4 + n)
+    }
+
+    fn read<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
+        &mut self,
+        reader: &mut PageReader<F>,
+        link: &Link<K>,
+    ) -> io::Result<Page<K, V>> {
+        if let Some(payload) = self.payload(link.address) {
+            return PageReader::<F>::decode_page(link, payload);
+        }
+        // Interleaved branch reads must not evict the leaf run. Refill
+        // only for a contiguous successor or an incomplete window tail.
+        let adjacent = self.next_leaf == Some(link.address);
+        let at_tail = link
+            .address
+            .checked_sub(self.start)
+            .is_some_and(|offset| self.valid > 0 && offset <= self.valid as u64);
+        if !adjacent && !at_tail {
+            let (page, size) = reader.read_sized(link)?;
+            if matches!(page, Page::Leaf(_)) {
+                self.next_leaf = link.address.checked_add(size as u64);
+            }
+            return Ok(page);
+        }
+        self.next_leaf = None;
+        let count = reader
+            .end
+            .saturating_sub(link.address)
+            .min(self.bytes.len() as u64) as usize;
+        self.valid = 0;
+        if count >= 4
+            && reader.file.seek(SeekFrom::Start(link.address)).is_ok()
+            && let Ok(n) = reader.file.read(&mut self.bytes[..count])
+        {
+            self.start = link.address;
+            self.valid = n;
+            if let Some(payload) = self.payload(link.address) {
+                return PageReader::<F>::decode_page(link, payload);
+            }
+        }
+        reader.read_page(link)
+    }
+}
+
 type Capture<K, V, F> = (ReadSession<K, V, F>, Option<(File, File)>);
 
 /// A stable root and page prefix. Normal snapshots allow concurrent publication.
@@ -287,6 +346,31 @@ where
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
             tree_visit(reader, root.clone(), first, last, &mut rows)?;
+        }
+        Ok(rows)
+    }
+
+    /// Scan with one 16 KiB read-ahead window for adjacent records.
+    /// Intended for dense runs. Fragmented layouts may fetch unused bytes.
+    /// The returned rows still occupy memory proportional to the result.
+    pub fn range_with_read_ahead(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        let mut rows = Vec::new();
+        if first <= last
+            && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
+        {
+            let mut window = RangeWindow {
+                bytes: vec![0; 16384],
+                start: 0,
+                valid: 0,
+                next_leaf: None,
+            };
+            visit_with(
+                &mut |link| window.read(reader, link),
+                root.clone(),
+                first,
+                last,
+                &mut rows,
+            )?;
         }
         Ok(rows)
     }
