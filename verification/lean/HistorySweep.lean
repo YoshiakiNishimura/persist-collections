@@ -308,4 +308,26 @@ theorem steadyEight (n cap : K) (left : Nat) (eligible : n.val = left + 8)
   obtain ⟨out, run, bound⟩ := paced n cap
   exact ⟨out, run, by omega, by omega⟩
 
+def floorBudget (available cap minimum quarter : Nat) :=
+  max quarter (min (min minimum cap) available)
+
+theorem floorBounds (n cap : K) (minimum : Nat) :
+    ∃ out, history_gc.paced_budget n cap = ok out ∧
+      let b := floorBudget n.val cap.val minimum out.val
+      b ≤ cap.val ∧ b ≤ n.val ∧ out.val ≤ b ∧
+        (minimum = 0 → b = out.val) ∧
+        (n.val ≤ minimum → n.val ≤ cap.val → b = n.val) := by
+  obtain ⟨out, run, bound⟩ := paced n cap
+  refine ⟨out, run, ?_⟩
+  dsimp [floorBudget]
+  omega
+
+-- Assuming the entire budget can be removed, eight arrivals cannot
+-- sustain a positive backlog when the allowance and minimum reach 16.
+theorem catchUpEight (left cap minimum quarter : Nat)
+    (room : 16 ≤ cap) (floor : 16 ≤ minimum) :
+    left + 8 - floorBudget (left + 8) cap minimum quarter ≤ left - 8 := by
+  unfold floorBudget
+  omega
+
 end PersistCollectionsProofKernel.HistorySweep

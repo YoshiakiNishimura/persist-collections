@@ -586,6 +586,8 @@ fn sustained_backlog() -> io::Result<()> {
     let mut ramp = HistoryRamp::new(16, 256);
     match mode.as_str() {
         "fixed" | "proportional" => (),
+        "floor8" => ramp = ramp.with_minimum_batch(8),
+        "floor16" => ramp = ramp.with_minimum_batch(16),
         "additive" => ramp = ramp.with_additive_step(16),
         _ => panic!("unknown GC_RAMP"),
     }

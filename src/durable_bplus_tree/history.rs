@@ -1209,6 +1209,7 @@ impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
 pub struct HistoryRamp {
     floor: u64,
     ceiling: u64,
+    minimum: u64,
     step: Option<u64>,
     next: u64,
 }
@@ -1221,8 +1222,17 @@ impl HistoryRamp {
             floor,
             ceiling,
             next: floor,
+            minimum: 0,
             step: None,
         }
+    }
+
+    /// Raise the quarter-backlog target to at least this many eligible files,
+    /// bounded by the current ramp allowance and available work. Does not
+    /// affect pin cleanup or eligibility. Zero preserves the default.
+    pub fn with_minimum_batch(mut self, files: u64) -> Self {
+        self.minimum = files;
+        self
     }
 
     /// Grow by a fixed step after a full sweep. After a partial sweep
@@ -1261,7 +1271,7 @@ impl HistoryRamp {
         V: Serialize + DeserializeOwned,
         F: SnapshotFormat,
     {
-        let stats = tree.collect_history_paced(strategy, keep_recent, self.next)?;
+        let stats = tree.paced_minimum(strategy, keep_recent, self.next, self.minimum)?;
         self.observe(stats.files_removed);
         Ok(stats)
     }
@@ -1329,13 +1339,23 @@ where
         keep_recent: u64,
         max_files: u64,
     ) -> io::Result<HistoryGc> {
+        self.paced_minimum(strategy, keep_recent, max_files, 0)
+    }
+
+    fn paced_minimum(
+        &self,
+        strategy: HistoryGcStrategy,
+        keep_recent: u64,
+        max_files: u64,
+        minimum: u64,
+    ) -> io::Result<HistoryGc> {
         let anchor = open_lock(&self.directory)?;
         anchor.lock()?;
         self.sweep_locked::<false>(
             anchor,
             Some((strategy, HistoryGcPolicy::KeepRecent(keep_recent))),
             None,
-            Some(max_files),
+            Some((max_files, minimum)),
         )
     }
     /// Paced watermark collection with selective pin probing. After the
@@ -1356,7 +1376,7 @@ where
                 HistoryGcPolicy::KeepRecent(keep_recent),
             )),
             None,
-            Some(max_files),
+            Some((max_files, 0)),
         )
     }
 
@@ -1365,8 +1385,9 @@ where
         _anchor: File,
         manual: Option<(HistoryGcStrategy, HistoryGcPolicy)>,
         mut auto: Option<&mut AdaptiveHistoryGc>,
-        pace: Option<u64>,
+        pacing: Option<(u64, u64)>,
     ) -> io::Result<HistoryGc> {
+        let (pace, minimum) = pacing.map_or((None, 0), |(cap, min)| (Some(cap), min));
         let start = std::time::Instant::now();
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
         let current = state.generation;
@@ -1579,7 +1600,8 @@ where
                     .take(limit.saturating_sub(stage_count))
                     .count()
             };
-            kernel::paced_budget((eligible as u64).saturating_add(stage_count as u64), cap)
+            let available = (eligible as u64).saturating_add(stage_count as u64);
+            kernel::paced_budget(available, cap).max(minimum.min(cap).min(available))
         } else {
             budget
         };

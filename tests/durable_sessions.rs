@@ -3132,3 +3132,29 @@ fn repeated_ranges_keep_overlay_and_detect_phantoms() -> io::Result<()> {
     assert_eq!(b.range(&2, &8)?, [(8, 9)]);
     Ok(())
 }
+
+#[test]
+fn minimum_batch_respects_pins_caps_and_available_work() -> io::Result<()> {
+    use persist_collections::HistoryRamp;
+    for mode in [Watermark, ReferenceCounting, MarkAndSweep] {
+        let dir = tempfile::tempdir()?;
+        let mut tree = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(pin.get(&1)?, None);
+        let mut tx = tree.begin_write();
+        tx.put(1, 1);
+        tx.commit()?;
+        let path = dir.path().join("history");
+        for i in 0..8 {
+            std::fs::File::create_new(path.join(format!("stage-{i}.delta.tmp")))?;
+        }
+        for (cap, expected) in [(0, 0), (5, 5), (16, 3), (16, 0)] {
+            let mut ramp = HistoryRamp::new(cap, cap).with_minimum_batch(u64::MAX);
+            assert_eq!(ramp.collect(&tree, mode, 0)?.files_removed, expected);
+            assert!(path.join("0.delta").exists());
+        }
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
+    Ok(())
+}
