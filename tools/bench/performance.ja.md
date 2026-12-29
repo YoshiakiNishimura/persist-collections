@@ -1236,3 +1236,21 @@ WSL ネイティブ release、cached_keys、Postcard、16,384件。8,192ペー�
 ![文字列](measurements/four-csv-64.svg)
 
 先頭を除くスライス全体に partition_point を使う予備案も別に計測した。数値27.181→27.240 ms、文字列130.006→136.618 ms と改善が見られず不採用。 [数値の図](measurements/four-tail-0.svg)・[CSV](measurements/four-tail-0.csv)・[文字列の図](measurements/four-tail-64.svg)・[CSV](measurements/four-tail-64.csv)
+
+### 218. WAL の Undo 複製同期スレッドを再利用する
+
+4016cf7 → [89ee8b4](https://github.com/YoshiakiNishimura/persist-collections/commit/89ee8b4c5e390f9ef200a471952d90db69d18747)。Unix の IndexedWal で `db.reuse_sync_workers(true)` を指定すると書き手ごとに最大4本を再利用する。既定は従来のスコープ付きスレッド。起動・送信失敗時は呼び出し元で同期し、応答欠落や同期失敗時は公開しない。各ファイルとディレクトリの同期順、ログの確定処理は維持。false に戻すか書き手を破棄すると終了を待つ。
+
+WSL ネイティブ release、同一バイナリの index_recovery / frame_io_latency、WAL_WORKERS=old → new。JSON、16 KiB 文字列、暖機後に64回、再オープンして全 ID・値を照合。初回の起動と終了は計測外。交互7組の中央値（最小–最大）。p95 は1グループの応答時間。
+
+|件数/回|合計 ms 前→後|件/秒 前→後|p95 ms 前→後|生データ|
+|---|---:|---:|---:|---|
+|1|479.055 (442.194–499.387) → 446.924 (414.490–501.744)|133.6→143.2|9.035→8.503|[CSV](measurements/sync-pool-1.csv)|
+|16|557.557 (488.731–588.765) → 498.134 (478.652–573.505)|1837→2056|10.665→9.694|[CSV](measurements/sync-pool-16.csv)|
+
+総時間中央値は6.7%、10.7%短縮。試行間の幅は重なり、16件時の最大遅延の中央値は11.180→13.718 msに増加。スレッド常駐のメモリ負担と多数の書き手がある場合は未測定。ローカル同期のみで分散複製は含まない。
+
+Lean の allResponses は各仕事が一度だけ分類される前提で、応答件数が揃ったときに全件成功の判定が同期順によらないことを示す。チャネル実装は対象外。Rust では各同期の失敗、ワーカー停止による応答欠落、再試行、切り替えとチェックポイント後の再生を検査した。
+
+![単件](measurements/sync-pool-1.svg)
+![16件](measurements/sync-pool-16.svg)
