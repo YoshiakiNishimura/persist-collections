@@ -269,6 +269,31 @@ theorem allSynced {synced requests batches answers start}
     intro out mem
     exact (List.mem_append.mp mem).elim (left out) (right out)
 
+private theorem sameAnswers (xs ys : List (Option Nat))
+    (shape : xs.map Option.isSome = ys.map Option.isSome)
+    (values : xs.filterMap id = ys.filterMap id) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp_all
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at shape
+    | cons y ys =>
+      cases x <;> cases y <;> simp at shape values ⊢
+      · exact ih ys shape values
+      · exact ⟨values.1, ih ys shape values.2⟩
+
+-- For the same ordered preflight outcomes, local barrier implementations
+-- and group boundaries can differ. Both runs must satisfy Replies.
+theorem equivalentGroups {syncA syncB requests leftBatches bs xs ys start}
+    (a : Replies syncA requests leftBatches xs start)
+    (b : Replies syncB requests bs ys start) :
+    leftBatches.flatten = bs.flatten ∧ xs = ys ∧
+    (∀ out ∈ leftBatches, syncA out) ∧ (∀ out ∈ bs, syncB out) := by
+  obtain ⟨fa, va, sa⟩ := orderedReplies a
+  obtain ⟨fb, vb, sb⟩ := orderedReplies b
+  exact ⟨fa.trans fb.symm, sameAnswers xs ys (sa.trans sb.symm) (va.trans vb.symm),
+    allSynced a, allSynced b⟩
+
 end PersistCollectionsProofKernel.ByteWrite
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.FileSystemBridge

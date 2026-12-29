@@ -14,6 +14,18 @@ fn run_clients(mode: &str, n: usize, clients: usize, limit: usize) -> io::Result
     timed_clients(mode, n, clients, limit, 0)
 }
 fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) -> io::Result<()> {
+    let pool = std::env::var("WAL_POOL").as_deref() == Ok("on");
+    run_with_pool(mode, n, clients, limit, wait, pool)
+}
+
+fn run_with_pool(
+    mode: &str,
+    n: usize,
+    clients: usize,
+    limit: usize,
+    wait: u64,
+    pool: bool,
+) -> io::Result<()> {
     let limit = std::num::NonZeroUsize::new(limit).unwrap();
     let payload = std::env::var("WAL_BENCH_BYTES")
         .ok()
@@ -21,6 +33,10 @@ fn timed_clients(mode: &str, n: usize, clients: usize, limit: usize, wait: u64) 
         .unwrap_or(0);
     let dir = tempfile::tempdir()?;
     let db = Mutex::new(IndexedWal::<Json>::open(dir.path(), Rebuild)?);
+    #[cfg(unix)]
+    db.lock().unwrap().reuse_sync_workers(pool);
+    #[cfg(not(unix))]
+    assert!(!pool, "reusable sync workers require Unix");
     db.lock().unwrap().insert("warm".into())?;
     let (client, inbox) = WalInserts::channel(clients);
     let gate = Barrier::new(clients);
@@ -169,7 +185,7 @@ fn window_wal_latency() -> io::Result<()> {
         let policy = std::env::var("WAL_POLICY").unwrap_or_else(|_| "queued".into());
         assert!(matches!(
             policy.as_str(),
-            "queued" | "fixed" | "adaptive" | "demand" | "prompt"
+            "mutex" | "queued" | "fixed" | "adaptive" | "demand" | "prompt"
         ));
         timed_clients(&policy, 16, clients, 16, wait)?;
     }
@@ -199,4 +215,11 @@ fn demand_replies_match_reopened_rows() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn reused_workers_preserve_prompt_replies_after_reopen() -> io::Result<()> {
+    run_with_pool("prompt", 4, 1, 16, 2000, true)?;
+    run_with_pool("prompt", 4, 8, 16, 2000, true)
 }
