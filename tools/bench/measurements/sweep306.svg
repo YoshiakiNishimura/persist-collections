@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 655">
+<rect width="1024" height="655" fill="#f7f9fc"/>
+<g font-family="sans-serif" font-size="16" fill="#19344a">
+<text x="25" y="38">Durable grouped inserts • 8 × 128 keys • 18 trials • bars show median, lines show middle 50%</text>
+<text x="25" y="85">Engine / limit</text>
+<text x="200" y="85">keys/s</text>
+<text x="630" y="85">group p99 ms</text>
+<text x="790" y="85">drain ms</text>
+<text x="898" y="85">reopen ms</text>
+<text x="25" y="130">RocksDB</text>
+<rect x="200" y="112" width="312.37424884713715" height="23" fill="#507fb2"/>
+<path d="M496.7039712302068 124H520.0" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="130">78,358</text>
+<text x="630" y="130">7.10</text>
+<text x="25" y="178">Redo / 1024</text>
+<rect x="200" y="160" width="219.26527516227878" height="23" fill="#047466"/>
+<path d="M406.33525612857505 172H431.2226456404025" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="178">55,002</text>
+<text x="630" y="178">1.97</text>
+<text x="790" y="178">8.52</text>
+<text x="898" y="178">1.926</text>
+<text x="25" y="226">Redo / 512</text>
+<rect x="200" y="208" width="177.23970281290772" height="23" fill="#047466"/>
+<path d="M370.6148200299091 220H382.42849234241834" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="226">44,460</text>
+<text x="630" y="226">8.64</text>
+<text x="790" y="226">6.86</text>
+<text x="898" y="226">1.605</text>
+<text x="25" y="274">LMDB</text>
+<rect x="200" y="256" width="167.1656185237552" height="23" fill="#507fb2"/>
+<path d="M354.13565732877333 268H372.6822435822616" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="274">41,933</text>
+<text x="630" y="274">5.36</text>
+<text x="25" y="322">COW</text>
+<rect x="200" y="304" width="137.44781276426335" height="23" fill="#507fb2"/>
+<path d="M329.93946167753813 316H348.88337160004517" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="322">34,478</text>
+<text x="630" y="322">6.53</text>
+<text x="25" y="370">redb</text>
+<rect x="200" y="352" width="124.00117264492489" height="23" fill="#507fb2"/>
+<path d="M319.3977310033926 364H328.4673219660702" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="370">31,105</text>
+<text x="630" y="370">8.76</text>
+<text x="25" y="418">Redo / 256</text>
+<rect x="200" y="400" width="122.84909082002851" height="23" fill="#047466"/>
+<path d="M308.99220612295744 412H335.7953504912823" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="418">30,816</text>
+<text x="630" y="418">9.46</text>
+<text x="790" y="418">5.75</text>
+<text x="898" y="418">2.385</text>
+<text x="25" y="466">SQLite</text>
+<rect x="200" y="448" width="88.19953764293116" height="23" fill="#507fb2"/>
+<path d="M282.2094413687758 460H293.30659799492105" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="466">22,124</text>
+<text x="630" y="466">9.17</text>
+<text x="25" y="514">Redo / 128</text>
+<rect x="200" y="496" width="81.62181575002022" height="23" fill="#047466"/>
+<path d="M269.1330956582535 508H286.52249876275056" stroke="#172d43" stroke-width="3"/>
+<text x="540" y="514">20,474</text>
+<text x="630" y="514">18.57</text>
+<text x="790" y="514">5.09</text>
+<text x="898" y="514">1.646</text>
+<text x="25" y="590">Redo throughput includes final checkpoint. Reopen is measured separately after process exit before drain.</text>
+<text x="25" y="620">16 restart trials per limit • OS caches retained • independent puts, no group atomicity for Redo</text>
+</g></svg>
