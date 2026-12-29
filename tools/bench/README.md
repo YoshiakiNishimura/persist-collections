@@ -352,3 +352,9 @@ Pass split after the output path to rotation_profile.py for per-put
 write_all and sync_data intervals. Use measurements/rotation380.csv
 and plot_rotation_io.py. Markers are emitted after the append; the split
 build is diagnostic only. Do not compare its wall time to a normal build.
+
+For the uninstrumented comparison build the release five example and run
+taskset -c 0-7 python3 -B prime_spare.py "$CARGO_TARGET_DIR/release/examples/five" measurements/prime381.csv
+then python3 -B plot_spare_io.py. Use a native Linux TMPDIR. The opt-in
+PipelinedRedo::with_fixed_priming applies only to future fixed spares
+created by preparation. It does not change existing files or disable sync.

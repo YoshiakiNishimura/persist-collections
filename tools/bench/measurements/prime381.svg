@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="930" height="360">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="20" y="32">Reads / policy</text><text x="185" y="32">Rotating write µs</text><text x="435" y="32">Write p99 µs</text><text x="690" y="32">Operations/s</text>
+<text x="20" y="71">1 / sparse</text>
+<rect x="185" y="52" width="149.22885679860818" height="24" fill="#ac5022"/><text x="340.22885679860815" y="70">1,465</text>
+<rect x="435" y="52" width="153.60367520316927" height="24" fill="#ac5022"/><text x="594.6036752031692" y="70">1,535</text>
+<rect x="690" y="52" width="3.3266349181202606" height="24" fill="#ac5022"/><text x="699.3266349181202" y="70">3,551</text>
+<text x="20" y="120">1 / prime</text>
+<rect x="185" y="101" width="68.49161811943257" height="24" fill="#087768"/><text x="259.4916181194326" y="119">672</text>
+<rect x="435" y="101" width="117.5100673680905" height="24" fill="#087768"/><text x="558.5100673680905" y="119">1,174</text>
+<rect x="690" y="101" width="3.56384429489762" height="24" fill="#087768"/><text x="699.5638442948976" y="119">3,804</text>
+<text x="20" y="169">19 / sparse</text>
+<rect x="185" y="150" width="160.0" height="24" fill="#ac5022"/><text x="351.0" y="168">1,570</text>
+<rect x="435" y="150" width="160.0" height="24" fill="#ac5022"/><text x="601.0" y="168">1,599</text>
+<rect x="690" y="150" width="33.36099986332568" height="24" fill="#ac5022"/><text x="729.3609998633257" y="168">35,613</text>
+<text x="20" y="218">19 / prime</text>
+<rect x="185" y="199" width="70.38899771507465" height="24" fill="#087768"/><text x="261.38899771507465" y="217">691</text>
+<rect x="435" y="199" width="109.25872580821222" height="24" fill="#087768"/><text x="550.2587258082123" y="217">1,092</text>
+<rect x="690" y="199" width="31.97359204507811" height="24" fill="#087768"/><text x="727.9735920450781" y="217">34,132</text>
+<text x="20" y="267">99 / sparse</text>
+<rect x="185" y="248" width="155.3539851186913" height="24" fill="#ac5022"/><text x="346.3539851186913" y="266">1,525</text>
+<rect x="435" y="248" width="156.3691354746371" height="24" fill="#ac5022"/><text x="597.3691354746371" y="266">1,562</text>
+<rect x="690" y="248" width="153.413580747158" height="24" fill="#ac5022"/><text x="849.413580747158" y="266">163,771</text>
+<text x="20" y="316">99 / prime</text>
+<rect x="185" y="297" width="70.32414353508774" height="24" fill="#087768"/><text x="261.3241435350877" y="315">690</text>
+<rect x="435" y="297" width="114.27484767192406" height="24" fill="#087768"/><text x="555.274847671924" y="315">1,142</text>
+<rect x="690" y="297" width="160.0" height="24" fill="#087768"/><text x="856.0" y="315">170,802</text>
+</g></svg>
