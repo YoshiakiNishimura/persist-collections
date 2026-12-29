@@ -5027,7 +5027,13 @@ fn reused_pages_follow_the_new_root_through_rotations() -> io::Result<()> {
         #[cfg(feature = "mmap")]
         if mapped {
             // SAFETY: this temporary store has no external writers.
+            use persist_collections::FrozenPrefault;
             db = unsafe { db.with_frozen_mapping(persist_collections::AccessPattern::Random) };
+            db = db.with_frozen_prefault(if pages == 1 {
+                FrozenPrefault::Inline { bytes: 1 }
+            } else {
+                FrozenPrefault::Worker { bytes: usize::MAX }
+            });
         }
         let mut expected: Vec<u64> = (0..512).collect();
         db.load_sorted((0..512).map(|k| (k, k)))?;

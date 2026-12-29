@@ -420,3 +420,15 @@ worker. Its cost is part of the rotating write. The first active epoch
 still uses positioned reads. Do not use this mode if another process can
 write, truncate, replace or punch holes in a mapped file. Mapping faults
 can terminate a process. Use the default positioned reads in that case.
+
+### Frozen mapping prefault (§388)
+
+Linux, from this directory, with TMPDIR on native storage and CPUs 0–7 available.
+The last argument is a request limit in bytes. Fault counters cover each child
+process and repeat on each step, so take one observation per trial.
+
+```sh
+cargo build --locked --release --example five
+taskset -c 0-7 python3 -B prefault.py "${CARGO_TARGET_DIR:-target}/release/examples/five" results.csv 4194304
+python3 plot_prefault.py results.csv results.svg
+```

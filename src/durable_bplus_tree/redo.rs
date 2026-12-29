@@ -709,6 +709,8 @@ pub struct PipelinedRedo<K, V, F> {
     inherit_pages: bool,
     #[cfg(feature = "mmap")]
     frozen_mapping: Option<AccessPattern>,
+    #[cfg(feature = "mmap")]
+    prefault: FrozenPrefault,
     frozen_policy: CachePolicy,
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
@@ -816,6 +818,8 @@ impl<
             inherit_pages: false,
             #[cfg(feature = "mmap")]
             frozen_mapping: None,
+            #[cfg(feature = "mmap")]
+            prefault: FrozenPrefault::Lazy,
             frozen_policy: CachePolicy::Disabled,
             frozen: None,
             worker: None,
@@ -865,6 +869,15 @@ impl<
     #[cfg(feature = "mmap")]
     pub unsafe fn with_frozen_mapping(mut self, pattern: AccessPattern) -> Self {
         self.frozen_mapping = Some(pattern);
+        self
+    }
+
+    /// Best-effort prefault of a bounded prefix on future frozen mappings.
+    /// No effect without with_frozen_mapping. Worker runs before publication
+    /// and can delay the next join. Inline charges rotation directly.
+    #[cfg(feature = "mmap")]
+    pub fn with_frozen_prefault(mut self, policy: FrozenPrefault) -> Self {
+        self.prefault = policy;
         self
     }
 
@@ -1005,6 +1018,8 @@ impl<
                 view.map_committed(pattern)?;
             }
         }
+        #[cfg(feature = "mmap")]
+        let prefault = view.prefault_job(self.prefault);
         self.active.stopped = true;
         let sync = self.active.sync;
         let layout = self.active.layout;
@@ -1044,6 +1059,10 @@ impl<
         old.stopped = false;
         self.frozen = Some((old.pending.clone(), view, Arc::new(())));
         self.worker = Some(std::thread::Builder::new().spawn(move || {
+            #[cfg(feature = "mmap")]
+            if let Some(job) = prefault {
+                job.run();
+            }
             old.publish_pending()?;
             fs::remove_file(sealed)?;
             // A third epoch must never survive a crash, even if the

@@ -523,7 +523,7 @@ impl<K, V, F> ReadSession<K, V, F> {
                 AccessPattern::Random => memmap2::Advice::Random,
                 AccessPattern::Sequential => memmap2::Advice::Sequential,
             })?;
-            reader.mapping = Some(map);
+            reader.mapping = Some(map.into());
         }
         Ok(())
     }
@@ -2927,5 +2927,65 @@ impl<K, V, F> ReadSession<K, V, F> {
         self.pool.stats.hits = 0;
         self.pool.stats.misses = 0;
         self.pool.stats.evictions = 0;
+    }
+}
+
+/// Optional Linux page-table population for a newly mapped frozen view.
+/// Limits apply to the requested range, not residency or kernel readahead.
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FrozenPrefault {
+    #[default]
+    Lazy,
+    Inline {
+        bytes: usize,
+    },
+    Worker {
+        bytes: usize,
+    },
+}
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+pub(super) struct PrefaultJob {
+    map: std::sync::Arc<memmap2::Mmap>,
+    // Release the mapping before its guard, including on spawn failure.
+    _guard: std::sync::Arc<File>,
+    len: usize,
+}
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+impl PrefaultJob {
+    pub(super) fn run(self) {
+        // Unsupported kernel, partial population or pressure: the mapping
+        // remains readable via normal demand faults. Never skip log sync.
+        let _ = self
+            .map
+            .advise_range(memmap2::Advice::PopulateRead, 0, self.len);
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+impl<K, V, F> ReadSession<K, V, F> {
+    pub(super) fn prefault_job(&self, policy: FrozenPrefault) -> Option<PrefaultJob> {
+        let budget = match policy {
+            FrozenPrefault::Lazy => return None,
+            FrozenPrefault::Inline { bytes } | FrozenPrefault::Worker { bytes } => bytes,
+        };
+        let map = self.pages.as_ref()?.mapping.as_ref()?;
+        let len = budget.min(map.len());
+        if len == 0 {
+            return None;
+        }
+        let job = PrefaultJob {
+            map: map.clone(),
+            _guard: self._lock.as_ref()?.clone(),
+            len,
+        };
+        if matches!(policy, FrozenPrefault::Inline { .. }) {
+            job.run();
+            None
+        } else {
+            Some(job)
+        }
     }
 }

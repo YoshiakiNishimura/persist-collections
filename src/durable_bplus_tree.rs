@@ -821,6 +821,8 @@ mod session;
 pub use session::AccessPattern;
 #[cfg(all(target_os = "linux", feature = "postcard"))]
 pub use session::BinaryBatch;
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+pub use session::FrozenPrefault;
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
     CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,
@@ -850,7 +852,7 @@ where
 
 struct PageReader<F> {
     #[cfg(all(feature = "mmap", target_os = "linux"))]
-    mapping: Option<memmap2::Mmap>,
+    mapping: Option<std::sync::Arc<memmap2::Mmap>>,
     file: std::sync::Arc<File>,
     end: u64,
     format: PhantomData<fn() -> F>,

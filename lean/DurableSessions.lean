@@ -3298,3 +3298,17 @@ theorem frozenMappingExact {α : Type} (file suffix : PageFile) (lim : Limit)
   exact scanDescentExact file lim path valid resume
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A bounded prefault can leave any subset resident. On nonresident
+    addresses normal demand reads still access the pinned file. -/
+theorem prefaultReads (file suffix : PageFile) (budget : Nat)
+    (resident : Nat → Bool) (a : Nat) :
+    (if a < min budget file.length ∧ resident a then (file ++ suffix)[a]?
+     else file[a]?) = file[a]? := by
+  split
+  · exact List.getElem?_append_left (by omega)
+  · rfl
+
+end PersistCollections.BPlusTree.Cow.Sessions

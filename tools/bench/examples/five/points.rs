@@ -79,6 +79,15 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 // SAFETY: benchmark owns the private directory exclusively.
                 db = unsafe { db.with_frozen_mapping(persist_collections::AccessPattern::Random) };
             }
+            if let Ok(mode) = std::env::var("PC_PREFAULT") {
+                use persist_collections::FrozenPrefault;
+                let bytes = std::env::var("PC_PREFAULT_BYTES")?.parse()?;
+                db = db.with_frozen_prefault(match mode.as_str() {
+                    "inline" => FrozenPrefault::Inline { bytes },
+                    "worker" => FrozenPrefault::Worker { bytes },
+                    _ => panic!("unknown prefault mode"),
+                });
+            }
             if std::env::var_os("PC_INHERIT").is_some() {
                 db = db.with_pinned_page_reuse();
             }

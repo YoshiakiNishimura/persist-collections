@@ -53,6 +53,8 @@ mod database;
 mod durable_bplus_tree;
 #[cfg(all(target_os = "linux", feature = "postcard"))]
 pub use durable_bplus_tree::BinaryBatch;
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+pub use durable_bplus_tree::FrozenPrefault;
 #[cfg(target_os = "linux")]
 pub use durable_bplus_tree::{
     AccessPattern, PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession,
