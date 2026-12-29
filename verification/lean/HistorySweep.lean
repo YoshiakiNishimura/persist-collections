@@ -154,4 +154,42 @@ theorem deadline (n budget : K) (ns : Std.U128)
     history_gc.stop n budget true ns = ok true := by
   simp [stop_spec,started,late]
 
+theorem paced (n cap : K) :
+    ∃ out, history_gc.paced_budget n cap = ok out ∧
+      out.val = min ((n.val + 3) / 4) cap.val := by
+  by_cases zero : n = 0#u64
+  · subst n; exact ⟨_,rfl,by simp⟩
+  have pos : 0 < n.val := Nat.pos_of_ne_zero (fun h => zero (UScalar.eq_of_val_eq h))
+  have sub := UScalar.sub_spec (x := n) (y := 1#u64) pos
+  cases e : n - 1#u64 with
+  | ret i =>
+    rw [e] at sub
+    simp at sub
+    obtain ⟨q,div,dv⟩ := UScalar.div_spec i (y := 4#u64) (by simp)
+    change q.val = i.val / 4 at dv
+    have hi : n.val ≤ UScalar.max UScalarTy.U64 := by scalar_tac
+    have add := UScalar.add_spec (x := 1#u64) (y := q) (by change 1 + q.val ≤ _; omega)
+    cases a : 1#u64 + q with
+    | ret z =>
+      rw [a] at add
+      simp at add
+      have lt : z < cap ↔ z.val < cap.val := Iff.rfl
+      simp only [history_gc.paced_budget,zero,ite_false,e,div,a,bind_ok,lt]
+      split <;> exact ⟨_,rfl,by omega⟩
+    | _ => rw [a] at add; simp at add
+  | _ => rw [e] at sub; simp at sub
+
+theorem pacedPrefix {ctx : Context} {final : Counts} {events} {n cap : K}
+    (configured : history_gc.paced_budget n cap = ok ctx.budget)
+    (run : Prefix ctx (0#u64,0#u64) events final) :
+    events.length ≤ cap.val ∧ events.length ≤ (n.val + 3) / 4 ∧
+    ∀ g, ctx.live g = true → deleted events g = false := by
+  obtain ⟨out,h,spec⟩ := paced n cap
+  rw [configured] at h
+  have eq : ctx.budget = out := by simpa using h
+  rw [← eq] at spec
+  obtain ⟨count,le,_⟩ := totals run (Nat.zero_le _)
+  simp at count
+  exact ⟨by omega,by omega,preserved run⟩
+
 end PersistCollectionsProofKernel.HistorySweep

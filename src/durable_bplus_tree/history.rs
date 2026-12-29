@@ -891,13 +891,34 @@ where
     ) -> io::Result<HistoryGc> {
         let anchor = open_lock(&self.directory)?;
         anchor.lock()?;
-        self.sweep_locked(anchor, Some((strategy, policy)), None)
+        self.sweep_locked(anchor, Some((strategy, policy)), None, None)
+    }
+
+    /// Recompute a deletion budget at each call: one quarter of eligible
+    /// deltas and stages rounded up, capped at max_files. Retain recent
+    /// generations and all live history. Does not cap stale pin cleanup,
+    /// directory scanning or elapsed time. The caller schedules each pass.
+    pub fn collect_history_paced(
+        &self,
+        strategy: HistoryGcStrategy,
+        keep_recent: u64,
+        max_files: u64,
+    ) -> io::Result<HistoryGc> {
+        let anchor = open_lock(&self.directory)?;
+        anchor.lock()?;
+        self.sweep_locked(
+            anchor,
+            Some((strategy, HistoryGcPolicy::KeepRecent(keep_recent))),
+            None,
+            Some(max_files),
+        )
     }
     fn sweep_locked(
         &self,
         _anchor: File,
         manual: Option<(HistoryGcStrategy, HistoryGcPolicy)>,
         mut auto: Option<&mut AdaptiveHistoryGc>,
+        pace: Option<u64>,
     ) -> io::Result<HistoryGc> {
         let start = std::time::Instant::now();
         let state = read_state::<K, V, F>(&self.directory, self.schema)?;
@@ -1018,7 +1039,16 @@ where
         drop(pins);
         use persist_collections_proof_kernel::history_gc as kernel;
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
-        if oldest_first {
+        let budget = if let Some(cap) = pace {
+            let eligible = deltas
+                .iter()
+                .filter(|(g, _)| protected.removable(Some(*g), cutoff, current, no_pins))
+                .count();
+            kernel::paced_budget((eligible as u64).saturating_add(stages.len() as u64), cap)
+        } else {
+            budget
+        };
+        if oldest_first || pace.is_some() {
             incremental_front(&mut deltas, budget, |g| {
                 protected.removable(Some(g), cutoff, current, no_pins)
             })?;

@@ -97,6 +97,8 @@ let stats = db.collect_history_with(
 | `KeepRecent(n)` | Preserve files based in the last n generation numbers as well |
 | `Incremental { max_files }` | At most max_files, oldest eligible deltas first |
 
+`collect_history_paced(strategy, keep_recent, max_files)` combines recent retention with a cap. Each call targets a quarter of eligible files rounded up. Repeated syncs can increase total time and tail latency. Use this option to bound unlink counts, not as a latency guarantee.
+
 The limit covers delta and abandoned staging files. It does not bound directory scans, stale pin cleanup or lock time. Repeating a sweep after interruption is safe. Retention does not provide historical snapshot access. No background worker is started.
 
 #### Adaptive history collection

@@ -2120,3 +2120,85 @@ fn read_ahead_matches_direct_on_dense_and_fragmented_snapshots() -> io::Result<(
     }
     Ok(())
 }
+
+#[test]
+fn paced_gc_caps_deletions_and_preserves_recent_and_live_history() -> io::Result<()> {
+    for mode in [Watermark, ReferenceCounting, MarkAndSweep] {
+        let dir = tempfile::tempdir()?;
+        let mut writer = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        pin.get(&0)?;
+        for k in 0..10 {
+            let mut tx = writer.begin_write();
+            tx.put(k, k);
+            tx.commit()?;
+        }
+        assert_eq!(writer.collect_history_paced(mode, 2, 4)?.files_removed, 0);
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(writer.collect_history_paced(mode, 2, 0)?.files_removed, 0);
+        assert_eq!(writer.collect_history_paced(mode, 2, 1)?.files_removed, 1);
+        assert_eq!(writer.collect_history_paced(mode, 2, 8)?.files_removed, 2);
+        for _ in 0..6 {
+            writer.collect_history_paced(mode, 2, 8)?;
+        }
+        for k in 0..10 {
+            assert_eq!(
+                dir.path().join(format!("history/{k}.delta")).exists(),
+                k >= 8
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "manual bursty GC latency measurement"]
+fn burst_gc_latency() -> io::Result<()> {
+    let mode = std::env::var("GC_MODE").unwrap();
+    let dir = tempfile::tempdir()?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    pin.get(&0)?;
+    writer.load_sorted(0, [(0, 1)])?;
+    let mut times = Vec::new();
+    let mut peak = 0;
+    let (burst, ticks, cap) = match std::env::var("GC_BURST").as_deref() {
+        Ok("512") => (512, 24, 64),
+        _ => (96, 16, 16),
+    };
+    for _ in 0..12 {
+        for i in 0..burst {
+            std::fs::write(
+                dir.path().join(format!("history/stage-{i}.delta.tmp")),
+                [1; 512],
+            )?;
+        }
+        let mut pending = burst;
+        for _ in 0..ticks {
+            let t = std::time::Instant::now();
+            let stats = match mode.as_str() {
+                "eager" => writer.collect_history(Eager)?,
+                "paced" => writer.collect_history_paced(Watermark, 0, cap)?,
+                "fixed" => writer.collect_history(Incremental { max_files: 128 })?,
+                _ => panic!("unknown GC mode"),
+            };
+            times.push(t.elapsed().as_nanos());
+            pending -= stats.files_removed;
+            peak = peak.max(pending);
+            assert_eq!(stats.oldest_active, Some(0));
+        }
+        assert_eq!(pending, 0);
+    }
+    assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    times.sort_unstable();
+    println!(
+        "{mode},{},{:.3},{:.3},{:.3},{peak}",
+        times.len(),
+        times[(times.len() * 95).div_ceil(100) - 1] as f64 / 1000.,
+        times[times.len() - 1] as f64 / 1000.,
+        times.iter().sum::<u128>() as f64 / 1e6
+    );
+    Ok(())
+}

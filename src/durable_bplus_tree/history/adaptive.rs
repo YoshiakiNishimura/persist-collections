@@ -169,7 +169,7 @@ impl AdaptiveHistoryGc {
             Ok(()) => {}
         }
         let mut next = self.clone();
-        let result = tree.sweep_locked(anchor, None, Some(&mut next))?;
+        let result = tree.sweep_locked(anchor, None, Some(&mut next), None)?;
         let elapsed = start.elapsed();
         let (ns, micros) = kernel::elapsed(elapsed.as_nanos());
         let s = next.last.sample;

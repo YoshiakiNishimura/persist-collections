@@ -577,3 +577,16 @@ pub fn probe_descending(keys: &[u64], mut end: usize, generation: u64) -> (bool,
     }
     (false, end)
 }
+
+/// Drain a quarter of the eligible backlog rounded up, bounded by the caller.
+pub fn paced_budget(eligible: u64, cap: u64) -> u64 {
+    if eligible == 0 {
+        return 0;
+    }
+    let target = 1 + (eligible - 1) / 4;
+    if target < cap {
+        target
+    } else {
+        cap
+    }
+}

@@ -4787,3 +4787,10 @@ establish the OS lock protocol or full transaction serializability.
 a bounded 16 KiB prefix, falling back when incomplete, agrees with direct
 decoding. It assumes bytes from the same pinned extent. File I/O, window
 selection and the mapping from Rust slices remain outside extraction.
+
+`HistorySweep.paced` proves the extracted quarter-backlog calculation
+equals the capped ceiling even at u64 limits. `pacedPrefix` bounds every
+interrupted unlink prefix and protects all live generations. These are
+counts of deltas and stages, excluding stale pins. Directory enumeration,
+durability latency and eventual progress under new arrivals are outside
+the arithmetic proof.

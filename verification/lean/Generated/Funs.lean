@@ -1315,6 +1315,21 @@ def history_gc.probe_descending
   := do
   history_gc.probe_descending_loop keys «end» generation
 
+/-- [persist_collections_proof_kernel::history_gc::paced_budget]:
+    Source: 'src/history_gc.rs', lines 582:0-592:1
+    Visibility: public -/
+def history_gc.paced_budget
+  (eligible : Std.U64) (cap : Std.U64) : Result Std.U64 := do
+  if eligible = 0#u64
+  then ok 0#u64
+  else
+    let i ← eligible - 1#u64
+    let i1 ← i / 4#u64
+    let target ← 1#u64 + i1
+    if target < cap
+    then ok target
+    else ok cap
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/
