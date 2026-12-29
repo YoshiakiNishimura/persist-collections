@@ -1348,11 +1348,20 @@ where
             // enough matches to fix the budget; keep duplicate checks and
             // per-file protection checks in the actual sweep unchanged.
             let limit = usize::try_from(cap.saturating_mul(4)).unwrap_or(usize::MAX);
-            let eligible = deltas
-                .iter()
-                .filter(|(g, _)| protected.removable(Some(*g), cutoff, current, no_pins))
-                .take(limit.saturating_sub(stages.len()))
-                .count();
+            // With a live reader there are no orphan exceptions. A zero
+            // cutoff then excludes every delta, as does a boundary at zero.
+            // Stage candidates still contribute to the pacing budget.
+            let eligible = if !no_pins
+                && (cutoff == 0 || matches!(protected, Protection::Boundary(Some(0))))
+            {
+                0
+            } else {
+                deltas
+                    .iter()
+                    .filter(|(g, _)| protected.removable(Some(*g), cutoff, current, no_pins))
+                    .take(limit.saturating_sub(stages.len()))
+                    .count()
+            };
             kernel::paced_budget((eligible as u64).saturating_add(stages.len() as u64), cap)
         } else {
             budget

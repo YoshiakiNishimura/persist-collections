@@ -238,4 +238,19 @@ theorem scheduledSafe {cap g skips runs streak events}
       simpa only [deleted,List.any_append,Bool.or_eq_false_iff] using
         And.intro ih.2.2 kept
 
+-- A live pin rules out the orphan exception. The count shortcut is
+-- restricted to deltas; staging entries are still added independently.
+theorem zeroCandidates (gs : List K) (live : K → Bool) (cut now : K)
+    (guard : cut.val = 0 ∨ ∀ g, live g = true) (stages room : Nat)
+    (eligible : K → Bool)
+    (spec : ∀ g, eligible g = true ↔
+      history_gc.removable (some g) (live g) cut now false = ok true) :
+    ((gs.filter eligible).take room).length + stages = stages := by
+  have reject (g : K) : eligible g = false := by
+    rw [Bool.eq_false_iff, ne_eq, spec, removable_spec]
+    rcases guard with h | h
+    · simp [h]
+    · simp [h g]
+  simp [reject]
+
 end PersistCollectionsProofKernel.HistorySweep

@@ -2763,3 +2763,27 @@ fn scratch_reuse_after_callback_error_never_reads_another_file() -> io::Result<(
     check(ScanBuffers::streaming(65536, 16384)?)?;
     check(ScanBuffers::dual(0, 0)?)
 }
+
+#[test]
+fn zero_boundary_keeps_deltas_but_counts_stages() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut reader = Tree::open(dir.path(), 1)?;
+    let mut writer = Tree::open(dir.path(), 1)?;
+    let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+    assert_eq!(tx.get(&7)?, None);
+    writer.load_sorted(0, [(7, 42)])?;
+    let path = dir.path().join("history");
+    let delta = path.join("0.delta");
+    let before = std::fs::read(&delta)?;
+    for i in 0..5 {
+        std::fs::File::create(path.join(format!("stage-{i}.delta.tmp")))?;
+    }
+    for (keep, count) in [(0, 2), (1, 1)] {
+        let gc = writer.collect_history_paced(Watermark, keep, 16)?;
+        assert_eq!(gc.oldest_active, Some(0));
+        assert_eq!(gc.files_removed, count);
+        assert_eq!(std::fs::read(&delta)?, before);
+    }
+    assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    Ok(())
+}
