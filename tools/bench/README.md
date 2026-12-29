@@ -376,3 +376,15 @@ The default drops the old pool. The optional transfer keeps FIFO order
 (including unreachable entries) and counts occupancy against the same
 budget; hit, miss and eviction counters restart. Explicit checkpoints,
 independent readers and reopened handles do not inherit these pages.
+
+### Cache misses after rotation
+
+Build the release five example at 3fa87f5 and save a copy, then build the
+current example. Run taskset -c 0-7 python3 -B rotation_cache.py OLD NEW
+measurements/cache384.csv with the two absolute executable paths and
+TMPDIR on native Linux, then run plot_rotation_cache.py. The driver rotates
+all six orders twice, with the same trace, fixed-spare priming and stats.
+fresh disables cross-generation reuse, inherit uses the previous root slot,
+retag removes that entry and assigns the slot to the new root. The recorded
+epochs are the second and third rotations. The point list excludes the
+immediate readback, but the batch timer and counter deltas include it.

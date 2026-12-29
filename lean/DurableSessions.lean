@@ -3255,3 +3255,32 @@ theorem inheritedRead {file : PageFile} {lim : Limit} {p : Pool}
   hit_or_miss (inheritedPool valid suffix) a
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Removing a resident old root from any FIFO position releases its exact
+    charge. Its children remain usable under the overlapping pin. -/
+theorem retireRoot {file : PageFile} {lim : Limit} (front back : Pool) (root : Frame)
+    (valid : Good file lim (front ++ root :: back)) :
+    Good file lim (front ++ back) ∧
+    used (front ++ back) + root.charge = used (front ++ root :: back) := by
+  have size : used (front ++ back) + root.charge = used (front ++ root :: back) := by
+    simp [used, List.sum_append]
+    omega
+  obtain ⟨count, bytes, sound⟩ := valid
+  refine ⟨⟨?_, by omega, ?_⟩, size⟩
+  · simp at count ⊢
+    omega
+  · intro f member
+    apply sound
+    simp at member ⊢
+    grind
+
+theorem transferredRootRead {file : PageFile} {lim : Limit} (front back : Pool)
+    (root : Frame) (valid : Good file lim (front ++ root :: back))
+    (suffix : PageFile) (newRoot : Access) (addr : Address) :
+    readAt (file ++ suffix) (fetch (file ++ suffix) lim (front ++ back) newRoot) addr =
+      (file ++ suffix)[addr]?.join :=
+  hit_or_miss (fetch_good (inheritedPool (retireRoot front back root valid).1 suffix) newRoot) addr
+
+end PersistCollections.BPlusTree.Cow.Sessions

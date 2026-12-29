@@ -2906,9 +2906,21 @@ impl<K, V, F> ReadSession<K, V, F> {
         }
         let root = self.pool.root_entry.take();
         let address = self.pool.root_address;
-        // Keep the old dedicated slot tagged with its original address.
-        // Only the NEW state.root starts a descent, never the pool tag.
+        // Retire the old dedicated slot before changing its address. The
+        // previous root may still be a child, in which case a miss reloads it.
         self.pool = old.pool;
+        if let Some((_, charge)) = self.pool.root_entry.take() {
+            let slot = self
+                .pool
+                .fifo
+                .iter()
+                .position(|&a| a == self.pool.root_address)
+                .expect("resident root in FIFO");
+            self.pool.fifo.remove(slot);
+            self.pool.stats.pages = self.pool.fifo.len();
+            self.pool.stats.bytes = cache_release(self.pool.stats.bytes, charge);
+        }
+        self.pool.root_address = address;
         if let Some((page, charge)) = root {
             self.pool.admit(address, page, charge);
         }
