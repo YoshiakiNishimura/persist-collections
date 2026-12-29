@@ -16,10 +16,10 @@
 #include <vector>
 using namespace std;
 using U = uint64_t;
-static U clients=4, domain, stride;
+static U clients=4, domain, stride, range_width;
 static bool intervals, common;
 static U first(U k){return common?0:k;}
-static U width(){return intervals?clients:1;}
+static U width(){return intervals?range_width:1;}
 using Clock = chrono::steady_clock;
 static void check(int code) { if(code) throw runtime_error(mdb_strerror(code)); }
 static void check(const rocksdb::Status& s) { if(!s.ok()) throw runtime_error(s.ToString()); }
@@ -219,8 +219,11 @@ int main(int argc,char** argv){
     bool hot=string(argv[3])=="hot";
     common=string(argv[3])=="shared";
     intervals=common||string(argv[3])=="partition";
-    domain=intervals?clients*clients:clients;
-    stride=intervals&&!common?clients:1;
+    const char* w=getenv("PC_RANGE_WIDTH");
+    range_width=w?stoull(w):clients;
+    require(range_width>=clients && range_width<=UINT64_MAX/clients);
+    domain=intervals?clients*range_width:clients;
+    stride=intervals&&!common?range_width:1;
     if(engine=="lmdb")run<Lmdb>(argv[2],hot);
     else if(engine=="rocksdb")run<Rocks<false>>(argv[2],hot);
     else {require(engine=="mutex");run<Rocks<true>>(argv[2],hot);}

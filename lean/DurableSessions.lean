@@ -2608,3 +2608,21 @@ theorem fringeWork (w d : Nat) (overlap : d < w) :
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- With n clients, width w ≥ n, every shared scan sees all targets. -/
+theorem sharedCoverage {i n w : Nat} (client : i < n) (width : n ≤ w) :
+    i < w := Nat.lt_of_lt_of_le client width
+
+/-- The partitioned workload uses half-open lanes in a dense n*w domain.
+    Ordered lanes cannot overlap, and the later lane ends inside the domain. -/
+theorem laneSeparation {i j n w : Nat} (before : i < j) (client : j < n)
+    (width : n ≤ w) :
+    i*w < i*w+w ∧ i*w+w ≤ j*w ∧ j*w+w ≤ n*w := by
+  have first := Nat.mul_le_mul_right w (show i + 1 ≤ j from before)
+  have last := Nat.mul_le_mul_right w (show j + 1 ≤ n from client)
+  rw [Nat.succ_mul] at first last
+  exact ⟨by omega, first, last⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

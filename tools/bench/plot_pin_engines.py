@@ -4,11 +4,12 @@ import sys
 from pathlib import Path
 from statistics import median
 
-ordered = sys.argv[1:] == ["ordered"]
+wide = sys.argv[1:] == ["wide"]
+ordered = wide or sys.argv[1:] == ["ordered"]
 ranges = ordered or sys.argv[1:] == ["ranges"]
 path = Path("measurements/range329.csv" if ranges else "measurements/pin325.csv")
 if ordered:
-    path = Path("measurements/range330.csv")
+    path = Path("measurements/range340.csv" if wide else "measurements/range330.csv")
 rows = list(csv.DictReader(path.open()))
 assert len(rows) == (98 if ordered else 72 if ranges else 120)
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="840" height="574">',

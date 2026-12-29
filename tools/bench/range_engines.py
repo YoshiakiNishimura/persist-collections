@@ -7,7 +7,8 @@ import tempfile
 
 rust, native, out = sys.argv[1:4]
 engines = ["history", "sqlite-wal", "lmdb", "grouped", "redb", "rocksdb"]
-if sys.argv[4:] == ["ordered"]:
+wide = sys.argv[4:] == ["wide"]
+if wide or sys.argv[4:] == ["ordered"]:
     engines.append("ordered-range")
 with open(out, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
@@ -18,6 +19,10 @@ with open(out, "w") as f:
             mode = "history" if engine == "grouped" else engine
             env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
             env.update(PC_PIN="1", PC_CAPTURE="one", PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
+            if wide:
+                env.update(PC_RANGE_WIDTH="1024")
+                if engine == "ordered-range":
+                    env.update(PC_GATHER_FIRST="1", PC_PLAN="delta", PC_FOLD_AHEAD=str(4*os.sysconf("SC_PAGE_SIZE")))
             if engine == "ordered-range":
                 env.update(PC_CERTIFY_US="180")
             if engine == "grouped":

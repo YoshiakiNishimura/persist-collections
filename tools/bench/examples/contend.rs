@@ -125,8 +125,14 @@ fn main() {
     let pinned = std::env::var_os("PC_PIN").is_some();
     let ranges = matches!(args[3].as_str(), "shared" | "partition");
     let shared = args[3] == "shared";
-    let stride = if ranges && !shared { n as u64 } else { 1 };
-    let size = if ranges { (n * n) as u64 } else { n as u64 };
+    let span = std::env::var("PC_RANGE_WIDTH").map_or(n as u64, |w| w.parse().unwrap());
+    assert!(span >= n as u64);
+    let stride = if ranges && !shared { span } else { 1 };
+    let size = if ranges {
+        span.checked_mul(n as u64).unwrap()
+    } else {
+        n as u64
+    };
     let observations = std::sync::Mutex::new(Vec::new());
     let final_value = |k: u64| {
         if k.is_multiple_of(stride) && k / stride < n as u64 {
@@ -291,7 +297,10 @@ fn main() {
             let ahead = std::env::var("PC_FOLD_AHEAD")
                 .ok()
                 .map(|v| v.parse::<usize>().unwrap());
-            assert!((width.is_none() && ahead.is_none()) || (shared && width.unwrap() >= n as u64));
+            assert!(
+                (width.is_none() && (ahead.is_none() || std::env::var_os("PC_PLAN").is_some()))
+                    || (shared && width.unwrap() >= n as u64)
+            );
             let size = width.unwrap_or(size);
             let mut db = open();
             db.load_sorted(0, (0..size).map(|k| (k, 0))).unwrap();
@@ -332,7 +341,7 @@ fn main() {
                         window,
                         inline,
                         &mut planner,
-                        CountSummary(size, &scans),
+                        CountSummary(width.unwrap_or(span), &scans),
                     )
                     .unwrap();
                     assert_eq!(
@@ -353,7 +362,7 @@ fn main() {
                         window,
                         inline,
                         ahead.unwrap(),
-                        CountSummary(size, &scans),
+                        CountSummary(width.unwrap_or(span), &scans),
                     )
                     .unwrap();
                     assert_eq!(scans.get() as u64, db.generation() - 1);
@@ -383,7 +392,7 @@ fn main() {
                                 }
                                 return fold.finish(key, acc, ());
                             }
-                            assert_eq!(rows.len(), n);
+                            assert_eq!(rows.len() as u64, span);
                             let next = rows.iter().find(|(k, _)| k == key).unwrap().1 + 1;
                             (next, rows.iter().map(|(_, v)| *v).sum::<u64>())
                         },
@@ -396,7 +405,7 @@ fn main() {
                 let k = id * stride;
                 let lo = if shared { 0 } else { k };
                 let (g, total) = client
-                    .apply(lo, lo + width.unwrap_or(n as u64) - 1, k, ())
+                    .apply(lo, lo + width.unwrap_or(span) - 1, k, ())
                     .unwrap();
                 observations.lock().unwrap().push((total, k, g));
                 true
@@ -510,8 +519,8 @@ fn main() {
                 let k = k * stride;
                 let (next, total) = if ranges {
                     let start = if shared { 0 } else { k };
-                    let rows = tx.range(&start, &(start + n as u64 - 1)).unwrap();
-                    assert_eq!(rows.len(), n);
+                    let rows = tx.range(&start, &(start + span - 1)).unwrap();
+                    assert_eq!(rows.len() as u64, span);
                     (
                         rows[(k - start) as usize].1 + 1,
                         rows.iter().map(|(_, v)| *v).sum::<u64>(),
@@ -640,13 +649,13 @@ fn main() {
                         .prepare("SELECT v FROM counts WHERE k BETWEEN ?1 AND ?2 ORDER BY k")
                         .unwrap();
                     let rows = query
-                        .query_map([start as i64, (start + n as u64 - 1) as i64], |r| {
+                        .query_map([start as i64, (start + span - 1) as i64], |r| {
                             r.get::<_, i64>(0)
                         })
                         .unwrap()
                         .collect::<Result<Vec<_>, _>>()
                         .unwrap();
-                    assert_eq!(rows.len(), n);
+                    assert_eq!(rows.len() as u64, span);
                     (rows[(k - start) as usize], rows.iter().sum::<i64>() as u64)
                 } else {
                     (
@@ -709,11 +718,11 @@ fn main() {
                     let v = if ranges {
                         let start = if shared { 0 } else { k };
                         let rows = tab
-                            .range(start..=start + n as u64 - 1)
+                            .range(start..=start + span - 1)
                             .unwrap()
                             .map(|e| e.unwrap().1.value())
                             .collect::<Vec<_>>();
-                        assert_eq!(rows.len(), n);
+                        assert_eq!(rows.len() as u64, span);
                         total = rows.iter().sum::<u64>();
                         rows[(k - start) as usize]
                     } else {
