@@ -269,8 +269,12 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             .is_some_and(|offset| self.valid > 0 && offset <= self.valid as u64);
         if !adjacent && !at_tail {
             let (page, size) = match secondary {
-                Some(other) => other.secondary(reader, link)?,
-                None => reader.read_sized(link)?,
+                // Keep the initial descent small. A leaf successor or a
+                // populated primary window signals a continuing scan.
+                Some(other) if self.next_leaf.is_some() || self.valid != 0 => {
+                    other.secondary(reader, link)?
+                }
+                _ => reader.read_sized(link)?,
             };
             if matches!(page, Page::Leaf(_)) {
                 self.next_leaf = link.address.checked_add(size as u64);
@@ -595,7 +599,8 @@ where
 
     /// Use separate windows for contiguous leaves and interleaved reads
     /// (typically branches). The byte budgets add. Zero secondary bytes
-    /// restores single-window behavior. Best suited to long sorted scans.
+    /// restores single-window behavior. Both buffers are reserved upfront,
+    /// but secondary reads are deferred until after the first leaf.
     pub fn try_visit_range_dual(
         &mut self,
         first: &K,
@@ -1529,6 +1534,36 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
         let page = window.read::<u64, u64, _>(&mut reader, &link, None)?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
         assert_eq!(&window.bytes[..window.valid], &bytes[7..]);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
+    use crate::Postcard;
+    use std::io::Write;
+    let mut data = Vec::new();
+    Postcard::encode(&mut data, &Page::Leaf(vec![(7u64, 23u64)]))?;
+    let mut file = tempfile::tempfile()?;
+    file.write_all(&(data.len() as u32).to_le_bytes())?;
+    file.write_all(&data)?;
+    file.rewind()?;
+    let mut reader = PageReader::<Postcard> {
+        end: file.metadata()?.len(),
+        file,
+        format: PhantomData,
+    };
+    let link = Link {
+        first: 7u64,
+        address: 0,
+    };
+    let mut primary = RangeWindow::<false>::new(64, 64)?;
+    let mut secondary = RangeWindow::<false>::new(64, 64)?;
+    for expected in [0, data.len() + 4] {
+        let page = primary.read::<u64, u64, _>(&mut reader, &link, Some(&mut secondary))?;
+        assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
+        assert_eq!(secondary.valid, expected);
     }
     Ok(())
 }

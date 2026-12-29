@@ -54,6 +54,16 @@ theorem dualWindow (size : Bytes → Nat) (file : Bytes)
   rw [anyWindow, anyWindow, List.drop_drop, List.drop_drop,
       Nat.add_sub_of_le ha, Nat.add_sub_of_le hb]
 
+-- For a fixed traversal, the choice of the initial short read versus
+-- the secondary buffer may vary at each step without changing any record.
+theorem deferredTrace (size : Bytes → Nat) (file : Bytes)
+    (steps : List (Nat × Bool × Nat)) :
+    (steps.map fun s => sized size (file.drop s.1) (if s.2.1 then s.2.2 else 512)) =
+    steps.map (fun s => record size (file.drop s.1)) := by
+  apply List.map_congr_left
+  intro s _
+  exact anyWindow _ _ _
+
 theorem equivalent (size : Bytes → Nat) (bytes : Bytes) (count : Nat)
     (bound : count ≤ 512) :
     sized size bytes count = record size bytes :=
