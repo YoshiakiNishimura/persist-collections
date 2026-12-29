@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="430">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#142e48">
+<text x="18" y="25">MVCC durable updates/s · median of six rounds · blue sidecar / green inline</text>
+<text x="18" y="68">split × 1</text>
+<rect x="110" y="48" width="183.02096387376247" height="18" fill="#385d93"/><text x="300.02096387376247" y="63">282</text>
+<rect x="110" y="70" width="402.1123446156665" height="18" fill="#16806f"/><text x="519.1123446156664" y="85">619</text>
+<text x="18" y="132">split × 4</text>
+<rect x="110" y="112" width="178.39848470877467" height="18" fill="#385d93"/><text x="295.3984847087747" y="127">274</text>
+<rect x="110" y="134" width="417.15626670123277" height="18" fill="#16806f"/><text x="534.1562667012328" y="149">642</text>
+<text x="18" y="196">split × 8</text>
+<rect x="110" y="176" width="179.39490953140754" height="18" fill="#385d93"/><text x="296.3949095314075" y="191">276</text>
+<rect x="110" y="198" width="407.1054807708451" height="18" fill="#16806f"/><text x="524.1054807708451" y="213">626</text>
+<text x="18" y="260">hot × 1</text>
+<rect x="110" y="240" width="178.80563944080498" height="18" fill="#385d93"/><text x="295.80563944080495" y="255">275</text>
+<rect x="110" y="262" width="417.67484271438053" height="18" fill="#16806f"/><text x="534.6748427143805" y="277">643</text>
+<text x="18" y="324">hot × 4</text>
+<rect x="110" y="304" width="170.90258194283862" height="18" fill="#385d93"/><text x="287.90258194283865" y="319">263</text>
+<rect x="110" y="326" width="385.885806946525" height="18" fill="#16806f"/><text x="502.885806946525" y="341">594</text>
+<text x="18" y="388">hot × 8</text>
+<rect x="110" y="368" width="171.28553767494142" height="18" fill="#385d93"/><text x="288.28553767494145" y="383">264</text>
+<rect x="110" y="390" width="371.63742306280545" height="18" fill="#16806f"/><text x="488.63742306280545" y="405">572</text>
+</g></svg>
