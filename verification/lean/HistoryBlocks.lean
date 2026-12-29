@@ -261,4 +261,16 @@ theorem directorySlice {α β : Type} (decode : List UInt8 → α) (check : α �
   simpa using sliceDecode (fun bytes => check (decode bytes)) index 0 index.length
     0 index.length 0 index.length (by omega) chunks (by simpa using read)
 
+-- One extension across a gap preserves the amplification bound.
+-- The later selected block starts after the gap, regardless of its bytes.
+theorem gapSlice (file : List UInt8) (start span useful gap len : Nat)
+    (prior : span ≤ 2 * useful) (charge : gap ≤ len)
+    (fits : span + gap + len ≤ 16384) :
+    let size := span + gap + len
+    size ≤ min 16384 (2 * (useful + len)) ∧
+      ((((file.drop start).take size).drop (span + gap)).take len) =
+        (file.drop (start + (span + gap))).take len := by
+  intro size
+  exact ⟨by unfold size; omega, groupSlice file start size (span + gap) len (Nat.le_refl _)⟩
+
 end PersistCollectionsProofKernel.HistoryBlocks

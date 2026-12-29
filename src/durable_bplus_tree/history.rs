@@ -91,7 +91,7 @@ struct BlockReader<R> {
 }
 
 impl<R: Read + Seek> BlockReader<R> {
-    // Read adjacent selected blocks together. Never retry a checksum failure.
+    // Read nearby selected blocks together. Never retry a checksum failure.
     fn grouped<'a, K: 'a>(
         &mut self,
         blocks: impl Iterator<Item = &'a Block<K>>,
@@ -104,11 +104,18 @@ impl<R: Read + Seek> BlockReader<R> {
             run.push(first);
             let mut size = first.len;
             while let Some(next) = blocks.next_if(|b| {
-                first.offset.checked_add(size) == Some(b.offset)
-                    && size.checked_add(b.len).is_some_and(|n| n <= 16384)
+                // Charge each skipped gap to the following selected block:
+                // at most 2x the requested bytes, and 16 KiB total.
+                let Some(offset) = b.offset.checked_sub(first.offset) else {
+                    return false;
+                };
+                offset
+                    .checked_sub(size)
+                    .is_some_and(|gap| gap <= b.len.min(4096))
+                    && offset.checked_add(b.len).is_some_and(|n| n <= 16384)
             }) {
                 run.push(next);
-                size += next.len;
+                size = (next.offset - first.offset) + next.len;
             }
             if run.len() == 1 {
                 visit(first, self.payload(first)?)?;
@@ -124,14 +131,13 @@ impl<R: Read + Seek> BlockReader<R> {
                 }
                 continue;
             }
-            let mut rest = self.buf.as_slice();
             for b in &run {
-                let (part, tail) = rest.split_at(b.len as usize);
+                let start = (b.offset - first.offset) as usize;
+                let part = &self.buf[start..start + b.len as usize];
                 if crc32(part) != b.crc {
                     return Err(invalid("history block checksum"));
                 }
                 visit(b, part)?;
-                rest = tail;
             }
             self.position = first.offset.checked_add(size);
         }
@@ -2590,6 +2596,8 @@ fn grouped_validates_each_selected_block() {
     for (bytes, expected) in [
         (vec![0, 1, 99, 3], true),
         (vec![0, 9, 2, 3], false),
+        (vec![0, 1, 2, 9], false),
+        (vec![0, 1, 2], false),
         (vec![0], false),
     ] {
         let mut r = BlockReader {
