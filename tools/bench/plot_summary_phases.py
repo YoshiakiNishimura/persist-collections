@@ -3,11 +3,14 @@ import csv
 from pathlib import Path
 from statistics import median
 
-path = Path("measurements/phases337.csv")
+import sys
+path = Path("measurements/phases338.csv" if sys.argv[1:] == ["slide"] else "measurements/phases337.csv")
 rows = list(csv.DictReader(path.open()))
 assert len(rows)==160
 phases = ["small","wide","changing","wide_again","small_again"]
 modes = ["scan","delta","auto","stable"]
+if sys.argv[-1] == "slide":
+    modes = ["delta","stable","slide","stable-slide"]
 colors = ["#536981","#8864a4","#ba5525","#087861"]
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="920" height="475">',
        '<rect width="100%" height="100%" fill="white"/>',

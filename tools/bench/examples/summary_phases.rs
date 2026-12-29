@@ -40,6 +40,10 @@ fn main() -> io::Result<()> {
     let probe = args[3].parse().unwrap();
     let mut planner = match args[2].as_str() {
         "scan" => SummaryPlanner::fixed(ahead, Rescan),
+        "slide" => SummaryPlanner::fixed(ahead, Incremental).with_sliding(),
+        "stable-slide" => {
+            SummaryPlanner::stable(ahead, probe, args[4].parse().unwrap()).with_sliding()
+        }
         "delta" => SummaryPlanner::fixed(ahead, Incremental),
         "auto" => SummaryPlanner::adaptive(ahead, probe),
         "stable" => SummaryPlanner::stable(ahead, probe, args[4].parse().unwrap()),

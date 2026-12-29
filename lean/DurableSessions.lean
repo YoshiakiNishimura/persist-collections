@@ -2550,3 +2550,48 @@ theorem chooseByReuse (d : DeltaSummary S)
   rfl
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+variable {S : Type} {d : DeltaSummary S}
+
+/-- Disjoint partitions can be combined and either known fringe removed. -/
+structure SlidingLaw (d : DeltaSummary S) where
+  add : S → S → S
+  sub : S → S → S
+  cancel : ∀ x y, sub (add x y) y = x
+  partition : ∀ (v : Values) (p : Nat → Bool),
+    add (d.scan (fun k => if p k then v k else none))
+        (d.scan (fun k => if p k then none else v k)) = d.scan v
+
+def fringe (s : Values) (a b l h : Nat) : Values :=
+  fun k => if a ≤ k ∧ k < l ∨ h < k ∧ k ≤ b then s k else none
+
+theorem splitEdges (m : SlidingLaw d) (s : Values) (a b l h : Nat)
+    (x : a ≤ h) (y : l ≤ b) :
+    m.add (d.scan (observe (observe s a b) l h)) (d.scan (fringe s a b l h)) =
+      d.scan (observe s a b) := by
+  have e := m.partition (observe s a b) (fun k => decide (l ≤ k ∧ k ≤ h))
+  simp only [decide_eq_true_eq] at e
+  have eq : (fun k => if l ≤ k ∧ k ≤ h then none else observe s a b k) =
+      fringe s a b l h := by
+    funext k
+    simp only [observe, fringe]
+    repeat' split
+    all_goals first | rfl | omega
+  rw [eq] at e
+  exact e
+
+theorem slideExact (m : SlidingLaw d) (s : Values) (a b l h : Nat) (z : S)
+    (ok : cacheExact d s (some (a,b,z)))
+    (x : a ≤ h) (y : l ≤ b) :
+    m.add (m.sub z (d.scan (fringe s a b l h))) (d.scan (fringe s l h a b)) =
+      d.scan (observe s l h) := by
+  have inter : observe (observe s a b) l h = observe (observe s l h) a b := by
+    funext k
+    simp only [observe]
+    repeat' split
+    all_goals first | rfl | omega
+  rw [ok a b z rfl, ← splitEdges m s a b l h x y, m.cancel, inter]
+  exact splitEdges m s l h a b y x
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

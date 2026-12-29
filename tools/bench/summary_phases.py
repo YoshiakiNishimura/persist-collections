@@ -5,8 +5,10 @@ import subprocess
 import sys
 import tempfile
 
-binary, out = sys.argv[1:]
+binary, out = sys.argv[1:3]
 modes = ["scan", "auto", "stable", "delta"]
+if sys.argv[-1] == "slide":
+    modes = ["delta","stable","slide","stable-slide"]
 with open(out, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
     writer.writerow("round,mode,phase,wall_ns,p50_ns,p99_ns,groups,scans,incremental,switches".split(","))
@@ -22,5 +24,7 @@ with open(out, "w") as f:
                     data = line.split(",")
                     if data[0]=="changing" and mode=="stable":
                         assert int(data[-2])==0 and int(data[-3])==128
+                    if mode=="slide":
+                        assert data[-4]==data[-3]
                     writer.writerow([i+1,mode,*data])
                 f.flush()

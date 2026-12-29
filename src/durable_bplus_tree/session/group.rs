@@ -423,10 +423,18 @@ pub struct SummaryPlanner {
     costs: [Option<u64>; 2],
     groups: [u64; 2],
     since_probe: usize,
+    sliding: bool,
     samples: Option<NonZeroUsize>,
     history: [std::collections::VecDeque<u64>; 2],
 }
 impl SummaryPlanner {
+    /// Permit incremental plans to reuse the intersection of consecutive
+    /// Requires remove alone to yield the summary of the remaining rows.
+    /// ranges within a publication. Best when the changed edges are small.
+    pub fn with_sliding(mut self) -> Self {
+        self.sliding = true;
+        self
+    }
     pub fn fixed(read_ahead: usize, strategy: SummaryStrategy) -> Self {
         let mut controller = crate::adaptive::Controller::new(strategy);
         controller.set_objective(crate::Objective::Latency);
@@ -437,6 +445,7 @@ impl SummaryPlanner {
             costs: [None, None],
             groups: [0, 0],
             since_probe: 0,
+            sliding: false,
             samples: None,
             history: Default::default(),
         }
@@ -602,7 +611,8 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
                         || ready.is_none_or(|rest| {
                             let mut previous = (&lo, &hi);
                             rest.iter().any(|(_, (a, b, _), _)| {
-                                let hit = previous == (a, b);
+                                let hit = previous == (a, b)
+                                    || (planner.sliding && previous.0 <= b && a <= previous.1);
                                 previous = (a, b);
                                 hit
                             })
@@ -628,6 +638,41 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
                     .map(|_| Instant::now());
                 let (mut sum, old) = match state.cache.take() {
                     Some((a, b, s)) if a == lo && b == hi => (s, batch.get(key)?),
+                    Some((a, b, mut s)) if planner.sliding && a <= hi && lo <= b => {
+                        // Remove both old fringes before extending the intersection.
+                        // Closed scans skip the shared endpoint, even for sparse keys.
+                        for (start, end, skip) in [(&a, &lo, &lo), (&hi, &b, &hi)] {
+                            if start < end {
+                                batch.try_visit_range_with_window(
+                                    start,
+                                    end,
+                                    planner.read_ahead,
+                                    |k, v| {
+                                        if &k != skip {
+                                            summary.remove(&mut s, &k, &v);
+                                        }
+                                        Ok(())
+                                    },
+                                )?;
+                            }
+                        }
+                        for (start, end, skip) in [(&lo, &a, &a), (&b, &hi, &b)] {
+                            if start < end {
+                                batch.try_visit_range_with_window(
+                                    start,
+                                    end,
+                                    planner.read_ahead,
+                                    |k, v| {
+                                        if &k != skip {
+                                            summary.add(&mut s, &k, &v);
+                                        }
+                                        Ok(())
+                                    },
+                                )?;
+                            }
+                        }
+                        (s, batch.get(key)?)
+                    }
                     _ => {
                         let mut s = summary.empty();
                         let mut old = None;
@@ -1187,7 +1232,7 @@ mod tests {
                 (arg, (*sum, old.copied()))
             }
         }
-        for mode in 0..4 {
+        for mode in 0..5 {
             for limit in [1usize, 2, 7] {
                 for policy in [
                     UpdateGathering::BeforeStaging,
@@ -1211,6 +1256,11 @@ mod tests {
                         (2, 4, 2, 3),
                         (2, 5, 5, 2),
                         (2, 5, 3, 8),
+                        (1, 6, 6, 7),
+                        (3, 4, 3, 4),
+                        (4, 6, 6, 2),
+                        (1, 2, 1, 5),
+                        (2, 2, 2, 7),
                     ];
                     let (tx, rx) =
                         CowRangeUpdates::<u64, u64, (u64, Option<u64>)>::channel(commands.len());
@@ -1248,7 +1298,9 @@ mod tests {
                             Sum(&scans),
                         )?;
                     } else {
-                        let mut planner = if mode == 1 {
+                        let mut planner = if mode == 4 {
+                            SummaryPlanner::fixed(0, SummaryStrategy::Incremental).with_sliding()
+                        } else if mode == 1 {
                             SummaryPlanner::fixed(0, SummaryStrategy::Rescan)
                         } else if mode == 3 {
                             SummaryPlanner::stable(0, 2.try_into().unwrap(), 1.try_into().unwrap())
@@ -1279,6 +1331,16 @@ mod tests {
                         })
                         .sum::<usize>();
                     match mode {
+                        4 => assert_eq!(
+                            scans.get(),
+                            commands
+                                .chunks(limit)
+                                .map(|c| 1 + c
+                                    .windows(2)
+                                    .filter(|w| w[0].1 < w[1].0 || w[1].1 < w[0].0)
+                                    .count())
+                                .sum::<usize>()
+                        ),
                         0 => assert_eq!(scans.get(), expected),
                         1 => assert_eq!(scans.get(), commands.len()),
                         _ => assert!((expected..=commands.len()).contains(&scans.get())),
