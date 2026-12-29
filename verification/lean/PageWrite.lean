@@ -277,4 +277,20 @@ theorem bufferedExact (chunks : List Bytes) (prior : Bytes) :
   simp only [encode_checked, encoder, bind_ok, uncurry, stream_flatten,
     List.flatten_cons, List.flatten_nil, List.append_nil]
 
+-- A caller may add its own per-frame header between checked bodies.
+def batch (pack : List Bytes → List Bytes) (header : Bytes → Bytes) :
+    List (List Bytes) → Bytes → Result Bytes
+  | [], prior => ok prior
+  | chunks :: rest, prior => do
+    let (_, out) ← encode_checked (encoder (pack chunks)) (header prior)
+    batch pack header rest out
+
+theorem batchExact (header : Bytes → Bytes) (frames : List (List Bytes)) (prior : Bytes) :
+    batch (fun cs => [cs.flatten]) header frames prior =
+      batch id header frames prior := by
+  induction frames generalizing prior with
+  | nil => rfl
+  | cons chunks rest ih =>
+    simp only [batch, bufferedExact, id_eq, ih]
+
 end PersistCollectionsProofKernel.Maintenance.PageWrite

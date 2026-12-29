@@ -151,7 +151,7 @@ impl<F: SnapshotFormat> Wal<F> {
         let start = frames.len();
         let body = start + HEADER_LEN;
         frames.resize(body, 0);
-        Checked::<F>::encode(&mut *frames, &Entry { sequence, change })?;
+        Checked::<F>::append_buffered(frames, &Entry { sequence, change })?;
         let size = frames.len() - body;
         if size > MAX_PAYLOAD {
             return Err(io::Error::new(
@@ -625,4 +625,48 @@ impl<F: WalFormat> IndexedWal<F> {
         }
         Ok(())
     }
+}
+
+#[test]
+#[ignore = "release CPU measurement without file I/O"]
+fn wal_body_latency() -> io::Result<()> {
+    for len in [32, 16384] {
+        let text = "x".repeat(len);
+        let entry = Entry {
+            sequence: 7,
+            change: Change::Insert {
+                id: 7,
+                text: text.as_str(),
+                next_id: 8,
+            },
+        };
+        let count = if len == 32 { 65536 } else { 2048 };
+        let mut reference = Vec::new();
+        Checked::<crate::Json>::encode(&mut reference, &entry)?;
+        let mut batch = Vec::with_capacity(reference.len() * 16);
+        for round in 0..7 {
+            for buffered in [round % 2 == 1, round % 2 == 0] {
+                let start = std::time::Instant::now();
+                for _ in 0..count / 16 {
+                    batch.clear();
+                    for _ in 0..16 {
+                        if buffered {
+                            Checked::<crate::Json>::append_buffered(&mut batch, &entry)?;
+                        } else {
+                            Checked::<crate::Json>::encode(&mut batch, &entry)?;
+                        }
+                    }
+                    std::hint::black_box(&batch);
+                }
+                let ms = start.elapsed().as_secs_f64() * 1000.;
+                assert_eq!(batch, reference.repeat(16));
+                println!(
+                    "body,{},{len},{count},{ms:.3},{:.0}",
+                    if buffered { "new" } else { "old" },
+                    count as f64 * 1000. / ms
+                );
+            }
+        }
+    }
+    Ok(())
 }

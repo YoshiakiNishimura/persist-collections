@@ -118,11 +118,25 @@ impl Checked<crate::Json> {
         data: &T,
         hint: usize,
     ) -> io::Result<Vec<u8>> {
-        struct Buffer<'a, T: ?Sized> {
-            bytes: Vec<u8>,
+        let mut bytes = Vec::with_capacity(hint.min(64 * 1024));
+        Self::append_buffered(&mut bytes, data)?;
+        Ok(bytes)
+    }
+}
+
+#[cfg(feature = "json")]
+impl<F: SnapshotFormat> Checked<F> {
+    // Unpublished batches only. Discard the batch on any encoding error.
+    pub(crate) fn append_buffered<T: Serialize + ?Sized>(
+        bytes: &mut Vec<u8>,
+        data: &T,
+    ) -> io::Result<()> {
+        struct Buffer<'a, F, T: ?Sized> {
+            bytes: &'a mut Vec<u8>,
+            format: PhantomData<F>,
             data: &'a T,
         }
-        impl<T: Serialize + ?Sized> EncodeOutput for Buffer<'_, T> {
+        impl<F: SnapshotFormat, T: Serialize + ?Sized> EncodeOutput for Buffer<'_, F, T> {
             type Digest = u32;
             type Error = io::Error;
 
@@ -132,7 +146,7 @@ impl Checked<crate::Json> {
 
             fn body(&mut self) -> io::Result<u32> {
                 let start = self.bytes.len();
-                crate::Json::encode(&mut self.bytes, self.data)?;
+                F::encode(&mut *self.bytes, self.data)?;
                 Ok(crc32fast::hash(&self.bytes[start..]))
             }
 
@@ -140,11 +154,31 @@ impl Checked<crate::Json> {
                 self.bytes.write_all(&digest.to_le_bytes())
             }
         }
-        let mut output = Buffer {
-            bytes: Vec::with_capacity(hint.min(64 * 1024)),
+        encode_checked(&mut Buffer::<F, T> {
+            bytes,
+            format: PhantomData,
             data,
-        };
-        encode_checked(&mut output)?;
-        Ok(output.bytes)
+        })
     }
+}
+
+#[cfg(all(test, feature = "json"))]
+#[test]
+fn buffered_records_exclude_prior_frames() -> io::Result<()> {
+    fn check<F: SnapshotFormat>() -> io::Result<()> {
+        let mut batch = vec![42; 17];
+        let mut expected = batch.clone();
+        for value in ["", r"a\b", "日本語", &"x".repeat(65537)] {
+            Checked::<F>::encode(&mut expected, value)?;
+            Checked::<F>::append_buffered(&mut batch, value)?;
+            assert_eq!(batch, expected);
+        }
+        Ok(())
+    }
+    check::<crate::Json>()?;
+    #[cfg(feature = "msgpack")]
+    check::<crate::MessagePack>()?;
+    #[cfg(feature = "postcard")]
+    check::<crate::Postcard>()?;
+    check::<Checked<crate::Json>>()
 }
