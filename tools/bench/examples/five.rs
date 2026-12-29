@@ -365,10 +365,16 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         return Ok(());
     }
     let detail = std::env::var_os("PC_INSERT_DETAIL").is_some();
-    let mut times = Vec::with_capacity(1024 / width);
+    let count = if detail && mode.as_deref() == Some("insert") {
+        std::env::var("PC_INSERT_COUNT").map_or(Ok(1024), |x| x.parse::<usize>())?
+    } else {
+        1024
+    };
+    assert!((1..=1024).contains(&count) && count.is_multiple_of(width));
+    let mut times = Vec::with_capacity(count / width);
     eprintln!("BEGIN-UPDATES");
     let wall = Instant::now();
-    for start in (0..1024).step_by(width) {
+    for start in (0..count as u64).step_by(width) {
         let t = Instant::now();
         db.write(
             false,
@@ -390,7 +396,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
             key(i) * 31 + 7 + u64::from(offset == 0 && i < 1024),
         )
     });
-    let inserted = (0..1024 * offset).map(|i| (stride * key(i) + 1, key(i) * 31 + 8));
+    let inserted = (0..count as u64 * offset).map(|i| (stride * key(i) + 1, key(i) * 31 + 8));
     let t = Instant::now();
     let mut reopened = S::open(dir, false)?;
     let open_ns = t.elapsed().as_nanos();

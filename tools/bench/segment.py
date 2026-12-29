@@ -1,0 +1,45 @@
+"""Balanced blocks: rotate six configurations, reverse each successive block."""
+import argparse
+import csv
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument("rust")
+p.add_argument("native")
+p.add_argument("out", type=Path)
+p.add_argument("--keys", type=int, required=True, help="one complete redo segment")
+p.add_argument("--blocks", type=int, default=5)
+args = p.parse_args()
+if not 1 <= args.keys <= 1024 or args.blocks < 1:
+    p.error("invalid keys or blocks")
+env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
+env.update(PC_INSERT_DETAIL="1", PC_REDO_KEYS=str(args.keys), PC_INSERT_COUNT=str(args.keys))
+engines = ["pc", "redo", "lmdb", "sqlite", "redb", "rocksdb"]
+with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
+    w, trace = (csv.writer(file, lineterminator="\n") for file in (f,g))
+    w.writerow("engine,run,position,keys,elapsed_ns,drain_ns,open_ns,p50_ns,max_ns,bytes".split(","))
+    trace.writerow(["engine","run","index","ns"])
+    for run in range(len(engines) * args.blocks):
+        block, shift = divmod(run, len(engines))
+        order = engines[shift:] + engines[:shift]
+        if block % 2:
+            order.reverse()
+        for position, engine in enumerate(order):
+            binary = args.native if engine in ("lmdb", "rocksdb") else args.rust
+            with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
+                log = subprocess.check_output([binary,engine,d,"1","insert"],
+                                              env=env,text=True,timeout=180).splitlines()
+                wall, drain, reopen = map(int, log[0].split(","))
+                times = list(map(int, log[1:]))
+                assert len(times) == args.keys and wall >= sum(times) + drain
+                for j, ns in enumerate(times):
+                    trace.writerow([engine,run+1,j,ns])
+                size = sum(x.stat().st_size for x in Path(d).rglob("*") if x.is_file())
+                w.writerow([engine,run+1,position+1,args.keys,wall,drain,reopen,
+                            sorted(times)[(args.keys-1)//2],max(times),size])
+                f.flush()
+                g.flush()
+        print("round", run+1)

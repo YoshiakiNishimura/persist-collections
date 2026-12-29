@@ -4,6 +4,7 @@
 #include <endian.h>
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -168,8 +169,13 @@ template<class DB> void run(const char* path,U width,U stride,U offset) {
         cout<<wall<<","<<views-reads<<","<<reads<<","<<total<<","<<times[511]<<","<<times[1013]<<endl;
         return;
     }
+    const bool detail=getenv("PC_INSERT_DETAIL") && offset;
+    U count=detail && getenv("PC_INSERT_COUNT") ? stoull(getenv("PC_INSERT_COUNT")) : 1024;
+    require(count && count<=1024 && count%width==0);
+    times.reserve(count/width);
     cerr<<"BEGIN-UPDATES\n";
-    for(U start=0;start<1024;start+=width){
+    auto begin=Clock::now();
+    for(U start=0;start<count;start+=width){
         t=Clock::now();
         db->transaction(true,[&](auto op){
             for(U i=start;i<start+width;i++)op(stride*key(i)+offset,key(i)*31+8);
@@ -177,13 +183,21 @@ template<class DB> void run(const char* path,U width,U stride,U offset) {
         auto ns=elapsed(t);
         times.push_back(ns);total+=ns;
     }
+    auto wall=elapsed(begin);
     cerr<<"END-UPDATES\n";
     db.reset();
+    t=Clock::now();
     db=make_unique<DB>(path);
+    auto reopen=elapsed(t);
     db->transaction(false,[&](auto op){
         for(U i=0;i<100000;i++)op(stride*key(i),key(i)*31+7+(!offset && i<1024));
-        for(U i=0;i<1024*offset;i++)op(stride*key(i)+1,key(i)*31+8);
+        for(U i=0;i<count*offset;i++)op(stride*key(i)+1,key(i)*31+8);
     });
+    if(detail){
+        cout<<wall<<",0,"<<reopen<<"\n";
+        for(auto ns:times)cout<<ns<<"\n";
+        return;
+    }
     sort(times.begin(),times.end());
     cout<<load<<","<<read<<","<<total<<","<<times[(times.size()-1)/2]<<","<<times[(times.size()*99-1)/100]<<"\n";
 }
