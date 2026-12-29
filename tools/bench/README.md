@@ -358,3 +358,11 @@ taskset -c 0-7 python3 -B prime_spare.py "$CARGO_TARGET_DIR/release/examples/fiv
 then python3 -B plot_spare_io.py. Use a native Linux TMPDIR. The opt-in
 PipelinedRedo::with_fixed_priming applies only to future fixed spares
 created by preparation. It does not change existing files or disable sync.
+
+Run point_mix.py and plot_points.py with prime instead of skew to compare
+the move configuration against the identical one with fixed-spare priming,
+plus four other engines. Use measurements/points382.csv. Run point_rotation.py
+with that CSV to compare the first four batches after each of the second
+and third log rotations with later batches. The first point (readback)
+is excluded. The redb control uses the same step boundaries as the Rust
+pipeline; these boundaries have no special meaning to redb.

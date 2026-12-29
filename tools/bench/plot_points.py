@@ -10,9 +10,10 @@ cache = sys.argv[1:]==["cache"]
 path = Path("measurements/points361.csv" if cache else "measurements/points360.csv")
 if reuse:
     path = Path("measurements/points362.csv")
-skew = sys.argv[1:]==["skew"]
+prime = sys.argv[1:]==["prime"]
+skew = prime or sys.argv[1:]==["skew"]
 if skew:
-    path = Path("measurements/points378.csv")
+    path = Path("measurements/points382.csv" if prime else "measurements/points378.csv")
 groups = defaultdict(list)
 for r in csv.DictReader(path.open()):
     groups[int(r["width"]),r["engine"],int(r["round"])].append(r)
@@ -27,7 +28,7 @@ for width in ((1,19,99) if skew else (19,99)):
     if reuse:
         plans=("frozen","reuse","carry","hot","keep","move")
     if skew:
-        plans=("plain","move","sqlite","lmdb","redb","rocksdb")
+        plans=("prime" if prime else "plain","move","sqlite","lmdb","redb","rocksdb")
     for engine in plans:
         stats = []
         phases = []

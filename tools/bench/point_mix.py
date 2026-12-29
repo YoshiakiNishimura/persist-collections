@@ -7,7 +7,8 @@ import sys
 import tempfile
 
 rust, native, out = sys.argv[1:4]
-skew = sys.argv[4:]==["skew"]
+prime = sys.argv[4:]==["prime"]
+skew = prime or sys.argv[4:]==["skew"]
 
 from point_trace import mixed_keys
 
@@ -16,6 +17,8 @@ cache = reuse or sys.argv[4:]==["cache"]
 plans = ["plain", "lmdb", "redb", "branch", "sqlite", "rocksdb"]
 if skew:
     plans[3] = "move"
+    if prime:
+        plans[0] = "prime"
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 if cache:
     plans = ["plain","frozen","lmdb","branch","hot","redb"]
@@ -43,8 +46,8 @@ with open(out, "w") as f:
             for plan in order:
                 binary = native if plan in ("lmdb","rocksdb") else rust
                 with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
-                    result = subprocess.run([binary,plan,tmp,str(width),"points"],
-                        env=env,text=True,input=payload,timeout=120,check=True,capture_output=True)
+                    result = subprocess.run([binary,"move" if plan=="prime" else plan,tmp,str(width),"points"],
+                        env=env|({"PC_PRIME_SPARE":"1"} if plan=="prime" else {}),text=True,input=payload,timeout=120,check=True,capture_output=True)
                     log = result.stdout.splitlines()
                     metrics = result.stderr.splitlines()
                     if cache and plan not in ("redb","lmdb"):

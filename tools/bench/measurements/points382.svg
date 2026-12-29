@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="964" height="730">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="16" y="25">Reads / engine</text><text x="160" y="25">Operations/s</text>
+<text x="425" y="25">Write median (µs)</text><text x="690" y="25">Read batch mean (µs)</text>
+<text x="16" y="60">1 / prime</text>
+<rect x="160" y="45" width="3.9" height="20" fill="#38759c"/><text x="168.9" y="60">3727</text>
+<rect x="425" y="45" width="58.7" height="20" fill="#38759c"/><text x="488.7" y="60">434</text>
+<rect x="690" y="45" width="0.3" height="20" fill="#38759c"/><text x="695.3" y="60">0</text>
+<text x="16" y="96">1 / move</text>
+<rect x="160" y="81" width="3.3" height="20" fill="#ac5022"/><text x="168.3" y="96">3138</text>
+<rect x="425" y="81" width="67.3" height="20" fill="#ac5022"/><text x="497.3" y="96">498</text>
+<rect x="690" y="81" width="0.3" height="20" fill="#ac5022"/><text x="695.3" y="96">0</text>
+<text x="16" y="132">1 / sqlite</text>
+<rect x="160" y="117" width="1.4" height="20" fill="#13765b"/><text x="166.4" y="132">1331</text>
+<rect x="425" y="117" width="180.0" height="20" fill="#13765b"/><text x="610.0" y="132">1330</text>
+<rect x="690" y="117" width="24.2" height="20" fill="#13765b"/><text x="719.2" y="132">20</text>
+<text x="16" y="168">1 / lmdb</text>
+<rect x="160" y="153" width="2.0" height="20" fill="#13765b"/><text x="167.0" y="168">1951</text>
+<rect x="425" y="153" width="123.2" height="20" fill="#13765b"/><text x="553.2" y="168">911</text>
+<rect x="690" y="153" width="2.4" height="20" fill="#13765b"/><text x="697.4" y="168">2</text>
+<text x="16" y="204">1 / redb</text>
+<rect x="160" y="189" width="2.9" height="20" fill="#13765b"/><text x="167.9" y="204">2796</text>
+<rect x="425" y="189" width="85.6" height="20" fill="#13765b"/><text x="515.6" y="204">633</text>
+<rect x="690" y="189" width="4.2" height="20" fill="#13765b"/><text x="699.2" y="204">3</text>
+<text x="16" y="240">1 / rocksdb</text>
+<rect x="160" y="225" width="1.7" height="20" fill="#13765b"/><text x="166.7" y="240">1669</text>
+<rect x="425" y="225" width="148.5" height="20" fill="#13765b"/><text x="578.5" y="240">1097</text>
+<rect x="690" y="225" width="8.1" height="20" fill="#13765b"/><text x="703.1" y="240">7</text>
+<text x="16" y="288">19 / prime</text>
+<rect x="160" y="273" width="36.0" height="20" fill="#38759c"/><text x="201.0" y="288">34461</text>
+<rect x="425" y="273" width="64.1" height="20" fill="#38759c"/><text x="494.1" y="288">474</text>
+<rect x="690" y="273" width="16.6" height="20" fill="#38759c"/><text x="711.6" y="288">14</text>
+<text x="16" y="324">19 / move</text>
+<rect x="160" y="309" width="34.6" height="20" fill="#ac5022"/><text x="199.6" y="324">33177</text>
+<rect x="425" y="309" width="62.1" height="20" fill="#ac5022"/><text x="492.1" y="324">459</text>
+<rect x="690" y="309" width="16.9" height="20" fill="#ac5022"/><text x="711.9" y="324">14</text>
+<text x="16" y="360">19 / sqlite</text>
+<rect x="160" y="345" width="16.3" height="20" fill="#13765b"/><text x="181.3" y="360">15669</text>
+<rect x="425" y="345" width="156.2" height="20" fill="#13765b"/><text x="586.2" y="360">1155</text>
+<rect x="690" y="345" width="29.9" height="20" fill="#13765b"/><text x="724.9" y="360">25</text>
+<text x="16" y="396">19 / lmdb</text>
+<rect x="160" y="381" width="20.3" height="20" fill="#13765b"/><text x="185.3" y="396">19458</text>
+<rect x="425" y="381" width="126.8" height="20" fill="#13765b"/><text x="556.8" y="396">937</text>
+<rect x="690" y="381" width="9.9" height="20" fill="#13765b"/><text x="704.9" y="396">8</text>
+<text x="16" y="432">19 / redb</text>
+<rect x="160" y="417" width="31.3" height="20" fill="#13765b"/><text x="196.3" y="432">29953</text>
+<rect x="425" y="417" width="80.3" height="20" fill="#13765b"/><text x="510.3" y="432">594</text>
+<rect x="690" y="417" width="12.4" height="20" fill="#13765b"/><text x="707.4" y="432">10</text>
+<text x="16" y="468">19 / rocksdb</text>
+<rect x="160" y="453" width="17.9" height="20" fill="#13765b"/><text x="182.9" y="468">17141</text>
+<rect x="425" y="453" width="149.8" height="20" fill="#13765b"/><text x="579.8" y="468">1107</text>
+<rect x="690" y="453" width="44.1" height="20" fill="#13765b"/><text x="739.1" y="468">36</text>
+<text x="16" y="516">99 / prime</text>
+<rect x="160" y="501" width="180.0" height="20" fill="#38759c"/><text x="345.0" y="516">172507</text>
+<rect x="425" y="501" width="61.8" height="20" fill="#38759c"/><text x="491.8" y="516">457</text>
+<rect x="690" y="501" width="38.4" height="20" fill="#38759c"/><text x="733.4" y="516">32</text>
+<text x="16" y="552">99 / move</text>
+<rect x="160" y="537" width="169.0" height="20" fill="#ac5022"/><text x="334.0" y="552">162007</text>
+<rect x="425" y="537" width="61.4" height="20" fill="#ac5022"/><text x="491.4" y="552">454</text>
+<rect x="690" y="537" width="39.8" height="20" fill="#ac5022"/><text x="734.8" y="552">33</text>
+<text x="16" y="588">99 / sqlite</text>
+<rect x="160" y="573" width="76.2" height="20" fill="#13765b"/><text x="241.2" y="588">73024</text>
+<rect x="425" y="573" width="160.3" height="20" fill="#13765b"/><text x="590.3" y="588">1185</text>
+<rect x="690" y="573" width="70.8" height="20" fill="#13765b"/><text x="765.8" y="588">59</text>
+<text x="16" y="624">99 / lmdb</text>
+<rect x="160" y="609" width="96.5" height="20" fill="#13765b"/><text x="261.5" y="624">92525</text>
+<rect x="425" y="609" width="127.1" height="20" fill="#13765b"/><text x="557.1" y="624">940</text>
+<rect x="690" y="609" width="31.9" height="20" fill="#13765b"/><text x="726.9" y="624">26</text>
+<text x="16" y="660">99 / redb</text>
+<rect x="160" y="645" width="155.3" height="20" fill="#13765b"/><text x="320.3" y="660">148845</text>
+<rect x="425" y="645" width="79.2" height="20" fill="#13765b"/><text x="509.2" y="660">586</text>
+<rect x="690" y="645" width="38.9" height="20" fill="#13765b"/><text x="733.9" y="660">32</text>
+<text x="16" y="696">99 / rocksdb</text>
+<rect x="160" y="681" width="79.8" height="20" fill="#13765b"/><text x="244.8" y="696">76513</text>
+<rect x="425" y="681" width="142.5" height="20" fill="#13765b"/><text x="572.5" y="696">1054</text>
+<rect x="690" y="681" width="180.0" height="20" fill="#13765b"/><text x="875.0" y="696">149</text>
+</g></svg>
