@@ -2310,3 +2310,48 @@ theorem streamOrdered (accept : Change → Bool) (b ds : List Change)
   (rangeMerge b ds hb hd).1.sublist (streamPrefix accept b ds).sublist
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+variable {Acc A R : Type}
+
+-- Accumulate one row at a time, skipping tombstones. No commutativity.
+def push (step : Acc → Change → Acc) (a : Acc) (e : Change) : Acc :=
+  if e.2.isSome then step a e else a
+
+def reduce (step : Acc → Change → Acc) (a : Acc) :
+    List Change → List Change → Acc
+  | [], ds => ds.foldl (push step) a
+  | x::xs, [] => (x::xs).foldl (push step) a
+  | x::xs, d::ds =>
+    if x.1 < d.1 then reduce step (push step a x) xs (d::ds)
+    else if d.1 < x.1 then reduce step (push step a d) (x::xs) ds
+    else reduce step (push step a d) xs ds
+termination_by b ds => b.length + ds.length
+
+theorem foldStream (step : Acc → Change → Acc) (a : Acc) (b ds : List Change) :
+    reduce step a b ds = (stream (fun _ => true) b ds).foldl step a := by
+  have drain (xs : List Change) (v : Acc) :
+      xs.foldl (push step) v = (emit xs).foldl step v := by
+    induction xs generalizing v with
+    | nil => rfl
+    | cons x xs ih =>
+      unfold emit at *
+      rw [List.foldl_cons, ih, List.filter_cons]
+      unfold push
+      split <;> simp_all
+  rw [streamComplete, ← drain]
+  fun_induction merge b ds generalizing a <;> rw [reduce] <;> simp_all <;> grind
+
+-- The physical interval representation is supplied by the range reader.
+-- Compare with enumerating that same interval into a materialized vector.
+theorem foldGroups (base edits : Values → List Change)
+    (seed : Nat → A → Acc) (step : Acc → Change → Acc)
+    (finish : Nat → Acc → A → String × R) (s : Values)
+    (gs : List (List (MVCC.RangeCommand A))) :
+    MVCC.rangeBatches (fun k v arg =>
+      finish k (reduce step (seed k arg) (base v) (edits v)) arg) s gs =
+    MVCC.rangeSerial (fun k v arg =>
+      finish k ((emit (merge (base v) (edits v))).foldl step (seed k arg)) arg) s gs.flatten := by
+  simp only [MVCC.rangeBatchesSerial, foldStream, streamComplete]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay

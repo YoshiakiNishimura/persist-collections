@@ -66,6 +66,27 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
         times[127], times[253], times[255]
     );
 }
+struct CounterFold(u64);
+impl persist_collections::RangeFold<u64, u64, ()> for CounterFold {
+    type Acc = (u64, u64, u64, Option<u64>);
+    type Reply = u64;
+    fn seed(&self, k: &u64, _: &()) -> Self::Acc {
+        (*k, 0, 0, None)
+    }
+    fn step(&self, a: &mut Self::Acc, k: &u64, v: &u64) {
+        assert_eq!(*k, a.1);
+        a.1 += 1;
+        a.2 += v;
+        if *k == a.0 {
+            a.3 = Some(*v);
+        }
+    }
+    fn finish(&self, _: &u64, a: Self::Acc, _: ()) -> (u64, u64) {
+        assert_eq!(a.1, self.0);
+        (a.3.unwrap() + 1, a.2)
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let dir = Path::new(&args[2]);
@@ -242,15 +263,26 @@ fn main() {
                     .unwrap()
                     .with_anchor_sync(AnchorSync::Data)
             };
+            let width = std::env::var("PC_FOLD_WIDTH")
+                .ok()
+                .map(|v| v.parse::<u64>().unwrap());
+            let ahead = std::env::var("PC_FOLD_AHEAD")
+                .ok()
+                .map(|v| v.parse::<usize>().unwrap());
+            assert!((width.is_none() && ahead.is_none()) || (shared && width.unwrap() >= n as u64));
+            let size = width.unwrap_or(size);
             let mut db = open();
             db.load_sorted(0, (0..size).map(|k| (k, 0))).unwrap();
             let mut observer = open();
             let mut pin = observer
                 .begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)
                 .unwrap();
-            for k in 0..size {
-                assert_eq!(pin.get(&k).unwrap(), Some(0));
-            }
+            assert!(
+                pin.range(&0, &(size - 1))
+                    .unwrap()
+                    .into_iter()
+                    .eq((0..size).map(|k| (k, 0)))
+            );
             let (tx, rx) = persist_collections::CowRangeUpdates::channel(n);
             let inline = std::env::var("PC_HISTORY_LIMIT")
                 .ok()
@@ -258,24 +290,47 @@ fn main() {
             let window =
                 Duration::from_micros(std::env::var("PC_CERTIFY_US").unwrap().parse().unwrap());
             let server = thread::spawn(move || {
-                rx.serve(
-                    &mut db,
-                    n.try_into().unwrap(),
-                    window,
-                    inline,
-                    |key, rows, ()| {
-                        assert_eq!(rows.len(), n);
-                        let next = rows.iter().find(|(k, _)| k == key).unwrap().1 + 1;
-                        (next, rows.iter().map(|(_, v)| *v).sum::<u64>())
-                    },
-                )
-                .unwrap();
+                if let Some(bytes) = ahead {
+                    rx.serve_fold(
+                        &mut db,
+                        n.try_into().unwrap(),
+                        window,
+                        inline,
+                        bytes,
+                        CounterFold(size),
+                    )
+                    .unwrap();
+                } else {
+                    rx.serve(
+                        &mut db,
+                        n.try_into().unwrap(),
+                        window,
+                        inline,
+                        |key, rows, ()| {
+                            if width.is_some() {
+                                use persist_collections::RangeFold;
+                                let fold = CounterFold(size);
+                                let mut acc = fold.seed(key, &());
+                                for (k, v) in rows {
+                                    fold.step(&mut acc, &k, &v);
+                                }
+                                return fold.finish(key, acc, ());
+                            }
+                            assert_eq!(rows.len(), n);
+                            let next = rows.iter().find(|(k, _)| k == key).unwrap().1 + 1;
+                            (next, rows.iter().map(|(_, v)| *v).sum::<u64>())
+                        },
+                    )
+                    .unwrap();
+                }
                 db.generation()
             });
             run(vec![tx; n], false, |client, id| {
                 let k = id * stride;
                 let lo = if shared { 0 } else { k };
-                let (g, total) = client.apply(lo, lo + n as u64 - 1, k, ()).unwrap();
+                let (g, total) = client
+                    .apply(lo, lo + width.unwrap_or(n as u64) - 1, k, ())
+                    .unwrap();
                 observations.lock().unwrap().push((total, k, g));
                 true
             });
@@ -299,15 +354,24 @@ fn main() {
             if shared {
                 assert_eq!(generation, previous);
             }
-            for k in 0..size {
-                assert_eq!(pin.get(&k).unwrap(), Some(0));
-            }
+            assert!(
+                pin.range(&0, &(size - 1))
+                    .unwrap()
+                    .into_iter()
+                    .eq((0..size).map(|k| (k, 0)))
+            );
             pin.rollback();
             drop(observer);
             let db = open();
             assert_eq!(db.generation(), generation);
-            for k in 0..size {
-                assert_eq!(db.get(&k).unwrap(), Some(final_value(k)));
+            assert!(
+                db.range(&0, &(size - 1))
+                    .unwrap()
+                    .into_iter()
+                    .eq((0..size).map(|k| (k, final_value(k))))
+            );
+            if width.is_some() {
+                eprintln!("{}", generation - 1);
             }
         }
         "pc" | "history" => {

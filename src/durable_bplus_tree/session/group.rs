@@ -311,7 +311,43 @@ impl<K: Ord, A, R> CowRangeUpdates<K, A, R> {
     }
 }
 
+/// Pure, ordered left fold for a range command. Steps run in ascending key
+/// order, including earlier commands in the group. No algebraic laws required.
+/// Keep the accumulator bounded for scans larger than memory.
+pub trait RangeFold<K, V, A> {
+    type Acc;
+    type Reply;
+    fn seed(&self, target: &K, arg: &A) -> Self::Acc;
+    fn step(&self, acc: &mut Self::Acc, key: &K, value: &V);
+    /// Produce the value to upsert and the command's response, even for an empty interval.
+    fn finish(&self, target: &K, acc: Self::Acc, arg: A) -> (V, Self::Reply);
+}
+
 impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K, A, R> {
+    /// As serve, streaming the interval through a fresh accumulator per command.
+    /// Choose read-ahead bytes explicitly (zero disables read-ahead). The
+    /// accumulator is discarded on scan failure. Use side-effect-free folds.
+    /// Set inline only if all readers support PCDELTA2.
+    pub fn serve_fold<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        inline: Option<NonZeroUsize>,
+        read_ahead_bytes: usize,
+        fold: impl RangeFold<K, V, A, Reply = R>,
+    ) -> io::Result<()> {
+        self.0
+            .serve_core(tree, limit, window, inline, |batch, key, (lo, hi, arg)| {
+                let mut acc = fold.seed(key, &arg);
+                batch.try_visit_range_with_window(&lo, &hi, read_ahead_bytes, |k, v| {
+                    fold.step(&mut acc, &k, &v);
+                    Ok(())
+                })?;
+                Ok(fold.finish(key, acc, arg))
+            })
+    }
+
     /// Invoke a pure, total transform with the target, ordered rows including
     /// preceding edits, and the argument. Return the new target value and reply.
     /// Intervals are materialized: callers should bound their size. Only the
@@ -775,6 +811,127 @@ mod tests {
         }
         assert_eq!(tx.put(6, 6).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         assert_eq!(Tree::open(dir.path(), 1)?.range(&0, &9)?, [(9, 9)]);
+        Ok(())
+    }
+
+    struct Digits;
+    impl RangeFold<u64, u64, u64> for Digits {
+        type Acc = u64;
+        type Reply = u64;
+        fn seed(&self, _: &u64, _: &u64) -> u64 {
+            0
+        }
+        fn step(&self, a: &mut u64, _: &u64, v: &u64) {
+            *a = *a * 10 + v;
+        }
+        fn finish(&self, _: &u64, a: u64, d: u64) -> (u64, u64) {
+            (d, a)
+        }
+    }
+
+    #[test]
+    fn range_fold_restarts_accumulator_and_observes_staged_order() -> io::Result<()> {
+        for window in [0, 1, 4096] {
+            for inline in [None, Some(4096.try_into().unwrap())] {
+                let dir = tempfile::tempdir()?;
+                let mut db = Tree::open(dir.path(), 1)?;
+                db.load_sorted(0, [(1, 1), (3, 3)])?;
+                let mut reader = Tree::open(dir.path(), 1)?;
+                let mut pin = reader.begin_transaction(
+                    crate::ConcurrencyControl::VersionHistory,
+                    crate::CachePolicy::Disabled,
+                )?;
+                assert!(pin.range(&2, &2)?.is_empty());
+                let (tx, rx) = CowRangeUpdates::<u64, u64, u64>::channel(3);
+                let mut replies = Vec::new();
+                for (key, lo, hi, d) in [(2, 2, 2, 2), (1, 1, 3, 4), (2, 1, 3, 5)] {
+                    let (sender, r) = mpsc::channel();
+                    tx.0.0
+                        .send((
+                            key,
+                            (lo, hi, d),
+                            Reply {
+                                tx: sender,
+                                attempted: false,
+                            },
+                        ))
+                        .unwrap();
+                    replies.push(r);
+                }
+                drop(tx);
+                rx.serve_fold(
+                    &mut db,
+                    3.try_into().unwrap(),
+                    Duration::ZERO,
+                    inline,
+                    window,
+                    Digits,
+                )?;
+                for (r, d) in replies.into_iter().zip([0, 123, 423]) {
+                    assert_eq!(r.recv().unwrap()?, (2, d));
+                }
+                assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                assert_eq!(
+                    Tree::open(dir.path(), 1)?.range(&1, &3)?,
+                    [(1, 4), (2, 5), (3, 3)]
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn range_fold_aborts_unpublished_group_on_panic() -> io::Result<()> {
+        struct Abort;
+        impl RangeFold<u64, u64, ()> for Abort {
+            type Acc = ();
+            type Reply = ();
+            fn seed(&self, _: &u64, _: &()) {}
+            fn step(&self, _: &mut (), k: &u64, _: &u64) {
+                assert_ne!(*k, 2);
+            }
+            fn finish(&self, _: &u64, _: (), _: ()) -> (u64, ()) {
+                (5, ())
+            }
+        }
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        db.load_sorted(0, [(1, 1), (2, 2)])?;
+        let (tx, rx) = CowRangeUpdates::<u64, (), ()>::channel(2);
+        let mut replies = Vec::new();
+        for key in [1, 2] {
+            let (sender, r) = mpsc::channel();
+            tx.0.0
+                .send((
+                    key,
+                    (key, key, ()),
+                    Reply {
+                        tx: sender,
+                        attempted: false,
+                    },
+                ))
+                .unwrap();
+            replies.push(r);
+        }
+        drop(tx);
+        let worker = std::thread::spawn(move || {
+            rx.serve_fold(
+                &mut db,
+                2.try_into().unwrap(),
+                Duration::ZERO,
+                None,
+                0,
+                Abort,
+            )
+        });
+        assert!(worker.join().is_err());
+        for r in replies {
+            assert_eq!(
+                r.recv().unwrap().unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+        }
+        assert_eq!(Tree::open(dir.path(), 1)?.range(&1, &2)?, [(1, 1), (2, 2)]);
         Ok(())
     }
 
