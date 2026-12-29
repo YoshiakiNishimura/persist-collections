@@ -142,6 +142,24 @@ impl<K, V> Pool<K, V> {
     }
 }
 
+// Stack budget for the existing const-generic read path, independent of
+// the host VM page size. Always attempt to fetch the full length field.
+const MAX_READ_PREFIX: usize = 4 * 1024;
+
+#[cfg(any(unix, test))]
+fn prefix_len(
+    offset: u64,
+    end: u64,
+    capacity: usize,
+    boundary: Option<std::num::NonZeroU64>,
+) -> usize {
+    let limit = (capacity as u64).min(end.saturating_sub(offset));
+    boundary.map_or(limit, |unit| {
+        let remaining = unit.get() - offset % unit;
+        limit.min(remaining.max(size_of::<u32>() as u64))
+    }) as usize
+}
+
 impl<F: SnapshotFormat> PageReader<F> {
     // Fetch small records in one positional read. Never decode past the
     // declared record, even if the buffer includes part of the next page.
@@ -149,21 +167,24 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
-        self.read_prefix::<512, K, V>(link)
+        self.read_prefix::<512, K, V>(link, None)
     }
 
     fn read_prefix<const N: usize, K: DeserializeOwned + Ord, V: DeserializeOwned>(
         &mut self,
         link: &Link<K>,
+        boundary: Option<std::num::NonZeroU64>,
     ) -> io::Result<(Page<K, V>, usize)> {
         const {
-            assert!(N >= 4 && N <= 4096);
+            assert!(N >= size_of::<u32>() && N <= MAX_READ_PREFIX);
         }
+        #[cfg(not(unix))]
+        let _ = boundary;
         #[cfg(unix)]
         {
             use std::os::unix::fs::FileExt;
             let mut buf = [0u8; N];
-            let available = self.end.saturating_sub(link.address).min(buf.len() as u64) as usize;
+            let available = prefix_len(link.address, self.end, N, boundary);
             if available >= 4 {
                 let n = self.file.read_at(&mut buf[..available], link.address)?;
                 if n >= 4 {
@@ -918,6 +939,30 @@ where
         self.descend::<N, _>(None, levels, |_, page| route_validated(page, key))
     }
 
+    /// On Unix, fetch up to the next supplied file-page boundary on
+    /// each miss. The first read is capped by the 4 KiB stack budget and
+    /// may cross the boundary to read a four-byte length. Missing bytes
+    /// use the normal validated suffix path. Use the host page size for
+    /// sparse aligned records. Other platforms use the standard reader.
+    pub fn get_with_page_prefix(
+        &mut self,
+        key: &K,
+        levels: usize,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<Option<V>> {
+        if self
+            .state
+            .root
+            .as_ref()
+            .is_none_or(|root| key < &root.first)
+        {
+            return Ok(None);
+        }
+        self.descend_with_boundary::<MAX_READ_PREFIX, _>(None, levels, Some(unit), |_, page| {
+            route_validated(page, key)
+        })
+    }
+
     /// Build a point lookup for clustered keys in arbitrary order. Only
     /// probes actually made count toward cache statistics. Drop the closure
     /// to release the exclusive session borrow. Prefer get for scattered keys.
@@ -1041,7 +1086,17 @@ where
     fn descend<const N: usize, R>(
         &mut self,
         resume: Option<&Link<K>>,
+        levels: usize,
+        step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
+    ) -> io::Result<R> {
+        self.descend_with_boundary::<N, R>(resume, levels, None, step)
+    }
+
+    fn descend_with_boundary<const N: usize, R>(
+        &mut self,
+        resume: Option<&Link<K>>,
         mut levels: usize,
+        boundary: Option<std::num::NonZeroU64>,
         mut step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
     ) -> io::Result<R> {
         let mut current = resume.or(self.state.root.as_ref()).expect("nonempty root");
@@ -1070,7 +1125,7 @@ where
                     Route::Value(value) => return Ok(value),
                 }
             } else {
-                let (page, size) = reader.read_prefix::<N, K, V>(current)?;
+                let (page, size) = reader.read_prefix::<N, K, V>(current, boundary)?;
                 let step = match step(current, &page) {
                     Route::Next(child) => Route::Next(child.clone()),
                     Route::Value(value) => Route::Value(value),
@@ -2023,4 +2078,25 @@ pub enum AccessPattern {
     Random,
     /// Sequential scans of physically adjacent pages.
     Sequential,
+}
+
+#[test]
+fn bounded_prefix_limits_io_but_covers_header() {
+    let page = std::num::NonZeroU64::new(257);
+    for offset in 0..=514 {
+        let ask = prefix_len(offset, u64::MAX, MAX_READ_PREFIX, page);
+        assert_eq!(ask as u64, (257 - offset % 257).max(4));
+    }
+    assert_eq!(prefix_len(u64::MAX - 3, u64::MAX, MAX_READ_PREFIX, page), 3);
+    assert_eq!(prefix_len(u64::MAX, 1, MAX_READ_PREFIX, page), 0);
+    assert_eq!(
+        prefix_len(
+            0,
+            u64::MAX,
+            MAX_READ_PREFIX,
+            std::num::NonZeroU64::new(65536)
+        ),
+        MAX_READ_PREFIX
+    );
+    assert_eq!(prefix_len(256, 1024, 512, None), 512);
 }

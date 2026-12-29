@@ -269,3 +269,31 @@ theorem mixedWidths (size : Bytes → Nat) (requests : List (Bytes × Nat))
   exact anyWindow size r.1 (choose r.2)
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- Bytes remaining in the pinned prefix are given by bytes.length.
+def pagePrefix (address remaining capacity unit : Nat) :=
+  min (min capacity remaining) (max 4 (unit - address % unit))
+
+theorem pagePrefixBound (address remaining capacity unit : Nat)
+    (stack : 4 ≤ capacity) :
+    let n := pagePrefix address remaining capacity unit
+    n ≤ capacity ∧ n ≤ remaining ∧ min 4 remaining ≤ n ∧
+      (4 ≤ unit - address % unit → n ≤ unit - address % unit) := by
+  unfold pagePrefix
+  dsimp
+  omega
+
+-- Short successful reads may return less than the requested prefix.
+theorem pagePrefixExact {α : Type} (size : Bytes → Nat) (bytes : Bytes)
+    (decode : Bytes → Option α) (address capacity unit actual : Nat)
+    (stack : 4 ≤ capacity)
+    (short : actual ≤ pagePrefix address bytes.length capacity unit) :
+    actual ≤ bytes.length ∧
+    (sized size bytes actual).bind (fun p => (decode p.1).map (fun page => (page,p.2))) =
+    (sized size bytes 512).bind (fun p => (decode p.1).map (fun page => (page,p.2))) :=
+  ⟨Nat.le_trans short (pagePrefixBound address bytes.length capacity unit stack).2.1,
+    prefixCharge size bytes decode actual 512⟩
+
+end PersistCollectionsProofKernel.SessionRead

@@ -31,8 +31,9 @@ with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
     i = 0
     with pages.open("rb") as f, open(output,"w") as g:
         w = csv.writer(g,lineterminator="\n")
-        w.writerow(["type","offset","record_bytes","requested_bytes","page_offset","os_pages"])
+        w.writerow(["type","offset","record_bytes","requested_bytes","page_offset","os_pages","pread_calls"])
         while leaves < 2048:
+            begin = i
             offset, size = calls[i]
             i += 1
             f.seek(offset)
@@ -46,6 +47,6 @@ with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as d:
                 size += n
             blocks = range(offset//page,(offset+size-1)//page+1)
             by_type[kind].update(blocks)
-            w.writerow([["leaf","branch"][kind],offset,length,size,offset%page,len(blocks)])
+            w.writerow([["leaf","branch"][kind],offset,length,size,offset%page,len(blocks),i-begin])
             leaves += kind == 0
-    print(i,len(by_type[0]),len(by_type[1]),len(by_type[0] | by_type[1]))
+    print(i,len(calls)-i,len(by_type[0]),len(by_type[1]),len(by_type[0] | by_type[1]))

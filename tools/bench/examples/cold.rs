@@ -121,7 +121,14 @@ fn main() -> Result<()> {
                 if std::env::var_os("PC_RANDOM").is_some() {
                     view.advise_access(persist_collections::AccessPattern::Random)?;
                 }
-                probe(open, |k| Ok(view.get(&k)?.unwrap()))?;
+                if let Ok(unit) = std::env::var("PC_PAGE_PREFIX") {
+                    let page = unit.parse()?;
+                    probe(open, |k| {
+                        Ok(view.get_with_page_prefix(&k, usize::MAX, page)?.unwrap())
+                    })?;
+                } else {
+                    probe(open, |k| Ok(view.get(&k)?.unwrap()))?;
+                }
             }
         }
         "sqlite" => {

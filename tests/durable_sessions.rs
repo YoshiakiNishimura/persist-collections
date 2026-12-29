@@ -2584,6 +2584,7 @@ fn page_prefix_preserves_lookup_and_cache_charges() -> io::Result<()> {
     };
     let mut normal = db.read_session(policy)?;
     let mut varied = db.read_session(policy)?;
+    let mut bounded = db.read_session(policy)?;
     for i in 0..2049 {
         let k = i * 7919 % 2049;
         let depth = i as usize % 5;
@@ -2595,6 +2596,12 @@ fn page_prefix_preserves_lookup_and_cache_charges() -> io::Result<()> {
         };
         assert_eq!(got, expected);
         assert_eq!(normal.stats(), varied.stats());
+        let unit = [1, 257, 4096, 65536][i as usize % 4];
+        assert_eq!(
+            bounded.get_with_page_prefix(&k, depth, std::num::NonZeroU64::new(unit).unwrap())?,
+            expected
+        );
+        assert_eq!(normal.stats(), bounded.stats());
     }
     Ok(())
 }

@@ -57,7 +57,10 @@ parser.add_argument("--advice", action="store_true", help="compare Linux normal 
 parser.add_argument("--align", action="store_true", help="packed vs OS-page-contained leaves, both with random advice")
 parser.add_argument("--layout-matrix", action="store_true", help="cross bisection/prediction with packed/page-contained placement")
 parser.add_argument("--compare-layouts", action="store_true", help="balanced five-engine reads with reopen and layout variants")
+parser.add_argument("--prefixes", action="store_true", help="default vs page-limited prefixes on predicted aligned leaves")
 args = parser.parse_args()
+if args.prefixes and any(v for k,v in vars(args).items() if k not in ("prefixes","rust","native","output")):
+    parser.error("--prefixes is standalone")
 if args.compare_layouts and any(v for k,v in vars(args).items() if k not in ("compare_layouts","rust","native","output")):
     parser.error("--compare-layouts is standalone")
 if args.layout_matrix and (args.align or args.advice or args.five_page or args.baseline):
@@ -93,9 +96,18 @@ if args.compare_layouts:
     policy = "os-page"
     engines = ["pc","lmdb","packed","redb","aligned","sqlite","both","rocksdb","lmdb-random"]
 
+if args.prefixes:
+    policy = "os-page"
+    engines = ["fixed", "boundary"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
+    env.pop("PC_PAGE_PREFIX", None)
+    if args.prefixes:
+        if engine == "boundary":
+            env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
+        engine = "both"
     env.pop("PC_LEAF_BYTES", None)
     env.pop("PC_PREDICT", None)
     env.pop("PC_RANDOM", None)
@@ -130,6 +142,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         rounds = len(engines) * (1 if repack else 3)
     if args.compare_layouts:
         rounds = len(engines) * 2
+    if args.prefixes:
+        rounds = 20
     for i in range(rounds):
         order = engines[i%len(engines):]+engines[:i%len(engines)]
         if args.compare_layouts and i >= len(engines):
