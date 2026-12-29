@@ -9,7 +9,7 @@ use std::{
     sync::mpsc::{self, Receiver, Sender, SyncSender},
     time::{Duration, Instant},
 };
-pub use transactions::{CowTransactionInbox, CowTransactions};
+pub use transactions::{CertificationWindow, ConflictReply, CowTransactionInbox, CowTransactions};
 
 type Request<K, V> = (K, V, Reply);
 

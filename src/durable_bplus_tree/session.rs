@@ -4,7 +4,8 @@ use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 mod group;
 pub use group::{
-    CowPutInbox, CowPuts, CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates,
+    CertificationWindow, ConflictReply, CowPutInbox, CowPuts, CowTransactionInbox, CowTransactions,
+    CowUpdateInbox, CowUpdates,
 };
 #[cfg(target_os = "linux")]
 pub use group::{RedoUpdateInbox, RedoUpdates};

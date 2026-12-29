@@ -6,19 +6,33 @@ import subprocess
 import sys
 import tempfile
 
-binary, out = sys.argv[1:]
+binary, out = sys.argv[1:3]
+policies = sys.argv[3:] == ["policies"]
+orders = itertools.permutations(["direct", "0", "180"])
+if policies:
+    # Balanced order and reverse order for every position.
+    modes = ["fixed", "defer", "adaptive", "both"]
+    rotations = [modes[i:] + modes[:i] for i in range(4)]
+    orders = [seq for r in rotations for seq in (r, r[::-1])]
 with open(out, "w") as f:
     w = csv.writer(f, lineterminator="\n")
     w.writerow("round,clients,keys,window,wall_ns,retries,p50_ns,p99_ns,max_ns,g1,g2,g3,g4,g5,g6,g7,g8".split(","))
-    for i, order in enumerate(itertools.permutations(["direct", "0", "180"])):
+    for i, order in enumerate(orders):
         for n in ([1, 4, 8] if i % 2 == 0 else [8, 4, 1]):
+            if policies and n == 1:
+                continue
             for keys in (["hot", "split"] if i % 3 else ["split", "hot"]):
                 for window in order:
                     env = dict(os.environ, PC_CAPTURE="one", PC_CERT_STATS="1", PC_PIN="1",
                                PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")))
-                    env.pop("PC_CERTIFY_US", None)
+                    for option in ["PC_CERTIFY_US", "PC_ADAPT_WINDOW", "PC_DEFER_CONFLICT"]:
+                        env.pop(option, None)
+                    if window in ("adaptive", "both"):
+                        env["PC_ADAPT_WINDOW"] = "1"
+                    if window in ("defer", "both"):
+                        env["PC_DEFER_CONFLICT"] = "1"
                     if window != "direct":
-                        env["PC_CERTIFY_US"] = window
+                        env["PC_CERTIFY_US"] = "180" if policies else window
                     with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
                         p = subprocess.run([binary, "history", tmp, keys, str(n)], env=env,
                                            text=True, capture_output=True, timeout=120)

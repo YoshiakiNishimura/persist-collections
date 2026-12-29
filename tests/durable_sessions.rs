@@ -4316,3 +4316,53 @@ fn grouped_transactions_validate_stale_snapshots_and_queue_identity() -> io::Res
     assert_eq!(open()?.range(&1, &3)?, [(1, 11), (2, 20)]);
     Ok(())
 }
+
+#[test]
+fn rejected_group_member_remains_retryable_on_publication_error() -> io::Result<()> {
+    use persist_collections::{
+        CertificationWindow, ConflictReply, CowTransactions, SaveOutcomeUnknown,
+    };
+    use std::time::Duration;
+    for notify in [ConflictReply::Immediate, ConflictReply::AfterPublication] {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        open()?.load_sorted(0, [(1, 10)])?;
+        let (mut a, mut b) = (open()?, open()?);
+        let mut x = a.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut y = b.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        x.put(1, 11);
+        y.put(1, 12);
+        std::fs::create_dir_all(dir.path().join("history/1.delta"))?;
+        let (tx, rx) = CowTransactions::channel(open()?, 2);
+        let worker = std::thread::spawn(move || {
+            rx.serve_with(
+                2.try_into().unwrap(),
+                CertificationWindow::ConflictAware(Duration::from_secs(10)),
+                notify,
+                None,
+            )
+        });
+        let errors = std::thread::scope(|scope| {
+            let first = scope.spawn(|| x.commit_grouped(&tx));
+            let second = y.commit_grouped(&tx);
+            [first.join().unwrap().unwrap_err(), second.unwrap_err()]
+        });
+        let unknown = |e: &io::Error| e.get_ref().is_some_and(|e| e.is::<SaveOutcomeUnknown>());
+        assert!(unknown(&worker.join().unwrap().unwrap_err()));
+        assert_eq!(errors.iter().filter(|e| unknown(e)).count(), 1);
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|e| e.kind() == io::ErrorKind::WouldBlock)
+                .count(),
+            1
+        );
+        assert_eq!(open()?.get(&1)?, Some(10));
+        let later = a.begin_latest_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(
+            later.commit_grouped(&tx).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+    }
+    Ok(())
+}

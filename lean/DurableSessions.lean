@@ -1983,3 +1983,42 @@ theorem certifiedSerial {root : Values} {final : List Change} {ps : List Program
   exact serializable (certifiedHistory h)
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+-- One step includes accepted programs only. A rejected request can reappear
+-- as a fresh program in a later batch, never as an edit of this batch.
+inductive CertifiedBatches : Values → List (List Program) → Values → Prop where
+  | nil (s) : CertifiedBatches s [] s
+  | step {root final edits ps rest}
+      (group : Certified root [] ps edits)
+      (tail : CertifiedBatches (run root (grouped edits)) rest final) :
+      CertifiedBatches root (ps :: rest) final
+
+theorem batchesSerial {s final : Values} {groups : List (List Program)}
+    (h : CertifiedBatches s groups final) :
+    final = sequential s groups.flatten := by
+  have append (v : Values) (xs ys : List Program) :
+      sequential v (xs ++ ys) = sequential (sequential v xs) ys := by
+    induction xs generalizing v with
+    | nil => rfl
+    | cons p ps ih => simp only [List.cons_append, sequential, ih]
+  induction h with
+  | nil => rfl
+  | step group _ ih => rw [ih, certifiedSerial group, List.flatten_cons, append]
+
+-- For an already rejected request, moving its notification across a local
+-- publication (including a failed attempt) cannot change its decision.
+inductive Decision where
+  | retry | confirmed | unknown
+
+def outcome (accepted published : Bool) : Decision :=
+  if accepted then (if published then .confirmed else .unknown) else .retry
+
+theorem rejectedRetry (published : Bool) : outcome false published = .retry := rfl
+
+theorem confirmedOnly (accepted published : Bool) :
+    outcome accepted published = .confirmed ↔ accepted = true ∧ published = true := by
+  cases accepted <;> cases published <;> simp [outcome]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

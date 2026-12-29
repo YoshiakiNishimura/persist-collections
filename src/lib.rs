@@ -105,13 +105,13 @@ pub use database::{
     NoDatabaseConstraint,
 };
 pub use durable_bplus_tree::{
-    AdaptiveHistoryGc, AnchorSync, CachePolicy, CacheStats, CompactionStats, ConcurrencyControl,
-    CowPutInbox, CowPuts, CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates,
-    DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
-    DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc,
-    HistoryGcPolicy, HistoryGcStrategy, HistoryRamp, HistoryReleaseGate, HistorySample,
-    HistoryThrottle, ReadSession, ScanBuffers, StoredCollectionRoot, Transaction,
-    WholeValueDurableDatabaseSystem, WriteBatch,
+    AdaptiveHistoryGc, AnchorSync, CachePolicy, CacheStats, CertificationWindow, CompactionStats,
+    ConcurrencyControl, ConflictReply, CowPutInbox, CowPuts, CowTransactionInbox, CowTransactions,
+    CowUpdateInbox, CowUpdates, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,
+    DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
+    HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp,
+    HistoryReleaseGate, HistorySample, HistoryThrottle, ReadSession, ScanBuffers,
+    StoredCollectionRoot, Transaction, WholeValueDurableDatabaseSystem, WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

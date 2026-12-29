@@ -241,7 +241,19 @@ fn main() {
                 (
                     Some(sender),
                     Some(thread::spawn(move || {
-                        rx.serve(n.try_into().unwrap(), window, inline).unwrap()
+                        use persist_collections::{CertificationWindow, ConflictReply};
+                        let policy = if std::env::var_os("PC_ADAPT_WINDOW").is_some() {
+                            CertificationWindow::ConflictAware(window)
+                        } else {
+                            CertificationWindow::Fixed(window)
+                        };
+                        let notify = if std::env::var_os("PC_DEFER_CONFLICT").is_some() {
+                            ConflictReply::AfterPublication
+                        } else {
+                            ConflictReply::Immediate
+                        };
+                        rx.serve_with(n.try_into().unwrap(), policy, notify, inline)
+                            .unwrap()
                     })),
                 )
             } else {

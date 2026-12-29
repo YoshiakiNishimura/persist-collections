@@ -1,20 +1,27 @@
 """Median paired changes. Keep the order of rounds for host drift."""
 import csv
+import sys
 from pathlib import Path
 from statistics import median
 
-path = Path("measurements/cert326.csv")
+policies = sys.argv[1:] == ["policies"]
+path = Path("measurements/cert327.csv" if policies else "measurements/cert326.csv")
+modes = ["fixed","defer","adaptive","both"] if policies else ["direct","0","180"]
+clients = ["4","8"] if policies else ["1","4","8"]
+colors = ["#325999","#118075","#bd642c","#704ca4"]
 rows = list(csv.DictReader(path.open()))
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="558">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<g font-family="sans-serif" font-size="15" fill="#203753">',
        '<text x="20" y="28">Updates/s · six paired rounds · direct (blue), drain (green), wait ≤180 µs (orange)</text>']
-for i,(keys,n) in enumerate((k,c) for k in ["split","hot"] for c in ["1","4","8"]):
-    y = 45+i*85
+if policies:
+    svg[-1] = '<text x="20" y="28">Updates/s · fixed (blue), defer (green), adaptive (orange), both (purple)</text>'
+for i,(keys,n) in enumerate((k,c) for k in ["split","hot"] for c in clients):
+    y = 45+i*(124 if policies else 85)
     svg.append(f'<text x="20" y="{y+33}">{keys} × {n}</text>')
-    for j,(mode,color) in enumerate(zip(["direct","0","180"], ["#325999","#118075","#bd642c"])):
+    for j,(mode,color) in enumerate(zip(modes, colors)):
         g = [r for r in rows if (r["keys"],r["clients"],r["window"]) == (keys,n,mode)]
-        assert [int(r["round"]) for r in g] == list(range(1,7))
+        assert [int(r["round"]) for r in g] == list(range(1,9 if policies else 7))
         rates = [256e9/int(r["wall_ns"]) for r in g]
         if not j:
             base = rates

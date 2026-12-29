@@ -7,6 +7,45 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// When to notify definitely rejected requests. Neither option retries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConflictReply {
+    Immediate,
+    /// Start client backoff after the group releases the publication lock.
+    AfterPublication,
+}
+
+/// Maximum gather delay. This is not a deadline on validation or I/O.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CertificationWindow {
+    Fixed(Duration),
+    /// After a conflict drain only ready requests. Resume waiting after
+    /// a conflict-free group. The first group uses the supplied maximum.
+    ConflictAware(Duration),
+}
+
+impl CertificationWindow {
+    fn delay(self, conflict: bool) -> Duration {
+        match self {
+            Self::ConflictAware(_) if conflict => Duration::ZERO,
+            Self::Fixed(d) | Self::ConflictAware(d) => d,
+        }
+    }
+}
+
+// Dropping a known rejection must never turn it into an unknown outcome,
+// even when publication fails or validation of another request unwinds.
+struct Rejected<K>(Reply<State<K>>);
+impl<K> Drop for Rejected<K> {
+    fn drop(&mut self) {
+        self.0.attempted = true;
+        let _ = self.0.tx.send(Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "transaction conflict",
+        )));
+    }
+}
+
 struct Request<K, V> {
     base: State<K>,
     points: BTreeSet<K>,
@@ -110,19 +149,40 @@ impl<
     /// writes of the same key. Set inline only with PCDELTA2-capable readers.
     /// On publication failure stop, leaving attempted outcomes unknown.
     pub fn serve(
-        mut self,
+        self,
         limit: NonZeroUsize,
         window: Duration,
         inline: Option<NonZeroUsize>,
     ) -> io::Result<()> {
+        self.serve_with(
+            limit,
+            CertificationWindow::Fixed(window),
+            ConflictReply::Immediate,
+            inline,
+        )
+    }
+
+    /// Choose gathering and conflict notification independently. The same
+    /// validation and local durability rules as serve apply to every group.
+    pub fn serve_with(
+        mut self,
+        limit: NonZeroUsize,
+        window: CertificationWindow,
+        notify: ConflictReply,
+        inline: Option<NonZeroUsize>,
+    ) -> io::Result<()> {
+        let mut rejected = Vec::new();
+        let mut conflict_seen = false;
         let tree = &mut self.tree;
         let mut group = Vec::new();
         let mut accepted = Vec::new();
         while let Ok(first) = self.rx.recv() {
             let start = Instant::now();
+            let delay = window.delay(conflict_seen);
+            conflict_seen = false;
             group.push(first);
             while group.len() < limit.get() {
-                let Some(next) = next_request(&self.rx, start, window) else {
+                let Some(next) = next_request(&self.rx, start, delay) else {
                     break;
                 };
                 group.push(next);
@@ -136,7 +196,7 @@ impl<
                 base,
                 points,
                 changes,
-                mut reply,
+                reply,
             } in group.drain(..)
             {
                 if base.generation > generation {
@@ -153,11 +213,12 @@ impl<
                     Err(e) => return Err(e),
                 };
                 if conflict {
-                    reply.attempted = true;
-                    let _ = reply.tx.send(Err(io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        "transaction conflict",
-                    )));
+                    conflict_seen = true;
+                    let rejection = Rejected(reply);
+                    match notify {
+                        ConflictReply::Immediate => drop(rejection),
+                        ConflictReply::AfterPublication => rejected.push(rejection),
+                    }
                     continue;
                 }
                 merged.extend(changes);
@@ -181,11 +242,24 @@ impl<
             } else {
                 drop(lock);
             }
+            rejected.clear();
             for mut r in accepted.drain(..) {
                 r.attempted = true;
                 let _ = r.tx.send(Ok(tree.state.clone()));
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn only_conflict_aware_gathering_skips_the_wait() {
+    let cap = Duration::from_millis(1);
+    for conflict in [false, true, false] {
+        assert_eq!(CertificationWindow::Fixed(cap).delay(conflict), cap);
+        assert_eq!(
+            CertificationWindow::ConflictAware(cap).delay(conflict),
+            if conflict { Duration::ZERO } else { cap }
+        );
     }
 }
