@@ -1,0 +1,150 @@
+#![cfg(all(feature = "postcard", target_os = "linux"))]
+// Process creation can transiently inherit other threads' file locks before
+// exec. Isolate the exit tests from immediate-reopen tests, and serialize
+// these two parent drivers. Child processes have their own mutex.
+use persist_collections::{CachePolicy, Postcard};
+use std::{io, sync::Mutex};
+static DRIVER: Mutex<()> = Mutex::new(());
+
+mod redo {
+    use super::*;
+    type Store = persist_collections::RedoTree<u64, u64, Postcard>;
+    fn read(store: &Store, key: u64) -> io::Result<Option<u64>> {
+        store.lookup(CachePolicy::Disabled)?(&key)
+    }
+
+    #[test]
+    fn acknowledged_inserts_survive_exit_around_rotation() -> io::Result<()> {
+        let _driver = DRIVER.lock().unwrap();
+        use persist_collections::RedoLimits;
+        const KEYS: u64 = 64;
+        let open = |path: &std::path::Path| {
+            Store::open_with_sync(
+                path,
+                17,
+                RedoLimits {
+                    keys: KEYS as usize,
+                    bytes: 64 * 1024,
+                },
+                if std::env::var_os("PC_TEST_SYNC_WRITE").is_some() {
+                    persist_collections::RedoSync::FileOnWrite
+                } else {
+                    persist_collections::RedoSync::Data
+                },
+            )
+        };
+        if let Some(path) = std::env::var_os("PC_TEST_ROTATION_DIR") {
+            let count: u64 = std::env::var("PC_TEST_ROTATION_COUNT")
+                .unwrap()
+                .parse()
+                .unwrap();
+            let mut db = open(std::path::Path::new(&path))?;
+            db.load_sorted((0..2 * KEYS).map(|i| (2 * i, i)))?;
+            for i in 0..count {
+                db.put(2 * i + 1, i + 1)?;
+            }
+            // Bypass destructors immediately after a successful durable put.
+            std::process::exit(42);
+        }
+        for sync in [false, true] {
+            for count in [KEYS - 1, KEYS, KEYS + 1, 2 * KEYS] {
+                let dir = tempfile::tempdir()?;
+                let mut command = std::process::Command::new(std::env::current_exe()?);
+                if sync {
+                    command.env("PC_TEST_SYNC_WRITE", "1");
+                } else {
+                    command.env_remove("PC_TEST_SYNC_WRITE");
+                }
+                let status = command
+                    .args([
+                        "--exact",
+                        "redo::acknowledged_inserts_survive_exit_around_rotation",
+                    ])
+                    .env("PC_TEST_ROTATION_DIR", dir.path())
+                    .env("PC_TEST_ROTATION_COUNT", count.to_string())
+                    .status()?;
+                assert_eq!(status.code(), Some(42));
+                let mut db = open(dir.path())?;
+                for i in 0..2 * KEYS {
+                    assert_eq!(read(&db, 2 * i)?, Some(i));
+                    assert_eq!(read(&db, 2 * i + 1)?, (i < count).then_some(i + 1));
+                }
+                db.checkpoint()?;
+                drop(db);
+                let db = open(dir.path())?;
+                assert_eq!(read(&db, 2 * count - 1)?, Some(count));
+            }
+        }
+        Ok(())
+    }
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn pipeline_group_exit_and_order() -> io::Result<()> {
+    let _driver = DRIVER.lock().unwrap();
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    let open = |path: &std::path::Path| {
+        PipelinedRedo::<u64, u64, Postcard>::open(
+            path,
+            17,
+            RedoLimits {
+                keys: 3,
+                bytes: 256,
+            },
+        )
+    };
+    if let Some(path) = std::env::var_os("PC_PIPE_GROUP_EXIT") {
+        let mut db = open(std::path::Path::new(&path))?;
+        if std::env::var_os("PC_PIPE_GROUP_SPARE").is_some() {
+            db = db.with_preparation();
+        }
+        db.put_group(vec![])?;
+        db.put_group(vec![(1, 10), (2, 20), (3, 30)])?;
+        assert_eq!(
+            db.put_group(vec![(4, 1), (5, 2), (6, 3), (7, 4)])
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            db.put_group(vec![(1, 0); 10]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        db.put_group(vec![(4, 40), (1, 11), (1, 12)])?;
+        db.put_group(vec![(5, 50)])?;
+        {
+            let mut get = db.lookup(CachePolicy::Disabled)?;
+            assert_eq!(get(&1)?, Some(12));
+            assert_eq!(get(&3)?, Some(30));
+            assert_eq!(get(&5)?, Some(50));
+        }
+        db.put_group(vec![(6, 60), (2, 22)])?;
+        std::process::exit(42);
+    }
+    for prepare in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        if prepare {
+            command.env("PC_PIPE_GROUP_SPARE", "1");
+        } else {
+            command.env_remove("PC_PIPE_GROUP_SPARE");
+        }
+        let status = command
+            .args(["--exact", "pipeline_group_exit_and_order"])
+            .env("PC_PIPE_GROUP_EXIT", dir.path())
+            .status()?;
+        assert_eq!(status.code(), Some(42));
+        for _ in 0..2 {
+            let mut db = open(dir.path())?;
+            {
+                let mut get = db.lookup(CachePolicy::Disabled)?;
+                for (k, v) in [(1, 12), (2, 22), (3, 30), (4, 40), (5, 50), (6, 60)] {
+                    assert_eq!(get(&k)?, Some(v));
+                }
+                assert_eq!(get(&7)?, None);
+            }
+            db.checkpoint()?;
+        }
+    }
+    Ok(())
+}
