@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="475">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#162c43">
+<text x="20" y="28">Median durable updates/s · two writers · eight rounds</text>
+<text x="385" y="28" fill="#536981">■ delta</text>
+<text x="505" y="28" fill="#8864a4">■ slide</text>
+<text x="60" y="451" text-anchor="middle">95% overlap</text>
+<rect x="24" y="151.26634597607529" width="33" height="268.7336540239247" fill="#536981"/><text x="40" y="144.26634597607529" font-size="12" text-anchor="middle">638</text>
+<rect x="62" y="100.0" width="33" height="320.0" fill="#8864a4"/><text x="78" y="93.0" font-size="12" text-anchor="middle">760</text>
+<text x="188" y="451" text-anchor="middle">75% overlap</text>
+<rect x="152" y="159.62681177080714" width="33" height="260.37318822919286" fill="#536981"/><text x="168" y="152.62681177080714" font-size="12" text-anchor="middle">618</text>
+<rect x="190" y="139.95283047018592" width="33" height="280.0471695298141" fill="#8864a4"/><text x="206" y="132.95283047018592" font-size="12" text-anchor="middle">665</text>
+<text x="316" y="451" text-anchor="middle">60% overlap</text>
+<rect x="280" y="161.2657642446677" width="33" height="258.7342357553323" fill="#536981"/><text x="296" y="154.2657642446677" font-size="12" text-anchor="middle">614</text>
+<rect x="318" y="171.61124669382423" width="33" height="248.38875330617577" fill="#8864a4"/><text x="334" y="164.61124669382423" font-size="12" text-anchor="middle">590</text>
+<text x="444" y="451" text-anchor="middle">50% overlap</text>
+<rect x="408" y="168.5517249744197" width="33" height="251.4482750255803" fill="#536981"/><text x="424" y="161.5517249744197" font-size="12" text-anchor="middle">597</text>
+<rect x="446" y="163.73581905582438" width="33" height="256.2641809441756" fill="#8864a4"/><text x="462" y="156.73581905582438" font-size="12" text-anchor="middle">609</text>
+<text x="572" y="451" text-anchor="middle">40% overlap</text>
+<rect x="536" y="186.77459428711796" width="33" height="233.22540571288204" fill="#536981"/><text x="552" y="179.77459428711796" font-size="12" text-anchor="middle">554</text>
+<rect x="574" y="180.66113795750616" width="33" height="239.33886204249384" fill="#8864a4"/><text x="590" y="173.66113795750616" font-size="12" text-anchor="middle">568</text>
+<text x="700" y="451" text-anchor="middle">25% overlap</text>
+<rect x="664" y="181.5051129740081" width="33" height="238.4948870259919" fill="#536981"/><text x="680" y="174.5051129740081" font-size="12" text-anchor="middle">566</text>
+<rect x="702" y="185.52916582891623" width="33" height="234.47083417108377" fill="#8864a4"/><text x="718" y="178.52916582891623" font-size="12" text-anchor="middle">557</text>
+<text x="828" y="451" text-anchor="middle">5% overlap</text>
+<rect x="792" y="188.17971806020802" width="33" height="231.82028193979198" fill="#536981"/><text x="808" y="181.17971806020802" font-size="12" text-anchor="middle">551</text>
+<rect x="830" y="201.94528544686688" width="33" height="218.05471455313312" fill="#8864a4"/><text x="846" y="194.94528544686688" font-size="12" text-anchor="middle">518</text>
+</g></svg>
