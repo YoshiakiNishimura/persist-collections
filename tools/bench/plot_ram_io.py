@@ -1,0 +1,68 @@
+"""Compare paired memory caps on the second, changed point-query trace."""
+import csv
+import sys
+from pathlib import Path
+from statistics import median
+
+path = Path(sys.argv[1])
+with path.open() as f:
+    rows = list(csv.DictReader(f))
+plans = ["pread","mapped","lmdb-random","redb","sqlite","rocksdb"]
+caps = sorted({int(r["cap_bytes"]) for r in rows})
+assert len(caps)==2 and len(rows)==144
+assert all(int(r["count"])>0 and r["resident_before"]==r["oom_kill"]=="0" for r in rows)
+assert len({r["count"] for r in rows})==1
+assert len({r["second_seed"] for r in rows})==6
+for i in range(1,7):
+    group=[r for r in rows if int(r["round"])==i]
+    assert len({(r["second_seed"],r["unique_first"],r["unique_second"],r["shared_keys"])
+                for r in group})==1
+    assert all(int(r["shared_keys"])<int(r["unique_second"]) and r["second_seed"]!="17" for r in group)
+    assert {(r["plan"],int(r["cap_bytes"]),r["pass"]) for r in group}=={
+        (plan,cap,phase) for plan in plans for cap in caps for phase in ("1","2")}
+
+def samples(plan,cap):
+    group=sorted((r for r in rows if r["plan"]==plan and int(r["cap_bytes"])==cap
+                  and r["pass"]=="2"), key=lambda r:int(r["round"]))
+    return [(int(r["count"])*1e9/int(r["read_ns"]),int(r["p99_ns"])/1000,
+             int(r["io_bytes"])/1024/int(r["count"]),int(r["read_ns"])/1000/int(r["count"]))
+            for r in group]
+
+def rate(group):
+    rates=[r[0] for r in group]
+    return f"{median(rates):,.0f} ({min(rates):,.0f}–{max(rates):,.0f})"
+
+data=[]
+for plan in plans:
+    lo,hi=[samples(plan,c) for c in caps]
+    a,b=[list(map(median,zip(*g))) for g in (lo,hi)]
+    io,delay=[median(x[j]-y[j] for x,y in zip(lo,hi)) for j in (2,3)]
+    print(f"|{plan}|{rate(lo)}|{rate(hi)}|{a[1]:.0f} / {b[1]:.0f}|"
+          f"{a[2]:.2f} / {b[2]:.2f}|{io:+.2f}|{delay:+.1f}|")
+    data.append((plan,a,b))
+
+svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">',
+     '<rect width="100%" height="100%" fill="#f8fafc"/>',
+     '<g font-family="sans-serif" font-size="14" fill="#17344f">',
+     '<text x="18" y="29" font-weight="bold" font-size="18">Random point reads · new keys on pass 2</text>',
+     '<text x="18" y="53">WSL ext4 · 256 MiB logical values · 6 paired runs · medians</text>']
+colors=["#be5525","#087768"]
+for j,cap in enumerate(caps):
+    x=650+j*160
+    svg.append(f'<rect x="{x}" y="18" width="15" height="15" fill="{colors[j]}"/>'
+               f'<text x="{x+22}" y="31">{cap>>20} MiB cap</text>')
+for j,title in enumerate(["Lookups/s ↑","p99 µs ↓","Linux KiB/lookup ↓"]):
+    x=164+j*285
+    svg.append(f'<text x="{x}" y="86" font-weight="bold">{title}</text>')
+    scale=192/max(v[j] for _,a,b in data for v in (a,b))
+    for i,(name,a,b) in enumerate(data):
+        y=101+63*i
+        if not j:
+            svg.append(f'<text x="18" y="{y+26}">{name}</text>')
+        for m,values in enumerate((a,b)):
+            width=values[j]*scale
+            label=f"{values[j]:.2f}" if j==2 else f"{values[j]:,.0f}"
+            svg.append(f'<rect x="{x}" y="{y+m*22}" width="{width:.1f}" height="18" fill="{colors[m]}"/>'
+                       f'<text x="{x+width+6:.1f}" y="{y+14+m*22}">{label}</text>')
+svg.append('<text x="18" y="486">Linux read_bytes measures guest I/O. Host cache and physical SSD traffic are not measured.</text>')
+path.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")

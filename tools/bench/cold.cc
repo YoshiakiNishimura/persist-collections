@@ -73,8 +73,8 @@ template<class Get> void probe(Get get){
     const char* probes=getenv("PC_PROBES");
     const U count=probes?stoull(probes):2048;
     if(!count || count>N)throw runtime_error("probe count out of range");
-    for(int pass=0;pass<2;pass++){
-        U state=17;
+    const U second=stoull(getenv("PC_SECOND_SEED")?getenv("PC_SECOND_SEED"):"17");
+    for(U state : {U{17},second}){
         vector<U> times;
         times.reserve(count);
         U before=io_bytes();

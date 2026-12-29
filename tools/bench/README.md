@@ -122,3 +122,35 @@ python3 five_sync.py "$rust" > sync-pc.csv
 Each process loads sorted integer pairs (k,31k+7), looks up 10,000 keys, then overwrites 1,024 values with 31k+8. The permutation is (7919i+17) mod 100000. Each update transaction contains either 1 or 128 distinct keys. Both widths use identical work. Values are computed in the client, with no read-modify-write round trip. Reopening and validating every key is outside all timers. Commit percentiles include transaction creation, staging and the synchronous commit. For eight transactions p99 equals the maximum. File sizes are logical lengths after close, excluding directories. The trace runs are separate; the raw write-call column includes one stderr marker per measured phase. The sync count covers explicit fsync and fdatasync calls only. Synchronous file flags, internal background work and hardware barriers are not interchangeable with syscall counts.
 
 To reproduce the bulk-load pairs, build the Rust example at c86ee94 and a06cae5 in separate target directories. Alternate the two binaries with `five pc FRESH_DIRECTORY 128` for seven pairs. For the million-row comparison run the existing `persist-bench pc-fast 1000000` at each revision in the same order. The experimental update patch in measurements applies on top of a06cae5 and was excluded from the library.
+
+### Memory caps and random read targets
+
+Run the five-engine point-read comparison under two memory budgets. This
+requires Linux cgroup v2, a user systemd manager with memory control, CPU
+affinity, an ext4 temporary directory, and LMDB and RocksDB development files.
+Choose a CPU allowed by your current affinity. The example uses CPU 3.
+
+```sh
+export TMPDIR="$(mktemp -d "$HOME/pc-ram.XXXXXX")"
+cargo build --locked --release --example cold --target-dir "$TMPDIR/build"
+g++ -std=c++20 -O3 cold.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+  ram.csv 64,256 32768 3 --five-capacity
+python3 -B plot_ram_io.py ram.csv
+python3 -B size_reads.py ram.csv --qps 10000 --p99-us 300
+python3 -B -m unittest test_size_reads
+```
+
+For a quick trial, replace ram.csv in the sizing command with
+measurements/ram363.csv. Both targets are illustrative. The tool counts
+runs that met both thresholds on the same pass. It defaults to the second,
+changed key trace. Use --phase 1 for the initial trace. Cap events cover
+the whole process across both passes. The limit includes Linux file cache,
+process memory and some kernel allocations. Setup runs outside the cap.
+
+The estimated guest read rate is the measured read_bytes per lookup times
+the target lookups per second, divided by 1,048,576. This assumes the same
+locality, file layout, cache behavior and read amplification. Ranges are
+observed extrema across trials. The timing covers lookup calls on a single
+reader. Host caching, SSD queue depth, physical IOPS, DDR generation,
+GPU use and service latency under concurrent load require separate tests.

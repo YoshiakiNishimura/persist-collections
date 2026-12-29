@@ -11,7 +11,8 @@ from private_cache import evict
 rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
-fresh = batch or sys.argv[7:] == ["--fresh"]
+capacity = sys.argv[7:] == ["--five-capacity"]
+fresh = capacity or batch or sys.argv[7:] == ["--fresh"]
 if batch:
     width, window, period = sys.argv[8:]
     if "," in mib:
@@ -19,7 +20,7 @@ if batch:
 if sys.argv[7:] and not fresh:
     raise ValueError("unknown argument")
 if fresh and not batch and "," not in mib:
-    raise ValueError("fresh seeds supported only for PC capacity sweeps")
+    raise ValueError("fresh seeds supported only for capacity sweeps")
 
 
 def keys(seed):
@@ -54,12 +55,11 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 def command(plan, directory, mode, second=17):
     engine = "pc" if plan in ("direct","ahead","adaptive","pread","mapped") else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
-    env = dict(PC_PROBES=probes)
+    env = dict(PC_PROBES=probes, PC_SECOND_SEED=str(second))
     if batch:
-        env.update(PC_BATCH_SIZE=width, PC_SECOND_SEED=str(second))
+        env["PC_BATCH_SIZE"] = width
     if engine == "pc":
         env.update(settings)
-        env["PC_SECOND_SEED"] = str(second)
         if batch:
             env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
         if plan == "mapped":
@@ -72,7 +72,13 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
     w = csv.writer(out, lineterminator="\n")
     w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(","))
     paths = {}
-    if five:
+    if capacity:
+        if len(caps)!=2:
+            raise ValueError("paired capacity comparison requires two caps")
+        schedule = [[(p, cap) for p in plans[i:]+plans[:i]
+                     for cap in (caps if i%2==0 else caps[::-1])]
+                    for i in range(len(plans))]
+    elif five:
         arms = ["direct", "lmdb-random", "ahead", "sqlite", "adaptive", "redb", "rocksdb"]
         schedule = [[(p, caps[0]) for p in arms[i:] + arms[:i]] for i in range(len(arms))]
     elif batch:
