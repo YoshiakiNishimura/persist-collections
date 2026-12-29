@@ -3836,3 +3836,30 @@ persist は履歴検証、grouped はグループ検証と確定、ordered は�
 各方式の同期回数、ロック待機、集計の実装は異なる。SQLite と redb は行を一時配列に取り出し、LMDB は点読みの反復、RocksDB は全対象キーを GetForUpdate で検証する。密な既存キー限定で挿入なし。専用命令の性能を一般の対話型トランザクションに適用できない。単一機での短期測定で、個々の最適化の因果効果は分離していない。
 
 Lean 4 の sharedCoverage と laneSeparation で共有範囲の対象包含と分割範囲の非交差・上限を証明。既存の順序実行・グループ確定証明を再検査。各DB実装の同値性は証明対象外。Rust 対象423件成功、22除外。既存 Aeneas カーネルの再抽出一致。
+
+### 341. 更新区間だけの同期呼び出しを比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/88e9aefff66d28078c33cd3abbd063dc20c07228)。Claude の提案で§340と同じ初期版保持・4クライアント・幅1,024行・256更新について、初期化と再オープンを除外した。WSL release、CPU 0–7、strace --seccomp-bpf -ff -ttt で全スレッドを追跡。開始バリア解放直前から全クライアントの終了までに呼び出した明示的同期を集計。各3試行の中央値と合計の最小–最大。観測した同期はすべて成功し、msync と sync_file_range は0回。全試行で結果、保持した初期版、再オープン後の内容を照合。
+
+|負荷 / 構成|fsync|fdatasync|合計|
+|---|---:|---:|---:|
+|partition / history|256|256|512 (512–512)|
+|partition / grouped|128|128|256 (246–256)|
+|partition / ordered-range|67|67|134 (132–144)|
+|partition / sqlite-wal|261|0|261 (261–261)|
+|partition / lmdb|0|256|256 (256–256)|
+|partition / redb|0|261|261 (261–261)|
+|partition / rocksdb|0|256|256 (256–256)|
+|shared / history|256|256|512 (512–512)|
+|shared / grouped|256|256|512 (512–512)|
+|shared / ordered-range|65|65|130 (130–138)|
+|shared / sqlite-wal|261|0|261 (261–261)|
+|shared / lmdb|0|256|256 (256–256)|
+|shared / redb|0|261|261 (261–261)|
+|shared / rocksdb|0|256|256 (256–256)|
+
+![更新中の明示的同期](measurements/sync341.svg)・[42試行](measurements/sync341.csv)。strace を PATH に置いて range_engines.py の wide を audit に替え、plot_sync.py で作図。
+
+共有時の grouped は履歴検証単独と同じ512回。順序実行は130回で、同じ確定に複数更新をまとめる効果が見える。分割時の grouped は246〜256回。追跡が待ち時間とグループ形成を変えるため、§340の非追跡試行の同期回数や速度差の内訳としては使えない。
+
+LMDB では同期フラグ付きの openat も観測した。CSV の sync_opens は準備・再オープンを含む O_SYNC または O_DSYNC 指定の呼び出し数で、pwrite64 は更新区間内の全ファイルへの呼び出し数。両者の対応は未特定。表は同期書き込みやデバイスの実フラッシュ回数、停電耐性の順位を示さない。耐久性設定の変更なし。Rust 対象423件成功、22除外。既存の Lean 4 同期・確定証明と Aeneas カーネルの再抽出一致を確認。トレース自体は形式証明の対象外。

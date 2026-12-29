@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="590">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#143553">
+<text x="18" y="27">Explicit sync calls per 256 updates · three traced runs · medians</text>
+<text x="18" y="55">Engine</text><text x="230" y="55">■ fsync</text>
+<text x="330" y="55" fill="#008875">■ fdatasync</text>
+<text x="18" y="82">partition / history</text>
+<rect x="230" y="66" width="256" height="20" fill="#143553"/>
+<rect x="486" y="66" width="256" height="20" fill="#008875"/>
+<text x="752" y="82">512</text>
+<text x="18" y="114">partition / grouped</text>
+<rect x="230" y="98" width="128" height="20" fill="#143553"/>
+<rect x="358" y="98" width="128" height="20" fill="#008875"/>
+<text x="496" y="114">256</text>
+<text x="18" y="146">partition / ordered-range</text>
+<rect x="230" y="130" width="67" height="20" fill="#143553"/>
+<rect x="297" y="130" width="67" height="20" fill="#008875"/>
+<text x="374" y="146">134</text>
+<text x="18" y="178">partition / sqlite-wal</text>
+<rect x="230" y="162" width="261" height="20" fill="#143553"/>
+<rect x="491" y="162" width="0" height="20" fill="#008875"/>
+<text x="501" y="178">261</text>
+<text x="18" y="210">partition / lmdb</text>
+<rect x="230" y="194" width="0" height="20" fill="#143553"/>
+<rect x="230" y="194" width="256" height="20" fill="#008875"/>
+<text x="496" y="210">256</text>
+<text x="18" y="242">partition / redb</text>
+<rect x="230" y="226" width="0" height="20" fill="#143553"/>
+<rect x="230" y="226" width="261" height="20" fill="#008875"/>
+<text x="501" y="242">261</text>
+<text x="18" y="274">partition / rocksdb</text>
+<rect x="230" y="258" width="0" height="20" fill="#143553"/>
+<rect x="230" y="258" width="256" height="20" fill="#008875"/>
+<text x="496" y="274">256</text>
+<text x="18" y="316">shared / history</text>
+<rect x="230" y="300" width="256" height="20" fill="#143553"/>
+<rect x="486" y="300" width="256" height="20" fill="#008875"/>
+<text x="752" y="316">512</text>
+<text x="18" y="348">shared / grouped</text>
+<rect x="230" y="332" width="256" height="20" fill="#143553"/>
+<rect x="486" y="332" width="256" height="20" fill="#008875"/>
+<text x="752" y="348">512</text>
+<text x="18" y="380">shared / ordered-range</text>
+<rect x="230" y="364" width="65" height="20" fill="#143553"/>
+<rect x="295" y="364" width="65" height="20" fill="#008875"/>
+<text x="370" y="380">130</text>
+<text x="18" y="412">shared / sqlite-wal</text>
+<rect x="230" y="396" width="261" height="20" fill="#143553"/>
+<rect x="491" y="396" width="0" height="20" fill="#008875"/>
+<text x="501" y="412">261</text>
+<text x="18" y="444">shared / lmdb</text>
+<rect x="230" y="428" width="0" height="20" fill="#143553"/>
+<rect x="230" y="428" width="256" height="20" fill="#008875"/>
+<text x="496" y="444">256</text>
+<text x="18" y="476">shared / redb</text>
+<rect x="230" y="460" width="0" height="20" fill="#143553"/>
+<rect x="230" y="460" width="261" height="20" fill="#008875"/>
+<text x="501" y="476">261</text>
+<text x="18" y="508">shared / rocksdb</text>
+<rect x="230" y="492" width="0" height="20" fill="#143553"/>
+<rect x="230" y="492" width="256" height="20" fill="#008875"/>
+<text x="496" y="508">256</text>
+<text x="18" y="567">Excludes synchronous writes such as O_DSYNC. Calls do not measure device flushes.</text>
+</g></svg>
