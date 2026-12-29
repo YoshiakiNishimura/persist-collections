@@ -123,16 +123,16 @@ struct Rocks {
         } else db->ReleaseSnapshot(ro.snapshot);
     }
 };
-template<class DB> void run(const char* path,U width) {
+template<class DB> void run(const char* path,U width,U stride,U offset) {
     auto db=make_unique<DB>(path);
     auto key=[](U i){return (i*7919+17)%100000;};
     auto elapsed=[](auto t){return chrono::duration_cast<chrono::nanoseconds>(Clock::now()-t).count();};
     auto t=Clock::now();
-    db->transaction(true,[](auto op){for(U k=0;k<100000;k++) op(k,k*31+7);});
+    db->transaction(true,[&](auto op){for(U k=0;k<100000;k++) op(stride*k,k*31+7);});
     if(!width)return db->scan();
     auto load=elapsed(t);
     t=Clock::now();
-    db->transaction(false,[&](auto op){for(U i=0;i<10000;i++) op(key(i),key(i)*31+7);});
+    db->transaction(false,[&](auto op){for(U i=0;i<10000;i++) op(stride*key(i),key(i)*31+7);});
     auto read=elapsed(t);
     vector<U> times;
     U total=0;
@@ -172,7 +172,7 @@ template<class DB> void run(const char* path,U width) {
     for(U start=0;start<1024;start+=width){
         t=Clock::now();
         db->transaction(true,[&](auto op){
-            for(U i=start;i<start+width;i++)op(key(i),key(i)*31+8);
+            for(U i=start;i<start+width;i++)op(stride*key(i)+offset,key(i)*31+8);
         });
         auto ns=elapsed(t);
         times.push_back(ns);total+=ns;
@@ -181,14 +181,18 @@ template<class DB> void run(const char* path,U width) {
     db.reset();
     db=make_unique<DB>(path);
     db->transaction(false,[&](auto op){
-        for(U i=0;i<100000;i++)op(key(i),key(i)*31+7+(i<1024));
+        for(U i=0;i<100000;i++)op(stride*key(i),key(i)*31+7+(!offset && i<1024));
+        for(U i=0;i<1024*offset;i++)op(stride*key(i)+1,key(i)*31+8);
     });
     sort(times.begin(),times.end());
     cout<<load<<","<<read<<","<<total<<","<<times[(times.size()-1)/2]<<","<<times[(times.size()*99-1)/100]<<"\n";
 }
 int main(int argc,char** argv){
-    require(argc==4);
+    require(argc==4||argc==5);
     U w=stoull(argv[3]);require(w==9||w==0||w==1||w==128);
-    if(string(argv[1])=="lmdb")run<Lmdb>(argv[2],w);
-    else {require(string(argv[1])=="rocksdb");run<Rocks>(argv[2],w);}
+    string mode=argc==5?argv[4]:"";
+    require(argc==4 || (w==1 && (mode=="insert" || mode=="overwrite")));
+    U stride=argc==5?2:1, offset=mode=="insert";
+    if(string(argv[1])=="lmdb")run<Lmdb>(argv[2],w,stride,offset);
+    else {require(string(argv[1])=="rocksdb");run<Rocks>(argv[2],w,stride,offset);}
 }

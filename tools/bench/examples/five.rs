@@ -291,15 +291,22 @@ impl Store for Database {
     }
 }
 fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
+    let mode = std::env::args().nth(4);
+    let (stride, offset) = match mode.as_deref() {
+        None => (1, 0),
+        Some("insert") if width == 1 => (2, 1),
+        Some("overwrite") if width == 1 => (2, 0),
+        _ => panic!("invalid point workload"),
+    };
     let mut db = S::open(dir, true)?;
     let t = Instant::now();
-    db.write(true, (0..100000).map(|k| (k, k * 31 + 7)))?;
+    db.write(true, (0..100000).map(|k| (stride * k, k * 31 + 7)))?;
     if width == 0 {
         return db.ranges();
     }
     let load = t.elapsed().as_nanos();
     let t = Instant::now();
-    db.probe(checks(false))?;
+    db.probe(checks(false).map(|(k, v)| (stride * k, v)))?;
     let read = t.elapsed().as_nanos();
     if width == 9 {
         let sustained = std::env::var_os("PC_REDO_KEYS").is_some();
@@ -363,13 +370,20 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
         let t = Instant::now();
         db.write(
             false,
-            (start..start + width as u64).map(|i| (key(i), key(i) * 31 + 8)),
+            (start..start + width as u64).map(|i| (stride * key(i) + offset, key(i) * 31 + 8)),
         )?;
         times.push(t.elapsed().as_nanos());
     }
     eprintln!("END-UPDATES");
     drop(db);
-    S::open(dir, false)?.probe(checks(true))?;
+    let original = (0..100000).map(|i| {
+        (
+            stride * key(i),
+            key(i) * 31 + 7 + u64::from(offset == 0 && i < 1024),
+        )
+    });
+    let inserted = (0..1024 * offset).map(|i| (stride * key(i) + 1, key(i) * 31 + 8));
+    S::open(dir, false)?.probe(original.chain(inserted))?;
     times.sort_unstable();
     let n = times.len();
     println!(
