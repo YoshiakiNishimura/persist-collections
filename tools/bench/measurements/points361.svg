@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="964" height="500">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#16344c">
+<text x="16" y="25">Reads / engine</text><text x="160" y="25">Operations/s</text>
+<text x="425" y="25">Write median (µs)</text><text x="690" y="25">Read batch mean (µs)</text>
+<text x="16" y="60">19 / plain</text>
+<rect x="160" y="45" width="36.5" height="20" fill="#38759c"/><text x="201.5" y="60">33269</text>
+<rect x="425" y="45" width="86.6" height="20" fill="#38759c"/><text x="516.6" y="60">456</text>
+<rect x="690" y="45" width="47.5" height="20" fill="#38759c"/><text x="742.5" y="60">38</text>
+<text x="16" y="96">19 / branch</text>
+<rect x="160" y="81" width="34.4" height="20" fill="#ac5022"/><text x="199.4" y="96">31301</text>
+<rect x="425" y="81" width="84.6" height="20" fill="#ac5022"/><text x="514.6" y="96">445</text>
+<rect x="690" y="81" width="46.8" height="20" fill="#ac5022"/><text x="741.8" y="96">38</text>
+<text x="16" y="132">19 / frozen</text>
+<rect x="160" y="117" width="37.1" height="20" fill="#13765b"/><text x="202.1" y="132">33829</text>
+<rect x="425" y="117" width="85.8" height="20" fill="#13765b"/><text x="515.8" y="132">452</text>
+<rect x="690" y="117" width="29.9" height="20" fill="#13765b"/><text x="724.9" y="132">24</text>
+<text x="16" y="168">19 / hot</text>
+<rect x="160" y="153" width="35.4" height="20" fill="#13765b"/><text x="200.4" y="168">32262</text>
+<rect x="425" y="153" width="92.2" height="20" fill="#13765b"/><text x="522.2" y="168">485</text>
+<rect x="690" y="153" width="35.7" height="20" fill="#13765b"/><text x="730.7" y="168">29</text>
+<text x="16" y="204">19 / lmdb</text>
+<rect x="160" y="189" width="22.4" height="20" fill="#13765b"/><text x="187.4" y="204">20367</text>
+<rect x="425" y="189" width="175.5" height="20" fill="#13765b"/><text x="605.5" y="204">924</text>
+<rect x="690" y="189" width="12.9" height="20" fill="#13765b"/><text x="707.9" y="204">10</text>
+<text x="16" y="240">19 / redb</text>
+<rect x="160" y="225" width="35.4" height="20" fill="#13765b"/><text x="200.4" y="240">32239</text>
+<rect x="425" y="225" width="103.1" height="20" fill="#13765b"/><text x="533.1" y="240">543</text>
+<rect x="690" y="225" width="14.5" height="20" fill="#13765b"/><text x="709.5" y="240">12</text>
+<text x="16" y="288">99 / plain</text>
+<rect x="160" y="273" width="165.5" height="20" fill="#38759c"/><text x="330.5" y="288">150807</text>
+<rect x="425" y="273" width="77.8" height="20" fill="#38759c"/><text x="507.8" y="288">410</text>
+<rect x="690" y="273" width="180.0" height="20" fill="#38759c"/><text x="875.0" y="288">145</text>
+<text x="16" y="324">99 / branch</text>
+<rect x="160" y="309" width="155.9" height="20" fill="#ac5022"/><text x="320.9" y="324">142038</text>
+<rect x="425" y="309" width="89.1" height="20" fill="#ac5022"/><text x="519.1" y="324">469</text>
+<rect x="690" y="309" width="176.0" height="20" fill="#ac5022"/><text x="871.0" y="324">142</text>
+<text x="16" y="360">99 / frozen</text>
+<rect x="160" y="345" width="176.6" height="20" fill="#13765b"/><text x="341.6" y="360">160858</text>
+<rect x="425" y="345" width="81.9" height="20" fill="#13765b"/><text x="511.9" y="360">431</text>
+<rect x="690" y="345" width="86.8" height="20" fill="#13765b"/><text x="781.8" y="360">70</text>
+<text x="16" y="396">99 / hot</text>
+<rect x="160" y="381" width="180.0" height="20" fill="#13765b"/><text x="345.0" y="396">163995</text>
+<rect x="425" y="381" width="82.8" height="20" fill="#13765b"/><text x="512.8" y="396">436</text>
+<rect x="690" y="381" width="72.8" height="20" fill="#13765b"/><text x="767.8" y="396">59</text>
+<text x="16" y="432">99 / lmdb</text>
+<rect x="160" y="417" width="106.5" height="20" fill="#13765b"/><text x="271.5" y="432">97016</text>
+<rect x="425" y="417" width="180.0" height="20" fill="#13765b"/><text x="610.0" y="432">947</text>
+<rect x="690" y="417" width="41.1" height="20" fill="#13765b"/><text x="736.1" y="432">33</text>
+<text x="16" y="468">99 / redb</text>
+<rect x="160" y="453" width="168.8" height="20" fill="#13765b"/><text x="333.8" y="468">153762</text>
+<rect x="425" y="453" width="102.5" height="20" fill="#13765b"/><text x="532.5" y="468">539</text>
+<rect x="690" y="453" width="46.0" height="20" fill="#13765b"/><text x="741.0" y="468">37</text>
+</g></svg>
