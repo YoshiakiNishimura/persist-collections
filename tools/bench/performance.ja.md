@@ -1370,3 +1370,20 @@ WSL ネイティブ領域、release、history_latency の delta_index_io、MIXED
 
 ![非競合](measurements/coalesced-false.svg)
 ![競合](measurements/coalesced-true.svg)
+
+### 225. 大規模走査の副窓を独立に調整する
+
+52a6083 → [2423a04](https://github.com/YoshiakiNishimura/persist-collections/commit/2423a041905bcd2f167edb2d2742b4efc224eb8f)。第220節と同じWSLネイティブ release、Postcard 1,600万件、アドレス空間32 MiB。range_io の adaptive 256 N 4096 に副窓バイト数を追加。主窓4→256 KiB、先読み依頼なし。16 KiBから4または64 KiBへ独立に変更し各7組交互に測定。100件×256回、100万件×16回、全件照合。cold は DONTNEED 依頼、warm は事前走査。表は中央値（最小–最大）。
+
+|副窓 KiB・条件|合計 ms|百万件/秒|走査中央値 µs|比較|
+|---|---|---|---|---|
+|16→4 cold100|148.758 (126.042–228.620)→143.296 (120.922–205.879)|0.172→0.179|543.825→534.201|[図](measurements/branch4-cold100.svg)・[CSV](measurements/branch4-cold100.csv)|
+|16→4 warm100|1.474 (1.306–1.890)→1.271 (1.162–1.417)|17.362→20.142|5.255→4.752|[図](measurements/branch4-warm100.svg)・[CSV](measurements/branch4-warm100.csv)|
+|16→4 cold1000000|221.657 (211.411–234.295)→210.829 (206.550–227.794)|72.183→75.891|13389.513→12988.609|[図](measurements/branch4-cold1000000.svg)・[CSV](measurements/branch4-cold1000000.csv)|
+|16→4 warm1000000|170.377 (164.072–179.703)→164.401 (160.478–171.861)|93.909→97.323|10311.452→10157.074|[図](measurements/branch4-warm1000000.svg)・[CSV](measurements/branch4-warm1000000.csv)|
+|16→64 cold100|119.608 (114.852–223.640)→118.710 (91.103–179.470)|0.214→0.216|438.638→420.792|[図](measurements/branch64-cold100.svg)・[CSV](measurements/branch64-cold100.csv)|
+|16→64 warm100|1.723 (1.404–2.090)→1.976 (1.756–2.173)|14.856→12.958|5.593→5.361|[図](measurements/branch64-warm100.svg)・[CSV](measurements/branch64-warm100.csv)|
+|16→64 cold1000000|221.707 (211.474–250.799)→245.013 (220.052–257.940)|72.167→65.303|13375.679→14519.925|[図](measurements/branch64-cold1000000.svg)・[CSV](measurements/branch64-cold1000000.csv)|
+|16→64 warm1000000|174.568 (171.731–181.661)→192.327 (178.977–196.986)|91.655→83.192|10981.707→11911.326|[図](measurements/branch64-warm1000000.svg)・[CSV](measurements/branch64-warm1000000.csv)|
+
+4 KiBでは100万件の合計がcoldで4.9%、warmで3.5%短縮。64 KiBでは双方とも約10%悪化した。read系呼び出し中央値は各条件で変わらず、最小と最大も重なる。OSキャッシュは容量制限外。既定値は変えず、この配置では `ScanBuffers::<false>::adaptive_dual(4096, 256 * 1024, 4096)?` を候補とする。Lean の secondaryWidths は窓幅を変更してもフォールバック込みのレコード取得結果が一致することを示す。
