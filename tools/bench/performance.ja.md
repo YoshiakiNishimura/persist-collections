@@ -735,3 +735,19 @@ WSL ネイティブ領域、release、WIDE_DELTA=1 RANGE_DELTA=1、delta_index_i
 ![競合あり](measurements/range-delta-true.svg)
 
 合計時間は8.6%、7.8%短縮。syscr は全条件452回。競合ありでは最も遅い回が20.251 msに延びた。広い範囲での効果は未測定。Lean の rangeExact は二分探索による左右の分割条件の下で中央部分と全件フィルタの一致を証明。Rust の partition_point は前提に残り、境界と隙間を含む3,403通りの閉区間を全走査と照合した。
+
+### 189　Linux の範囲走査で次の窓を予告する
+
+[変更 56e633c](https://github.com/YoshiakiNishimura/persist-collections/commit/56e633c6c8dd58f6c8fd3faed87d1956acc7dd9b)。Claude と協議し、try_visit_range_prefetched を追加。連続読み取りで窓を満たした時、Linux に次の最大1窓分を WILLNEED で予告する。専用スレッドは作らず、OS が無視しても通常の読み取りと検査を実行する。ゼロ長の指定は避ける。早期終了後にも先読みが残り得るため既定は予告なし。他OSも通常通り。
+
+WSL ネイティブ領域、release の range_io と range_io.py --hint、1,600万件、プロセス仮想メモリ上限32 MiB、256 KiB窓、100万件ずつ16区間を順不同に読み、全キーと値を照合。試験ファイルのみ各回 DONTNEED を要求した場合と、事前に全件走査した場合を別々に7組交互測定。中央値（最小〜最大）を示す。
+
+|条件|合計 ms 通常→予告|万件/秒|区間中央値 ms|先頭到着p99 µs|
+|---|---|---|---|---|
+|[破棄要求](measurements/hint-cold.csv)|242.799 (229.275–303.807) → 236.135 (226.236–290.239)|6590 → 6776|13.805 → 14.067|1009 → 1064|
+|[暖機済み](measurements/hint-warm.csv)|185.838 (178.090–192.117) → 185.525 (179.380–194.117)|8610 → 8624|11.558 → 11.407|16.80 → 16.96|
+
+![破棄要求](measurements/hint-cold.svg)
+![暖機済み](measurements/hint-warm.svg)
+
+合計は破棄要求時2.7%短縮、暖機後0.2%短縮。分布は重なり、先頭到着p99（16区間の最大）は両条件で悪化。syscr は67,318回で同じ。プロセスのピークRSS中央値は約2.7 MiBでOSキャッシュを含まない。物理ディスクの読み出しや非同期実行は保証されない。Lean の hintBound はヒントの指定範囲が公開末尾を超えないこと、anyOffsetWindow は読み取った窓の意味を扱う。
