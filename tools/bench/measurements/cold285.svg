@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="742" viewBox="0 0 1100 742">
+<rect width="1100" height="742" rx="16" fill="#f4f7fb"/>
+<g font-family="sans-serif" fill="#142d41">
+<text x="36" y="44" font-size="25" font-weight="700">Random points   /   262,144 keys × 1 KiB</text>
+<text x="36" y="72" font-size="14" font-weight="400">WSL ext4     •     2,048 lookups     •     5 runs     •     line = min to max</text>
+<rect x="25" y="98" width="515" height="282" rx="12" fill="white"/>
+<text x="43" y="130" font-size="18" font-weight="700">Cold  /  total ms</text>
+<text x="43" y="170" font-size="14" font-weight="400">LMDB</text>
+<rect x="142" y="155" width="83.87313006344256" height="20" fill="#76a1cd" rx="3"/>
+<path d="M216.28708882937093 165H265.94529442137633" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="170" font-size="14" font-weight="600">205.58</text>
+<text x="43" y="214" font-size="14" font-weight="400">SQLite</text>
+<rect x="142" y="199" width="137.97016089760874" height="20" fill="#76a1cd" rx="3"/>
+<path d="M269.1114653376738 209H370.15035311504323" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="214" font-size="14" font-weight="600">338.18</text>
+<text x="43" y="258" font-size="14" font-weight="400">RocksDB</text>
+<rect x="142" y="243" width="141.20552689177165" height="20" fill="#76a1cd" rx="3"/>
+<path d="M259.24640520465266 253H356.8348708204058" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="258" font-size="14" font-weight="600">346.11</text>
+<text x="43" y="302" font-size="14" font-weight="400">redb</text>
+<rect x="142" y="287" width="177.46237443184674" height="20" fill="#76a1cd" rx="3"/>
+<path d="M281.93181018540577 297H337.7905122730243" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="302" font-size="14" font-weight="600">434.98</text>
+<text x="43" y="346" font-size="14" font-weight="400">COW (page)</text>
+<rect x="142" y="331" width="205.9005249563135" height="20" fill="#10a78d" rx="3"/>
+<path d="M317.9343281577506 341H442.0" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="346" font-size="14" font-weight="600">504.68</text>
+<rect x="560" y="98" width="515" height="282" rx="12" fill="white"/>
+<text x="578" y="130" font-size="18" font-weight="700">Repeat  /  total ms</text>
+<text x="578" y="170" font-size="14" font-weight="400">LMDB</text>
+<rect x="677" y="155" width="34.40728768886387" height="20" fill="#76a1cd" rx="3"/>
+<path d="M707.6074172624246 165H720.3505519885725" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="170" font-size="14" font-weight="600">1.59</text>
+<text x="578" y="214" font-size="14" font-weight="400">SQLite</text>
+<rect x="677" y="199" width="91.19010366752153" height="20" fill="#76a1cd" rx="3"/>
+<path d="M758.210597798984 209H826.3986190962288" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="214" font-size="14" font-weight="600">4.21</text>
+<text x="578" y="258" font-size="14" font-weight="400">redb</text>
+<rect x="677" y="243" width="124.97849113583281" height="20" fill="#76a1cd" rx="3"/>
+<path d="M797.2292168431752 253H830.9532511775669" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="258" font-size="14" font-weight="600">5.76</text>
+<text x="578" y="302" font-size="14" font-weight="400">COW (page)</text>
+<rect x="677" y="287" width="154.5681835330564" height="20" fill="#10a78d" rx="3"/>
+<path d="M820.1398865407415 297H875.2279904910006" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="302" font-size="14" font-weight="600">7.13</text>
+<text x="578" y="346" font-size="14" font-weight="400">RocksDB</text>
+<rect x="677" y="331" width="203.045911017482" height="20" fill="#76a1cd" rx="3"/>
+<path d="M846.4921479636396 341H977.0" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="346" font-size="14" font-weight="600">9.36</text>
+<rect x="25" y="398" width="515" height="282" rx="12" fill="white"/>
+<text x="43" y="430" font-size="18" font-weight="700">Cold  /  p99 µs</text>
+<text x="43" y="470" font-size="14" font-weight="400">RocksDB</text>
+<rect x="142" y="455" width="22.81329117676859" height="20" fill="#76a1cd" rx="3"/>
+<path d="M162.24359792423928 465H188.6953165976182" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="470" font-size="14" font-weight="600">365.51</text>
+<text x="43" y="514" font-size="14" font-weight="400">SQLite</text>
+<rect x="142" y="499" width="32.19952785035848" height="20" fill="#76a1cd" rx="3"/>
+<path d="M167.16952469007248 509H184.7524281045337" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="514" font-size="14" font-weight="600">515.89</text>
+<text x="43" y="558" font-size="14" font-weight="400">redb</text>
+<rect x="142" y="543" width="35.66069638223191" height="20" fill="#76a1cd" rx="3"/>
+<path d="M171.5948821259092 553H188.04407714759535" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="558" font-size="14" font-weight="600">571.35</text>
+<text x="43" y="602" font-size="14" font-weight="400">COW (page)</text>
+<rect x="142" y="587" width="49.9940809653207" height="20" fill="#10a78d" rx="3"/>
+<path d="M176.55688483597407 597H225.44621802811054" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="602" font-size="14" font-weight="600">800.99</text>
+<text x="43" y="646" font-size="14" font-weight="400">LMDB</text>
+<rect x="142" y="631" width="237.2464567451717" height="20" fill="#76a1cd" rx="3"/>
+<path d="M363.71707347113625 641H442.0" stroke="#142d41" stroke-width="2"/>
+<text x="454" y="646" font-size="14" font-weight="600">3,801.11</text>
+<rect x="560" y="398" width="515" height="282" rx="12" fill="white"/>
+<text x="578" y="430" font-size="18" font-weight="700">Cold  /  process read MiB</text>
+<text x="578" y="470" font-size="14" font-weight="400">SQLite</text>
+<rect x="677" y="455" width="7.765429988032142" height="20" fill="#76a1cd" rx="3"/>
+<path d="M684.7654299880321 465H684.7654299880321" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="470" font-size="14" font-weight="600">8.87</text>
+<text x="578" y="514" font-size="14" font-weight="400">redb</text>
+<rect x="677" y="499" width="10.634296460933493" height="20" fill="#76a1cd" rx="3"/>
+<path d="M687.6342964609335 509H687.6342964609335" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="514" font-size="14" font-weight="600">12.15</text>
+<text x="578" y="558" font-size="14" font-weight="400">RocksDB</text>
+<rect x="677" y="543" width="13.786972131988373" height="20" fill="#76a1cd" rx="3"/>
+<path d="M690.7869721319884 553H690.7869721319884" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="558" font-size="14" font-weight="600">15.75</text>
+<text x="578" y="602" font-size="14" font-weight="400">COW (page)</text>
+<rect x="677" y="587" width="19.887160198324498" height="20" fill="#10a78d" rx="3"/>
+<path d="M696.8871601983245 597H696.8871601983245" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="602" font-size="14" font-weight="600">22.72</text>
+<text x="578" y="646" font-size="14" font-weight="400">LMDB</text>
+<rect x="677" y="631" width="300.0" height="20" fill="#76a1cd" rx="3"/>
+<path d="M977.0 641H977.0" stroke="#142d41" stroke-width="2"/>
+<text x="989" y="646" font-size="14" font-weight="600">342.71</text>
+<text x="36" y="722" font-size="14" font-weight="400">Per-file Linux cache eviction before open. Host cache may remain warm. Every value verified.</text>
+</g></svg>
