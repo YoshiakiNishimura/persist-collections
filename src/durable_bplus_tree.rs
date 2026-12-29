@@ -693,7 +693,7 @@ where
 
 mod history;
 pub use history::{
-    AdaptiveHistoryGc, HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy,
+    AdaptiveHistoryGc, HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp,
     HistorySample,
 };
 mod session;

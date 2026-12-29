@@ -2871,3 +2871,41 @@ fn selective_watermark_checks_future_and_revisits_deferred_pins() -> io::Result<
     assert_eq!(tree.collect_watermark_selective(0, 1)?.oldest_active, None);
     Ok(())
 }
+
+#[test]
+fn ramp_obeys_caps_preserves_pins_and_resets_after_idle() -> io::Result<()> {
+    use persist_collections::HistoryRamp;
+    for mode in [Watermark, ReferenceCounting, MarkAndSweep] {
+        let dir = tempfile::tempdir()?;
+        let mut tree = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        let mut tx = tree.begin_write();
+        tx.put(1, 1);
+        tx.commit()?;
+        let path = dir.path().join("history");
+        for i in 0..12 {
+            std::fs::File::create_new(path.join(format!("stage-{i}.delta.tmp")))?;
+        }
+        let mut zero = HistoryRamp::new(u64::MAX, 0);
+        assert_eq!(zero.collect(&tree, mode, 0)?.files_removed, 0);
+        let mut ramp = HistoryRamp::new(0, 2);
+        assert_eq!(ramp.collect(&tree, mode, 0)?.files_removed, 1);
+        assert_eq!(ramp.next_limit(), 2);
+        let future = std::fs::File::create_new(path.join("2.pin"))?;
+        future.lock_shared()?;
+        assert!(ramp.collect(&tree, mode, 0).is_err());
+        assert_eq!(ramp.next_limit(), 2);
+        drop(future);
+        for _ in 0..12 {
+            let result = ramp.collect(&tree, mode, 0)?;
+            assert_eq!(result.oldest_active, Some(0));
+            assert!(result.files_removed <= 2);
+        }
+        assert_eq!(ramp.next_limit(), 1);
+        assert!(path.join("0.delta").exists());
+        drop(pin);
+        assert_eq!(ramp.collect(&tree, mode, 0)?.files_removed, 1);
+    }
+    Ok(())
+}

@@ -253,4 +253,28 @@ theorem zeroCandidates (gs : List K) (live : K → Bool) (cut now : K)
     · simp [h g]
   simp [reject]
 
+-- A completed sweep feeds its removal count back into the next cap.
+-- Clamp absorbs saturation even at the machine maximum.
+def ramp (initial ceiling removed word : Nat) :=
+  max (min (max initial 1) ceiling)
+    (min (min (removed + max 1 (removed / 4)) word) ceiling)
+
+theorem rampBound (initial ceiling removed word : Nat) (fits : ceiling ≤ word) :
+    let next := ramp initial ceiling removed word
+    next ≤ ceiling ∧ (0 < ceiling → 0 < next) ∧
+    (removed = 0 → next = min (max initial 1) ceiling) ∧
+    next = max (min (max initial 1) ceiling)
+      (min (removed + max 1 (removed / 4)) ceiling) := by
+  unfold ramp
+  dsimp
+  omega
+
+theorem rampPaced (initial ceiling removed word : Nat) (fits : ceiling ≤ word)
+    (n cap : K) (eq : cap.val = ramp initial ceiling removed word) :
+    ∃ out, history_gc.paced_budget n cap = ok out ∧ out.val ≤ ceiling ∧
+      (0 < ceiling → 0 < n.val → 0 < out.val) := by
+  obtain ⟨out,run,h⟩ := paced n cap
+  obtain ⟨bound,pos,_⟩ := rampBound initial ceiling removed word fits
+  exact ⟨out,run,by omega,by omega⟩
+
 end PersistCollectionsProofKernel.HistorySweep

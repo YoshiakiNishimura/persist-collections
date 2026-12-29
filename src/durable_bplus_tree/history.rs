@@ -1175,6 +1175,56 @@ impl<'a, I: Iterator<Item = (Option<u64>, UnlinkCandidate<'a>)>>
     }
 }
 
+/// Caller-owned, per-store ramp for paced collection. A successful sweep
+/// permits growth by a quarter of the number of history files removed
+/// (at least one), with an immediate reset to the floor after an idle sweep.
+/// Stale pins have a separate allowance and do not drive the ramp.
+/// This limits file counts, not time spent scanning or synchronizing.
+#[derive(Clone, Debug)]
+pub struct HistoryRamp {
+    floor: u64,
+    ceiling: u64,
+    next: u64,
+}
+
+impl HistoryRamp {
+    /// Clamp the initial allowance to 1..=ceiling. Zero ceiling disables removals.
+    pub fn new(initial: u64, ceiling: u64) -> Self {
+        let floor = initial.max(1).min(ceiling);
+        Self {
+            floor,
+            ceiling,
+            next: floor,
+        }
+    }
+
+    /// Per-queue limit for the next call.
+    pub fn next_limit(&self) -> u64 {
+        self.next
+    }
+
+    /// Retain the previous allowance on error. The next call scans afresh
+    /// because some files may already have been unlinked.
+    pub fn collect<K, V, F>(
+        &mut self,
+        tree: &DurableBPlusTree<K, V, F>,
+        strategy: HistoryGcStrategy,
+        keep_recent: u64,
+    ) -> io::Result<HistoryGc>
+    where
+        K: Clone + Ord + Serialize + DeserializeOwned,
+        V: Serialize + DeserializeOwned,
+        F: SnapshotFormat,
+    {
+        let stats = tree.collect_history_paced(strategy, keep_recent, self.next)?;
+        let n = stats.files_removed;
+        self.next = n
+            .saturating_add((n / 4).max(1))
+            .clamp(self.floor, self.ceiling);
+        Ok(stats)
+    }
+}
+
 /// Result of one manual collection.
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

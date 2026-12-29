@@ -512,3 +512,52 @@ fn mixed_pin_backlog() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "release: equal-work history backlog"]
+fn ramp_backlog() -> io::Result<()> {
+    use persist_collections::{HistoryGcStrategy::Watermark, HistoryRamp};
+    let dir = tempfile::tempdir()?;
+    let tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let path = dir.path().join("history");
+    std::fs::create_dir_all(&path)?;
+    let ramped = std::env::var("GC_RAMP").as_deref() == Ok("new");
+    let mut ramp = HistoryRamp::new(16, 256);
+    let mut times = Vec::new();
+    let mut peak = 0;
+    for _ in 0..4 {
+        for i in 0..1024 {
+            std::fs::File::create_new(path.join(format!("stage-{i}.delta.tmp")))?;
+        }
+        let mut left = 1024;
+        loop {
+            let start = Instant::now();
+            let stats = if ramped {
+                ramp.collect(&tree, Watermark, 0)?
+            } else {
+                tree.collect_history_paced(Watermark, 0, 256)?
+            };
+            times.push(start.elapsed().as_nanos());
+            if left == 0 {
+                assert_eq!(stats.files_removed, 0);
+                break;
+            }
+            assert!((1..=left).contains(&stats.files_removed));
+            left -= stats.files_removed;
+            peak = peak.max(stats.files_removed);
+        }
+        assert_eq!(std::fs::read_dir(&path)?.count(), 0);
+    }
+    times.sort_unstable();
+    let n = times.len();
+    let total = times.iter().sum::<u128>() as f64;
+    println!(
+        "ramp,{n},{peak},{:.3},{:.1},{},{},{}",
+        total / 1e6,
+        4096e9 / total,
+        times[(n - 1) / 2],
+        times[(95 * n).div_ceil(100) - 1],
+        times[n - 1]
+    );
+    Ok(())
+}
