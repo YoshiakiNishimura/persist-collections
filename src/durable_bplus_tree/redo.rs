@@ -1,6 +1,6 @@
 //! Exclusive, ordered blind puts. Replaying a checkpoint twice is harmless.
 use super::*;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 type RetainedBase<K, V, F> = Box<(CachePolicy, ReadSession<K, V, F>)>;
 
@@ -519,7 +519,68 @@ impl<
     }
 }
 
-type Frozen<K, V, F> = (BTreeMap<K, V>, ReadSession<K, V, F>);
+// The opaque identity stays allocated while any cache refers to it.
+// Epoch numbers or paths alone can alias across independent stores.
+type Frozen<K, V, F> = (BTreeMap<K, V>, ReadSession<K, V, F>, Arc<()>);
+
+type CachedLayer<K, V> = (Arc<()>, Arc<BTreeMap<K, V>>);
+
+/// Optional one-entry cache for [PipelinedRedo::shared_read_session].
+/// Drop it to release the cached sealed layer. Existing views retain their
+/// own references. Safe to reuse across rotations, reopen and other stores.
+pub struct RedoLayerCache<K, V> {
+    entry: Option<CachedLayer<K, V>>,
+}
+impl<K, V> Default for RedoLayerCache<K, V> {
+    fn default() -> Self {
+        Self { entry: None }
+    }
+}
+
+/// A pinned base, an optional immutable sealed layer and private active puts.
+/// Only this opt-in type requires Sync keys and values to cross threads.
+pub struct SharedRedoReadSession<K, V, F> {
+    base: ReadSession<K, V, F>,
+    sealed: Option<Arc<BTreeMap<K, V>>>,
+    active: BTreeMap<K, V>,
+}
+impl<
+    K: Clone + Ord + Serialize + DeserializeOwned,
+    V: Clone + Serialize + DeserializeOwned,
+    F: SnapshotFormat,
+> SharedRedoReadSession<K, V, F>
+{
+    /// The newest layer containing the key wins.
+    pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
+        match self
+            .active
+            .get(key)
+            .or_else(|| self.sealed.as_ref()?.get(key))
+        {
+            Some(v) => Ok(Some(v.clone())),
+            None => self.base.get(key),
+        }
+    }
+    /// Merge only the requested inclusive interval in key order.
+    pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        if first > last {
+            return Ok(Vec::new());
+        }
+        let mut rows = self.base.range(first, last)?;
+        for layer in self
+            .sealed
+            .as_deref()
+            .into_iter()
+            .chain(std::iter::once(&self.active))
+        {
+            rows = super::session::merge_ordered(
+                rows,
+                layer.range(first..=last).map(|(k, v)| (k, Some(v))),
+            );
+        }
+        Ok(rows)
+    }
+}
 
 /// Experimental Linux single-owner redo with two bounded segments. Use a
 /// separate, existing, durable directory exclusively with this API. Limits
@@ -681,7 +742,7 @@ impl<
         let mut old = std::mem::replace(&mut self.active, newer);
         self.active.stopped = true;
         old.stopped = false;
-        self.frozen = Some((old.pending.clone(), view));
+        self.frozen = Some((old.pending.clone(), view, Arc::new(())));
         self.worker = Some(std::thread::Builder::new().spawn(move || {
             old.publish_pending()?;
             fs::remove_file(sealed)?;
@@ -738,7 +799,7 @@ impl<
     // retained session to the outgoing segment, never to the new epoch.
     pub(super) fn update_value(&mut self, policy: CachePolicy, key: &K) -> io::Result<Option<V>> {
         self.active.ready()?;
-        if let Some((map, view)) = &mut self.frozen {
+        if let Some((map, view, _)) = &mut self.frozen {
             if let Some(v) = self.active.pending.get(key).or_else(|| map.get(key)) {
                 return Ok(Some(v.clone()));
             }
@@ -753,7 +814,7 @@ impl<
     /// two segments worth of cloned payloads plus its base cache.
     pub fn read_session(&self, policy: CachePolicy) -> io::Result<RedoReadSession<K, V, F>> {
         self.active.ready()?;
-        let Some((sealed, pin)) = &self.frozen else {
+        let Some((sealed, pin, _)) = &self.frozen else {
             return self.active.read_session(policy);
         };
         let base = self.active.tree.fork_redo_pin(pin, policy)?;
@@ -762,6 +823,37 @@ impl<
             pending.insert(k.clone(), v.clone());
         }
         Ok(RedoReadSession { base, pending })
+    }
+
+    /// Like [Self::read_session], but copy the sealed segment only once
+    /// per cache and rotation. Active puts are cloned on every capture.
+    /// Prefer this for many simultaneous views of large immutable values.
+    pub fn shared_read_session(
+        &self,
+        policy: CachePolicy,
+        cache: &mut RedoLayerCache<K, V>,
+    ) -> io::Result<SharedRedoReadSession<K, V, F>> {
+        self.active.ready()?;
+        let (base, sealed) = if let Some((map, pin, id)) = &self.frozen {
+            let base = self.active.tree.fork_redo_pin(pin, policy)?;
+            let layer = match &cache.entry {
+                Some((tag, layer)) if Arc::ptr_eq(tag, id) => Arc::clone(layer),
+                _ => {
+                    let layer = Arc::new(map.clone());
+                    cache.entry = Some((Arc::clone(id), Arc::clone(&layer)));
+                    layer
+                }
+            };
+            (base, Some(layer))
+        } else {
+            cache.entry = None;
+            (self.active.tree.read_session(policy)?, None)
+        };
+        Ok(SharedRedoReadSession {
+            base,
+            sealed,
+            active: self.active.pending.clone(),
+        })
     }
 
     /// Newest write wins even while the underlying root is changing.
@@ -779,7 +871,7 @@ impl<
             if let Some(v) = self.active.pending.get(key) {
                 return Ok(Some(v.clone()));
             }
-            if let Some((map, view)) = &mut self.frozen {
+            if let Some((map, view, _)) = &mut self.frozen {
                 if let Some(v) = map.get(key) {
                     return Ok(Some(v.clone()));
                 }

@@ -3630,6 +3630,65 @@ mod redo {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn shared_sessions_isolate_rotations_and_independent_stores() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayerCache, RedoLimits, RedoReadSession};
+    fn is_send<T: Send>() {}
+    is_send::<PipelinedRedo<u64, std::cell::Cell<u64>, Postcard>>();
+    is_send::<RedoReadSession<u64, std::cell::Cell<u64>, Postcard>>();
+    let mut cache = RedoLayerCache::default();
+    let open = |dir: &std::path::Path| {
+        PipelinedRedo::<u64, u64, Postcard>::open(
+            dir,
+            1,
+            RedoLimits {
+                keys: 2,
+                bytes: 1024,
+            },
+        )
+    };
+    let mut saved = Vec::new();
+    for seed in [10, 20] {
+        let dir = tempfile::tempdir()?;
+        let mut db = open(dir.path())?;
+        db.load_sorted([(0, 0), (1, 0), (2, 0), (4, 4)])?;
+        db.put_group(vec![(1, seed), (2, seed + 1)])?;
+        db.put(3, 3)?;
+        let mut a = db.shared_read_session(CachePolicy::Disabled, &mut cache)?;
+        db.put(1, seed + 2)?;
+        let mut b = db.shared_read_session(CachePolicy::Disabled, &mut cache)?;
+        assert_eq!(a.get(&1)?, Some(seed));
+        assert_eq!(b.get(&1)?, Some(seed + 2));
+        let mut copy = db.read_session(CachePolicy::Disabled)?;
+        for lo in 0..6 {
+            for hi in 0..6 {
+                assert_eq!(b.range(&lo, &hi)?, copy.range(&lo, &hi)?);
+            }
+        }
+        db.put(5, 5)?;
+        let mut c = db.shared_read_session(CachePolicy::Disabled, &mut cache)?;
+        assert_eq!(c.get(&2)?, Some(seed + 1));
+        assert_eq!(c.get(&1)?, Some(seed + 2));
+        db.checkpoint()?;
+        drop(db);
+        let mut db = open(dir.path())?;
+        db.put_group(vec![(1, seed + 3), (2, seed + 4)])?;
+        db.put(7, 7)?;
+        let mut d = db.shared_read_session(CachePolicy::Disabled, &mut cache)?;
+        assert_eq!(d.get(&1)?, Some(seed + 3));
+        saved.push((dir, a, seed));
+    }
+    drop(cache);
+    for (_dir, mut view, seed) in saved {
+        assert_eq!(
+            view.range(&0, &4)?,
+            [(0, 0), (1, seed), (2, seed + 1), (3, 3), (4, 4)]
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn pipeline_pinned_layers_survive_parallel_reads_and_publication() -> io::Result<()> {
     use persist_collections::{PipelinedRedo, RedoLimits};
     for prepare in [false, true] {

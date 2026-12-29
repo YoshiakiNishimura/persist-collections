@@ -37,6 +37,8 @@ On Linux, a single-owner `RedoTree` supports durable blind puts. Use a dedicated
 
 The experimental Linux `PipelinedRedo::read_session` provides the same owned view while a checkpoint runs in the background. It pins the base version and copies pending values from up to two segments. The active segment takes precedence over the sealed segment. Call `checkpoint()` to wait for publication and observe worker failures.
 
+For multiple live views of large values, create `let mut cache = persist_collections::RedoLayerCache::default();` and call `db.shared_read_session(policy, &mut cache)?` for each snapshot. The first capture per sealed segment copies that layer. Subsequent captures share it and still copy active puts. The cache retains at most one layer, while older views keep their own layers alive. Drop the cache to release its reference. Use the ordinary `read_session` for independent copies.
+
 For overlapping range updates, optionally share one `Arc<admission::Admission<K>>` among local writers. Acquire `let permit = gate.enter(low, high, write_key)?;` **before** opening a fresh transaction. It waits for earlier conflicting requests, using one inclusive read interval and one write key. Keep the permit through commit or rollback and drop it before retrying. A reversed interval returns `InvalidInput`. Reentry on the same thread returns `WouldBlock`. Avoid nested queues and async suspension while holding a permit.
 
 For grouped commits, pass `|| gate.blocked()` as the last argument of `CowTransactionInbox::serve_with_admission` to skip gathering waits after a change in the cumulative number of delayed admissions. This queue only schedules cooperating threads. Commit validation, cross-process locking and unknown-outcome handling still apply.

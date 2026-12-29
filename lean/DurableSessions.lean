@@ -2853,3 +2853,19 @@ theorem pinnedPipelineRecovery (base : Values) (sealed active : List Change)
   rw [exactView, redoCheckpoint base sealed active published retired order]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Sharing an immutable sealed layer with the correct identity and
+    replaying the private active layer last is equivalent to a flat copy. -/
+theorem sharedLayerExact (s : Values) (sealed active cached : List Change)
+    (same : cached = sealed) (lo hi : Nat) :
+    MVCC.observe (frozenRedo (frozenRedo s cached) active) lo hi =
+      MVCC.observe (frozenRedo s (grouped (sealed ++ active))) lo hi := by
+  subst cached
+  have eq (v : Values) (xs : List Change) : frozenRedo v xs = run v xs :=
+    funext fun k => overlayRun k v xs
+  rw [eq, eq, eq, grouped_eq]
+  simp [run]
+
+end PersistCollections.BPlusTree.Cow.Sessions
