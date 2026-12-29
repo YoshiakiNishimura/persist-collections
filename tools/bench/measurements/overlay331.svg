@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="492">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#193149">
+<text x="20" y="27">Median paired range speedup · baseline 1× · eight rounds per case</text>
+<text x="20" y="64">64 / clean</text><rect x="178" y="45" width="187.92871222503925" height="24" fill="#14796a"/><text x="372.92871222503925" y="64">1.11×</text>
+<text x="20" y="112">64 / sparse</text><rect x="178" y="93" width="184.12095075467485" height="24" fill="#14796a"/><text x="369.1209507546748" y="112">1.08×</text>
+<text x="20" y="160">64 / dense</text><rect x="178" y="141" width="215.6054680537449" height="24" fill="#14796a"/><text x="400.60546805374486" y="160">1.27×</text>
+<text x="20" y="208">4,096 / clean</text><rect x="178" y="189" width="204.31949415789788" height="24" fill="#14796a"/><text x="389.3194941578979" y="208">1.20×</text>
+<text x="20" y="256">4,096 / sparse</text><rect x="178" y="237" width="198.6079333179463" height="24" fill="#14796a"/><text x="383.6079333179463" y="256">1.17×</text>
+<text x="20" y="304">4,096 / dense</text><rect x="178" y="285" width="393.33197551518083" height="24" fill="#14796a"/><text x="578.3319755151808" y="304">2.31×</text>
+<text x="20" y="352">65,536 / clean</text><rect x="178" y="333" width="203.67600073897026" height="24" fill="#14796a"/><text x="388.6760007389703" y="352">1.20×</text>
+<text x="20" y="400">65,536 / sparse</text><rect x="178" y="381" width="203.2130455921924" height="24" fill="#14796a"/><text x="388.21304559219243" y="400">1.20×</text>
+<text x="20" y="448">65,536 / dense</text><rect x="178" y="429" width="364.48120752935904" height="24" fill="#14796a"/><text x="549.481207529359" y="448">2.14×</text>
+<path d="M348 37V468" stroke="#10253a" stroke-dasharray="5 4"/>
+</g></svg>
