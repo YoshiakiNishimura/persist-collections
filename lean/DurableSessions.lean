@@ -3231,3 +3231,27 @@ theorem primeFixedRecovery (n : Nat) (completed : Bool) :
   simpa [fixedDigits] using fixedZeroTail [] (n+1)
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Overlapping pins exclude recycling. The new committed page file is
+    an extension; an address alone would not justify reuse after recycling. -/
+theorem inheritedPool {file : PageFile} {lim : Limit} {p : Pool}
+    (valid : Good file lim p) (suffix : PageFile) : Good (file ++ suffix) lim p := by
+  refine ⟨valid.1, valid.2.1, ?_⟩
+  intro f member
+  have h := valid.2.2 f member
+  have lt : f.addr < file.length := by
+    apply Nat.lt_of_not_ge
+    intro outside
+    rw [List.getElem?_eq_none outside] at h
+    simp at h
+  rw [List.getElem?_append_left lt]
+  exact h
+
+theorem inheritedRead {file : PageFile} {lim : Limit} {p : Pool}
+    (valid : Good file lim p) (suffix : PageFile) (a : Address) :
+    readAt (file ++ suffix) p a = (file ++ suffix)[a]?.join :=
+  hit_or_miss (inheritedPool valid suffix) a
+
+end PersistCollections.BPlusTree.Cow.Sessions

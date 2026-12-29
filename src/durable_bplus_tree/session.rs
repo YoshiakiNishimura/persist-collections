@@ -2875,3 +2875,45 @@ impl<K, V, F> ReadSession<K, V, F> {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+impl<K, V, F> ReadSession<K, V, F> {
+    // Only called by one exclusive pipeline with two read_session pins.
+    // Both shared arena locks overlap: reclaim_lock cannot succeed between
+    // these snapshots. The writer only appends to the pinned file prefix.
+    pub(super) fn inherit_pinned_pages(&mut self, old: Self) {
+        use std::os::unix::fs::MetadataExt;
+        if old.pool.policy != self.pool.policy
+            || old.pool.fifo.is_empty()
+            || self.state.arena != old.state.arena
+            || self.state.generation <= old.state.generation
+            || self.state.end <= old.state.end
+            || self.pool.root_address < old.state.end
+        {
+            return;
+        }
+        let same = |a: &File, b: &File| {
+            matches!((a.metadata(),b.metadata()),
+            (Ok(x),Ok(y)) if x.dev()==y.dev() && x.ino()==y.ino())
+        };
+        let (Some(a), Some(b), Some(x), Some(y)) =
+            (&self._lock, &old._lock, &self.pages, &old.pages)
+        else {
+            return;
+        };
+        if !same(a, b) || !same(&x.file, &y.file) {
+            return;
+        }
+        let root = self.pool.root_entry.take();
+        let address = self.pool.root_address;
+        // Keep the old dedicated slot tagged with its original address.
+        // Only the NEW state.root starts a descent, never the pool tag.
+        self.pool = old.pool;
+        if let Some((page, charge)) = root {
+            self.pool.admit(address, page, charge);
+        }
+        self.pool.stats.hits = 0;
+        self.pool.stats.misses = 0;
+        self.pool.stats.evictions = 0;
+    }
+}

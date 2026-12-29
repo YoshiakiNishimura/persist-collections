@@ -4996,3 +4996,59 @@ fn reuse_only_transfers_a_matching_pin_and_expires_at_publication() -> io::Resul
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reused_pages_follow_the_new_root_through_rotations() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLimits};
+    for pages in [1, 256] {
+        let dir = tempfile::tempdir()?;
+        let policy = CachePolicy::All {
+            pages,
+            bytes: 65536,
+        };
+        let open = || {
+            PipelinedRedo::<u64, u64, Postcard>::open(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 2,
+                    bytes: 4096,
+                },
+            )
+        };
+        let mut db = open()?
+            .with_frozen_cache(policy)
+            .with_cache_handoff()
+            .with_pinned_page_reuse();
+        let mut expected: Vec<u64> = (0..512).collect();
+        db.load_sorted((0..512).map(|k| (k, k)))?;
+        for i in 0..17 {
+            let k = i * 29 % 512;
+            db.put(k, 1000 + i)?;
+            expected[k as usize] = 1000 + i;
+            if i == 4 && pages == 256 {
+                let stats = db.frozen_stats().unwrap();
+                assert!(stats.pages > 1);
+                assert_eq!(stats.hits, 0);
+            }
+            let mut get = db.lookup_reused(policy)?;
+            for (j, v) in expected.iter().enumerate() {
+                assert_eq!(get(&(j as u64))?, Some(*v));
+            }
+            assert_eq!(get(&512)?, None);
+            drop(get);
+            if let Some(stats) = db.frozen_stats() {
+                assert!(stats.pages <= pages && stats.bytes <= 65536);
+            }
+        }
+        db.checkpoint()?;
+        drop(db);
+        let mut reopened = open()?;
+        let mut get = reopened.lookup_reused(policy)?;
+        for (j, v) in expected.iter().enumerate() {
+            assert_eq!(get(&(j as u64))?, Some(*v));
+        }
+    }
+    Ok(())
+}

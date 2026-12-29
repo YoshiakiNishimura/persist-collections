@@ -366,3 +366,13 @@ with that CSV to compare the first four batches after each of the second
 and third log rotations with later batches. The first point (readback)
 is excluded. The redb control uses the same step boundaries as the Rust
 pipeline; these boundaries have no special meaning to redb.
+
+Run the same benchmark and plot with inherit for points383.csv. Both Rust
+arms prime fixed spares. Only inherit enables with_pinned_page_reuse.
+The pipeline must acquire a fresh root with the old arena still pinned;
+both guards and page descriptors must match by device and inode. A new
+generation and append-only extension must retain the same cache policy.
+The default drops the old pool. The optional transfer keeps FIFO order
+(including unreachable entries) and counts occupancy against the same
+budget; hit, miss and eviction counters restart. Explicit checkpoints,
+independent readers and reopened handles do not inherit these pages.

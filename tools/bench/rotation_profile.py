@@ -22,9 +22,9 @@ def inject(path):
     edit("self.active.tree.refresh()?;", """let mark=std::time::Instant::now();
                 self.active.tree.refresh()?;
                 REFRESH.set(mark.elapsed().as_nanos());""")
-    edit("self.finish()?;", """REFRESH.set(0);
+    edit("let previous = self.finish()?;", """REFRESH.set(0);
         let clock=std::time::Instant::now();
-        self.finish()?;
+        let previous = self.finish()?;
         let finish=clock.elapsed().as_nanos();""")
     for token,name in [("let newer =","pin"),("let prepare =","open"),("self.worker = Some","clone"),("self.epoch = next;","spawn")]:
         edit(token, f"let {name}_end=clock.elapsed().as_nanos();\n        "+token)

@@ -706,6 +706,7 @@ pub struct PipelinedRedo<K, V, F> {
     owner: Arc<()>,
     active: RedoTree<K, V, F>,
     handoff: bool,
+    inherit_pages: bool,
     frozen_policy: CachePolicy,
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
@@ -810,6 +811,7 @@ impl<
             owner: Arc::new(()),
             active,
             handoff: false,
+            inherit_pages: false,
             frozen_policy: CachePolicy::Disabled,
             frozen: None,
             worker: None,
@@ -835,6 +837,15 @@ impl<
     /// A handoff carries the original page budget and probe counters.
     pub fn with_cache_handoff(mut self) -> Self {
         self.handoff = true;
+        self
+    }
+
+    /// At consecutive rotations reuse decoded pages across append-only
+    /// publication while both arena pins overlap. A fresh root and file
+    /// handle are still acquired. Miss/hit counters restart; unreachable
+    /// pages age out under the existing FIFO budget. Off by default.
+    pub fn with_pinned_page_reuse(mut self) -> Self {
+        self.inherit_pages = true;
         self
     }
 
@@ -894,7 +905,7 @@ impl<
     /// the active segment. Use to account for startup work separately.
     pub fn wait_for_preparation(&mut self) -> io::Result<()> {
         self.active.ready()?;
-        self.finish()
+        self.finish().map(drop)
     }
 
     fn prepare_file(
@@ -926,7 +937,8 @@ impl<
         self.active.load_sorted(rows)
     }
 
-    fn finish(&mut self) -> io::Result<()> {
+    fn finish(&mut self) -> io::Result<Option<ReadSession<K, V, F>>> {
+        let mut previous = None;
         if let Some(job) = self.worker.take() {
             self.active.stopped = true;
             self.spare = job
@@ -934,22 +946,22 @@ impl<
                 .map_err(|_| io::Error::other("checkpoint panicked"))??;
             if self.frozen.is_some() {
                 self.active.tree.refresh()?;
-                self.frozen = None;
+                previous = self.frozen.take().map(|(_, pin, _)| pin);
             }
             self.active.stopped = false;
         }
-        Ok(())
+        Ok(previous)
     }
 
     fn rotate(&mut self) -> io::Result<()> {
-        self.finish()?;
+        let previous = self.finish()?;
         let next = self
             .epoch
             .checked_add(1)
             .ok_or_else(|| invalid("redo epoch exhausted"))?;
         // This exclusive pipeline never installs a mapping on its private
         // active tree. Move only a session from that same owner's generation.
-        let view = match self.active.retained.take() {
+        let mut view = match self.active.retained.take() {
             Some(pin)
                 if self.handoff
                     && pin.0 == self.frozen_policy
@@ -959,6 +971,11 @@ impl<
             }
             _ => self.active.tree.read_session(self.frozen_policy)?,
         };
+        if let Some(old) = previous
+            && self.inherit_pages
+        {
+            view.inherit_pinned_pages(old);
+        }
         self.active.stopped = true;
         let sync = self.active.sync;
         let layout = self.active.layout;

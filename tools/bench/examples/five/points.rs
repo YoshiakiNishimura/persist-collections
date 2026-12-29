@@ -73,6 +73,9 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 )
             };
             let mut db = open()?;
+            if std::env::var_os("PC_INHERIT").is_some() {
+                db = db.with_pinned_page_reuse();
+            }
             if std::env::var_os("PC_PRIME_SPARE").is_some() {
                 db = db.with_fixed_priming();
             }

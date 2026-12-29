@@ -7,7 +7,8 @@ import sys
 import tempfile
 
 rust, native, out = sys.argv[1:4]
-prime = sys.argv[4:]==["prime"]
+inherit = sys.argv[4:]==["inherit"]
+prime = inherit or sys.argv[4:]==["prime"]
 skew = prime or sys.argv[4:]==["skew"]
 
 from point_trace import mixed_keys
@@ -19,6 +20,8 @@ if skew:
     plans[3] = "move"
     if prime:
         plans[0] = "prime"
+        if inherit:
+            plans[3] = "inherit"
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
 if cache:
     plans = ["plain","frozen","lmdb","branch","hot","redb"]
@@ -46,8 +49,8 @@ with open(out, "w") as f:
             for plan in order:
                 binary = native if plan in ("lmdb","rocksdb") else rust
                 with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
-                    result = subprocess.run([binary,"move" if plan=="prime" else plan,tmp,str(width),"points"],
-                        env=env|({"PC_PRIME_SPARE":"1"} if plan=="prime" else {}),text=True,input=payload,timeout=120,check=True,capture_output=True)
+                    result = subprocess.run([binary,"move" if plan in ("prime","inherit") else plan,tmp,str(width),"points"],
+                        env=env|({"PC_PRIME_SPARE":"1"} if plan in ("prime","inherit") else {})|({"PC_INHERIT":"1"} if plan=="inherit" else {}),text=True,input=payload,timeout=120,check=True,capture_output=True)
                     log = result.stdout.splitlines()
                     metrics = result.stderr.splitlines()
                     if cache and plan not in ("redb","lmdb"):
