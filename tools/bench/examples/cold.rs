@@ -462,7 +462,16 @@ fn main() -> Result<()> {
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
             if let Ok(unit) = std::env::var("PC_LEAF_BOUNDARY") {
-                tree = tree.with_leaf_boundary(Some(unit.parse()?));
+                tree = if let Ok(budget) = std::env::var("PC_LAYOUT_BUDGET") {
+                    tree.with_leaf_placement(persist_collections::LeafPlacement::Adaptive {
+                        unit: unit.parse()?,
+                        budget: budget.parse()?,
+                        dense_bytes: std::env::var("PC_DENSE_ESTIMATE")?.parse()?,
+                        boundary_bytes: std::env::var("PC_BOUNDARY_ESTIMATE")?.parse()?,
+                    })
+                } else {
+                    tree.with_leaf_boundary(Some(unit.parse()?))
+                };
             }
             if args[3] == "repack" {
                 tree.load_sorted(0, (0..N).map(|k| (k, value(k))))?;

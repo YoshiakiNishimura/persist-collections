@@ -3332,3 +3332,26 @@ theorem warmRangeReads (file suffix : PageFile) (capacity : Nat) (positive : 0 <
   List.getElem?_append_left ((warmRangeExact _ positive _ _ _ _).mp hit).2.2
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def chooseBoundary (budget dense padded : Nat) : Bool :=
+  decide (padded ≤ budget ∨ padded < dense)
+
+theorem placementFits (budget dense padded : Nat) :
+    let selected := if chooseBoundary budget dense padded then padded else dense
+    (selected ≤ budget ↔ dense ≤ budget ∨ padded ≤ budget) ∧
+    (budget < selected → selected = min dense padded) := by
+  by_cases h : padded ≤ budget ∨ padded < dense <;> simp [chooseBoundary, h] <;> omega
+
+theorem placementGap (budget dense padded tail size unit : Nat)
+    (u : 0 < unit) (s : 0 < size) :
+    let gap := if chooseBoundary budget dense padded then leafGap tail size unit else 0
+    gap < size ∧ (gap ≠ 0 → (tail + gap) % unit + size ≤ unit) := by
+  have ⟨bound, fits, large⟩ := leafContained tail size unit u s
+  dsimp
+  split
+  · exact ⟨bound, fun h => fits (Nat.le_of_not_gt (fun gt => h (large gt)))⟩
+  · simp [s]
+
+end PersistCollections.BPlusTree.Cow.Sessions

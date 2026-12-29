@@ -489,3 +489,35 @@ python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
   packing.csv 256,288,384 4096 3 --packing
 python3 -B plot_preload_sweep.py packing.csv packing.svg --packing
 ```
+
+### Budgeted leaf placement
+
+Use the same OS page size and data as the packing comparison. The pilot
+file lengths in measurements/ram392.csv are estimates for the two layouts
+of this exact sorted input. Here the cache budget is the entire group
+limit, an optimistic assumption. Real callers should subtract other
+memory needs. A separate load per automatic budget verifies actual
+database length before each trial. Search keys have fresh seeds.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+  placement.csv 256,288,384 4096 3 --placement
+python3 -B plot_preload_sweep.py placement.csv placement.svg --placement
+```
+
+Pass a measured physical unit and workload-specific estimates before
+loading. The decision affects new leaves only. Reapply after reopening.
+
+```rust
+let policy = LeafPlacement::Adaptive {
+    unit: os_page_size,
+    budget: cache_allowance,
+    dense_bytes: estimated_dense,
+    boundary_bytes: estimated_aligned,
+};
+let selected_boundary = policy.boundary();
+let tree = tree.with_leaf_placement(policy);
+```
+
+Dense and Boundary(unit) are explicit alternatives. The estimate
+does not enforce a memory cap or guarantee cache residency.

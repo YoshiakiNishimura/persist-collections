@@ -8,6 +8,8 @@ from statistics import median
 plans = ["pread", "mapped", "lmdb-random", "redb", "sqlite", "rocksdb"]
 if sys.argv[3:] == ["--packing"]:
     plans = ["mapped", "dense"]
+if sys.argv[3:] == ["--placement"]:
+    plans = ["mapped", "dense", "auto-placement"]
 trials = defaultdict(dict)
 traces = {}
 caps = set()

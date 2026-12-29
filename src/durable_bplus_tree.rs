@@ -14,6 +14,40 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Physical placement for new leaves. Estimates refer to the same workload
+/// and measured boundary unit, including any non-leaf working set. Pass
+/// the remaining cache allowance after reserving memory for other users.
+/// No OS probes, allocation limits or automatic rewrites of existing pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafPlacement {
+    Dense,
+    Boundary(std::num::NonZeroU32),
+    /// Prefer avoiding split reads if the boundary layout fits. Otherwise
+    /// use the smaller estimate, preferring dense on an over-budget tie.
+    Adaptive {
+        unit: std::num::NonZeroU32,
+        budget: u64,
+        dense_bytes: u64,
+        boundary_bytes: u64,
+    },
+}
+
+impl LeafPlacement {
+    /// Resolve once before loading. None means dense placement.
+    pub fn boundary(self) -> Option<std::num::NonZeroU32> {
+        match self {
+            Self::Dense => None,
+            Self::Boundary(unit) => Some(unit),
+            Self::Adaptive {
+                unit,
+                budget,
+                dense_bytes,
+                boundary_bytes,
+            } => (boundary_bytes <= budget || boundary_bytes < dense_bytes).then_some(unit),
+        }
+    }
+}
+
 const ANCHOR_MAGIC: &[u8; 8] = b"PCRANCH1";
 const ANCHOR_VERSION: u32 = 2;
 const ANCHOR_SLOT_BYTES: usize = 64;
@@ -167,6 +201,12 @@ where
         self.leaf_budget = Some(bytes.get());
         self.predict_leaf_size = true;
         self
+    }
+
+    /// Apply a physical placement policy to future writes. As with
+    /// [Self::with_leaf_boundary], the last explicit builder call wins.
+    pub fn with_leaf_placement(self, placement: LeafPlacement) -> Self {
+        self.with_leaf_boundary(placement.boundary())
     }
 
     /// Avoid crossing a physical byte boundary for newly written leaves

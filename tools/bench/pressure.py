@@ -29,7 +29,8 @@ ranges = sys.argv[7:]==["--reverse-range"]
 bounded = ranges or sys.argv[7:]==["--bounded-prefix"]
 prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
-packing = sys.argv[7:]==["--packing"]
+placement = sys.argv[7:]==["--placement"]
+packing = placement or sys.argv[7:]==["--packing"]
 sweep = packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
 warm = sweep or sys.argv[7:] in (["--warm-phase"], ["--warm-map"])
@@ -81,6 +82,11 @@ if five_phase:
 
 if packing:
     plans = ["mapped","dense"]
+if placement:
+    plans.append("auto-placement")
+    with Path(__file__).with_name("measurements").joinpath("ram392.csv").open() as f:
+        estimates = {r["plan"]:int(r["db_bytes"]) for r in csv.DictReader(f)}
+
 if prefix:
     plans = ["pread","mapped"]
 if handoff:
@@ -90,7 +96,7 @@ if handoff:
     budgets.update({name: ("bypass",32) for name in plans})
 
 def uses_pc(plan):
-    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense")
+    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense","auto-placement")
 
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
@@ -111,7 +117,7 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 """
 
 
-def command(plan, directory, mode, second=17, trace=None):
+def command(plan, directory, mode, second=17, trace=None, allowance=None):
     engine = "pc" if uses_pc(plan) else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
     env = dict(PC_PROBES=probes, PC_SECOND_SEED=str(second))
@@ -142,7 +148,11 @@ def command(plan, directory, mode, second=17, trace=None):
             env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
         if plan == "dense":
             del env["PC_LEAF_BOUNDARY"]
-        if plan in ("mapped","dense"):
+        if plan == "auto-placement" and mode == "load":
+            env.update(PC_LAYOUT_BUDGET=str(allowance),
+                       PC_DENSE_ESTIMATE=str(estimates["dense"]),
+                       PC_BOUNDARY_ESTIMATE=str(estimates["mapped"]))
+        if plan in ("mapped","dense","auto-placement"):
             env["PC_MAPPING"] = "random"
     return ["/usr/bin/env", *[f"{k}={v}" for k, v in env.items()],
             exe, engine, str(directory), mode]
@@ -223,6 +233,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
+        if placement: second ^= 0x393
         if calibrated: second ^= 0x377
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
@@ -236,12 +247,20 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
             name = "pread" if uses_pc(plan) and not packing else plan
+            if plan == "auto-placement":
+                name += str(limit)
             if name not in paths:
                 paths[name] = Path(tmp) / name
                 paths[name].mkdir()
-                subprocess.run(command(plan, paths[name], "load"), check=True, timeout=600)
+                subprocess.run(command(plan, paths[name], "load", allowance=limit), check=True, timeout=600)
             d = paths[name]
             size, pages, before, left = evict(d)
+            if placement:
+                expected = plan
+                if plan == "auto-placement":
+                    expected = "mapped" if estimates["mapped"] <= limit else "dense"
+                if size != estimates[expected]:
+                    raise RuntimeError((plan, size, expected, estimates))
             if left:
                 raise RuntimeError((plan, left, pages))
             print(i, plan, limit, *variant, flush=True)

@@ -310,3 +310,27 @@ fn calibrated_warming_requires_space_and_strict_savings() -> io::Result<()> {
     assert_eq!(view.get(&12)?, Some(13));
     Ok(())
 }
+
+#[test]
+fn adaptive_leaf_budget_edges() {
+    use persist_collections::LeafPlacement::*;
+    let unit = std::num::NonZeroU32::new(8192).unwrap();
+    assert_eq!(Dense.boundary(), None);
+    assert_eq!(Boundary(unit).boundary(), Some(unit));
+    let choose = |budget, dense_bytes, boundary_bytes| {
+        Adaptive {
+            unit,
+            budget,
+            dense_bytes,
+            boundary_bytes,
+        }
+        .boundary()
+    };
+    assert_eq!(choose(0, 0, 0), Some(unit));
+    assert_eq!(choose(0, 1, 1), None);
+    assert_eq!(choose(9, 9, 10), None);
+    assert_eq!(choose(10, 9, 10), Some(unit));
+    assert_eq!(choose(0, u64::MAX, 1), Some(unit));
+    assert_eq!(choose(0, 1, u64::MAX), None);
+    assert_eq!(choose(u64::MAX, 0, u64::MAX), Some(unit));
+}
