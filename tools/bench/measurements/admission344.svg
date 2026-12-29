@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="930" height="458">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#143553">
+<text x="18" y="25">MVCC admission / baseline · six paired runs · 256 updates each</text>
+<text x="18" y="56">Writers / rows / range</text>
+<text x="18" y="90">4 / 64 / partition</text>
+<text x="18" y="134">4 / 64 / shared</text>
+<text x="18" y="178">4 / 1024 / partition</text>
+<text x="18" y="222">4 / 1024 / shared</text>
+<text x="18" y="266">8 / 64 / partition</text>
+<text x="18" y="310">8 / 64 / shared</text>
+<text x="18" y="354">8 / 1024 / partition</text>
+<text x="18" y="398">8 / 1024 / shared</text>
+<text x="212" y="56">Throughput ratio ↑</text>
+<rect x="212" y="74" width="250.32215911830002" height="22" fill="#087861"/><text x="467.3221591183" y="90">1.03</text>
+<rect x="212" y="118" width="217.18586114821355" height="22" fill="#995321"/><text x="434.1858611482136" y="134">0.90</text>
+<rect x="212" y="162" width="245.81347256373945" height="22" fill="#087861"/><text x="462.8134725637394" y="178">1.02</text>
+<rect x="212" y="206" width="212.06916034823556" height="22" fill="#995321"/><text x="429.0691603482355" y="222">0.88</text>
+<rect x="212" y="250" width="270.0" height="22" fill="#087861"/><text x="487.0" y="266">1.12</text>
+<rect x="212" y="294" width="213.98288333653258" height="22" fill="#995321"/><text x="430.9828833365326" y="310">0.88</text>
+<rect x="212" y="338" width="223.30995339948436" height="22" fill="#995321"/><text x="440.30995339948436" y="354">0.92</text>
+<rect x="212" y="382" width="227.63237643765106" height="22" fill="#995321"/><text x="444.63237643765103" y="398">0.94</text>
+<path d="M453.98952750560767 64v352" stroke="#143553" stroke-dasharray="4 3"/>
+<text x="567" y="56">p99 latency ratio ↓</text>
+<rect x="567" y="74" width="270.0" height="22" fill="#995321"/><text x="842.0" y="90">1.21</text>
+<rect x="567" y="118" width="79.70021510024391" height="22" fill="#087861"/><text x="651.7002151002439" y="134">0.36</text>
+<rect x="567" y="162" width="199.0996243495855" height="22" fill="#087861"/><text x="771.0996243495855" y="178">0.89</text>
+<rect x="567" y="206" width="110.89455406530321" height="22" fill="#087861"/><text x="682.8945540653032" y="222">0.50</text>
+<rect x="567" y="250" width="129.1038995480809" height="22" fill="#087861"/><text x="701.1038995480809" y="266">0.58</text>
+<rect x="567" y="294" width="66.54704542908101" height="22" fill="#087861"/><text x="638.547045429081" y="310">0.30</text>
+<rect x="567" y="338" width="237.01272607441857" height="22" fill="#995321"/><text x="809.0127260744185" y="354">1.06</text>
+<rect x="567" y="382" width="64.65373779619925" height="22" fill="#087861"/><text x="636.6537377961993" y="398">0.29</text>
+<path d="M790.7427806151202 64v352" stroke="#143553" stroke-dasharray="4 3"/>
+<text x="18" y="440">Dashed line = baseline (1.00). Green = favorable median.</text>
+</g></svg>
