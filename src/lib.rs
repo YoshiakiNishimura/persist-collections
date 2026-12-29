@@ -80,7 +80,7 @@ mod wal;
 #[doc(hidden)]
 pub use wal::Wal as CliWal;
 #[cfg(all(feature = "json", feature = "checksum"))]
-pub use wal::{IndexRecovery, IndexedWal, RecoveryReport, WalFormat};
+pub use wal::{IndexRecovery, IndexedWal, RecoveryReport, WalFormat, WalInbox, WalInserts};
 
 pub use cost::{
     Constraints, CostEstimate, CostFormula, CostModelError, CostRatio, CostSample, CostVariable,

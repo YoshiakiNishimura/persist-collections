@@ -1,0 +1,95 @@
+#![cfg(all(feature = "json", feature = "checksum"))]
+use persist_collections::{IndexRecovery::Rebuild, IndexedWal, Json, WalInserts};
+use std::{
+    io,
+    sync::{Barrier, Mutex},
+    time::Instant,
+};
+
+fn exercise(mode: &str, n: usize) -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Mutex::new(IndexedWal::<Json>::open(dir.path(), Rebuild)?);
+    db.lock().unwrap().insert("warm".into())?;
+    let (client, inbox) = WalInserts::channel(8);
+    let gate = Barrier::new(8);
+    let start = Instant::now();
+    let mut replies = std::thread::scope(|scope| {
+        let db = &db;
+        let gate = &gate;
+        let server =
+            (mode == "queued").then(|| scope.spawn(move || inbox.serve(&mut db.lock().unwrap())));
+        let threads: Vec<_> = (0..8)
+            .map(|worker| {
+                let sender = client.clone();
+                scope.spawn(move || {
+                    let mut rows = Vec::new();
+                    gate.wait();
+                    for i in 0..n {
+                        let text = format!("{worker}-{i:03}");
+                        let t = Instant::now();
+                        let id = if mode == "queued" {
+                            sender.insert(text.clone())
+                        } else {
+                            db.lock().unwrap().insert(text.clone())
+                        }
+                        .unwrap();
+                        rows.push((id, text, t.elapsed().as_micros()));
+                    }
+                    rows
+                })
+            })
+            .collect();
+        drop(client);
+        let rows = threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect::<Vec<_>>();
+        if let Some(server) = server {
+            server.join().unwrap().unwrap();
+        }
+        rows
+    });
+    let total = start.elapsed().as_secs_f64();
+    drop(db);
+    let reopened = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    let rows = reopened.records()?.source().restrict(..);
+    replies.sort_by_key(|x| x.0);
+    assert_eq!(rows.len(), 8 * n + 1);
+    for (row, (id, text, _)) in rows[1..].iter().zip(&replies) {
+        assert_eq!((row.id(), row.text()), (*id, text.as_str()));
+    }
+    replies.sort_by_key(|x| x.2);
+    let count = replies.len();
+    println!(
+        "{mode},{count},{:.3},{:.1},{},{},{}",
+        total * 1000.,
+        count as f64 / total,
+        replies[count / 2 - 1].2,
+        replies[(count * 95).div_ceil(100) - 1].2,
+        replies[count - 1].2
+    );
+    Ok(())
+}
+
+#[test]
+fn queued_replies_match_reopened_rows() -> io::Result<()> {
+    exercise("queued", 4)
+}
+
+#[test]
+fn stopped_writer_rejects_before_submission() {
+    let (client, inbox) = WalInserts::channel(1);
+    drop(inbox);
+    assert_eq!(
+        client.insert("x".into()).unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
+}
+
+#[test]
+#[ignore = "concurrent durable insert benchmark"]
+fn concurrent_wal_latency() -> io::Result<()> {
+    let mode = std::env::var("WAL_MODE").unwrap();
+    assert!(matches!(mode.as_str(), "queued" | "mutex"));
+    exercise(&mode, 16)
+}

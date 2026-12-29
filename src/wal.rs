@@ -1,8 +1,10 @@
+mod group;
 use crate::{Checked, FileSnapshot, JsonSnapshot, SaveOutcomeUnknown, SnapshotFormat};
 use crate::{
     Collection, IdChange as Change, IdRecords as Records, Maintained, Maintenance,
     maintenance::Secondary,
 };
+pub use group::{WalInbox, WalInserts};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},

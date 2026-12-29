@@ -110,6 +110,49 @@ theorem groupWrite (es : Events) (b : Buffer) (fs : List Bytes) (packed : b.val 
     simpa using cut
   · exact ⟨h.symm ▸ (by simpa only [List.take_length] using frameCut fs fs.flatten.length : FramePrefix fs fs.flatten),h⟩
 
+-- One optional frame per request. None means preflight rejection.
+-- Successful local sync is an explicit premise of a durable group.
+inductive Replies (synced : Bytes → Prop) : List (Option Bytes) → List Bytes → List (Option Nat) → Nat → Prop where
+  | refused (start) : Replies synced [none] [] [none] start
+  | durable (start : Nat) (frames : List Bytes) (es rest : Events) (b : Buffer)
+      (packed : b.val = frames.flatten) (out : Bytes)
+      (run : writing.complete_loop device (es,[]) b = ok (true,rest,out))
+      (barrier : synced out) :
+      Replies synced (frames.map some) [out] ((List.range' start frames.length).map some) start
+  | split {left right lo ro lr rr start}
+      (first : Replies synced left lo lr start)
+      (second : Replies synced right ro rr (start + (left.filterMap id).length)) :
+      Replies synced (left ++ right) (lo ++ ro) (lr ++ rr) start
+
+theorem orderedReplies {synced requests batches answers start}
+    (h : Replies synced requests batches answers start) :
+    batches.flatten = (requests.filterMap id).flatten ∧
+    answers.filterMap id = List.range' start (requests.filterMap id).length ∧
+    answers.map Option.isSome = requests.map Option.isSome := by
+  induction h with
+  | refused => simp
+  | durable start frames es rest b packed out run barrier =>
+    obtain ⟨flag,r,o,call,_,done⟩ := groupWrite es b frames packed
+    rw [run] at call
+    simp at call
+    obtain ⟨rfl,rfl,rfl⟩ := call
+    simp [done rfl,List.filterMap_map,Function.comp_def]
+  | split _ _ a b =>
+    simp only [List.flatten_append,List.filterMap_append,List.map_append,List.length_append,
+      a.1,b.1,a.2.1,b.2.1,a.2.2,b.2.2]
+    simp
+
+
+theorem allSynced {synced requests batches answers start}
+    (h : Replies synced requests batches answers start) :
+    ∀ out ∈ batches, synced out := by
+  induction h with
+  | refused => simp
+  | durable _ _ _ _ _ _ _ _ barrier => simpa using barrier
+  | split _ _ left right =>
+    intro out mem
+    exact (List.mem_append.mp mem).elim (left out) (right out)
+
 end PersistCollectionsProofKernel.ByteWrite
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.FileSystemBridge

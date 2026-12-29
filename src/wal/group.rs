@@ -1,0 +1,169 @@
+//! Single local writer, independent durable replies, no collection timer.
+use super::{IndexedWal, SaveOutcomeUnknown, WalFormat, io};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+
+struct Request {
+    text: String,
+    reply: Sender<io::Result<u64>>,
+    attempted: bool,
+}
+
+fn stopped() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::BrokenPipe,
+        "WAL writer stopped before submission",
+    )
+}
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        if !self.attempted {
+            let _ = self.reply.send(Err(stopped()));
+        }
+    }
+}
+
+/// Cloneable synchronous client for one local WAL writer.
+#[derive(Clone)]
+pub struct WalInserts(SyncSender<Request>);
+
+/// The single consumer. Serve on a separate thread from clients.
+pub struct WalInbox(Receiver<Request>);
+
+impl WalInserts {
+    /// Bound queued requests by count. A zero capacity uses rendezvous.
+    pub fn channel(capacity: usize) -> (Self, WalInbox) {
+        let (tx, rx) = mpsc::sync_channel(capacity);
+        (Self(tx), WalInbox(rx))
+    }
+
+    /// Wait for local durability. On SaveOutcomeUnknown reopen and reconcile
+    /// before retrying. There is no deduplication or replica acknowledgement.
+    pub fn insert(&self, text: String) -> io::Result<u64> {
+        let (reply, result) = mpsc::channel();
+        self.0
+            .send(Request {
+                text,
+                reply,
+                attempted: false,
+            })
+            .map_err(|_| stopped())?;
+        result.recv().unwrap_or_else(|_| {
+            Err(io::Error::other(SaveOutcomeUnknown::new(io::Error::other(
+                "lost WAL acknowledgement",
+            ))))
+        })
+    }
+}
+
+impl WalInbox {
+    /// Drain up to 16 waiting requests in receive order per durability barrier.
+    /// Drop all clients to finish. A poisoned WAL stops the server and
+    /// unblocks waiters. No acknowledged write depends on a later flush.
+    pub fn serve<F: WalFormat>(self, db: &mut IndexedWal<F>) -> io::Result<()> {
+        db.records()?;
+        while let Ok(first) = self.0.recv() {
+            let mut batch = vec![first];
+            batch.extend(self.0.try_iter().take(15));
+            Self::submit(db, &mut batch)?;
+        }
+        Ok(())
+    }
+
+    fn submit<F: WalFormat>(db: &mut IndexedWal<F>, batch: &mut [Request]) -> io::Result<()> {
+        for request in batch.iter_mut() {
+            request.attempted = true;
+        }
+        match db.insert_group(batch.iter().map(|r| r.text.clone())) {
+            Ok(ids) => {
+                for (r, id) in batch.iter().zip(ids) {
+                    let _ = r.reply.send(Ok(id));
+                }
+            }
+            Err(error) if db.failed => {
+                for r in batch {
+                    let _ = r.reply.send(Err(io::Error::other(SaveOutcomeUnknown::new(
+                        io::Error::new(error.kind(), error.to_string()),
+                    ))));
+                }
+                return Err(error);
+            }
+            Err(error) if batch.len() == 1 => {
+                let _ = batch[0].reply.send(Err(error));
+            }
+            Err(_) => {
+                // Only preflight errors leave failed=false. Isolate invalid
+                // requests without replaying a possibly published prefix.
+                for request in batch.iter_mut() {
+                    request.attempted = false;
+                }
+                let (left, right) = batch.split_at_mut(batch.len() / 2);
+                Self::submit(db, left)?;
+                Self::submit(db, right)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{IndexRecovery, Json};
+
+    fn request(text: String) -> (Request, Receiver<io::Result<u64>>) {
+        let (reply, rx) = mpsc::channel();
+        (
+            Request {
+                text,
+                reply,
+                attempted: false,
+            },
+            rx,
+        )
+    }
+
+    #[test]
+    fn poisoned_group_releases_every_waiter_without_retry() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+        std::fs::create_dir(dir.path().join("changes.wal"))?;
+        let (client, inbox) = WalInserts::channel(20);
+        let mut replies = Vec::new();
+        for _ in 0..20 {
+            let (req, rx) = request("x".into());
+            client.0.send(req).unwrap();
+            replies.push(rx);
+        }
+        drop(client);
+        assert!(inbox.serve(&mut db).is_err());
+        assert!(db.records().is_err());
+        for (i, rx) in replies.into_iter().enumerate() {
+            let e = rx.try_recv().unwrap().unwrap_err();
+            if i < 16 {
+                assert!(e.get_ref().unwrap().is::<SaveOutcomeUnknown>());
+            } else {
+                assert_eq!(e.kind(), io::ErrorKind::BrokenPipe);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn preflight_split_keeps_order_and_isolates_bad_request() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = IndexedWal::<Json>::open(dir.path(), IndexRecovery::Rebuild)?;
+        let (a, ra) = request("left".into());
+        let (b, rb) = request("x".repeat(16 * 1024 * 1024));
+        let (c, rc) = request("right".into());
+        WalInbox::submit(&mut db, &mut [a, b, c])?;
+        assert_eq!(ra.try_recv().unwrap()?, 1);
+        assert_eq!(
+            rb.try_recv().unwrap().unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(rc.try_recv().unwrap()?, 2);
+        assert_eq!(db.records()?.source().next_id(), 3);
+        Ok(())
+    }
+}
