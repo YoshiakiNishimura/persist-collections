@@ -820,6 +820,48 @@ impl Protection {
     }
 }
 
+// The anchor excludes cooperating directory mutations until the sweep
+// finishes. Borrow names only until the next directory read.
+#[cfg(target_os = "linux")]
+fn history_names(dir: &File, mut visit: impl FnMut(&str) -> io::Result<()>) -> io::Result<()> {
+    use rustix::fs::{AtFlags, FileType, RawDir, statat};
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(32768)?;
+    let mut entries = RawDir::new(dir, buf.spare_capacity_mut());
+    while let Some(result) = entries.next() {
+        let entry = match result {
+            Err(rustix::io::Errno::INTR) => continue,
+            other => other?,
+        };
+        let name = entry.file_name();
+        let kind = match entry.file_type() {
+            FileType::Unknown => {
+                FileType::from_raw_mode(statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode)
+            }
+            kind => kind,
+        };
+        if kind == FileType::RegularFile
+            && let Ok(name) = name.to_str()
+        {
+            visit(name)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn history_names(path: &Path, mut visit: impl FnMut(&str) -> io::Result<()>) -> io::Result<()> {
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file()
+            && let Some(name) = entry.file_name().to_str()
+        {
+            visit(name)?;
+        }
+    }
+    Ok(())
+}
+
 fn push_entry<T>(out: &mut Vec<T>, entry: T) -> io::Result<()> {
     push_with_reserve(out, entry, |v| v.try_reserve(1))
 }
@@ -958,11 +1000,7 @@ fn sample_size(
 // Keep planning samples separate from deletion accounting. The anchor
 // serializes cooperating writers until both operations have finished.
 enum UnlinkCandidate<'a> {
-    Delta(
-        &'a Path,
-        u64,
-        #[cfg(target_os = "linux")] &'a std::cell::OnceCell<Option<File>>,
-    ),
+    Delta(&'a Path, u64, #[cfg(target_os = "linux")] &'a File),
     Stage(PathBuf),
 }
 
@@ -976,10 +1014,9 @@ impl UnlinkCandidate<'_> {
 
     #[cfg(target_os = "linux")]
     fn relative<'a>(&self, buf: &'a mut [u8; 26]) -> Option<(&File, &'a str)> {
-        let Self::Delta(path, g, handle) = self else {
+        let Self::Delta(_, g, dir) = self else {
             return None;
         };
-        let dir = handle.get_or_init(|| File::open(path).ok()).as_ref()?;
         Some((dir, HistoryFile::Delta.name(*g, buf)))
     }
 
@@ -1153,42 +1190,39 @@ where
         let mut stages = Vec::new();
         let mut stale_pins = Vec::new();
         let mut pin_path = path.clone();
-        // Keep a single directory handle for pin probes, retirement and
-        // adaptive sampling and delta removal. Open only on first use.
         #[cfg(target_os = "linux")]
-        let handle = std::cell::OnceCell::new();
+        let handle = {
+            use rustix::fs::{Mode, OFlags, open};
+            let fd = open(
+                &path,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            File::from(fd)
+        };
         #[cfg(target_os = "linux")]
-        let directory = || handle.get_or_init(|| File::open(&path).ok()).as_ref();
-        for entry in fs::read_dir(&path)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_file() {
-                continue;
-            }
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
+        let source = &handle;
+        #[cfg(not(target_os = "linux"))]
+        let source = path.as_path();
+        history_names(source, |name| {
             // The writer lock excludes any staging file still being filled.
             if name.starts_with("stage-") && name.ends_with(".delta.tmp") {
-                push_entry(&mut stages, entry)?;
-                continue;
+                push_entry(&mut stages, name.to_owned())?;
+                return Ok(());
             }
             let Some((kind, g)) = HistoryFile::parse(name) else {
-                continue;
+                return Ok(());
             };
             match kind {
                 HistoryFile::Pin => {
                     #[cfg(target_os = "linux")]
-                    let relative = if let Some(dir) = directory() {
+                    let f = {
                         use rustix::fs::{Mode, OFlags, openat};
                         let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-                        Some(File::from(openat(dir, name, flags, Mode::empty())?))
-                    } else {
-                        None
+                        File::from(openat(source, name, flags, Mode::empty())?)
                     };
                     #[cfg(not(target_os = "linux"))]
-                    let relative: Option<File> = None;
-                    let f = if let Some(file) = relative {
-                        file
-                    } else {
+                    let f = {
                         pin_path.push(name);
                         let file = OpenOptions::new().read(true).write(true).open(&pin_path)?;
                         pin_path.pop();
@@ -1232,20 +1266,21 @@ where
                 // the generation until a path is actually needed.
                 HistoryFile::Delta => push_entry(&mut deltas, (g, ()))?,
             }
-        }
+            Ok(())
+        })?;
         // Keep the directory stable during enumeration. The exclusive anchor
         // still prevents any new subscription while stale files are unlinked.
         for stale in stale_pins {
             let mut buf = [0; 26];
             let name = HistoryFile::Pin.name(stale, &mut buf);
             #[cfg(target_os = "linux")]
-            if let Some(dir) = directory() {
-                rustix::fs::unlinkat(dir, name, rustix::fs::AtFlags::empty())?;
-                continue;
+            rustix::fs::unlinkat(source, name, rustix::fs::AtFlags::empty())?;
+            #[cfg(not(target_os = "linux"))]
+            {
+                pin_path.push(name);
+                fs::remove_file(&pin_path)?;
+                pin_path.pop();
             }
-            pin_path.push(name);
-            fs::remove_file(&pin_path)?;
-            pin_path.pop();
         }
         let no_pins = stats.oldest_active.is_none();
         let (strategy, retention) = if let Some((strategy, policy)) = manual {
@@ -1255,9 +1290,8 @@ where
             let oldest = stats.oldest_active.unwrap_or(current);
             let mut totals = (0, 0, 0, 0);
             // Resolve canonical names relative to one open directory.
-            // If the extra descriptor is unavailable, retain path lookup.
             #[cfg(target_os = "linux")]
-            let directory = directory();
+            let directory = Some(source);
             let mut sample = |generation, name: &std::ffi::OsStr| -> io::Result<()> {
                 let size = sample_size(
                     #[cfg(target_os = "linux")]
@@ -1272,7 +1306,7 @@ where
                 sample(Some(g), HistoryFile::Delta.name(g, &mut [0; 26]).as_ref())?;
             }
             for stage in &stages {
-                sample(None, &stage.file_name())?;
+                sample(None, stage.as_ref())?;
             }
             let (files, bytes, eligible, covered) = totals;
             let sample = HistorySample {
@@ -1332,7 +1366,7 @@ where
             .chain(
                 stages
                     .into_iter()
-                    .map(|e| (None, UnlinkCandidate::Stage(e.path()))),
+                    .map(|e| (None, UnlinkCandidate::Stage(path.join(e)))),
             );
         let adaptive = auto.is_some();
         let result = kernel::sweep(
@@ -2252,7 +2286,7 @@ fn reconstructed_delta_rejects_symlink_before_unlink() -> io::Result<()> {
     let link = dir.path().join("18446744073709551615.delta");
     std::os::unix::fs::symlink(&target, &link)?;
     #[cfg(target_os = "linux")]
-    let handle = std::cell::OnceCell::new();
+    let handle = File::open(dir.path())?;
     let candidate = UnlinkCandidate::Delta(
         dir.path(),
         u64::MAX,
@@ -2294,5 +2328,28 @@ fn relative_and_fallback_samples_match_without_following_links() -> io::Result<(
         assert_eq!(sample_size(directory, &mut path, "7.delta".as_ref())?, 7);
         assert_eq!(path, dir.path());
     }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn borrowed_history_names_match_regular_utf8_across_buffers() -> io::Result<()> {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path();
+    fs::create_dir(path.join("8.pin"))?;
+    symlink("0.delta", path.join("9.pin"))?;
+    File::create(path.join(std::ffi::OsStr::from_bytes(b"\xff.delta")))?;
+    let mut want = BTreeSet::new();
+    for i in 0..1300 {
+        let name = format!("{i}.delta");
+        File::create(path.join(&name))?;
+        want.insert(name);
+    }
+    history_names(&File::open(path)?, |name| {
+        assert!(want.remove(name), "unexpected or repeated entry {name}");
+        Ok(())
+    })?;
+    assert!(want.is_empty());
     Ok(())
 }

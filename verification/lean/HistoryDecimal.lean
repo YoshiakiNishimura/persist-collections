@@ -240,4 +240,22 @@ theorem cleanupNames (xs : List (K × List Std.U8)) (renderPin : K → List Std.
     (xs.map Prod.fst).map renderPin = xs.map Prod.snd := by
   exact candidateNames true xs renderPin parsed formatted
 
+-- Borrowing names within one directory buffer preserves the ordered
+-- candidate stream when the same entries and file types are observed.
+theorem directoryChunks {Entry Name : Type} (chunks : List (List Entry))
+    (borrowed owned : Entry → Option Name)
+    (same : ∀ e ∈ chunks.flatten, borrowed e = owned e) :
+    (chunks.map (fun chunk => chunk.filterMap borrowed)).flatten =
+      chunks.flatten.filterMap owned := by
+  induction chunks with
+  | nil => rfl
+  | cons chunk rest ih =>
+    simp only [List.flatten_cons, List.map_cons, List.filterMap_append]
+    rw [ih (fun e he => same e (by simp [he]))]
+    have h : chunk.filterMap borrowed = chunk.filterMap owned := by
+      apply List.filterMap_congr
+      intro e he
+      exact same e (by simp [he])
+    rw [h]
+
 end PersistCollectionsProofKernel.HistoryDecimal
