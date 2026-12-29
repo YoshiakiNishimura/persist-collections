@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="975" height="610">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#143553">
+<text x="16" y="24">Pinned mixed workload · 128 durable updates/run · 12 runs · medians</text>
+<text x="16" y="56">Rows / engine</text><text x="174" y="56">Cycles/s ↑</text>
+<text x="436" y="56">Commit µs ↓</text><text x="710" y="56">Both views µs ↓</text>
+<text x="16" y="88">16 / shared32</text>
+<rect x="174" y="72" width="86.55066257460724" height="22" fill="#087861"/><text x="265.55066257460726" y="88">852.5</text>
+<rect x="436" y="72" width="165.88621247919866" height="22" fill="#995321"/><text x="606.8862124791987" y="88">1151.3</text>
+<rect x="710" y="72" width="54.34151548594201" height="22" fill="#536981"/><text x="769.341515485942" y="88">20.0</text>
+<text x="16" y="130">16 / fixed32</text>
+<rect x="174" y="114" width="183.0" height="22" fill="#087861"/><text x="362.0" y="130">1802.5</text>
+<rect x="436" y="114" width="77.43902727916077" height="22" fill="#995321"/><text x="518.4390272791608" y="130">537.4</text>
+<rect x="710" y="114" width="34.63630512001635" height="22" fill="#536981"/><text x="749.6363051200163" y="130">12.7</text>
+<text x="16" y="172">16 / sqlite</text>
+<rect x="174" y="156" width="87.86999590098289" height="22" fill="#087861"/><text x="266.8699959009829" y="172">865.5</text>
+<rect x="436" y="156" width="161.00338858350094" height="22" fill="#995321"/><text x="602.003388583501" y="172">1117.4</text>
+<rect x="710" y="156" width="68.96851765132641" height="22" fill="#536981"/><text x="783.9685176513265" y="172">25.4</text>
+<text x="16" y="214">16 / lmdb</text>
+<rect x="174" y="198" width="107.18594894210344" height="22" fill="#087861"/><text x="286.18594894210344" y="214">1055.7</text>
+<rect x="436" y="198" width="135.82339240697755" height="22" fill="#995321"/><text x="576.8233924069775" y="214">942.6</text>
+<rect x="710" y="198" width="10.241560202368666" height="22" fill="#536981"/><text x="725.2415602023686" y="214">3.8</text>
+<text x="16" y="256">16 / redb</text>
+<rect x="174" y="240" width="176.40596562900953" height="22" fill="#087861"/><text x="355.40596562900953" y="256">1737.5</text>
+<rect x="436" y="240" width="81.33216253254747" height="22" fill="#995321"/><text x="522.3321625325475" y="256">564.5</text>
+<rect x="710" y="240" width="25.494553525307428" height="22" fill="#536981"/><text x="740.4945535253074" y="256">9.4</text>
+<text x="16" y="298">16 / rocksdb</text>
+<rect x="174" y="282" width="89.1815142481283" height="22" fill="#087861"/><text x="268.1815142481283" y="298">878.4</text>
+<rect x="436" y="282" width="159.52787114881437" height="22" fill="#995321"/><text x="600.5278711488144" y="298">1107.1</text>
+<rect x="710" y="282" width="77.33673372351372" height="22" fill="#536981"/><text x="792.3367337235137" y="298">28.5</text>
+<text x="16" y="357">128 / shared32</text>
+<rect x="174" y="341" width="94.01964685688766" height="22" fill="#087861"/><text x="273.0196468568877" y="357">926.1</text>
+<rect x="436" y="341" width="151.75807822000448" height="22" fill="#995321"/><text x="592.7580782200044" y="357">1053.2</text>
+<rect x="710" y="341" width="68.34298305736543" height="22" fill="#536981"/><text x="783.3429830573655" y="357">25.1</text>
+<text x="16" y="399">128 / fixed32</text>
+<rect x="174" y="383" width="166.61920921997637" height="22" fill="#087861"/><text x="345.61920921997637" y="399">1641.1</text>
+<rect x="436" y="383" width="83.95087547070358" height="22" fill="#995321"/><text x="524.9508754707035" y="399">582.6</text>
+<rect x="710" y="383" width="61.58932449997758" height="22" fill="#536981"/><text x="776.5893244999776" y="399">22.7</text>
+<text x="16" y="441">128 / sqlite</text>
+<rect x="174" y="425" width="75.98570582160113" height="22" fill="#087861"/><text x="254.98570582160113" y="441">748.4</text>
+<rect x="436" y="425" width="183.0" height="22" fill="#995321"/><text x="624.0" y="441">1270.0</text>
+<rect x="710" y="425" width="143.99105793309852" height="22" fill="#536981"/><text x="858.9910579330985" y="441">53.0</text>
+<text x="16" y="483">128 / lmdb</text>
+<rect x="174" y="467" width="109.20653077593977" height="22" fill="#087861"/><text x="288.20653077593977" y="483">1075.6</text>
+<rect x="436" y="467" width="132.9626777418964" height="22" fill="#995321"/><text x="573.9626777418964" y="483">922.8</text>
+<rect x="710" y="467" width="17.193908864940205" height="22" fill="#536981"/><text x="732.1939088649402" y="483">6.3</text>
+<text x="16" y="525">128 / redb</text>
+<rect x="174" y="509" width="163.86333670759558" height="22" fill="#087861"/><text x="342.8633367075956" y="525">1614.0</text>
+<rect x="436" y="509" width="85.17932942411414" height="22" fill="#995321"/><text x="526.1793294241141" y="525">591.2</text>
+<rect x="710" y="509" width="72.01273504336484" height="22" fill="#536981"/><text x="787.0127350433648" y="525">26.5</text>
+<text x="16" y="567">128 / rocksdb</text>
+<rect x="174" y="551" width="85.86794652450074" height="22" fill="#087861"/><text x="264.8679465245007" y="567">845.8</text>
+<rect x="436" y="551" width="161.2964857177685" height="22" fill="#995321"/><text x="602.2964857177685" y="567">1119.4</text>
+<rect x="710" y="551" width="183.0" height="22" fill="#536981"/><text x="898.0" y="567">67.3</text>
+</g></svg>
