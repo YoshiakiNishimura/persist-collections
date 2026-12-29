@@ -119,12 +119,20 @@ impl<F: SnapshotFormat> PageReader<F> {
                     // The pinned prefix is immutable. Validate before allocating;
                     // read only the missing suffix, even after a short first read.
                     validate_record_length(link.address, self.end, length)?;
-                    let mut payload = vec![0; size];
+                    let mut stack;
+                    let mut heap;
+                    let payload = if size <= 2048 {
+                        stack = [0u8; 2048];
+                        &mut stack[..size]
+                    } else {
+                        heap = vec![0; size];
+                        &mut heap[..]
+                    };
                     let prefix = n - 4;
                     payload[..prefix].copy_from_slice(&buf[4..n]);
                     self.file
                         .read_exact_at(&mut payload[prefix..], link.address + n as u64)?;
-                    return Ok((Self::decode_page(link, &payload)?, size + 4));
+                    return Ok((Self::decode_page(link, payload)?, size + 4));
                 }
             }
         }
@@ -1220,6 +1228,14 @@ fn point_lookup_checks_each_fence_once() -> io::Result<()> {
 #[cfg(all(test, unix, feature = "postcard"))]
 #[test]
 fn suffix_read_respects_published_end_and_physical_eof() -> io::Result<()> {
+    for width in [1024, 2048] {
+        suffix_read_case(width)?;
+    }
+    Ok(())
+}
+
+#[cfg(all(test, unix, feature = "postcard"))]
+fn suffix_read_case(width: usize) -> io::Result<()> {
     use crate::Postcard;
     use std::io::Write;
     let mut file = tempfile::tempfile()?;
@@ -1227,7 +1243,7 @@ fn suffix_read_respects_published_end_and_physical_eof() -> io::Result<()> {
         first: 7u64,
         address: 13,
     };
-    let text = "z".repeat(2048);
+    let text = "z".repeat(width);
     let mut bytes = Vec::new();
     Postcard::encode(&mut bytes, &Page::Leaf(vec![(7u64, text.clone())]))?;
     file.write_all(&[0; 13])?;
