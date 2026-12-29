@@ -180,7 +180,40 @@ impl<F: SnapshotFormat> PageReader<F> {
     }
 }
 
-// Scan-local window, never shared across files or generations.
+/// Caller-owned scratch space for repeated range visits. Capacities are
+/// fixed at construction. Only allocations are reused, never cached records.
+/// Previous bytes are not securely erased. Drop to release both buffers.
+pub struct ScanBuffers<const PREFETCH: bool = false> {
+    primary: RangeWindow<PREFETCH>,
+    secondary: Option<RangeWindow<false>>,
+}
+
+impl ScanBuffers<false> {
+    /// Fixed windows as in ReadSession::try_visit_range_dual.
+    pub fn dual(leaf_bytes: usize, secondary_bytes: usize) -> io::Result<Self> {
+        Self::allocate(leaf_bytes, leaf_bytes, secondary_bytes)
+    }
+}
+
+impl ScanBuffers<true> {
+    /// Growing windows and Linux hints as in ReadSession::try_visit_range_streaming.
+    pub fn streaming(leaf_bytes: usize, secondary_bytes: usize) -> io::Result<Self> {
+        Self::allocate(leaf_bytes.min(4096), leaf_bytes, secondary_bytes)
+    }
+}
+
+impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
+    fn allocate(initial: usize, limit: usize, secondary: usize) -> io::Result<Self> {
+        Ok(Self {
+            primary: RangeWindow::new(initial, limit)?,
+            secondary: (secondary != 0)
+                .then(|| RangeWindow::new(secondary, secondary))
+                .transpose()?,
+        })
+    }
+}
+
+// Only the valid prefix belongs to the current scan.
 struct RangeWindow<const PREFETCH: bool> {
     initial: usize,
     limit: usize,
@@ -216,6 +249,12 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             valid: 0,
             next_leaf: None,
         })
+    }
+
+    fn reset(&mut self) {
+        self.start = 0;
+        self.valid = 0;
+        self.next_leaf = None;
     }
 
     fn payload(&self, address: u64) -> Option<&[u8]> {
@@ -648,17 +687,35 @@ where
         initial: usize,
         window_bytes: usize,
         secondary_bytes: usize,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if first > last || self.pages.is_none() || self.state.root.is_none() {
+            return Ok(());
+        }
+        let mut buffers =
+            ScanBuffers::<PREFETCH>::allocate(initial, window_bytes, secondary_bytes)?;
+        self.try_visit_range_buffered(first, last, &mut buffers, emit)
+    }
+
+    /// Reuse scratch storage even across sessions or after a callback error.
+    /// Reset both valid prefixes before the first read of every scan.
+    pub fn try_visit_range_buffered<const PREFETCH: bool>(
+        &mut self,
+        first: &K,
+        last: &K,
+        buffers: &mut ScanBuffers<PREFETCH>,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
-            let mut window = RangeWindow::<PREFETCH>::new(initial, window_bytes)?;
-            let mut secondary = (secondary_bytes != 0)
-                .then(|| RangeWindow::<false>::new(secondary_bytes, secondary_bytes))
-                .transpose()?;
+            let ScanBuffers { primary, secondary } = buffers;
+            primary.reset();
+            if let Some(other) = secondary.as_mut() {
+                other.reset();
+            }
             visit_with(
-                &mut |link| window.read(reader, link, secondary.as_mut()),
+                &mut |link| primary.read(reader, link, secondary.as_mut()),
                 root.clone(),
                 first,
                 last,

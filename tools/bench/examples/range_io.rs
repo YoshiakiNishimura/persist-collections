@@ -11,7 +11,10 @@ fn main() -> io::Result<()> {
     }
     assert_eq!(db.len(), N);
     let mut session = db.read_session(CachePolicy::Disabled)?;
-    if matches!(args[2].as_str(), "width" | "hint" | "dual" | "stream") {
+    if matches!(
+        args[2].as_str(),
+        "width" | "hint" | "dual" | "stream" | "reuse" | "grow"
+    ) {
         let kib: usize = args[3].parse().unwrap();
         let n: u64 = args[4].parse().unwrap();
         let ranges = if n == 100 { 256 } else { 16 };
@@ -27,6 +30,12 @@ fn main() -> io::Result<()> {
         };
         let before = reads()?;
         let start = Instant::now();
+        let mut fixed = (args[2] == "reuse")
+            .then(|| persist_collections::ScanBuffers::dual(kib * 1024, 16384))
+            .transpose()?;
+        let mut growing = (args[2] == "grow")
+            .then(|| persist_collections::ScanBuffers::streaming(kib * 1024, 16384))
+            .transpose()?;
         for i in 0..ranges {
             let lo = (i * 37 % ranges) * (N / ranges);
             let mut next = lo;
@@ -39,7 +48,11 @@ fn main() -> io::Result<()> {
                 next += 1;
                 Ok(())
             };
-            if args[2] == "stream" {
+            if let Some(buffers) = &mut fixed {
+                session.try_visit_range_buffered(&lo, &(lo + n - 1), buffers, check)?;
+            } else if let Some(buffers) = &mut growing {
+                session.try_visit_range_buffered(&lo, &(lo + n - 1), buffers, check)?;
+            } else if args[2] == "stream" {
                 session.try_visit_range_streaming(&lo, &(lo + n - 1), kib * 1024, 16384, check)?;
             } else if args[2] == "dual" {
                 session.try_visit_range_dual(&lo, &(lo + n - 1), kib * 1024, 16384, check)?;

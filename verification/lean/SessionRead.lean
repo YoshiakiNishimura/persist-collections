@@ -169,4 +169,15 @@ theorem streamWindow (size : Bytes → Nat) (bytes : Bytes)
   dsimp
   omega
 
+-- Reset leaves no visible bytes. A later short refill exposes only
+-- its returned prefix, independently of which file supplied the suffix.
+theorem reusePrefix (size : Bytes → Nat) (old fresh : Bytes) (n : Nat) :
+    old.take 0 = [] ∧
+    let storage := fresh.take n ++ old.drop (fresh.take n).length
+    storage.take (fresh.take n).length = fresh.take n ∧
+      sized size fresh (fresh.take n).length = record size fresh := by
+  refine ⟨rfl, ?_⟩
+  dsimp only
+  exact ⟨by simp, anyWindow size fresh _⟩
+
 end PersistCollectionsProofKernel.SessionRead

@@ -2730,3 +2730,36 @@ fn range_cursor_keeps_inclusive_ends_across_generations() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn scratch_reuse_after_callback_error_never_reads_another_file() -> io::Result<()> {
+    use persist_collections::ScanBuffers;
+    fn check<const P: bool>(mut scratch: ScanBuffers<P>) -> io::Result<()> {
+        for value in [10, 11, 12] {
+            let dir = tempfile::tempdir()?;
+            let mut db = Tree::open(dir.path(), 1)?;
+            db.load_sorted(0, (0..8192).map(|k| (k, value)))?;
+            let mut session = db.read_session(CachePolicy::Disabled)?;
+            let mut next = 0;
+            let result = session.try_visit_range_buffered(&0, &8191, &mut scratch, |k, v| {
+                assert_eq!((k, v), (next, value));
+                next += 1;
+                if value == 10 && next == 4000 {
+                    return Err(io::Error::other("stop"));
+                }
+                Ok(())
+            });
+            if value == 10 {
+                assert_eq!(result.unwrap_err().to_string(), "stop");
+                assert_eq!(next, 4000);
+            } else {
+                result?;
+                assert_eq!(next, 8192);
+            }
+        }
+        Ok(())
+    }
+    check(ScanBuffers::dual(65536, 16384)?)?;
+    check(ScanBuffers::streaming(65536, 16384)?)?;
+    check(ScanBuffers::dual(0, 0)?)
+}
