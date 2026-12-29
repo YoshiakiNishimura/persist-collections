@@ -238,6 +238,17 @@ theorem hit_or_miss {file : PageFile} {lim : Limit} {p : Pool}
     rw [← same]
     exact (h.2.2 f (List.mem_of_find?_eq_some found)).symm
 
+-- Zero-based path levels; pools may differ after every access.
+theorem depthTrace (file : PageFile) (lim : Limit) (levels : Nat)
+    (path : List (Nat × Address × Pool))
+    (valid : ∀ x ∈ path, Good file lim x.2.2) :
+    path.map (fun x => if x.1 < levels then readAt file x.2.2 x.2.1
+                       else file[x.2.1]?.join) =
+      path.map (fun x => file[x.2.1]?.join) := by
+  apply List.map_congr_left
+  intro x hx
+  simp [hit_or_miss (valid x hx)]
+
 -- Arbitrary slot selection (including collisions) for leaves and branches.
 -- Both the overflow and direct residents belong to this pinned version.
 theorem directTable_eq {file : PageFile} {lim : Limit} {overflow : Pool}
