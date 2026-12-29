@@ -1,10 +1,12 @@
 """Equal weight per run. Nearest-rank quantiles of write and point times."""
 import csv
+import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-path = Path("measurements/points360.csv")
+cache = sys.argv[1:]==["cache"]
+path = Path("measurements/points361.csv" if cache else "measurements/points360.csv")
 groups = defaultdict(list)
 for r in csv.DictReader(path.open()):
     groups[int(r["width"]),r["engine"],int(r["round"])].append(r)
@@ -15,8 +17,10 @@ def q(xs, mil):
 
 data = []
 for width in (19,99):
-    for engine in ("plain","branch","sqlite","lmdb","redb","rocksdb"):
+    plans = ("plain","branch","frozen","hot","lmdb","redb") if cache else ("plain","branch","sqlite","lmdb","redb","rocksdb")
+    for engine in plans:
         stats = []
+        phases = []
         for i in range(1,13):
             rows = groups[width,engine,i]
             assert [int(r["step"]) for r in rows]==list(range(1,129))
@@ -24,12 +28,23 @@ for width in (19,99):
             b = [int(r["batch_ns"]) for r in rows]
             p = [int(t) for r in rows for t in r["points_ns"].split()]
             assert len(p)==width*128
+            if cache:
+                post = [int(t) for r in rows[32:] for t in r["points_ns"].split()]
+                last = rows[63::32]
+                hits,misses = [sum(int(r[field] or 0) for r in last) for field in ("hits","misses")]
+                phases.append((q(post,500),hits,misses,max(int(r["bytes"] or 0) for r in rows)))
             duration = sum(w)+sum(b)+int(rows[0]["setup_ns"])+int(rows[0]["drain_ns"])
             stats.append((128*(width+1)*1e9/duration,q(w,500),q(w,990),q(p,500),
                           q(p,990),q(p,999),sum(b)/128000,100*sum(b)/duration))
         rate,wm,wt,pm,pt,px,batch,share = map(median,zip(*stats))
         label = f"{width} / {engine}"
         data.append((label,rate,wm,batch))
+        if cache:
+            after,hits,misses,used = map(median, zip(*phases))
+            counters = f"{hits:.0f}/{misses:.0f}|{used:.0f}" if engine not in ("redb","lmdb") else "—|—"
+            print(f"|{label}|{rate:,.0f} ({min(stats)[0]:,.0f}–{max(stats)[0]:,.0f})|"
+                  f"{pm:.2f}/{pt:.2f}|{after:.2f}|{batch:.1f}|{counters}|")
+            continue
         print(f"|{label}|{rate:,.0f} ({min(stats)[0]:,.0f}–{max(stats)[0]:,.0f})|"
               f"{wm:.1f}/{wt:.1f}|{pm:.2f}/{pt:.2f}/{px:.2f}|{batch:.1f}|{share:.1f}%|")
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="964" height="500">',

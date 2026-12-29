@@ -6,12 +6,16 @@ import subprocess
 import sys
 import tempfile
 
-rust, native, out = sys.argv[1:]
+rust, native, out = sys.argv[1:4]
+cache = sys.argv[4:]==["cache"]
 plans = ["plain", "lmdb", "redb", "branch", "sqlite", "rocksdb"]
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
+if cache:
+    plans = ["plain","frozen","lmdb","branch","hot","redb"]
+    env["PC_POINT_STATS"]="1"
 with open(out, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
-    writer.writerow("round,width,engine,setup_ns,drain_ns,step,write_ns,batch_ns,points_ns".split(","))
+    writer.writerow("round,width,engine,setup_ns,drain_ns,step,write_ns,batch_ns,points_ns".split(",") + ("hits,misses,evictions,pages,bytes".split(",") if cache else []))
     for i in range(2*len(plans)):
         shift = i % len(plans)
         order = plans[shift:] + plans[:shift]
@@ -27,12 +31,22 @@ with open(out, "w") as f:
             for plan in order:
                 binary = native if plan in ("lmdb","rocksdb") else rust
                 with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:
-                    log = subprocess.check_output([binary,plan,tmp,str(width),"points"],
-                        env=env,text=True,input=payload,timeout=120).splitlines()
+                    result = subprocess.run([binary,plan,tmp,str(width),"points"],
+                        env=env,text=True,input=payload,timeout=120,check=True,capture_output=True)
+                    log = result.stdout.splitlines()
+                    metrics = result.stderr.splitlines()
+                    if cache and plan in ("plain","branch","frozen","hot"):
+                        assert len(metrics)==96
+                    else:
+                        assert not metrics, metrics
                     assert len(log)==129
                     setup, drain = map(int,log[0].split(","))
                     for j,line in enumerate(log[1:]):
                         w,b,*times = map(int,line.split(","))
                         assert len(times)==width and b>=sum(times) and w>0 and min(times)>=0
-                        writer.writerow([i+1,width,plan,setup,drain,j+1,w,b," ".join(map(str,times))])
+                        extra = [""]*5 if cache else []
+                        if metrics and j>=32:
+                            extra = list(map(int,metrics[j-32].split(",")))
+                            assert len(extra)==5
+                        writer.writerow([i+1,width,plan,setup,drain,j+1,w,b," ".join(map(str,times)),*extra])
                     f.flush()

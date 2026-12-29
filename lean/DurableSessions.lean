@@ -2991,3 +2991,21 @@ theorem spareRecoveryExact (s : Values) (old later : List Change) (cut : SpareCu
   | _ => simp [spareRecover, grouped_eq, redoIdempotent, h]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Any policy and access history on the pinned prefix give the same
+    lookup after applying the sealed segment and then the active puts. -/
+theorem cachedFrozenExact (pin : Bool) (a : Arenas) (ops : List Action)
+    (lim : Limit) (reads : List Access) (decode : PageFile → Values)
+    (sealed active : List Change) :
+    let image := (ops.foldl (advance pin) a pin).take (a pin).length
+    frozenRedo (frozenRedo (decode (cachedFile image lim reads)) sealed) active =
+      run (decode (a pin)) (sealed ++ active) := by
+  have eq (s : Values) (xs : List Change) : frozenRedo s xs = run s xs :=
+    funext fun k => overlayRun k s xs
+  dsimp only
+  rw [pinned_cache pin a ops lim reads, eq, eq]
+  simp [run]
+
+end PersistCollections.BPlusTree.Cow.Sessions

@@ -705,6 +705,7 @@ impl<
 pub struct PipelinedRedo<K, V, F> {
     owner: Arc<()>,
     active: RedoTree<K, V, F>,
+    frozen_policy: CachePolicy,
     frozen: Option<Frozen<K, V, F>>,
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
     prepare: bool,
@@ -806,6 +807,7 @@ impl<
         Ok(Self {
             owner: Arc::new(()),
             active,
+            frozen_policy: CachePolicy::Disabled,
             frozen: None,
             worker: None,
             prepare: false,
@@ -814,6 +816,20 @@ impl<
             epoch,
             _guard: guard,
         })
+    }
+
+    /// Cache decoded base pages in the owner’s pinned view from the next
+    /// rotation until publication is joined. Disabled by default. Captured
+    /// reader sessions keep their independent policies and page budgets.
+    pub fn with_frozen_cache(mut self, policy: CachePolicy) -> Self {
+        self.frozen_policy = policy;
+        self
+    }
+
+    /// Current pinned base only. Counters reset at each rotation and omit
+    /// overlay hits and independent readers. None after publication is joined.
+    pub fn frozen_stats(&self) -> Option<CacheStats> {
+        self.frozen.as_ref().map(|(_, view, _)| view.stats())
     }
 
     /// After retiring the previous segment, prepare a durable empty
@@ -903,7 +919,7 @@ impl<
             .epoch
             .checked_add(1)
             .ok_or_else(|| invalid("redo epoch exhausted"))?;
-        let view = self.active.tree.read_session(CachePolicy::Disabled)?;
+        let view = self.active.tree.read_session(self.frozen_policy)?;
         self.active.stopped = true;
         let sync = self.active.sync;
         let layout = self.active.layout;
@@ -1055,6 +1071,8 @@ impl<
     }
 
     /// Newest write wins even while the underlying root is changing.
+    /// The argument controls the temporary view when no rotation is pending.
+    /// The pinned view uses [Self::with_frozen_cache] across calls.
     pub fn lookup(
         &mut self,
         policy: CachePolicy,

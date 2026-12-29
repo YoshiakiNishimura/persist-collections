@@ -4865,3 +4865,77 @@ fn base_handles_follow_owner_generation_and_private_puts() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn frozen_cache_keeps_latest_puts_across_epochs() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::Branches {
+            pages: 64,
+            bytes: 65536,
+        },
+        CachePolicy::All {
+            pages: 2,
+            bytes: 65536,
+        },
+        CachePolicy::All {
+            pages: 256,
+            bytes: 65536,
+        },
+    ] {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 2,
+                    bytes: 4096,
+                },
+                RedoSync::Data,
+                RedoLayout::Fixed,
+            )
+        };
+        let mut db = open()?.with_frozen_cache(policy);
+        db.load_sorted((0..2048).map(|k| (k, k)))?;
+        db.start_preparation()?;
+        let mut expected: Vec<_> = (0..2048).collect();
+        for (step, key) in [1, 2, 3, 4, 1, 3, 4, 5, 6, 7, 1, 7].into_iter().enumerate() {
+            let v = 10000 + step as u64;
+            db.put(key, v)?;
+            expected[key as usize] = v;
+            for _ in 0..2 {
+                let mut get = db.lookup(CachePolicy::Disabled)?;
+                for k in [1, 2, 3, 4, 5, 6, 7, 100, 511, 1023, 2047, 2048] {
+                    assert_eq!(get(&k)?, expected.get(k as usize).copied());
+                }
+            }
+            if step == 2 {
+                let stats = db.frozen_stats().unwrap();
+                assert!(stats.misses > 0);
+                match policy {
+                    CachePolicy::Disabled => assert_eq!(stats.hits, 0),
+                    CachePolicy::All { pages: 2, .. } => {
+                        assert!(stats.pages <= 2 && stats.evictions > 0)
+                    }
+                    _ => assert!(stats.hits > 0),
+                }
+            }
+            if step == 6 {
+                assert!(db.checkpoint_prepared()?);
+                assert!(db.frozen_stats().is_none());
+            }
+        }
+        db.checkpoint()?;
+        assert!(db.frozen_stats().is_none());
+        drop(db);
+        let mut db = open()?;
+        let mut get = db.lookup(CachePolicy::Disabled)?;
+        for (k, v) in expected.into_iter().enumerate() {
+            assert_eq!(get(&(k as u64))?, Some(v));
+        }
+    }
+    Ok(())
+}

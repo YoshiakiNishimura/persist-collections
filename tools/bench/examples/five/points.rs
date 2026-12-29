@@ -16,9 +16,10 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
     let mut expected = vec![0u64; N];
     let mut answers = vec![0; STEPS * width];
     let mut times = vec![0; answers.len()];
+    let mut probes = Vec::with_capacity(STEPS);
     let mut batch = Vec::with_capacity(STEPS);
     macro_rules! measure {
-        ($db:ident,$open:expr,$setup:block,$key:ident,$value:ident,$write:block,$prepare:block,$end:block) => {{
+        ($db:ident,$open:expr,$setup:block,$key:ident,$value:ident,$write:block,$prepare:block,$record:block,$end:block) => {{
             let begin=Instant::now();
             $setup
             let startup=begin.elapsed().as_nanos();
@@ -44,6 +45,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 }
                 let read=reads.elapsed().as_nanos();
                 batch.push((write,read));
+                $record
                 expected[$key as usize]=$value;
                 for (j,k) in line[1..].iter().enumerate(){assert_eq!(answers[i*width+j],expected[*k as usize]);}
             }
@@ -57,7 +59,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
         }}
     }
     match engine {
-        "plain" | "branch" => {
+        "plain" | "branch" | "frozen" | "hot" => {
             let open = || {
                 PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
                     dir,
@@ -80,6 +82,15 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                     bytes: 4 << 20,
                 }
             };
+            db = db.with_frozen_cache(match engine {
+                "frozen" => policy,
+                "hot" => CachePolicy::All {
+                    pages: 4096,
+                    bytes: 4 << 20,
+                },
+                _ => CachePolicy::Disabled,
+            });
+
             measure!(
                 db,
                 open()?,
@@ -95,6 +106,11 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 {
                     let mut get = db.lookup(policy)?;
                     points!(q, get(&q)?.unwrap());
+                },
+                {
+                    if let Some(stats) = db.frozen_stats() {
+                        probes.push(stats);
+                    }
                 },
                 {
                     assert!(db.checkpoint_prepared()?);
@@ -118,6 +134,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                     let table = tx.open_table(TABLE)?;
                     points!(q, table.get_owned(q)?.unwrap().value());
                 },
+                {},
                 {}
             );
         }
@@ -145,10 +162,19 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                         stmt.query_row([q as i64], |r| r.get::<_, i64>(0))? as u64
                     );
                 },
+                {},
                 {}
             );
         }
         _ => panic!(),
+    }
+    if std::env::var_os("PC_POINT_STATS").is_some() {
+        for p in probes {
+            eprintln!(
+                "{},{},{},{},{}",
+                p.hits, p.misses, p.evictions, p.pages, p.bytes
+            );
+        }
     }
     for (i, (w, r)) in batch.into_iter().enumerate() {
         print!("{w},{r}");
