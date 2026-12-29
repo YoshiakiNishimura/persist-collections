@@ -2517,3 +2517,26 @@ RedoTreeは直接COWとSQLiteを各30周、redbを23周、RocksDBを12周、LMDB
 各エンジンで同期確定が終わるまで測り、自作RedoTreeのみ最後の本体反映（中央値4.27 ms）も総時間に算入。これは個別の応答時間には含まない。他方式では追加の強制フラッシュや圧縮は行っていない。終了と再オープン、照合は時間外。短い負荷のため長期のバックグラウンド処理コストは分からない。ホスト側キャッシュは未制御で、遅い試行も除外していない。
 
 Rust対象203件成功、18件ignore、Clippy、Leanの挿入列単射性・ログ上限・チェックポイント・再適用、既存Aeneasカーネル再抽出一致を確認。ベンチの計時コードは抽出対象外。
+
+### 289. Linuxの先読みヒントとOSページ境界の調査
+
+[実装 46b51b2](https://github.com/YoshiakiNishimura/persist-collections/commit/46b51b23d95840b5e9b6270b810db2f93d1c0cd1)。Claudeの提案から先読みとページ配置の影響を切り分けた。Linuxの読み取りセッションで `view.advise_access(AccessPattern::Random)?` を指定すると、保持しているファイル記述に POSIX_FADV_RANDOM を適用する。物理的に連続した走査向けの Sequential、通常に戻す Normal も選べる。未指定時はOS既定。ヒントは同じセッションの範囲走査にも及び、OSによっては効果がない。デコード済みキャッシュとファイル形式は変更しない。
+
+[環境](measurements/cold289.csv.host.json) はWSL2 ext4、CPU 3、release。285節と同様、OSが報告した4096 Bを葉の目標に設定。262144件×1 KiB、2048件の点検索を全値照合。 `cold.py RUST NATIVE OUT --advice` で7組交互。初回の対象ファイルの残留ページは全試行0、ホストキャッシュは未制御。
+
+|初回|通常|Random|
+|---|---:|---:|
+|合計 ms 中央値（最小–最大）|472.41 (389–585)|441.12 (377–454)|
+|件/秒|4335|4643|
+|p50 / p99 µs|184.46 / 911.39|184.56 / 738.25|
+|read_bytes MiB|22.72|12.88|
+|同じ列の再読合計 ms|7.92|7.38|
+
+初回のプロセス読み込み量は43.3%減、時間の中央値は6.6%減。7組とも初回時間は短縮したがp50はほぼ同じ。再読時は両方式ともread_bytesがゼロ。再読時間の差を先読みの効果とは断定できない。
+
+![初回](measurements/advice289-cold.svg)
+![反復](measurements/advice289-repeat.svg)
+
+[初回CSV](measurements/advice289-cold.csv)・[再読CSV](measurements/advice289-repeat.csv)。別途 `cold_trace.py RUST OUT` でstraceのpread64を最初の2048葉まで集計。[オフセット列](measurements/trace289.csv) の分岐2353回はOSページ263枚、葉2048回は3035枚、合計3298枚に要求が及んだ。葉のうち1044回が境界をまたいだ。これは要求バイト範囲から求めたページ数でディスクの物理I/O回数ではない。境界に揃える場合はファイル増加との比較が必要になる。
+
+Rust対象204件成功、18件ignore。読み手の固定版、空の木、点・範囲検索、ヒント切り替えをテスト。Clippy、Leanの hit_or_miss・seekMember・scanDescentExact、既存Aeneasカーネル再抽出一致を確認。OSヒントそのものは抽出対象外。
