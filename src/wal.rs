@@ -132,6 +132,11 @@ impl<F: SnapshotFormat> Wal<F> {
             .sequence
             .checked_add(1)
             .ok_or_else(|| io::Error::other("WAL sequence exhausted"))?;
+        let (header, payload) = Self::frame(sequence, change)?;
+        self.persist_frames(sequence, &header, &payload)
+    }
+
+    fn frame(sequence: u64, change: Change<&str>) -> io::Result<([u8; HEADER_LEN], Vec<u8>)> {
         let mut payload = Vec::new();
         Checked::<F>::encode(&mut payload, &Entry { sequence, change })?;
         if payload.len() > MAX_PAYLOAD {
@@ -146,6 +151,15 @@ impl<F: SnapshotFormat> Wal<F> {
         header[4..8].copy_from_slice(&len.to_le_bytes());
         header[8..12].copy_from_slice(&(!len).to_le_bytes());
 
+        Ok((header, payload))
+    }
+
+    fn persist_frames(&mut self, sequence: u64, header: &[u8], payload: &[u8]) -> io::Result<()> {
+        let end = self
+            .log_bytes
+            .checked_add(header.len() as u64)
+            .and_then(|offset| offset.checked_add(payload.len() as u64))
+            .ok_or_else(|| io::Error::other("WAL offset exhausted"))?;
         self.initialize()?;
         let mut file = OpenOptions::new()
             .create(true)
@@ -160,8 +174,8 @@ impl<F: SnapshotFormat> Wal<F> {
         }
         file.seek(SeekFrom::Start(self.log_bytes))?;
         let result = (|| {
-            crate::byte_writer::exact(&mut file, &header)?;
-            crate::byte_writer::exact(&mut file, &payload)?;
+            crate::byte_writer::exact(&mut file, header)?;
+            crate::byte_writer::exact(&mut file, payload)?;
             file.sync_all()?;
             sync_directory(&self.directory)?;
             #[cfg(unix)]
@@ -170,7 +184,7 @@ impl<F: SnapshotFormat> Wal<F> {
         })();
         result.map_err(|error| io::Error::other(SaveOutcomeUnknown::new(error)))?;
         self.sequence = sequence;
-        self.log_bytes += HEADER_LEN as u64 + u64::from(len);
+        self.log_bytes = end;
         Ok(())
     }
 
@@ -481,6 +495,64 @@ impl<F: WalFormat> IndexedWal<F> {
         };
         self.commit(op)?;
         Ok(id)
+    }
+
+    /// Group independent inserts behind one local WAL durability barrier.
+    /// IDs follow input order. The caller collects requests and controls the
+    /// wait time. No replication acknowledgement or atomic batch is implied.
+    /// After a write failure reopen and reconcile before retrying. A prefix
+    /// may have persisted. The group is limited to 16 MiB including headers.
+    pub fn insert_group(
+        &mut self,
+        texts: impl IntoIterator<Item = String>,
+    ) -> io::Result<Vec<u64>> {
+        let mut id = self.records()?.source().next_id();
+        let mut sequence = self.wal.sequence;
+        let mut frames = Vec::new();
+        let mut ops = Vec::new();
+        let mut ids = Vec::new();
+        for text in texts {
+            let next_id = id
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("record IDs exhausted"))?;
+            sequence = sequence
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("WAL sequence exhausted"))?;
+            let (header, payload) = Wal::<F>::frame(
+                sequence,
+                Change::Insert {
+                    id,
+                    text: &text,
+                    next_id,
+                },
+            )?;
+            if HEADER_LEN + payload.len() > MAX_PAYLOAD - frames.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "WAL group exceeds 16 MiB",
+                ));
+            }
+            frames.extend_from_slice(&header);
+            frames.extend_from_slice(&payload);
+            ids.push(id);
+            ops.push(Change::Insert { id, text, next_id });
+            id = next_id;
+        }
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+        self.failed = true;
+        self.wal.persist_frames(sequence, &[], &frames)?;
+        for op in ops {
+            self.rows
+                .apply(op)
+                .map_err(|e| io::Error::other(SaveOutcomeUnknown::new(e)))?;
+        }
+        self.failed = false;
+        if self.policy == IndexRecovery::Saved {
+            self.cache(SAVED);
+        }
+        Ok(ids)
     }
 
     pub fn delete(&mut self, id: u64) -> io::Result<bool> {

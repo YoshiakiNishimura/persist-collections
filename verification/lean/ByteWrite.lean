@@ -79,6 +79,37 @@ theorem blocks (flush : Bool) (es : Events) (pre : Bytes) (bs : List Buffer) :
       subst out
       simpa [drain,writing.complete,run,payload] using ih rest (pre ++ b.val)
 
+-- A torn group contains complete frames in request order and at most
+-- one proper prefix of the next frame.
+inductive FramePrefix : List Bytes → Bytes → Prop where
+  | empty : FramePrefix [] []
+  | fragment (f : Bytes) (fs : List Bytes) (n : Nat) (short : n < f.length) :
+      FramePrefix (f::fs) (f.take n)
+  | full (f : Bytes) {fs out} (tail : FramePrefix fs out) :
+      FramePrefix (f::fs) (f ++ out)
+
+theorem frameCut (fs : List Bytes) (n : Nat) : FramePrefix fs (fs.flatten.take n) := by
+  induction fs generalizing n with
+  | nil => simp; exact .empty
+  | cons f fs ih =>
+    rw [List.flatten_cons,List.take_append]
+    by_cases short : n < f.length
+    · simpa [Nat.sub_eq_zero_of_le short.le] using FramePrefix.fragment f fs n short
+    · rw [List.take_of_length_le (by omega)]
+      exact .full _ (ih _)
+
+theorem groupWrite (es : Events) (b : Buffer) (fs : List Bytes) (packed : b.val = fs.flatten) :
+    ∃ success rest out, writing.complete_loop device (es,[]) b = ok (success,rest,out) ∧
+      FramePrefix fs out ∧ (success = true → out = fs.flatten) := by
+  obtain ⟨flag,rest,out,run,h⟩ := exactWrite es [] b
+  refine ⟨flag,rest,out,run,?_⟩
+  cases flag <;> simp [packed] at h ⊢
+  · obtain ⟨tail,e⟩ := h
+    have cut := frameCut fs out.length
+    rw [← e] at cut
+    simpa using cut
+  · exact ⟨h.symm ▸ (by simpa only [List.take_length] using frameCut fs fs.flatten.length : FramePrefix fs fs.flatten),h⟩
+
 end PersistCollectionsProofKernel.ByteWrite
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Adaptive.TypedGraph.FileSystemBridge

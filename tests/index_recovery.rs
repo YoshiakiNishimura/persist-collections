@@ -167,3 +167,98 @@ fn same_sequence_wrong_content_and_cache_write_failure() -> io::Result<()> {
     drop(db);
     check(dir.path(), &[(1, "red"), (2, "blue")])
 }
+
+#[test]
+fn grouped_inserts_preserve_frames_and_recovery() -> io::Result<()> {
+    for policy in [Rebuild, Saved, WalDelta] {
+        let dir = tempfile::tempdir()?;
+        let mut db = IndexedWal::<Json>::open(dir.path(), policy)?;
+        assert!(db.insert_group([])?.is_empty());
+        assert!(!dir.path().join("changes.wal").exists());
+        db.insert("red".into())?;
+        db.checkpoint()?;
+        assert_eq!(db.insert_group(["blue".into(), "red".into()])?, [2, 3]);
+        assert!(db.delete(2)?);
+        assert_eq!(db.insert_group(["blue".into()])?, [4]);
+        drop(db);
+        check(dir.path(), &[(1, "red"), (3, "red"), (4, "blue")])?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "release benchmark with durable sync"]
+fn local_group_latency() -> io::Result<()> {
+    let width: usize = std::env::var("GROUP_SIZE").unwrap().parse().unwrap();
+    let dir = tempfile::tempdir()?;
+    let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    db.insert("warm".into())?;
+    let mut times = Vec::new();
+    let start = std::time::Instant::now();
+    for _ in 0..256 / width {
+        let t = std::time::Instant::now();
+        if width == 1 {
+            db.insert("payload".into())?;
+        } else {
+            assert_eq!(
+                db.insert_group((0..width).map(|_| "payload".into()))?.len(),
+                width
+            );
+        }
+        times.push(t.elapsed().as_micros());
+    }
+    let total = start.elapsed().as_secs_f64();
+    drop(db);
+    let db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    assert_eq!(db.records()?.source().next_id(), 258);
+    times.sort_unstable();
+    println!(
+        "wal-{width},256,{:.3},{:.1},{},{}",
+        total * 1000.,
+        256. / total,
+        times[(times.len() - 1) / 2],
+        times[times.len() - 1]
+    );
+    Ok(())
+}
+
+#[test]
+fn group_bytes_equal_single_frames_at_every_tail_cut() -> io::Result<()> {
+    let reference = tempfile::tempdir()?;
+    let mut single = IndexedWal::<Json>::open(reference.path(), Rebuild)?;
+    let mut ends = vec![];
+    let log = reference.path().join("changes.wal");
+    for text in ["red", "blue", "red"] {
+        single.insert(text.into())?;
+        ends.push(fs::metadata(&log)?.len() as usize);
+    }
+    let bytes = fs::read(log)?;
+    let dir = tempfile::tempdir()?;
+    let mut group = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    group.insert_group(["red".into(), "blue".into(), "red".into()])?;
+    drop(group);
+    let grouped = dir.path().join("changes.wal");
+    assert_eq!(fs::read(&grouped)?, bytes);
+    for cut in 0..=bytes.len() {
+        fs::write(&grouped, &bytes[..cut])?;
+        let db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+        assert_eq!(
+            db.recovery().sequence,
+            ends.partition_point(|&end| end <= cut) as u64
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rejected_group_does_not_consume_ids_or_publish_a_prefix() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = IndexedWal::<Json>::open(dir.path(), Rebuild)?;
+    let err = db
+        .insert_group((0..3).map(|_| "x".repeat(6 * 1024 * 1024)))
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    assert!(!dir.path().join("changes.wal").exists());
+    assert_eq!(db.insert("blue".into())?, 1);
+    Ok(())
+}
