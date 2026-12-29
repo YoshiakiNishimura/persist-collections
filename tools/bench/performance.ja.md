@@ -2367,3 +2367,21 @@ Rust 関連200テスト成功。ファイル内の葉のサイズ、異なる設
 ![反復](measurements/leaf282-repeat.svg)
 
 [初回CSV](measurements/leaf282-cold.csv)・[反復CSV](measurements/leaf282-repeat.csv)。更新・再配置は同一測定の再掲。Rust対象201件成功、16件ignore。可変長・奇数件を含む7予算でページファイルのバイト一致を検査。Clippy通過。Lean fragmentSlice は行区間の復元、fragmentPacking は連結可能な符号化を仮定した分割一致を示す。既存Aeneasカーネル再抽出一致。Postcard自体とRustのオフセット構築は抽出対象外。
+
+### 283. MVCCの読み手が履歴を保持する間の空振りGC
+
+[測定コード](https://github.com/YoshiakiNishimura/persist-collections/commit/2af33ab2e095d7ea9698c7a9eb8b1ed3ddd02bf6)。Claudeと検討し、架空の履歴ファイルから実際の同期確定と競合検証に移した。WSL2 ext4のTMPDIRで release の history_latency テスト実行ファイルを指定し `taskset -c 3 python3 pin_cycles.py BIN OUT.csv`。単一スレッドで読取トランザクションを保持し、別ハンドルで同じキーを128回更新。旧値の再読、確定時の WouldBlock、再オープン後の最新値を照合。毎更新後のWatermark回収（eager）と、保持中の回収を省く場合（defer）を3組交互実行。両方とも解放後に16ファイルずつ全回収する。128件は8バッチ分の滞留を作る負荷条件。1周期のウォームアップ後8周期を測定。
+
+|中央値|毎回|保持中は延期|
+|---|---:|---:|
+|1024更新＋競合検証＋全回収の合計 秒（最小–最大）|6.240 (6.103–7.187)|4.855 (4.840–4.944)|
+|合計から算出した更新/秒|164|211|
+|更新＋直後の処理 p50 / p99 / p99.9 ms|5.57 / 14.50 / 21.08|4.38 / 9.12 / 16.08|
+|保持中のGCと計時オーバーヘッド ms|1108.44|0.21|
+|解放後の回収合計 ms|175.83|164.05|
+
+合計時間22.2%減。全試行で保持中の削除はゼロ、解放後は計1024ファイル・37823 Bを回収し各周期末の残存なし。計時は各処理の和であり、読み手の準備、検査用ディレクトリ列挙や再オープンを除く。書き込み自体の所要時間にも差があり、短縮のすべてをGCに帰属できない。保持期間が既知で古い滞留がない場合の上限を見る実験。長期間の定常性、並列負荷、自動判定の効果は未確認。ライブラリの既定動作は維持した。
+
+![履歴保持中のGC比較](measurements/pins283.svg)
+
+[集計](measurements/pins283.csv)・[全更新と周期別回収](measurements/pins283.steps.csv)。Rust対象201件成功、17件ignoreのうちpin_cyclesを別途releaseで実行。Clippy通過。既存Lean Adaptive.defer を含む adaptive_safe と adaptive_iff_scan を再確認しAeneas再抽出一致。性能や回収完了時間を保証する定理ではない。
