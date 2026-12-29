@@ -700,7 +700,8 @@ pub use history::{
 };
 mod session;
 pub use session::{
-    CachePolicy, CacheStats, ConcurrencyControl, ReadSession, ScanBuffers, Transaction, WriteBatch,
+    CachePolicy, CacheStats, ConcurrencyControl, CowPutInbox, CowPuts, ReadSession, ScanBuffers,
+    Transaction, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{

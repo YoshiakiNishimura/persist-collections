@@ -465,6 +465,38 @@ theorem serial_equivalence (s : Store) (bs : List Batch) :
   | nil => rfl
   | cons b bs ih =>
     cases win : accepts s b <;> simp [serial,publish,win,grouped_eq,ih]
+-- Successful prefix only. A failed attempt terminates the trace without
+-- asserting anything about which generation survived that attempt.
+inductive Acknowledged (synced : Nat → Prop) :
+    Store → List Change → List Nat → Store → Prop where
+  | stop (s) : Acknowledged synced s [] [] s
+  | send {s b xs replies final}
+      (ok : accepts s b) (distinct : (b.changes.map Prod.fst).Nodup)
+      (barrier : synced (s.generation + 1))
+      (next : Acknowledged synced (publish s b) xs replies final) :
+      Acknowledged synced s (b.changes ++ xs)
+        (List.replicate b.changes.length (s.generation + 1) ++ replies) final
+
+theorem acknowledgedPrefix {synced : Nat → Prop} {s xs replies final}
+    (trace : Acknowledged synced s xs replies final) :
+    final.rows = run s.rows xs ∧ replies.length = xs.length ∧
+    ∀ g ∈ replies, synced g ∧ s.generation < g := by
+  induction trace with
+  | stop => simp [run]
+  | @send s b xs replies final ok distinct barrier next ih =>
+    refine ⟨?_, by simp [ih.2.1], ?_⟩
+    · rw [ih.1]
+      simp only [publish, ok, ite_true, grouped_eq]
+      simp only [run, List.foldl_append]
+    · intro g hg
+      rcases List.mem_append.mp hg with h | h
+      · have eq := (List.mem_replicate.mp h).2
+        subst g
+        exact ⟨barrier, Nat.lt_succ_self _⟩
+      · obtain ⟨sync, lt⟩ := ih.2.2 g h
+        simp [publish, ok] at lt
+        exact ⟨sync, by omega⟩
+
 
 
 -- Fix any one live reader. Its root can only address its captured prefix.

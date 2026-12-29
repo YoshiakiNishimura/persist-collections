@@ -95,11 +95,12 @@ pub use database::{
     NoDatabaseConstraint,
 };
 pub use durable_bplus_tree::{
-    AdaptiveHistoryGc, CachePolicy, CacheStats, CompactionStats, ConcurrencyControl,
-    DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
-    DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc,
-    HistoryGcPolicy, HistoryGcStrategy, HistoryRamp, HistorySample, ReadSession, ScanBuffers,
-    StoredCollectionRoot, Transaction, WholeValueDurableDatabaseSystem, WriteBatch,
+    AdaptiveHistoryGc, CachePolicy, CacheStats, CompactionStats, ConcurrencyControl, CowPutInbox,
+    CowPuts, DurableBPlusTree, DurableCollectionFamily, DurableCollectionReader,
+    DurableCollectionWriter, DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem,
+    HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp, HistorySample,
+    ReadSession, ScanBuffers, StoredCollectionRoot, Transaction, WholeValueDurableDatabaseSystem,
+    WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

@@ -754,3 +754,92 @@ fn retries_preserve_every_increment() -> io::Result<()> {
 fn retry_latency() -> io::Result<()> {
     retry_hot_counter(std::env::var("RETRY_MODE").as_deref() == Ok("jitter"), 64)
 }
+
+#[test]
+#[ignore = "release: concurrent durable blind puts"]
+fn cow_group_latency() -> io::Result<()> {
+    use persist_collections::CowPuts;
+    use std::{
+        sync::{Barrier, Mutex},
+        time::Duration,
+    };
+    let grouped = std::env::var("COW_WRITER").as_deref() == Ok("group");
+    for clients in [1usize, 4, 8] {
+        let dir = tempfile::tempdir()?;
+        let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+        let mut tree = open()?;
+        tree.load_sorted(0, (0..100000).map(|k| (k, k * 31 + 7)))?;
+        let db = Mutex::new(tree);
+        let (tx, inbox) = CowPuts::channel(clients);
+        let gate = Barrier::new(clients);
+        let t = Instant::now();
+        let mut results = std::thread::scope(|scope| {
+            let db = &db;
+            let gate = &gate;
+            let server = grouped.then(|| {
+                scope.spawn(move || {
+                    inbox.serve(
+                        &mut db.lock().unwrap(),
+                        16.try_into().unwrap(),
+                        Duration::ZERO,
+                    )
+                })
+            });
+            let handles: Vec<_> = (0..clients)
+                .map(|id| {
+                    let tx = tx.clone();
+                    scope.spawn(move || {
+                        let mut rows = Vec::new();
+                        gate.wait();
+                        for i in (id..128).step_by(clients) {
+                            let k = (i as u64 * 7919 + 17) % 100000;
+                            let v = k * 31 + 8;
+                            let start = Instant::now();
+                            let generation = if grouped {
+                                tx.put(k, v).unwrap()
+                            } else {
+                                let mut guard = db.lock().unwrap();
+                                let mut batch = guard.begin_write();
+                                batch.put(k, v);
+                                batch.commit().unwrap()
+                            };
+                            rows.push((start.elapsed().as_micros(), generation, k, v));
+                        }
+                        rows
+                    })
+                })
+                .collect();
+            drop(tx);
+            let rows = handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect::<Vec<_>>();
+            if let Some(worker) = server {
+                worker.join().unwrap().unwrap();
+            }
+            rows
+        });
+        let elapsed = t.elapsed().as_secs_f64();
+        drop(db);
+        let tree = open()?;
+        let groups = tree.generation() - 1;
+        let mut counts = vec![0; groups as usize];
+        assert_eq!(results.len(), 128);
+        for &(_, generation, k, v) in &results {
+            assert_eq!(tree.get(&k)?, Some(v));
+            counts[(generation - 2) as usize] += 1;
+        }
+        assert!(counts.iter().all(|n| (1..=clients).contains(n)));
+        results.sort_unstable();
+        println!(
+            "cowgroup,{clients},128,{groups},{:.3},{:.1},{},{},{},{}",
+            elapsed * 1000.,
+            128. / elapsed,
+            results[63].0,
+            results[121].0,
+            results[126].0,
+            results[127].0
+        );
+    }
+    Ok(())
+}

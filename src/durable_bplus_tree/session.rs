@@ -2,6 +2,8 @@
 use super::*;
 use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+mod group;
+pub use group::{CowPutInbox, CowPuts};
 
 /// Cache admission policy. Byte limits charge the encoded page including
 /// its length field. Rust allocation overhead and the current read are extra.
