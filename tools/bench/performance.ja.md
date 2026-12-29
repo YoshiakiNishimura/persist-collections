@@ -2324,3 +2324,24 @@ Rust 関連200テスト成功。ファイル内の葉のサイズ、異なる設
 引数で予算を指定すると通常の葉との比較になる。取得不能なサイズを固定値で補わない。CPUのアーキテクチャ、実行可能CPU、sysfsから読めたキャッシュライン幅は記録用。CPU命令の選択には別途命令セットの利用可否を確認する。葉の目標サイズは開始位置のアライメントや物理セクターの原子性を保証しない。単独で大きいレコードは目標を超え得る。
 
 [環境記録](measurements/layout-host.csv.host.json)・[動作確認の生データ](measurements/layout-host.csv)。WSL2のext4、CPU 3固定、280節のreleaseバイナリで --repack を3組交互実行し、照合に成功。OSページとFSブロックは各4096 B、CPUキャッシュラインは64 B。対象ファイルのキャッシュは fadvise 後に mincore で確認。ホスト側のキャッシュは制御していない。両サイズが同じ環境であり、選択肢間の性能優劣は判断できない。
+
+### 281. 葉の符号化サイズを予測する選択肢
+
+[実装 93ac256](https://github.com/YoshiakiNishimura/persist-collections/commit/93ac256247787d66b1b03100bb9f43d512eb5081)。Claudeとの協議を踏まえ、`with_predicted_leaf_budget` は直前の符号化長と件数から次の試行件数を推定する。超過したら試行件数を必ず減らし、実際に符号化して検査したバイト列をそのまま書く。単一行の目標超過は許し、レコード上限は維持する。点検索で不利だったため従来の `with_leaf_budget` は二分割のまま。
+
+280節と同条件。WSL2 ext4、CPU 3、同一releaseバイナリを `cold.py RUST NATIVE OUT --repack --budget os-page --baseline RUST` の両方の RUST に指定。[環境](measurements/leaf281-host.json) のOSページは4096 B。262144件、値1 KiB、4096件の一括更新後に全体を再配置し全件照合。3組交互、中央値（最小–最大）。
+
+|処理 ms|二分割|予測|
+|---|---:|---:|
+|更新|334.14 (307–458)|220.79 (198–251)|
+|再配置|1286.03 (1282–1599)|862.40 (745–963)|
+|点検索2048件 cold|556.84 (479–565)|679.08 (494–756)|
+|同じ検索を反復|6.63 (5.94–8.50)|8.15 (8.12–15.62)|
+
+更新時間34%、再配置時間33%短縮。cold は3678→3016件/秒、p50/p99 は212/903→289/775 µs。反復は308953→251355件/秒。対象ファイルの残留ページは全試行ゼロ、cold 読み込み量は22.72→30.59 MiB。葉に収める行数の増加で読むページが増えた可能性がある。ホストキャッシュ未制御、少数試行のため尾部遅延の改善は判断しない。
+
+![再配置](measurements/leaf281-compact.svg)
+![初回](measurements/leaf281-cold.svg)
+![反復](measurements/leaf281-repeat.svg)
+
+[初回CSV](measurements/leaf281-cold.csv)・[反復CSV](measurements/leaf281-repeat.csv)。更新・再配置列は同一試行の再掲。Rust対象200件成功、16件ignore、Clippy通過。Leanの hintedExact は受理された分割の順序・重複度・件数と予算条件、retryProgress は再試行の減少を示す。既存Aeneasカーネル再抽出一致。予測器とコーデック自体のRust抽出は含まない。
