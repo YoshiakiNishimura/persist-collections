@@ -10,17 +10,21 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("rust")
 p.add_argument("native")
 p.add_argument("out", type=Path)
-p.add_argument("--keys", type=int, required=True, help="one complete redo segment")
+p.add_argument("--keys", type=int, required=True, help="individual commits per trial")
+p.add_argument("--redo-keys", type=int, help="redo segment capacity (defaults to trial length)")
 p.add_argument("--blocks", type=int, default=5)
 args = p.parse_args()
 if not 1 <= args.keys <= 1024 or args.blocks < 1:
     p.error("invalid keys or blocks")
+if args.redo_keys is not None and not 1 <= args.redo_keys <= 1024:
+    p.error("invalid redo segment capacity")
 env = {k:v for k,v in os.environ.items() if not k.startswith("PC_")}
-env.update(PC_INSERT_DETAIL="1", PC_REDO_KEYS=str(args.keys), PC_INSERT_COUNT=str(args.keys))
+env.update(PC_INSERT_DETAIL="1", PC_REDO_KEYS=str(args.redo_keys or args.keys), PC_INSERT_COUNT=str(args.keys))
 engines = ["pc", "redo", "lmdb", "sqlite", "redb", "rocksdb"]
 with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
     w, trace = (csv.writer(file, lineterminator="\n") for file in (f,g))
-    w.writerow("engine,run,position,keys,elapsed_ns,drain_ns,open_ns,p50_ns,max_ns,bytes".split(","))
+    capacity = [] if args.redo_keys is None else [args.redo_keys]
+    w.writerow("engine,run,position,keys,elapsed_ns,drain_ns,open_ns,p50_ns,max_ns,bytes".split(",") + (["redo_keys"] if capacity else []))
     trace.writerow(["engine","run","index","ns"])
     for run in range(len(engines) * args.blocks):
         block, shift = divmod(run, len(engines))
@@ -39,7 +43,7 @@ with args.out.open("w") as f, args.out.with_suffix(".puts.csv").open("w") as g:
                     trace.writerow([engine,run+1,j,ns])
                 size = sum(x.stat().st_size for x in Path(d).rglob("*") if x.is_file())
                 w.writerow([engine,run+1,position+1,args.keys,wall,drain,reopen,
-                            sorted(times)[(args.keys-1)//2],max(times),size])
+                            sorted(times)[(args.keys-1)//2],max(times),size,*capacity])
                 f.flush()
                 g.flush()
         print("round", run+1)

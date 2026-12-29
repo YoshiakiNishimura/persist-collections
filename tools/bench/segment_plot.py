@@ -53,3 +53,24 @@ for i,e in enumerate(sorted(labels,key=lambda k: median(data[k]),reverse=True)):
 label(30,455,"RedoTree final checkpoint included in throughput. p99 pools individual responses only.",15)
 label(30,478,"WSL2 · ext4 · one client · 100,000 existing keys · warm-up reads before writes",15)
 source.with_suffix(".svg").write_text("\n".join(svg+["</g></svg>"])+"\n")
+
+if "redo_keys" in rows[0]:
+    capacity = int(rows[0]["redo_keys"])
+    assert all(int(r["redo_keys"])==capacity for r in rows)
+    # Unique inserted keys. Check the byte budget separately when attributing
+    # a put to the key-count boundary.
+    groups = {"ordinary":[],"boundary":[],"drain":[]}
+    for r in puts:
+        if r["engine"]=="redo":
+            index=int(r["index"])
+            assert 0 <= index < count
+            phase="boundary" if index and index%capacity==0 else "ordinary"
+            groups[phase].append(int(r["ns"]))
+    groups["drain"]=[int(r["drain_ns"]) for r in rows if r["engine"]=="redo"]
+    assert len(groups["boundary"])==n*((count-1)//capacity)
+    with source.with_suffix(".phases.csv").open("w") as f:
+        w=csv.writer(f,lineterminator="\n")
+        w.writerow(["phase","observations","median_ns","p99_ns","sum_ns"])
+        for phase,samples in groups.items():
+            if samples:
+                w.writerow([phase,len(samples),median(samples),sorted(samples)[(99*len(samples)-1)//100],sum(samples)])
