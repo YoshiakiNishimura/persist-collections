@@ -645,3 +645,21 @@ WSL ネイティブ領域、release、WIDE_DELTA=1 SPARSE_DELTA=1、VersionHisto
 ![全件競合](measurements/index-sparse-hit.svg)
 
 syscr は両条件とも前後で1,412回。全件競合の最悪遅延は2,061→3,610 µs と悪化した。再試行や書き込み確定は含まない。Lean の sparseExact は境界の分離と探索位置の条件下で全走査と同じブロック列を得ることを証明。Rust の二分探索自体は証明対象外。Aeneas 再抽出結果は既存生成物と一致。
+
+### 184　Unix の範囲走査で読み込み位置を直接指定
+
+[変更 aba780c](https://github.com/YoshiakiNishimura/persist-collections/commit/aba780c) と e1d6628 を比較。Claude と協議し、先読み補充時の seek と read を read_at にまとめた。短い読み込みでは取得済みの部分だけ使い、不足やエラー時には従来のページ読み取りに戻る。Unix 以外は従来通り。
+
+WSL ネイティブ領域、release の grow_scan fixed、1,600万件、プロセス仮想メモリ上限32 MiB、固定16 KiB、ページキャッシュ無効。OS キャッシュは温かい。ビルドと重なった予備測定を除き、各版を暖機後に7組交互測定。全キーと値を照合。中央値（最小〜最大）を示す。
+
+|件/範囲|走査数|合計 ms 旧→新|走査/秒|p95 µs|
+|---|---:|---|---|---|
+|[4](measurements/pread-16-4.csv)|4096|13.169 (12.523–16.039) → 12.950 (12.797–13.947)|311029 → 316297|3.80 → 3.83|
+|[32](measurements/pread-16-32.csv)|4096|27.876 (26.213–29.195) → 27.181 (26.720–29.736)|146939 → 150691|7.45 → 7.50|
+|[64](measurements/pread-16-64.csv)|4096|29.367 (27.318–31.175) → 28.549 (27.290–29.623)|139476 → 143471|7.90 → 7.70|
+|[4096](measurements/pread-16-4096.csv)|256|13.970 (13.184–15.111) → 13.300 (13.110–13.349)|18325 → 19248|68.80 → 61.98|
+
+![4096件](measurements/pread-16-4096.svg)
+[4件](measurements/pread-16-4.svg) · [32件](measurements/pread-16-32.svg) · [64件](measurements/pread-16-64.svg)
+
+4096件で合計時間は4.8%短縮。読み取り回数とバイト数は同じ。4件では補充がなく差はノイズの目安。物理ディスクの高速化は未検証。Lean の anyOffsetWindow と adaptiveWindow を再確認し、Aeneas 再抽出も一致。OS の位置指定読み取りの仕様は前提に残る。
