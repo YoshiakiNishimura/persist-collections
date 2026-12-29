@@ -94,6 +94,13 @@ theorem adaptiveWindow (size : Bytes → Nat) (bytes : Bytes)
   · cases tail <;> simp [nextWidth] at short <;> omega
   · cases tail <;> simp [nextWidth] <;> omega
 
+-- The old read begins at bytes[0]. The new read starts at the end of
+-- its valid prefix. A short suffix contributes only its actual length.
+theorem carryTail (bytes : Bytes) (offset valid fresh : Nat) (inside : offset ≤ valid) :
+    (bytes.take valid).drop offset ++ (bytes.drop valid).take fresh =
+      (bytes.drop offset).take (valid - offset + fresh) := by
+  rw [List.drop_take, List.take_add, List.drop_drop, Nat.add_sub_of_le inside]
+
 -- Advice is issued only for a full read with a nonempty successor.
 -- It does not supply any bytes to the decoder.
 theorem hintBound (address n stop : Nat) (read : address + n ≤ stop)

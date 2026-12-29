@@ -237,6 +237,16 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             self.initial
         };
         let count = reader.end.saturating_sub(link.address).min(target as u64) as usize;
+        // The session pins an immutable extent. Preserve the incomplete
+        // record prefix, even when the next read grows the window.
+        let kept = if at_tail {
+            let offset = (link.address - self.start) as usize;
+            let len = (self.valid - offset).min(count);
+            self.bytes.copy_within(offset..offset + len, 0);
+            len
+        } else {
+            0
+        };
         self.valid = 0;
         // Reservation precedes callbacks, but a short scan may never refill.
         // Initialize only the prefix passed to Read, never stale tail bytes.
@@ -244,8 +254,14 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             self.bytes.resize(count, 0);
         }
         if count >= 4
-            && let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes[..count])
+            && kept < count
+            && let Ok(read) = read_window(
+                &mut reader.file,
+                link.address + kept as u64,
+                &mut self.bytes[kept..count],
+            )
         {
+            let n = kept + read;
             #[cfg(target_os = "linux")]
             if PREFETCH && n == count {
                 // n is bounded by the remaining published bytes. Never
@@ -1366,4 +1382,41 @@ fn colliding_branches_keep_independent_fifo_positions() {
     assert_eq!(pool.stats.evictions, 2);
     assert_eq!(pool.stats.bytes, 2);
     assert!(pool.fifo.iter().eq(&addresses[2..]));
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
+    use crate::Postcard;
+    use std::io::Write;
+    let mut bytes = vec![0; 7];
+    let mut data = Vec::new();
+    Postcard::encode(&mut data, &Page::Leaf(vec![(7u64, 23u64)]))?;
+    bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&data);
+    let mut file = tempfile::tempfile()?;
+    file.write_all(&bytes)?;
+    let mut reader = PageReader::<Postcard> {
+        file,
+        end: bytes.len() as u64 + 64,
+        format: PhantomData,
+    };
+    let link = Link {
+        first: 7u64,
+        address: 7,
+    };
+    for valid in 7..bytes.len() {
+        let mut window = RangeWindow::<false> {
+            initial: 8,
+            limit: 128,
+            bytes: bytes[..valid].to_vec(),
+            start: 0,
+            valid,
+            next_leaf: None,
+        };
+        let page = window.read::<u64, u64, _>(&mut reader, &link)?;
+        assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
+        assert_eq!(&window.bytes[..window.valid], &bytes[7..]);
+    }
+    Ok(())
 }
