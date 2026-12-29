@@ -231,6 +231,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    *command(plan, d, "profile", second, trace)]
             if startup:
                 if prefix and variant[1]:
+                    if calibrated:
+                        cmd.insert(cmd.index(rust), "PC_WARM_COSTS="+costs(plan,limit))
                     cmd.insert(cmd.index(rust), "PC_WARM_SCRATCH="+str(os.statvfs(d).f_bsize*32))
                 start_at = cmd.index("/usr/bin/env")
                 cmd[start_at:start_at] = [sys.executable, "-B", str(Path(__file__).resolve().with_name("timed_probe.py")),

@@ -315,7 +315,7 @@ Supply estimated cold touches, per-touch cold and hot nanoseconds, setup
 nanoseconds and the remaining byte allowance. This is an estimate; callers
 may handle warmup I/O errors separately from ordinary lookup failures.
 
-Use --calibrated instead of --prefix with 512, 128 and 2048 probes per
+Use --calibrated instead of --prefix with 128, 512 and 2048 probes per
 pass. Seeds differ from the training series. The second arm invokes the
 policy even when it skips. The warmed CSV flag identifies that arm;
 prefix_bytes records actual work. prefix_ns includes the decision and
