@@ -47,6 +47,10 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
                 })
             })
             .collect();
+        let audit = std::env::var_os("PC_AUDIT").is_some();
+        if audit {
+            eprintln!("PC_BEGIN");
+        }
         let start = Instant::now();
         gate.wait();
         let mut end = start;
@@ -57,6 +61,9 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
             end = end.max(last);
             all.extend(times);
             retries += n;
+        }
+        if audit {
+            eprintln!("PC_END");
         }
         ((end - start).as_nanos(), all, retries)
     });

@@ -180,9 +180,12 @@ template<class DB> void run(const char* path,bool hot) {
         }
         ends[id]=Clock::now();
     });
+    bool audit=getenv("PC_AUDIT")!=nullptr;
+    if(audit)cerr<<"PC_BEGIN\n";
     auto start=Clock::now();
     gate.arrive_and_wait();
     for(auto& job:jobs)job.join();
+    if(audit)cerr<<"PC_END\n";
     auto elapsed=chrono::duration_cast<chrono::nanoseconds>(*max_element(ends.begin(),ends.end())-start).count();
     if(pinned){db->verify_pin(); db->unpin();}
     db.reset();
