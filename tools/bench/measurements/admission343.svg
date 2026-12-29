@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="985" height="480">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="14" fill="#143553">
+<text x="16" y="25">Admission before MVCC snapshot · four writers · eight rounds · medians</text>
+<text x="212" y="57">Updates/s ↑</text>
+<text x="16" y="90">partition / history</text>
+<rect x="212" y="74" width="47.579463008270466" height="22" fill="#536981"/><text x="264.57946300827047" y="90">128.9</text>
+<text x="16" y="135">partition / history-gate</text>
+<rect x="212" y="119" width="47.73706723352228" height="22" fill="#087861"/><text x="264.7370672335223" y="135">129.4</text>
+<text x="16" y="189">partition / grouped</text>
+<rect x="212" y="173" width="178.0" height="22" fill="#536981"/><text x="395.0" y="189">482.4</text>
+<text x="16" y="234">partition / grouped-gate</text>
+<rect x="212" y="218" width="175.04463195657365" height="22" fill="#087861"/><text x="392.04463195657365" y="234">474.4</text>
+<text x="16" y="288">shared / history</text>
+<rect x="212" y="272" width="46.13936639155046" height="22" fill="#536981"/><text x="263.1393663915505" y="288">125.0</text>
+<text x="16" y="333">shared / history-gate</text>
+<rect x="212" y="317" width="45.33872048990719" height="22" fill="#087861"/><text x="262.3387204899072" y="333">122.9</text>
+<text x="16" y="387">shared / grouped</text>
+<rect x="212" y="371" width="47.24462816152072" height="22" fill="#536981"/><text x="264.2446281615207" y="387">128.0</text>
+<text x="16" y="432">shared / grouped-gate</text>
+<rect x="212" y="416" width="44.41568128527891" height="22" fill="#087861"/><text x="261.4156812852789" y="432">120.4</text>
+<text x="467" y="57">p99 ms ↓</text>
+<rect x="467" y="74" width="70.58242253392773" height="22" fill="#536981"/><text x="542.5824225339277" y="90">72.3</text>
+<rect x="467" y="119" width="69.58228827845403" height="22" fill="#087861"/><text x="541.582288278454" y="135">71.2</text>
+<rect x="467" y="173" width="21.464740831789346" height="22" fill="#536981"/><text x="493.46474083178936" y="189">22.0</text>
+<rect x="467" y="218" width="21.349213582389286" height="22" fill="#087861"/><text x="493.34921358238927" y="234">21.9</text>
+<rect x="467" y="272" width="178.0" height="22" fill="#536981"/><text x="650.0" y="288">182.2</text>
+<rect x="467" y="317" width="63.323874086747814" height="22" fill="#087861"/><text x="535.3238740867478" y="333">64.8</text>
+<rect x="467" y="371" width="145.5995035867233" height="22" fill="#536981"/><text x="617.5995035867234" y="387">149.1</text>
+<rect x="467" y="416" width="51.14634354199511" height="22" fill="#087861"/><text x="523.1463435419951" y="432">52.4</text>
+<text x="722" y="57">Retries per 256 updates ↓</text>
+<rect x="722" y="74" width="0.0" height="22" fill="#536981"/><text x="727.0" y="90">0.0</text>
+<rect x="722" y="119" width="0.0" height="22" fill="#087861"/><text x="727.0" y="135">0.0</text>
+<rect x="722" y="173" width="0.0" height="22" fill="#536981"/><text x="727.0" y="189">0.0</text>
+<rect x="722" y="218" width="0.0" height="22" fill="#087861"/><text x="727.0" y="234">0.0</text>
+<rect x="722" y="272" width="157.1134289439374" height="22" fill="#536981"/><text x="884.1134289439374" y="288">338.5</text>
+<rect x="722" y="317" width="0.0" height="22" fill="#087861"/><text x="727.0" y="333">0.0</text>
+<rect x="722" y="371" width="178.0" height="22" fill="#536981"/><text x="905.0" y="387">383.5</text>
+<rect x="722" y="416" width="0.0" height="22" fill="#087861"/><text x="727.0" y="432">0.0</text>
+</g></svg>
