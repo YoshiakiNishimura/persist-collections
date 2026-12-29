@@ -719,3 +719,19 @@ WSL ネイティブ領域、release、同一バイナリで WAL_WAIT_US=200、WA
 ![8並列](measurements/wal-adaptive-128.svg)
 
 単独で合計5.9%短縮、8並列で1.2%増加。分布は重なり、単独のp95は16件中の最大値。Lean の adaptiveDrain は待機予算と受信数上限の下でのFIFO順序・欠落なしを証明。OSの時間精度と実際の同期成功は前提に残る。
+
+### 188　MVCC の単一区間を二分探索で絞る
+
+[変更 e4f3dfc](https://github.com/YoshiakiNishimura/persist-collections/commit/e4f3dfca3eef0ec7aa5b005e602467cc61c8178d) と ff03c6d に同じ計測コードを適用。Claude の提案を受け、点指定がなく統合後の区間が1個の場合、上端が開始キー未満のブロックと下端が終了キーを超えるブロックを除外する。索引全体のCRC、デコード、境界検査は維持した。
+
+WSL ネイティブ領域、release、WIDE_DELTA=1 RANGE_DELTA=1、delta_index_io。VersionHistory、キャッシュ無効、空の版を読んだ後に偶数キー131,072件を1世代に追加（4,096ブロック）。4スレッドで64件の読み取り専用取引を検証。ビルド終了後に7組交互測定した中央値（最小〜最大）。件数は競合拒否を含む検証数で、再試行は含まない。
+
+|閉区間|合計 ms 旧→新|検証/秒|p50 µs|p95 µs|
+|---|---|---|---|---|
+|[131073のみ、競合なし](measurements/range-delta-false.csv)|18.928 (17.970–24.823) → 17.307 (16.602–20.426)|3381 → 3698|671 → 647|1266 → 1077|
+|[131072〜131073、全件競合](measurements/range-delta-true.csv)|17.908 (16.374–18.763) → 16.520 (15.678–20.251)|3574 → 3874|665 → 642|1137 → 1012|
+
+![競合なし](measurements/range-delta-false.svg)
+![競合あり](measurements/range-delta-true.svg)
+
+合計時間は8.6%、7.8%短縮。syscr は全条件452回。競合ありでは最も遅い回が20.251 msに延びた。広い範囲での効果は未測定。Lean の rangeExact は二分探索による左右の分割条件の下で中央部分と全件フィルタの一致を証明。Rust の partition_point は前提に残り、境界と隙間を含む3,403通りの閉区間を全走査と照合した。
