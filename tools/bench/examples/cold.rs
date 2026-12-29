@@ -169,7 +169,12 @@ fn main() -> Result<()> {
                         &mut scratch,
                     )?
                 } else {
-                    view.warm_prefix(u64::MAX, &mut scratch)?
+                    let limit = std::env::var("PC_WARM_LIMIT")
+                        .ok()
+                        .map(|s| s.parse())
+                        .transpose()?
+                        .unwrap_or(u64::MAX);
+                    view.warm_prefix(limit, &mut scratch)?
                 };
                 drop(scratch);
                 println!("{bytes},{}", started.elapsed().as_nanos());

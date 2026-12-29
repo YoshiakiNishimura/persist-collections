@@ -25,7 +25,8 @@ if calibrated:
                               if r["warmed"]==w)) for w in "01"]
         setup = round(median(int(r["prefix_ns"]) for r in group if r["warmed"]=="1"))
         return ",".join(map(str,[limit,2*int(probes),*times,setup]))
-prefix = calibrated or sys.argv[7:]==["--prefix"]
+bounded = sys.argv[7:]==["--bounded-prefix"]
+prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
 sweep = sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
@@ -218,7 +219,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
-        if startup:
+        if bounded:
+            from itertools import permutations
+            order = list(permutations((0,1,2)))[i]
+            trial = [(*arm, flag) for arm in trial for flag in order]
+        elif startup:
             trial = [(*arm, flag) for arm in trial for flag in ((0,1) if i%2==0 else (1,0))]
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
@@ -238,6 +243,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    *command(plan, d, "profile", second, trace)]
             if startup:
                 if prefix and variant[1]:
+                    if bounded and variant[1]==2:
+                        cmd.insert(cmd.index(rust), "PC_WARM_LIMIT="+str(limit//4))
                     if calibrated:
                         cmd.insert(cmd.index(rust), "PC_WARM_COSTS="+costs(plan,limit))
                     cmd.insert(cmd.index(rust), "PC_WARM_SCRATCH="+str(os.statvfs(d).f_bsize*32))
@@ -248,7 +255,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             if startup:
                 read_size, read_time = (map(int,lines.pop(0).split(",")) if prefix and variant[1] else (0,0))
                 touched, warm_ns, process_ns, total_ns = map(int,lines.pop(3).split(","))
-                if touched != (0 if prefix else size*variant[1]) or warm_ns+process_ns != total_ns or int(lines[4]):
+                if touched != (0 if prefix else size*variant[1]) or warm_ns+process_ns != total_ns or (not bounded and int(lines[4])):
                     raise RuntimeError("invalid timing or memory pressure")
             if values:
                 counters = lines.pop(3).split(",") if plan in budgets else ["","","",""]

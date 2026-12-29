@@ -447,3 +447,17 @@ python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   ram.csv 256,384,512 4096 3 --preload-sweep
 python3 -B plot_preload_sweep.py ram.csv ram.svg
 ```
+
+### Bounded prefix under pressure
+
+Use the cold executable from the memory cap instructions. This PC-only
+run does not call the native executable. CSV warmed values 0, 1 and 2
+mean no warmup, whole committed prefix and one quarter of the cap.
+This fraction is an experimental setting. Launch and exit are timed.
+The summary checks that the whole file exceeds the cap.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+  prefix.csv 256 4096 3 --bounded-prefix
+python3 -B plot_bounded_prefix.py prefix.csv prefix.svg
+```
