@@ -66,4 +66,41 @@ theorem protectedOrAbort {read : Node → Option Node} {stop : K} {x last : Node
   have equal : w = out := by simpa using eq
   exact Or.inr ⟨w,run,equal.symm ▸ lookup⟩
 
+-- The current generation need not have an outgoing history segment.
+def validateRoots (stop now : K) (w : Buffer) : List K → Result Bool
+  | [] => ok true
+  | g :: rest =>
+    if g.val = now.val then validateRoots stop now w rest
+    else do
+      let hit ← history_gc.trace_contains stop now (asSlice w) g
+      if hit then validateRoots stop now w rest else ok false
+
+theorem rootsSpec {stop now : K} {w : Buffer} {chain : List Nat}
+    (lookup : ∀ g : K, history_gc.trace_contains stop now (asSlice w) g =
+      ok (decide (g.val ∈ chain))) (pins : List K) :
+    validateRoots stop now w pins =
+      ok (pins.all fun g => decide (g.val = now.val ∨ g.val ∈ chain)) := by
+  induction pins with
+  | nil => rfl
+  | cons g rest ih =>
+    by_cases eq : g.val = now.val
+    · simp [validateRoots,eq,ih]
+    · by_cases mem : g.val ∈ chain <;> simp [validateRoots,eq,lookup,mem,ih]
+
+theorem admittedRoots {read : Node → Option Node} {stop : K} {x last : Node}
+    (reserve : Reserve) (honest : ∀ v, reserve v = true → v.val.length < Usize.max)
+    (ls : List K) (done : walk read stop x = some (last,ls.map UScalar.val))
+    (empty : Buffer) (init : empty.val = [])
+    (space : (gaps x.generation.val (ls.map UScalar.val)).length + 1 <
+      2 ^ UScalarTy.Usize.numBits) (w : Buffer)
+    (built : attempt reserve ls x.generation empty = ok (some w)) (pins : List K) :
+    validateRoots stop x.generation w pins = ok true ↔
+      ∀ g ∈ pins, g.val = x.generation.val ∨ g.val ∈ ls.map UScalar.val := by
+  rcases protectedOrAbort reserve honest ls done empty init space with abort | ⟨v,h,lookup⟩
+  · simp [built] at abort
+  rw [built] at h
+  have eq : w = v := by simpa using h
+  subst v
+  simp [rootsSpec lookup,List.all_eq_true]
+
 end PersistCollectionsProofKernel.HistoryGapReserve

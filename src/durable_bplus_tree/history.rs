@@ -1007,6 +1007,8 @@ where
         };
         let protected =
             strategy.protect(&self.directory, &state, roots, stats.oldest_active, &deltas)?;
+        // Protection owns its summary. Release the root buffer before partitioning.
+        drop(pins);
         use persist_collections_proof_kernel::history_gc as kernel;
         let (cutoff, budget, oldest_first) = kernel::limits(retention, current);
         if oldest_first {

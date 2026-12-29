@@ -4721,3 +4721,10 @@ prefix of successful unlinks after a completed probe scan. For every busy
 generation, even one omitted from the summary, the necessary history survives
 and filtered conflict validation agrees with the full scan. This requires
 no sorted or complete chain witness for reference counting.
+
+`HistoryGapReserve.admittedRoots` models the short-circuit validation of
+active roots against extracted compressed mark lookups. Given a successful
+walk and buffer build under the reserve and size bounds, acceptance is
+equivalent to every root being current or on that walk. The Rust adapter
+drops the pin vector after protection, before candidate partitioning.
+Iterator plumbing and allocation lifetimes remain outside extraction.
