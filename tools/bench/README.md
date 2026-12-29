@@ -213,3 +213,24 @@ leaf-start page for the OS cache. The reader proposes local FIFO only for
 a strictly higher value score. Both proposals must agree to leave bypass.
 The example holds the selected plan after these two windows. Window costs
 are included in the first pass. The result counters cover both passes.
+
+### Rechecking locality after a phase change
+
+Use the same release binaries, Linux cgroup setup and native temporary directory
+as above. Run the phase experiment separately from other benchmarks.
+
+```sh
+python3 -B pressure.py "$CARGO_TARGET_DIR/release/examples/cold" "$native" /tmp/ram368.csv 64 32768 3 --phase-cache
+python3 -B plot_ram_io.py /tmp/ram368.csv
+```
+
+The layout column describes the **initial** distribution. After 7/8 of
+pass one the hot ranks switch between contiguous and permuted keys, without
+signalling the reader. The two passes use a continuous reader. Seeds differ
+from the stationary experiment. Each pair of observation windows costs
+2 × 2,048 uncached probes. medium samples once, repeat16 and repeat32
+repeat every 16,384 or 32,768 probes. The decisions field records the plan
+after each window (B bypass, F FIFO). Counters span both passes and include
+all observation probes exactly once. The graph reports pass two, including
+resampling and cache warm-up. The final table columns count runs ending
+in FIFO and show elapsed microseconds per lookup over both passes.

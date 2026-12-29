@@ -292,22 +292,39 @@ fn main() -> Result<()> {
                 };
                 let group = Group::new(view, 0);
                 let mut reader = group.reader(plan, entries);
-                let mut sampled = 0;
+                let mut sampled = 0usize;
+                let mut prior = reader.sample();
+                let mut decisions = String::new();
+                let phase = std::env::var_os("PC_PHASE").is_some();
                 if let Ok(window) = std::env::var("PC_LOCALITY_WINDOW") {
                     let width = window.parse::<usize>()?;
                     let slots = std::env::var("PC_PAGE_SLOTS")?.parse()?;
                     let mut sample = Default::default();
                     assert!(width > 0 && width <= std::env::var("PC_PROBES")?.parse::<usize>()?);
+                    let period = std::env::var("PC_REPEAT")
+                        .map_or(Ok(usize::MAX), |s| s.parse::<usize>())?;
+                    assert!(period >= 2 * width);
+                    let mut position = 0usize;
                     probe(open, |k| {
-                        if sampled < 2 * width {
+                        let observe = position % period < 2 * width;
+                        position += 1;
+                        if observe {
                             let v = reader.sample_binary(&k, unit, &mut sample)?;
                             sampled += 1;
                             if sampled.is_multiple_of(width) {
-                                reader.adapt_locality(
+                                let prev = reader.sample();
+                                prior.hits += prev.hits;
+                                prior.misses += prev.misses;
+                                prior.bypasses += prev.bypasses;
+                                prior.evictions += prev.evictions;
+                                let chosen = reader.adapt_locality(
                                     std::mem::take(&mut sample),
                                     slots,
                                     Replacement::Fifo,
                                 );
+                                if phase {
+                                    decisions.push(if chosen == Plan::Bypass { 'B' } else { 'F' });
+                                }
                             }
                             Ok(v.unwrap().0)
                         } else {
@@ -318,11 +335,17 @@ fn main() -> Result<()> {
                     probe(open, |k| Ok(reader.get_binary(&k, unit)?.unwrap().0))?;
                 }
                 let mut stats = reader.sample();
-                stats.bypasses += sampled as u64;
+                stats.hits += prior.hits;
+                stats.misses += prior.misses;
+                stats.evictions += prior.evictions;
+                stats.bypasses += prior.bypasses;
                 println!(
                     "{},{},{},{}",
                     stats.hits, stats.misses, stats.bypasses, stats.evictions
                 );
+                if phase {
+                    println!("{decisions}");
+                }
                 return Ok(());
             }
             if std::env::var_os("PC_BORROW").is_some() {

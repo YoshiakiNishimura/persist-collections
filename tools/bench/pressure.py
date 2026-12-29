@@ -14,7 +14,8 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-auto = sys.argv[7:]==["--auto-cache"]
+phase_change = sys.argv[7:]==["--phase-cache"]
+auto = phase_change or sys.argv[7:]==["--auto-cache"]
 values = auto or sys.argv[7:]==["--value-cache"]
 locality = values or sys.argv[7:]==["--locality"]
 fresh = locality or capacity or batch or sys.argv[7:] == ["--fresh"]
@@ -49,6 +50,11 @@ if auto:
     windows = {"short":512,"medium":2048,"long":8192}
     budgets.update({name: ("bypass",32) for name in windows})
     plans = ["pread","short","fifo32","medium","bypass","long"]
+if phase_change:
+    periods = {"repeat16":16384, "repeat32":32768}
+    windows = dict.fromkeys(["medium",*periods],2048)
+    budgets.update({name: ("bypass",32) for name in windows})
+    plans = ["pread","repeat16","fifo32","medium","bypass","repeat32"]
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
 # Keep the shell in the cgroup until after engine exit to read counters.
@@ -74,6 +80,10 @@ def command(plan, directory, mode, second=17, trace=None):
         env.update(PC_VALUE_CACHE=policy,PC_VALUE_ENTRIES=str(data_mib*1024))
     if auto and plan in windows:
         env.update(PC_LOCALITY_WINDOW=str(windows[plan]),PC_PAGE_SLOTS=str(caps[0]//int(page)))
+    if phase_change:
+        env["PC_PHASE"]="1"
+        if plan in periods:
+            env["PC_REPEAT"]=str(periods[plan])
     if trace:
         env["PC_POINT_TRACE"]=str(trace)
     if batch:
@@ -103,8 +113,17 @@ def hot_traces(tmp, seed, count):
     for layout in ("clustered", "scattered"):
         if layout=="scattered":
             random.Random(seed+1).shuffle(permutation)
+        if phase_change:
+            order = list(range(n))
+            random.Random(seed+1).shuffle(order)
+            split = count*7//8
+            actual = [order[k] if (i<split)==(layout=="scattered") else k
+                      for i,k in enumerate(first+second)]
+            a,b=set(actual[:count]),set(actual[count:])
         path = Path(tmp) / (layout+".txt")
         payload = " ".join(str(permutation[k]) for k in first+second).encode()
+        if phase_change:
+            payload = " ".join(map(str,actual)).encode()
         path.write_bytes(payload)
         result[layout] = path, [seed,len(a),len(b),len(a&b),"","","",layout,
                                 hashlib.sha256(payload).hexdigest(),
@@ -114,7 +133,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []))
     paths = {}
     if locality:
         if len(caps)!=1:
@@ -145,6 +164,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
     for i, trial in enumerate(schedule):
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
+        if phase_change: second ^= 0x368
         first_keys, second_keys = keys(17), keys(second)
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
@@ -170,6 +190,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 if plan in budgets and sum(map(int,counters[:3])) != 2*int(probes):
                     raise RuntimeError(counters)
                 details = details + counters
+                if phase_change:
+                    details += [lines.pop(3) if plan in budgets else ""]
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):

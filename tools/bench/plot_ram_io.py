@@ -14,6 +14,12 @@ if values:
 auto = any(r["plan"]=="medium" for r in rows)
 if auto:
     plans = ["pread","bypass","fifo32","short","medium","long"]
+change = "decisions" in rows[0]
+if change:
+    plans = ["pread","bypass","fifo32","medium","repeat16","repeat32"]
+    for r in rows:
+        assert len(r["decisions"]) == {"medium":2,"repeat16":8,"repeat32":4}.get(r["plan"],0)
+        assert set(r["decisions"]) <= {"B","F"}
 locality = "layout" in rows[0]
 def arm(row):
     return row["layout"] if locality else int(row["cap_bytes"])
@@ -28,8 +34,9 @@ assert len({r["count"] for r in rows})==1
 assert len({r["second_seed"] for r in rows})==6
 for i in range(1,7):
     group=[r for r in rows if int(r["round"])==i]
-    assert len({(r["second_seed"],r["unique_first"],r["unique_second"],r["shared_keys"])
-                for r in group})==1
+    for c in caps:
+        assert len({(r["second_seed"],r["unique_first"],r["unique_second"],r["shared_keys"])
+                for r in group if not change or arm(r)==c})==1
     assert all(int(r["shared_keys"])<int(r["unique_second"]) and r["second_seed"]!="17" for r in group)
     if locality:
         assert len({(r["first_hot"], r["second_hot"]) for r in group}) == 1
@@ -73,6 +80,8 @@ for plan in plans:
         for c in caps:
             runs=[r for r in pair if arm(r)==c]
             choices.append(sum(int(r["hits_both"] or 0)+int(r["misses_both"] or 0)>0 for r in runs))
+            if change:
+                choices[-1]=sum(r["decisions"].endswith("F") or plan=="fifo32" for r in runs)
             totals.append(median(
                 (int(r["read_ns"])+int(start["read_ns"]))/(2*int(r["count"])*1000)
                 for r in runs for start in rows if start["pass"]=="1" and
@@ -87,6 +96,8 @@ if locality:
     heading = f'90/10 hot keys · {int(rows[0]["cap_bytes"])>>20} MiB cap · pass 2'
 if values:
     heading = ("Adaptive cache · " if auto else "Value cache · ") + heading
+if change:
+    heading = f'Locality change · {int(rows[0]["cap_bytes"])>>20} MiB cap · pass 2'
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">',
      '<rect width="100%" height="100%" fill="#f8fafc"/>',
      '<g font-family="sans-serif" font-size="14" fill="#17344f">',
@@ -96,6 +107,8 @@ colors=["#be5525","#087768"]
 for j,cap in enumerate(caps):
     x=650+j*160
     caption=cap if locality else f"{cap>>20} MiB cap"
+    if change:
+        caption = "dense → sparse" if cap=="clustered" else "sparse → dense"
     svg.append(f'<rect x="{x}" y="18" width="15" height="15" fill="{colors[j]}"/>'
                f'<text x="{x+22}" y="31">{caption}</text>')
 for j,title in enumerate(["Lookups/s ↑","p99 µs ↓","Linux KiB/lookup ↓"]):
