@@ -537,3 +537,20 @@ WSL Linux 領域、release の wal_queue / wide_wal_latency。48クライアン�
 
 ![WALの一括件数上限](measurements/wal-limit.svg)
 [生データ](measurements/wal-limit.csv)
+
+### 178　MVCCの単一キー検証で候補ブロックを二分探索
+
+[変更 2f87ca9](https://github.com/YoshiakiNishimura/persist-collections/commit/2f87ca9)。VersionHistory で検証対象が1キーだけで範囲がないとき、上端がキー以上の最初のブロックを探す。下端も確認して隙間を除外する。索引全体のデコード、チェックサムと境界の検証は維持しており、二分探索になるのは候補選択部分のみ。Lean の singletonBlocks は検証済みの非重複区間と partition_point の分割条件から、候補を1個に絞っても全件検査と同じブロック列を選ぶことを示す。
+
+WSL Linux 領域の release、history_latency / delta_index_io に WIDE_DELTA=1。0b15322 に同じ測定コードを追加した版と7組交互に比較。読取専用トランザクション64件を開始後、偶数キー131,072件を一世代で挿入し、4スレッドで各16件を検証。キー131072は全件競合、131073はブロック内に存在しないため全件成功。準備・挿入・再試行は時間外。各値は中央値。
+
+|キー|総時間 ms（最小〜最大）変更前→後|検証数/秒|p50 / p95 µs|
+|---|---|---|---|
+|存在しない|21.06（20.34〜21.89）→17.35（16.72〜18.84）|3039→3689|805 / 1229 → 665 / 1086|
+|競合|20.48（19.93〜21.19）→16.98（15.21〜17.52）|3125→3768|739 / 1227 → 605 / 1047|
+
+総時間はそれぞれ17.6%、17.1%短縮。どちらも読み取り呼び出しは計測を含め452回のままで、差はI/O回数の削減によるものではない。小さな履歴や複数キーについては未測定。
+
+![存在しないキー](measurements/index-point-gap.svg)
+![競合キー](measurements/index-point-hit.svg)
+[存在しないキー CSV](measurements/index-point-gap.csv) · [競合キー CSV](measurements/index-point-hit.csv)
