@@ -1022,3 +1022,23 @@ WSL ネイティブ release、GC_BULK=1、history_latency の orphan_delta_budge
 
 ![前半](measurements/delta-relative0.svg)
 ![後半](measurements/delta-relative8.svg)
+
+### 206. 近いキーを続けて読む local_lookup
+
+680a750 → [db6a52d](https://github.com/YoshiakiNishimura/persist-collections/commit/db6a52ded71cb5afc33742e15725e16135ad0ff2)。同じ版のセッションで `let mut lookup = view.local_lookup();` として `lookup(&key)?` を繰り返す。直前の葉の下限と全祖先から得た上限の内側だけ葉から再開。ページ本体を別途保持せず、再読み込み・境界検査は通常経路を使う。通常の get は変更なし。
+
+WSL release、tools/bench の local_keys（旧版は lookup を `|key: &_| view.get(key)` に置換）。Postcard、16,384件、全ページを暖機、8192ページ・16 MiB 上限、32周524,288回、全件照合、追加ミスなし。交互7組の中央値（最小–最大）。遅延は周ごとの平均の中央値。
+
+|歩幅・キー|合計 ms 前→後|ns/件 前→後|百万件/秒 前→後|生データ|
+|---|---:|---:|---:|---|
+|1・u64|29.216 (28.808–30.741) → 10.212 (9.990–11.151)|54.29→19.30|17.94→51.34|[CSV](measurements/local-1-0.csv)|
+|1・64桁文字列|96.282 (92.338–102.672) → 34.574 (33.494–43.252)|180.12→64.57|5.45→15.16|[CSV](measurements/local-1-64.csv)|
+|7919・u64|34.853 (33.928–37.238) → 35.387 (32.892–37.132)|65.26→65.66|15.04→14.82|[CSV](measurements/local-7919-0.csv)|
+|7919・64桁文字列|145.359 (129.421–154.968) → 162.099 (148.524–185.407)|259.03→298.20|3.61→3.23|[CSV](measurements/local-7919-64.csv)|
+
+連続時はキャッシュ参照が2,097,152→622,682回で総時間は65.0%、64.1%短縮。分散時は境界の複製などで最大11.5%増えたため明示選択。Lean の upperFences と localResume は有限自然数キーで上限の交差と再開の等価性を示す。区間内で同じ葉に到達することは前提で、Rust クロージャの自動抽出は対象外。
+
+![連続数値](measurements/local-1-0.svg)
+![連続文字列](measurements/local-1-64.svg)
+![分散数値](measurements/local-7919-0.svg)
+![分散文字列](measurements/local-7919-64.svg)
