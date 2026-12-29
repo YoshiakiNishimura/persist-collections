@@ -5,6 +5,7 @@ from pathlib import Path
 from statistics import median
 import sys
 
+reverse = sys.argv[3:] == ["--reverse-range"]
 rows = defaultdict(dict)
 traces = {}
 with open(sys.argv[1]) as stream:
@@ -13,7 +14,10 @@ with open(sys.argv[1]) as stream:
         assert traces.setdefault(key, r["trace_sha256"]) == r["trace_sha256"]
         mode = int(r["warmed"])
         size = int(r["prefix_bytes"])
-        assert [size == 0, size > int(r["cap_bytes"]), size == int(r["cap_bytes"])//4][mode]
+        if reverse:
+            assert size == (int(r["cap_bytes"])//4 if mode else 0)
+        else:
+            assert [size == 0, size > int(r["cap_bytes"]), size == int(r["cap_bytes"])//4][mode]
         assert r["oom_kill"] == r["resident_before"] == "0"
         pair = rows[r["plan"], key, mode]
         assert r["pass"] not in pair
@@ -29,6 +33,8 @@ print('|---|---:|---:|---:|---:|---:|---:|')
 for plan in ("pread","mapped"):
     for layout in ("clustered","scattered"):
         for mode, name, color in [(0,"lazy","#647585"),(1,"full","#b44f20"),(2,"bounded","#00746c")]:
+            if reverse:
+                name = ("lazy", "tail", "prefix")[mode]
             elapsed, prep, tails, io, rates = [], [], [], [], []
             for i in range(1,7):
                 pair = rows[plan,(layout,str(i)),mode]

@@ -25,7 +25,8 @@ if calibrated:
                               if r["warmed"]==w)) for w in "01"]
         setup = round(median(int(r["prefix_ns"]) for r in group if r["warmed"]=="1"))
         return ",".join(map(str,[limit,2*int(probes),*times,setup]))
-bounded = sys.argv[7:]==["--bounded-prefix"]
+ranges = sys.argv[7:]==["--reverse-range"]
+bounded = ranges or sys.argv[7:]==["--bounded-prefix"]
 prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
 sweep = sys.argv[7:]==["--preload-sweep"]
@@ -163,6 +164,8 @@ def hot_traces(tmp, seed, count):
             split = count*7//8
             actual = [order[k] if (i<split)==(layout=="scattered") else k
                       for i,k in enumerate(first+second)]
+            if ranges:
+                actual = [n-1-k for k in actual]
             a,b=set(actual[:count]),set(actual[count:])
         path = Path(tmp) / (layout+".txt")
         payload = " ".join(str(permutation[k]) for k in first+second).encode()
@@ -243,7 +246,9 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    *command(plan, d, "profile", second, trace)]
             if startup:
                 if prefix and variant[1]:
-                    if bounded and variant[1]==2:
+                    if ranges and variant[1]==1:
+                        cmd.insert(cmd.index(rust), "PC_WARM_TAIL=1")
+                    if ranges or (bounded and variant[1]==2):
                         cmd.insert(cmd.index(rust), "PC_WARM_LIMIT="+str(limit//4))
                     if calibrated:
                         cmd.insert(cmd.index(rust), "PC_WARM_COSTS="+costs(plan,limit))

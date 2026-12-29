@@ -253,10 +253,19 @@ fn warm_prefix_stays_inside_pinned_version() -> io::Result<()> {
     assert_eq!(view.warm_prefix(39, &mut buf)?, 39);
     let end = view.warm_prefix(u64::MAX, &mut buf)?;
     assert!(end > 39);
+    assert_eq!(view.page_file_len(), end);
+    assert_eq!(view.warm_range(u64::MAX, u64::MAX, &mut [])?, 0);
+    assert_eq!(view.warm_range(1, 0, &mut [])?, 0);
+    let mut prefix = [0; 39];
+    view.warm_prefix(39, &mut prefix)?;
+    assert_eq!(view.warm_range(2, 37, &mut buf)?, 37);
+    assert_eq!(buf, prefix[2..]);
     let mut tx = tree.begin_write();
     tx.put(1, 999);
     tx.commit()?;
     assert_eq!(view.warm_prefix(u64::MAX, &mut buf)?, end);
+    assert_eq!(view.warm_range(end, 1, &mut [])?, 0);
+    assert_eq!(view.warm_range(end - 39, u64::MAX, &mut buf)?, 39);
     assert_eq!(view.get(&1)?, Some(2));
     assert_eq!(
         tree.read_session(CachePolicy::Disabled)?.get(&1)?,

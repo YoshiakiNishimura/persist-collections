@@ -2817,18 +2817,36 @@ impl<K, V, F> ReadSession<K, V, F> {
     /// Positioned reads leave the cursor untouched. On failure earlier
     /// chunks may already have been fetched. An empty request is a no-op.
     pub fn warm_prefix(&self, bytes: u64, scratch: &mut [u8]) -> io::Result<u64> {
+        self.warm_range(0, bytes, scratch)
+    }
+
+    /// Published end of this pinned page file, including obsolete pages.
+    /// Physical offsets are specific to this file and layout.
+    pub fn page_file_len(&self) -> u64 {
+        self.pages.as_ref().map_or(0, |reader| reader.end)
+    }
+
+    /// Like [Self::warm_prefix], starting at a physical byte offset.
+    /// Reads at most `bytes` without rounding or crossing the pinned end.
+    /// A start at or beyond the end is a no-op. Kernel readahead and
+    /// residency are outside this request budget.
+    pub fn warm_range(&self, start: u64, bytes: u64, scratch: &mut [u8]) -> io::Result<u64> {
         use std::os::unix::fs::FileExt;
         let Some(reader) = &self.pages else {
             return Ok(0);
         };
-        let limit = bytes.min(reader.end);
-        if limit != 0 && scratch.is_empty() {
+        let count = bytes.min(reader.end.saturating_sub(start));
+        if count == 0 {
+            return Ok(0);
+        }
+        let limit = start + count;
+        if scratch.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "empty warmup buffer",
             ));
         }
-        let mut offset = 0;
+        let mut offset = start;
         while offset < limit {
             let n = (limit - offset).min(scratch.len() as u64);
             reader
@@ -2836,7 +2854,7 @@ impl<K, V, F> ReadSession<K, V, F> {
                 .read_exact_at(&mut scratch[..n as usize], offset)?;
             offset += n;
         }
-        Ok(offset)
+        Ok(count)
     }
 }
 

@@ -174,7 +174,12 @@ fn main() -> Result<()> {
                         .map(|s| s.parse())
                         .transpose()?
                         .unwrap_or(u64::MAX);
-                    view.warm_prefix(limit, &mut scratch)?
+                    let start = if std::env::var_os("PC_WARM_TAIL").is_some() {
+                        view.page_file_len().saturating_sub(limit)
+                    } else {
+                        0
+                    };
+                    view.warm_range(start, limit, &mut scratch)?
                 };
                 drop(scratch);
                 println!("{bytes},{}", started.elapsed().as_nanos());

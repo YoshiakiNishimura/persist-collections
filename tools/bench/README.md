@@ -461,3 +461,19 @@ python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
   prefix.csv 256 4096 3 --bounded-prefix
 python3 -B plot_bounded_prefix.py prefix.csv prefix.svg
 ```
+
+### Reverse the hot keys
+
+Use the same setup as the bounded prefix experiment, reflecting every
+key k to 262143-k, preserving reuse distances. The three warmed codes
+now denote demand (0), the final quarter-cap bytes (1), and the initial
+quarter-cap bytes (2) of the published page file. The trace columns
+first_hot and second_hot still count draws from the original hot ranks
+before layout permutation and reflection. Offsets do not identify keys
+across arbitrary trees or compactions.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+  reverse.csv 256 4096 3 --reverse-range
+python3 -B plot_bounded_prefix.py reverse.csv reverse.svg --reverse-range
+```

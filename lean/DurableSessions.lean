@@ -3312,3 +3312,23 @@ theorem prefaultReads (file suffix : PageFile) (budget : Nat)
   · rfl
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem warmRangeExact (capacity : Nat) (positive : 0 < capacity)
+    (start bytes published i : Nat) :
+    i ∈ warmOffsets capacity positive start (min bytes (published - start)) ↔
+      start ≤ i ∧ i < start + bytes ∧ i < published := by
+  rw [warmCoverage, List.mem_range']
+  simp only [Nat.one_mul]
+  constructor
+  · rintro ⟨j, hj, rfl⟩; omega
+  · intro h; exact ⟨i - start, by omega, by omega⟩
+
+theorem warmRangeReads (file suffix : PageFile) (capacity : Nat) (positive : 0 < capacity)
+    (start bytes i : Nat)
+    (hit : i ∈ warmOffsets capacity positive start (min bytes (file.length - start))) :
+    (file ++ suffix)[i]? = file[i]? :=
+  List.getElem?_append_left ((warmRangeExact _ positive _ _ _ _).mp hit).2.2
+
+end PersistCollections.BPlusTree.Cow.Sessions
