@@ -1545,3 +1545,18 @@ WSLネイティブ release、history_latency の orphan_delta_budget、読者な
 |8|83.542 (71.25–86.42)→80.176 (78.75–99.58)|6129→6386|3067→3124|3364→3353|[図](measurements/heapgc-8.svg)・[CSV](measurements/heapgc-8.csv)|
 
 合計中央値は1.8%・4.0%短縮したが、ばらつきは大きくp95は両方で悪化した。保持設定の間で残存件数も異なる。長時間の負荷平準化や読者が多い場合の効果は未確認。
+
+### 237. B+木のキャッシュ衝突時に隣のスロットも使う
+
+7d45076 → [f9a60b8](https://github.com/YoshiakiNishimura/persist-collections/commit/f9a60b802cbb8277f8c1d2547e255335dc86d654)。全ページキャッシュの2,048スロット構成で隣接2枠を共有し、両方埋まった場合は既存のHashMapに格納する。FIFO順と容量計算は維持。Lean の pairedTable_eq は各枠が固定版のページを保持する前提で、どちらの枠から取得しても直接読み取りと一致することを示す。退避・再利用・衝突はRustテストで確認。
+
+WSLネイティブ release、cached_keys、Postcard、16,384キー、全ページ予熱（8,192ページ・16 MiB上限）、刻み7,919で32周524,288回のget。全結果を照合しミス0。交互7組を2回実施した中央値（合計の最小–最大）。p95は周ごとの1件平均から算出。
+
+|キーと試行|合計 ms|百万件/秒|p95 ns|比較|
+|---|---|---|---|---|
+|整数 1|24.181 (23.360–26.389)→23.420 (22.213–23.666)|21.681→22.386|54.720→50.930|[図](measurements/pairedslot-0.svg)・[CSV](measurements/pairedslot-0.csv)|
+|64桁文字列 1|115.668 (110.544–121.671)→118.446 (115.112–133.340)|4.533→4.426|275.170→299.210|[図](measurements/pairedslot-64.svg)・[CSV](measurements/pairedslot-64.csv)|
+|整数 2|23.937 (23.494–25.427)→22.759 (22.528–23.486)|21.902→23.037|50.730→47.820|[図](measurements/pairedslot-repeat-0.svg)・[CSV](measurements/pairedslot-repeat-0.csv)|
+|64桁文字列 2|119.207 (110.044–131.718)→120.673 (114.659–128.396)|4.398→4.345|293.300→311.940|[図](measurements/pairedslot-repeat-64.svg)・[CSV](measurements/pairedslot-repeat-64.csv)|
+
+整数は3.1%・4.9%短縮。文字列は2.4%・1.2%悪化した。比較コストや配置の異なるキーで一律の改善は確認できない。小規模キャッシュと枝専用キャッシュは従来の1枠方式を維持した。
