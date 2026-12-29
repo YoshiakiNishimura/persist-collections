@@ -1662,3 +1662,16 @@ WSLネイティブ release、index_recovery の frame_io_latency、JSON、Rebuil
 |再利用・16|509.758 (386–553)→468.629 (421–675)|2009→2185|9.082→8.832|[図](measurements/pooledhandle-16.svg)・[CSV](measurements/pooledhandle-16.csv)|
 
 16件一括は合計3.8%・8.1%短縮したが、単件は9.0%・3.7%悪化した。いずれもばらつきが大きく、追加の照合とファイル保持の利点は確定できないため製品コードは変更しなかった。
+
+### 244. MVCCの点と範囲を一つのカーソルで照合
+
+ba8d62d → [6ed659b](https://github.com/YoshiakiNishimura/persist-collections/commit/6ed659b2e5567b193ec35afe10d8b982a1d0ae1f)。点を両端が等しい閉区間とし、点と範囲の合計が履歴ブロック数以下の混合検索で下端順に併合する。現キーより上端が小さいものだけを捨て、世代ごとに再開する。全レコードの検証は維持。Lean の mixedProbe は下端順と併合内容を前提に、現在と以降のキーで点または範囲への所属判定と一致することを示す。Rustでは重なり・重複照合・最大キーを含む256通りの入力を単純な照合と比較した。
+
+第229節と同じWSLネイティブ release、Postcard、delta_index_io。偶数131,072キー、点と範囲各2,048、4スレッドで読み取り専用検証64件。交互7組の中央値（最小–最大）。競合は拒否までで再試行なし。
+
+|競合|合計 ms|検証/秒|p95 ms|比較|
+|---|---|---|---|---|
+|なし|237.833 (220–264)→225.561 (218–234)|269→284|15.674→14.413|[図](measurements/merged-key-false.svg)・[CSV](measurements/merged-key-false.csv)|
+|あり|232.877 (219–243)→229.515 (218–246)|275→279|15.160→14.785|[図](measurements/merged-key-true.svg)・[CSV](measurements/merged-key-true.csv)|
+
+合計時間は5.2%・1.4%短縮。read系呼び出し中央値はすべて5,444回。競合時のp50は7.998→8.625 msに悪化した。ばらつきが大きく、混合検索全般の改善率には換算できない。
