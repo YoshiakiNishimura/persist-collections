@@ -8,6 +8,9 @@ path = Path(sys.argv[1])
 with path.open() as f:
     rows = list(csv.DictReader(f))
 plans = ["pread","mapped","lmdb-random","redb","sqlite","rocksdb"]
+values = "hits_both" in rows[0]
+if values:
+    plans = ["pread","bypass","lru8","lru16","lru32","fifo32"]
 locality = "layout" in rows[0]
 def arm(row):
     return row["layout"] if locality else int(row["cap_bytes"])
@@ -48,13 +51,28 @@ for plan in plans:
     lo,hi=[samples(plan,c) for c in caps]
     a,b=[list(map(median,zip(*g))) for g in (lo,hi)]
     io,delay=[median(x[j]-y[j] for x,y in zip(lo,hi)) for j in (2,3)]
+    suffix = f"{io:+.2f}|{delay:+.1f}"
+    if values:
+        pair = [r for r in rows if r["plan"]==plan and r["pass"]=="2"]
+        if plan == "pread":
+            suffix = "—|—"
+        else:
+            assert all(sum(int(r[k]) for k in ("hits_both","misses_both","bypasses_both"))
+                       == 2*int(r["count"]) for r in pair)
+            ratios = [median(100*int(r["hits_both"])/(2*int(r["count"])) for r in pair
+                             if arm(r)==c) for c in caps]
+            evictions = [median(int(r["evictions_both"]) for r in pair if arm(r)==c)
+                         for c in caps]
+            suffix = f"{ratios[0]:.1f}/{ratios[1]:.1f}|{evictions[0]:,.0f}/{evictions[1]:,.0f}"
     print(f"|{plan}|{rate(lo)}|{rate(hi)}|{a[1]:.0f} / {b[1]:.0f}|"
-          f"{a[2]:.2f} / {b[2]:.2f}|{io:+.2f}|{delay:+.1f}|")
+          f"{a[2]:.2f} / {b[2]:.2f}|{suffix}|")
     data.append((plan,a,b))
 
 heading = "Random point reads · new keys on pass 2"
 if locality:
     heading = f'90/10 hot keys · {int(rows[0]["cap_bytes"])>>20} MiB cap · pass 2'
+if values:
+    heading = "Value cache · " + heading
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="498" viewBox="0 0 1020 498">',
      '<rect width="100%" height="100%" fill="#f8fafc"/>',
      '<g font-family="sans-serif" font-size="14" fill="#17344f">',

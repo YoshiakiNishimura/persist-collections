@@ -281,6 +281,25 @@ fn main() -> Result<()> {
                 }
                 return Ok(());
             }
+            if let Ok(mode) = std::env::var("PC_VALUE_CACHE") {
+                use persist_collections::result_cache::{Group, Plan, Replacement};
+                let entries = std::env::var("PC_VALUE_ENTRIES")?.parse()?;
+                let plan = match mode.as_str() {
+                    "fifo" => Plan::Local(Replacement::Fifo),
+                    "lru" => Plan::Local(Replacement::Lru),
+                    "bypass" => Plan::Bypass,
+                    _ => return Err("invalid result cache policy".into()),
+                };
+                let group = Group::new(view, 0);
+                let mut reader = group.reader(plan, entries);
+                probe(open, |k| Ok(reader.get_binary(&k, unit)?.unwrap().0))?;
+                let stats = reader.sample();
+                println!(
+                    "{},{},{},{}",
+                    stats.hits, stats.misses, stats.bypasses, stats.evictions
+                );
+                return Ok(());
+            }
             if std::env::var_os("PC_BORROW").is_some() {
                 return probe(open, |k| Ok(view.get_binary(&k, unit)?.unwrap().0));
             }

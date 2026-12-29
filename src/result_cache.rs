@@ -269,6 +269,16 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         }
     }
     pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
+        self.fetch(key, |session| session.get(key))
+    }
+
+    // The loader is private: only equivalent decoders of this pinned key
+    // may populate entries subsequently visible to other readers.
+    fn fetch(
+        &mut self,
+        key: &K,
+        load: impl FnOnce(&mut ReadSession<K, V, F>) -> io::Result<Option<V>>,
+    ) -> io::Result<Option<V>> {
         let cache = self.plan() != Plan::Bypass;
         if cache {
             if let Some(hit) = self.with_store(|s, r| s.probe(key, r))? {
@@ -279,13 +289,29 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         } else {
             self.sample.bypasses = self.sample.bypasses.saturating_add(1);
         }
-        let value = self.group.sources[self.lane]
-            .lock()
-            .map_err(|_| io::Error::other("snapshot poisoned"))?
-            .get(key)?;
+        let value = {
+            let mut source = self.group.sources[self.lane]
+                .lock()
+                .map_err(|_| io::Error::other("snapshot poisoned"))?;
+            load(&mut source)?
+        };
         if cache && self.with_store(|s, _| s.admit(key, &value))? {
             self.sample.evictions = self.sample.evictions.saturating_add(1);
         }
         Ok(value)
+    }
+}
+
+#[cfg(feature = "postcard")]
+impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate::Postcard> {
+    /// Probe the same pinned result cache as [Self::get]. On a miss use
+    /// [ReadSession::get_binary] with the host page size as the prefix hint.
+    /// Only the owned result enters the store, including a verified absence.
+    pub fn get_binary(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        self.fetch(key, |session| session.get_binary(key, unit))
     }
 }

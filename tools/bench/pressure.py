@@ -14,7 +14,8 @@ rust, native, output, mib, probes, cpu = sys.argv[1:7]
 five = sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
-locality = sys.argv[7:]==["--locality"]
+values = sys.argv[7:]==["--value-cache"]
+locality = values or sys.argv[7:]==["--locality"]
 fresh = locality or capacity or batch or sys.argv[7:] == ["--fresh"]
 if batch:
     width, window, period = sys.argv[8:]
@@ -39,6 +40,10 @@ if len(set(caps)) != len(caps) or min(caps) <= 0:
     raise ValueError("expected distinct positive MiB caps")
 page = str(os.sysconf("SC_PAGE_SIZE"))
 plans = ["pread", "lmdb-random", "redb", "mapped", "sqlite", "rocksdb"]
+budgets = {"bypass": ("bypass",0), "lru8": ("lru",8), "lru16": ("lru",16),
+           "lru32": ("lru",32), "fifo32": ("fifo",32)}
+if values:
+    plans = ["pread","lru16","fifo32","bypass","lru8","lru32"]
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
 # Keep the shell in the cgroup until after engine exit to read counters.
@@ -56,9 +61,12 @@ awk '$1=="file" {print $2}' "$cg/memory.stat"
 
 
 def command(plan, directory, mode, second=17, trace=None):
-    engine = "pc" if plan in ("direct","ahead","adaptive","pread","mapped") else plan
+    engine = "pc" if values or plan in ("direct","ahead","adaptive","pread","mapped") else plan
     exe = native if engine in ("lmdb-random", "rocksdb") else rust
     env = dict(PC_PROBES=probes, PC_SECOND_SEED=str(second))
+    if values and plan in budgets:
+        policy, data_mib = budgets[plan]
+        env.update(PC_VALUE_CACHE=policy,PC_VALUE_ENTRIES=str(data_mib*1024))
     if trace:
         env["PC_POINT_TRACE"]=str(trace)
     if batch:
@@ -99,7 +107,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []))
     paths = {}
     if locality:
         if len(caps)!=1:
@@ -135,7 +143,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
-            name = "pread" if plan in ("direct","ahead","adaptive","mapped") else plan
+            name = "pread" if values or plan in ("direct","ahead","adaptive","mapped") else plan
             if name not in paths:
                 paths[name] = Path(tmp) / name
                 paths[name].mkdir()
@@ -150,6 +158,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    "bash", "-c", wrapper, "probe", str(limit), "taskset", "-c", cpu,
                    *command(plan, d, "profile", second, trace)]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
+            if values:
+                counters = lines.pop(3).split(",") if plan in budgets else ["","","",""]
+                if plan in budgets and sum(map(int,counters[:3])) != 2*int(probes):
+                    raise RuntimeError(counters)
+                details = details + counters
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):

@@ -75,3 +75,57 @@ fn eviction_and_controller() -> io::Result<()> {
     assert_eq!(off.adapt_latency(Duration::ZERO, 0), Bypass);
     Ok(())
 }
+
+#[test]
+fn binary_and_owned_reads_share_one_pinned_value() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 17)?;
+    tree.load_sorted(
+        0,
+        (0..512).map(|k| (k * 2, BinaryValue(vec![k as u8; 1024]))),
+    )?;
+    let unit = std::num::NonZeroU64::new(4096).unwrap();
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::Branches {
+            pages: 16,
+            bytes: 65536,
+        },
+        CachePolicy::All {
+            pages: 16,
+            bytes: 65536,
+        },
+    ] {
+        let group = Group::new(tree.read_session(policy)?, 2);
+        let mut a = group.reader(Shared(Lru), 2);
+        let mut b = group.reader(Shared(Fifo), 2);
+        let want = Some(BinaryValue(vec![8; 1024]));
+        let mut v = a.get_binary(&16, unit)?.unwrap();
+        v.0.clear();
+        assert_eq!(b.get(&16)?, want);
+        assert_eq!(b.get(&17)?, None);
+        assert_eq!(a.get_binary(&17, unit)?, None);
+        assert_eq!(a.sample().hits, 1);
+        assert_eq!(b.sample().hits, 1);
+        for plan in [Local(Fifo), Local(Lru), Bypass, Shared(Lru)] {
+            a.switch(plan);
+            for k in [16, 17, 20, 1024, 18, 16] {
+                assert_eq!(a.get_binary(&k, unit)?, b.get(&k)?);
+            }
+        }
+    }
+    let old = Group::new(tree.read_session(CachePolicy::Disabled)?, 2);
+    let mut r = old.reader(Shared(Lru), 0);
+    assert_eq!(r.get_binary(&17, unit)?, None);
+    let mut tx = tree.begin_write();
+    tx.put(17, BinaryValue(vec![5; 4097]));
+    tx.commit()?;
+    assert_eq!(r.get(&17)?, None);
+    let new = Group::new(tree.read_session(CachePolicy::Disabled)?, 2);
+    assert_eq!(
+        new.reader(Shared(Lru), 0).get_binary(&17, unit)?,
+        Some(BinaryValue(vec![5; 4097]))
+    );
+    Ok(())
+}

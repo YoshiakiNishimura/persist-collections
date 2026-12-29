@@ -175,3 +175,23 @@ one mapping per round. The CSV includes the actual hot counts, shared-key
 count and SHA-256 of the space-separated ASCII trace fed to each engine.
 The file is parsed before the timed reads. Results for one locality pattern
 should not be used to size a different pattern.
+
+### Caching individual values under the same cap
+
+Use the binaries and temporary directory above. The workload uses the same
+two hot-key traces as --locality. The native binary argument is retained
+for CLI compatibility. Only the Rust engine participates here.
+
+```sh
+python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+  values.csv 64 32768 3 --value-cache
+python3 -B plot_ram_io.py values.csv
+```
+
+The pread arm directly calls the binary lookup. Bypass passes through the
+result-cache reader without storing values. Each other arm has a local
+FIFO or LRU store. The numeric suffix is the maximum payload in MiB for
+this benchmark's 1 KiB values. The API limit counts entries. Indexes,
+allocator overhead and Linux file cache share the same process cap.
+The four result counters ending in _both cover the entire two-pass run
+and are repeated on both rows. Do not add them across passes.

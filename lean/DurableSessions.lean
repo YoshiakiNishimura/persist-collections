@@ -3025,3 +3025,63 @@ theorem handoffExact (pin : Bool) (a : Arenas) (ops : List Action)
     (cachedFrozenExact pin a ops lim after decode sealed active).symm
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+variable {K V : Type} [DecidableEq K]
+
+/-- None means uncached; some none is a verified absence in this snapshot. -/
+abbrev Entries (K V : Type) := K → Option (Option V)
+
+structure Request (K : Type) where
+  key : K
+  bypass : Bool
+  keep : K → Bool
+
+def exactFor (source : K → Option V) (c : Entries K V) : Prop :=
+  ∀ k v, c k = some v → v = source k
+
+def probe (load : K → Option V) (c : Entries K V) (r : Request K) :=
+  if r.bypass then load r.key else (c r.key).getD (load r.key)
+
+def update (load : K → Option V) (c : Entries K V) (r : Request K) : Entries K V :=
+  fun k => if r.keep k then
+    if k = r.key ∧ r.bypass = false then some (probe load c r) else c k
+  else none
+
+omit [DecidableEq K] in
+theorem probeExact (source load : K → Option V) (same : ∀ k, load k = source k)
+    (c : Entries K V) (ok : exactFor source c) (r : Request K) :
+    probe load c r = source r.key := by
+  cases h : c r.key with
+  | none => simp [probe, h, same]
+  | some v => simp [probe, h, same, ok _ _ h]
+
+theorem updateExact (source load : K → Option V) (same : ∀ k, load k = source k)
+    (c : Entries K V) (ok : exactFor source c) (r : Request K) :
+    exactFor source (update load c r) := by
+  intro k v h
+  unfold update at h
+  split at h
+  · split at h
+    · rename_i hit
+      rw [← Option.some.inj h, probeExact source load same c ok r, hit.1]
+    · exact ok _ _ h
+  · contradiction
+
+def reads (load : K → Option V) (c : Entries K V) : List (Request K) → List (Option V)
+  | [] => []
+  | r :: rs => probe load c r :: reads load (update load c r) rs
+
+/-- Arbitrary admission, eviction and bypass choices preserve lookup order
+    and negative answers if the miss decoder implements the pinned source. -/
+theorem readsExact (source load : K → Option V) (same : ∀ k, load k = source k)
+    (c : Entries K V) (ok : exactFor source c) (rs : List (Request K)) :
+    reads load c rs = rs.map (fun r => source r.key) := by
+  induction rs generalizing c with
+  | nil => rfl
+  | cons r rs ih =>
+    rw [reads, List.map_cons, probeExact source load same c ok r,
+        ih _ (updateExact source load same c ok r)]
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
