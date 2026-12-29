@@ -60,7 +60,10 @@ parser.add_argument("--compare-layouts", action="store_true", help="balanced fiv
 parser.add_argument("--prefixes", action="store_true", help="default vs page-limited prefixes on predicted aligned leaves")
 parser.add_argument("--binary-values", action="store_true", help="Postcard Vec vs bulk byte decoding on the same stored format")
 parser.add_argument("--compare-binary", action="store_true", help="balanced five-engine reads including both page-prefix decoders")
+parser.add_argument("--borrow-leaf", action="store_true", help="compare owned and borrowed leaf decoders")
 args = parser.parse_args()
+if args.borrow_leaf and any(v for k,v in vars(args).items() if k not in ("borrow_leaf","rust","native","output")):
+    parser.error("--borrow-leaf is standalone")
 if args.compare_binary:
     if any(v for k,v in vars(args).items() if k not in ("compare_binary","rust","native","output")):
         parser.error("--compare-binary is standalone")
@@ -115,12 +118,21 @@ if args.binary_values:
     policy = "os-page"
     engines = ["vec", "binary"]
 
+if args.borrow_leaf:
+    policy = "os-page"
+    engines = ["owned", "borrowed"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb","lmdb-random") else rust
     env = dict(os.environ)
     env.pop("PC_PAGE_PREFIX", None)
     env.pop("PC_BINARY", None)
-    if args.binary_values or (args.compare_binary and engine in ("vec", "binary")):
+    env.pop("PC_BORROW", None)
+    if args.borrow_leaf:
+        if engine == "borrowed":
+            env["PC_BORROW"] = "1"
+        engine = "binary"
+    if args.borrow_leaf or args.binary_values or (args.compare_binary and engine in ("vec", "binary")):
         if engine == "binary":
             env["PC_BINARY"] = "1"
         env["PC_PAGE_PREFIX"] = str(host["sysconf_page_bytes"])
@@ -163,7 +175,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root, open(output,
         rounds = len(engines) * (1 if repack else 3)
     if args.compare_layouts:
         rounds = len(engines) * 2
-    if args.prefixes or args.binary_values:
+    if args.prefixes or args.binary_values or args.borrow_leaf:
         rounds = 20
     for i in range(rounds):
         order = engines[i%len(engines):]+engines[:i%len(engines)]

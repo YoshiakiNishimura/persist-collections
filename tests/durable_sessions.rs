@@ -3661,3 +3661,57 @@ fn postcard_binary_values_reopen_vectors_in_both_directions() -> io::Result<()> 
     }
     Ok(())
 }
+
+#[test]
+fn borrowed_binary_lookup_preserves_cache_and_snapshot() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    let page = std::num::NonZeroU64::new(4096).unwrap();
+    let mut empty = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(empty.get_binary(&0, page)?, None);
+    drop(empty);
+    db.load_sorted(
+        0,
+        (0..128).map(|i| {
+            let n = [0, 127, 128, 4097][i as usize % 4];
+            (2 * i + 1, BinaryValue(vec![i as u8; n]))
+        }),
+    )?;
+    for policy in [
+        CachePolicy::Disabled,
+        CachePolicy::Branches {
+            pages: 2,
+            bytes: 8192,
+        },
+        CachePolicy::All {
+            pages: 4,
+            bytes: 65536,
+        },
+    ] {
+        let mut owned = db.read_session(policy)?;
+        let mut borrowed = db.read_session(policy)?;
+        for i in 0..514 {
+            let key = i * 97 % 257;
+            let unit = if i % 2 == 0 {
+                page
+            } else {
+                std::num::NonZeroU64::new(257).unwrap()
+            };
+            assert_eq!(
+                borrowed.get_binary(&key, unit)?,
+                owned.get_with_page_prefix(&key, usize::MAX, unit)?
+            );
+            assert_eq!(borrowed.stats(), owned.stats());
+        }
+    }
+    let mut reader = db.read_session(CachePolicy::Disabled)?;
+    let hit = reader.get_binary(&7, page)?;
+    let mut tx = db.begin_write();
+    tx.put(7, BinaryValue(vec![1]));
+    tx.commit()?;
+    assert_eq!(reader.get_binary(&7, page)?, hit);
+    drop(reader);
+    assert_eq!(hit, Some(BinaryValue(vec![3; 4097])));
+    Ok(())
+}

@@ -873,7 +873,10 @@ impl<F: SnapshotFormat> PageReader<F> {
         link: &Link<K>,
         payload: &[u8],
     ) -> io::Result<Page<K, V>> {
-        let page: Page<K, V> = F::decode_slice(payload)?;
+        Self::validate_page(link, F::decode_slice(payload)?)
+    }
+
+    fn validate_page<K: Ord, V>(link: &Link<K>, page: Page<K, V>) -> io::Result<Page<K, V>> {
         let valid = page.matches_fence(link)
             && match &page {
                 Page::Leaf(rows) => {

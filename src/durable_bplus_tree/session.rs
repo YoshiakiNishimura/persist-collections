@@ -167,14 +167,15 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
-        self.read_prefix::<512, K, V>(link, None)
+        self.read_prefix::<512, K, _>(link, None, |bytes| Self::decode_page(link, bytes))
     }
 
-    fn read_prefix<const N: usize, K: DeserializeOwned + Ord, V: DeserializeOwned>(
+    fn read_prefix<const N: usize, K, R>(
         &mut self,
         link: &Link<K>,
         boundary: Option<std::num::NonZeroU64>,
-    ) -> io::Result<(Page<K, V>, usize)> {
+        decode: impl FnOnce(&[u8]) -> io::Result<R>,
+    ) -> io::Result<(R, usize)> {
         const {
             assert!(N >= size_of::<u32>() && N <= MAX_READ_PREFIX);
         }
@@ -191,7 +192,7 @@ impl<F: SnapshotFormat> PageReader<F> {
                     let length = u32::from_le_bytes(buf[..4].try_into().unwrap());
                     let size = length as usize;
                     if size > 0 && size <= n - 4 {
-                        return Ok((Self::decode_page(link, &buf[4..4 + size])?, size + 4));
+                        return Ok((decode(&buf[4..4 + size])?, size + 4));
                     }
                     // The pinned prefix is immutable. Validate before allocating;
                     // read only the missing suffix, even after a short first read.
@@ -209,12 +210,12 @@ impl<F: SnapshotFormat> PageReader<F> {
                     payload[..prefix].copy_from_slice(&buf[4..n]);
                     self.file
                         .read_exact_at(&mut payload[prefix..], link.address + n as u64)?;
-                    return Ok((Self::decode_page(link, payload)?, size + 4));
+                    return Ok((decode(payload)?, size + 4));
                 }
             }
         }
         let (_, payload) = read_record_bytes(&mut self.file, link.address, self.end)?;
-        Ok((Self::decode_page(link, &payload)?, payload.len() + 4))
+        Ok((decode(&payload)?, payload.len() + 4))
     }
 }
 
@@ -1095,9 +1096,22 @@ where
     fn descend_with_boundary<const N: usize, R>(
         &mut self,
         resume: Option<&Link<K>>,
+        levels: usize,
+        boundary: Option<std::num::NonZeroU64>,
+        step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
+    ) -> io::Result<R> {
+        self.descend_decoded::<N, R>(resume, levels, boundary, step, |link, bytes| {
+            PageReader::<F>::decode_page(link, bytes).map(Route::Next)
+        })
+    }
+
+    fn descend_decoded<const N: usize, R>(
+        &mut self,
+        resume: Option<&Link<K>>,
         mut levels: usize,
         boundary: Option<std::num::NonZeroU64>,
         mut step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
+        decode: impl Fn(&Link<K>, &[u8]) -> io::Result<Route<Page<K, V>, R>>,
     ) -> io::Result<R> {
         let mut current = resume.or(self.state.root.as_ref()).expect("nonempty root");
         let reader = self.pages.as_mut().expect("nonempty root");
@@ -1125,7 +1139,14 @@ where
                     Route::Value(value) => return Ok(value),
                 }
             } else {
-                let (page, size) = reader.read_prefix::<N, K, V>(current, boundary)?;
+                let (decoded, size) =
+                    reader.read_prefix::<N, K, _>(current, boundary, |bytes| {
+                        decode(current, bytes)
+                    })?;
+                let page = match decoded {
+                    Route::Next(page) => page,
+                    Route::Value(answer) => return Ok(answer),
+                };
                 let step = match step(current, &page) {
                     Route::Next(child) => Route::Next(child.clone()),
                     Route::Value(value) => Route::Value(value),
@@ -1143,6 +1164,49 @@ where
             }
             levels = levels.saturating_sub(1);
         }
+    }
+}
+
+#[cfg(feature = "postcard")]
+impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
+    /// Borrow Postcard leaf values during a point read, copying only the hit.
+    /// The page and every key are still decoded and validated. The returned
+    /// bytes are owned. All-page caching uses the usual owned decoder so a
+    /// miss can populate the cache. The prefix boundary is a caller hint.
+    pub fn get_binary(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        if matches!(self.pool.policy, CachePolicy::All { .. }) {
+            return self.get_with_page_prefix(key, usize::MAX, unit);
+        }
+        if self
+            .state
+            .root
+            .as_ref()
+            .is_none_or(|root| key < &root.first)
+        {
+            return Ok(None);
+        }
+        self.descend_decoded::<MAX_READ_PREFIX, _>(
+            None,
+            usize::MAX,
+            Some(unit),
+            |_, page| route_validated(page, key),
+            |link, mut bytes| {
+                crate::Postcard::read_header(&mut bytes)?;
+                let page: Page<K, &[u8]> = crate::Postcard::body(bytes)?;
+                match PageReader::<crate::Postcard>::validate_page(link, page)? {
+                    Page::Branch(children) => Ok(Route::Next(Page::Branch(children))),
+                    Page::Leaf(rows) => Ok(Route::Value(
+                        rows.binary_search_by(|(k, _)| k.cmp(key))
+                            .ok()
+                            .map(|i| crate::BinaryValue(rows[i].1.to_vec())),
+                    )),
+                }
+            },
+        )
     }
 }
 

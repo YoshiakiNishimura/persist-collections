@@ -259,7 +259,7 @@ impl Postcard {
         Ok(())
     }
 
-    fn body<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+    fn body<'de, T: serde::Deserialize<'de>>(bytes: &'de [u8]) -> io::Result<T> {
         let (value, remaining) = postcard::take_from_bytes(bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if !remaining.is_empty() {

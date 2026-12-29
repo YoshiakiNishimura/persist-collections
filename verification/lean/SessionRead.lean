@@ -326,3 +326,17 @@ theorem bulkFrame (value suffix : Bytes) :
   simp [bulkEquivalent, bulkBytes]
 
 end PersistCollectionsProofKernel.SessionRead
+
+namespace PersistCollectionsProofKernel.SessionRead
+
+-- After shared validation, routing depends only on keys. A selector may
+-- report a miss or an index. Materializing only the chosen bytes preserves
+-- the answer even for a miss or an out-of-bounds index.
+theorem copySelected {K V W : Type} (rows : List (K × V)) (own : V → W)
+    (choose : List K → Option Nat) :
+    let owned := rows.map fun p => (p.1, own p.2)
+    (choose (owned.map Prod.fst)).bind (fun i => owned[i]?.map Prod.snd) =
+    (choose (rows.map Prod.fst)).bind (fun i => rows[i]?.map (fun p => own p.2)) := by
+  simp [List.map_map, Function.comp_def, List.getElem?_map, Option.map_map]
+
+end PersistCollectionsProofKernel.SessionRead

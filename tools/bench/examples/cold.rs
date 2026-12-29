@@ -71,6 +71,9 @@ fn main() -> Result<()> {
             })?;
             view.advise_access(persist_collections::AccessPattern::Random)?;
             let unit = std::env::var("PC_PAGE_PREFIX")?.parse()?;
+            if std::env::var_os("PC_BORROW").is_some() {
+                return probe(open, |k| Ok(view.get_binary(&k, unit)?.unwrap().0));
+            }
             probe(open, |k| {
                 Ok(view.get_with_page_prefix(&k, usize::MAX, unit)?.unwrap().0)
             })?;
