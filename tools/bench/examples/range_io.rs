@@ -13,7 +13,7 @@ fn main() -> io::Result<()> {
     let mut session = db.read_session(CachePolicy::Disabled)?;
     if matches!(
         args[2].as_str(),
-        "width" | "hint" | "dual" | "stream" | "reuse" | "grow" | "adaptive"
+        "width" | "hint" | "dual" | "stream" | "reuse" | "grow" | "adaptive" | "adaptive-hint"
     ) {
         let kib: usize = args[3].parse().unwrap();
         let n: u64 = args[4].parse().unwrap();
@@ -39,6 +39,15 @@ fn main() -> io::Result<()> {
             )?),
             _ => None,
         };
+        let mut hinted = (args[2] == "adaptive-hint")
+            .then(|| {
+                persist_collections::ScanBuffers::<true>::adaptive_dual(
+                    args.get(5).map_or(4096, |n| n.parse().unwrap()),
+                    kib * 1024,
+                    args.get(6).map_or(16384, |n| n.parse().unwrap()),
+                )
+            })
+            .transpose()?;
         let mut growing = (args[2] == "grow")
             .then(|| persist_collections::ScanBuffers::streaming(kib * 1024, 16384))
             .transpose()?;
@@ -55,6 +64,8 @@ fn main() -> io::Result<()> {
                 Ok(())
             };
             if let Some(buffers) = &mut fixed {
+                session.try_visit_range_buffered(&lo, &(lo + n - 1), buffers, check)?;
+            } else if let Some(buffers) = &mut hinted {
                 session.try_visit_range_buffered(&lo, &(lo + n - 1), buffers, check)?;
             } else if let Some(buffers) = &mut growing {
                 session.try_visit_range_buffered(&lo, &(lo + n - 1), buffers, check)?;
