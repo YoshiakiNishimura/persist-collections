@@ -491,6 +491,7 @@ fn main() {
                 .map(|v| Duration::from_micros(v.parse().unwrap()));
             let gate = std::env::var_os("PC_ADMISSION")
                 .map(|_| Arc::new(admission::Admission::<u64>::default()));
+            let scan = std::env::var("PC_MVCC_SCAN").unwrap_or_default();
             let signal = gate.clone();
             let (sender, server) = if let Some(window) = window {
                 let (sender, rx) = persist_collections::CowTransactions::channel(open(), n);
@@ -553,7 +554,30 @@ fn main() {
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => return false,
                     Err(e) => panic!("{e}"),
                 };
-                let (next, total) = if ranges {
+                let (next, total) = if ranges && !scan.is_empty() {
+                    let start = if shared { 0 } else { k };
+                    let end = start + span - 1;
+                    let mut next = start;
+                    let mut sum = 0;
+                    let mut value = None;
+                    let mut step = |key, v| {
+                        assert_eq!(key, next);
+                        next += 1;
+                        sum += v;
+                        if key == k {
+                            value = Some(v);
+                        }
+                        Ok(())
+                    };
+                    match scan.as_str() {
+                        "default" => tx.try_visit_range(&start, &end, &mut step),
+                        "direct" => tx.try_visit_range_with_window(&start, &end, 0, &mut step),
+                        _ => panic!("invalid scan"),
+                    }
+                    .unwrap();
+                    assert_eq!(next - start, span);
+                    (value.unwrap() + 1, sum)
+                } else if ranges {
                     let start = if shared { 0 } else { k };
                     let rows = tx.range(&start, &(start + span - 1)).unwrap();
                     assert_eq!(rows.len() as u64, span);

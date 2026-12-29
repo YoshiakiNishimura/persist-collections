@@ -4436,15 +4436,20 @@ fn grouped_range_phantoms_include_endpoints_and_deletions() -> io::Result<()> {
 
 #[test]
 fn grouped_range_checks_stale_versions_in_both_layouts() -> io::Result<()> {
-    check_stale_ranges(false)
+    check_stale_ranges(false, false)
 }
 
 #[test]
 fn admission_counter_changes_cannot_bypass_range_validation() -> io::Result<()> {
-    check_stale_ranges(true)
+    check_stale_ranges(true, false)
 }
 
-fn check_stale_ranges(feedback: bool) -> io::Result<()> {
+#[test]
+fn partial_mvcc_stream_tracks_unvisited_suffix_at_group_commit() -> io::Result<()> {
+    check_stale_ranges(true, true)
+}
+
+fn check_stale_ranges(feedback: bool, partial: bool) -> io::Result<()> {
     use persist_collections::CowTransactions;
     for inline in [None, Some(4096.try_into().unwrap())] {
         let dir = tempfile::tempdir()?;
@@ -4475,7 +4480,21 @@ fn check_stale_ranges(feedback: bool) -> io::Result<()> {
         for deleting in [false, true] {
             let mut reader = open()?;
             let mut r = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
-            assert_eq!(r.range(&2, &2)?.len(), usize::from(deleting));
+            if partial {
+                let stop = |k, v| {
+                    assert_eq!((k, v), (1, 10));
+                    Err(io::Error::other("stop early"))
+                };
+                let err = if deleting {
+                    r.try_visit_range(&1, &3, stop)
+                } else {
+                    r.try_visit_range_with_window(&1, &3, 0, stop)
+                }
+                .unwrap_err();
+                assert_eq!(err.to_string(), "stop early");
+            } else {
+                assert_eq!(r.range(&2, &2)?.len(), usize::from(deleting));
+            }
             r.range(&4, &6)?;
             r.put(5, 50);
             let mut w = writer.begin_transaction(VersionHistory, CachePolicy::Disabled)?;

@@ -2742,3 +2742,21 @@ theorem feedbackSerial (s a b : Values) (extra : Nat) (left right : List Nat)
   rw [batchesSerial h, batchesSerial k, Overlay.gatherFIFO, Overlay.gatherFIFO]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+/-- Each retry starts with a fresh accumulator. Chunk boundaries of the
+    successful scan do not change count, sum or the target row. -/
+theorem chunkedStats (key : Nat) (rows : List (Nat × Nat))
+    (chunks : List (List (Nat × Nat))) (ordered : chunks.flatten = rows) :
+    chunks.foldl (fun a chunk => chunk.foldl (rangeStats key) a) (0,0,none) =
+      rows.foldl (rangeStats key) (0,0,none) := by
+  subst rows
+  generalize (0,0,(none : Option Nat)) = seed
+  induction chunks generalizing seed with
+  | nil => rfl
+  | cons chunk chunks ih =>
+    simp only [List.foldl_cons, List.flatten_cons, List.foldl_append]
+    exact ih _
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC
