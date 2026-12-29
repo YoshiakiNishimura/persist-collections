@@ -1,0 +1,225 @@
+{
+  "schema": "persist-collections/point-profile/v1",
+  "workload": {
+    "keys": 262144,
+    "key_type": "u64",
+    "value_bytes": 1024,
+    "clients": 1,
+    "generator": "lcg64-high18",
+    "seed": 17,
+    "multiplier": 6364136223846793005,
+    "increment": 1,
+    "lookups_per_pass": 2048,
+    "passes": [
+      "cold",
+      "repeat"
+    ]
+  },
+  "host": {
+    "os": "Linux",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "arch": "x86_64",
+    "affinity": [
+      3
+    ],
+    "sysfs_line_bytes": {
+      "3": [
+        64
+      ]
+    },
+    "sysconf_page_bytes": 4096,
+    "statvfs_block_bytes": 4096,
+    "leaf_policy": "os-page",
+    "leaf_bytes": 4096
+  },
+  "source": "cold299.csv",
+  "medians": [
+    {
+      "phase": "cold",
+      "plan": "binary",
+      "trials": 18,
+      "lookup_ns": 142373.65502929688,
+      "p99_ns": 416322.0,
+      "process_read_bytes_per_lookup": 4410.0,
+      "open_ns": 529808.5,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "cold",
+      "plan": "lmdb",
+      "trials": 18,
+      "lookup_ns": 104408.470703125,
+      "p99_ns": 4278962.0,
+      "process_read_bytes_per_lookup": 175470.0,
+      "open_ns": 765449.0,
+      "logical_file_bytes": 359530496.0
+    },
+    {
+      "phase": "cold",
+      "plan": "lmdb-random",
+      "trials": 18,
+      "lookup_ns": 162985.1083984375,
+      "p99_ns": 499034.5,
+      "process_read_bytes_per_lookup": 4844.0,
+      "open_ns": 688798.0,
+      "logical_file_bytes": 359530496.0
+    },
+    {
+      "phase": "cold",
+      "plan": "normal-map",
+      "trials": 18,
+      "lookup_ns": 95572.24560546875,
+      "p99_ns": 3936835.0,
+      "process_read_bytes_per_lookup": 175060.0,
+      "open_ns": 635783.0,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "cold",
+      "plan": "pread",
+      "trials": 18,
+      "lookup_ns": 144105.97705078125,
+      "p99_ns": 424511.0,
+      "process_read_bytes_per_lookup": 4410.0,
+      "open_ns": 537707.0,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "cold",
+      "plan": "random-map",
+      "trials": 18,
+      "lookup_ns": 133658.82104492188,
+      "p99_ns": 388726.5,
+      "process_read_bytes_per_lookup": 4410.0,
+      "open_ns": 557546.5,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "cold",
+      "plan": "redb",
+      "trials": 18,
+      "lookup_ns": 200459.25708007812,
+      "p99_ns": 529420.5,
+      "process_read_bytes_per_lookup": 6220.0,
+      "open_ns": 2462334.5,
+      "logical_file_bytes": 564846592.0
+    },
+    {
+      "phase": "cold",
+      "plan": "rocksdb",
+      "trials": 18,
+      "lookup_ns": 157882.83203125,
+      "p99_ns": 367531.0,
+      "process_read_bytes_per_lookup": 8064.0,
+      "open_ns": 10957417.5,
+      "logical_file_bytes": 274737846.5
+    },
+    {
+      "phase": "cold",
+      "plan": "sqlite",
+      "trials": 18,
+      "lookup_ns": 146553.84155273438,
+      "p99_ns": 435431.0,
+      "process_read_bytes_per_lookup": 4542.0,
+      "open_ns": 664202.0,
+      "logical_file_bytes": 358817792.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "binary",
+      "trials": 18,
+      "lookup_ns": 1432.976318359375,
+      "p99_ns": 3329.5,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 529808.5,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "lmdb",
+      "trials": 18,
+      "lookup_ns": 783.9501953125,
+      "p99_ns": 1596.0,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 765449.0,
+      "logical_file_bytes": 359530496.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "lmdb-random",
+      "trials": 18,
+      "lookup_ns": 911.457763671875,
+      "p99_ns": 1861.0,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 688798.0,
+      "logical_file_bytes": 359530496.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "normal-map",
+      "trials": 18,
+      "lookup_ns": 662.417724609375,
+      "p99_ns": 1474.0,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 635783.0,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "pread",
+      "trials": 18,
+      "lookup_ns": 1275.62255859375,
+      "p99_ns": 3167.0,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 537707.0,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "random-map",
+      "trials": 18,
+      "lookup_ns": 773.926025390625,
+      "p99_ns": 1700.5,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 557546.5,
+      "logical_file_bytes": 358653688.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "redb",
+      "trials": 18,
+      "lookup_ns": 2769.689208984375,
+      "p99_ns": 6103.5,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 2462334.5,
+      "logical_file_bytes": 564846592.0
+    },
+    {
+      "phase": "repeat",
+      "plan": "rocksdb",
+      "trials": 18,
+      "lookup_ns": 4083.330322265625,
+      "p99_ns": 8580.0,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 10957417.5,
+      "logical_file_bytes": 274737846.5
+    },
+    {
+      "phase": "repeat",
+      "plan": "sqlite",
+      "trials": 18,
+      "lookup_ns": 1863.27587890625,
+      "p99_ns": 4384.5,
+      "process_read_bytes_per_lookup": 0.0,
+      "open_ns": 664202.0,
+      "logical_file_bytes": 358817792.0
+    }
+  ],
+  "limits": [
+    "open excluded",
+    "guest file cache eviction only",
+    "process read_bytes is not physical SSD traffic",
+    "wall time is not CPU demand",
+    "no GPU or memory bandwidth measurement"
+  ]
+}

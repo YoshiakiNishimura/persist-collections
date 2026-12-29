@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 670">
+<rect width="1140" height="670" rx="14" fill="#f5f8fb"/>
+<g font-family="sans-serif" font-size="15" fill="#142d41">
+<text x="30" y="41" font-size="26">Repeat lookups · 262,144 keys × 1 KiB</text>
+<text x="30" y="72" font-size="15">Same 2,048 keys, same process · 18 runs · bars show medians · lines show middle 50%</text>
+<text x="30" y="115" font-size="15">Configuration</text>
+<text x="250" y="115" font-size="15">Repeat (lookups/s)</text>
+<text x="720" y="115" font-size="15">p50 µs</text>
+<text x="820" y="115" font-size="15">p99 µs</text>
+<text x="925" y="115" font-size="15">Total ms</text>
+<text x="1030" y="115" font-size="15">File MiB</text>
+<text x="30" y="160" font-size="15">COW mmap normal</text>
+<rect x="250" y="143" width="321.9211367505151" height="24" rx="3" fill="#108272"/>
+<path d="M540.2635413597118 155H585.0" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="160" font-size="15">1,509,971</text>
+<text x="720" y="160" font-size="15">0.60</text>
+<text x="820" y="160" font-size="15">1.47</text>
+<text x="925" y="160" font-size="15">1.36</text>
+<text x="1030" y="160" font-size="15">342.04</text>
+<text x="30" y="211" font-size="15">COW mmap random</text>
+<rect x="250" y="194" width="275.5193009600334" height="24" rx="3" fill="#108272"/>
+<path d="M503.1738602986228 206H535.7980927944786" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="211" font-size="15">1,292,324</text>
+<text x="720" y="211" font-size="15">0.68</text>
+<text x="820" y="211" font-size="15">1.70</text>
+<text x="925" y="211" font-size="15">1.59</text>
+<text x="1030" y="211" font-size="15">342.04</text>
+<text x="30" y="262" font-size="15">LMDB</text>
+<rect x="250" y="245" width="271.95459923050333" height="24" rx="3" fill="#6596cc"/>
+<path d="M485.44585464700776 257H551.8799541379652" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="262" font-size="15">1,275,603</text>
+<text x="720" y="262" font-size="15">0.70</text>
+<text x="820" y="262" font-size="15">1.60</text>
+<text x="925" y="262" font-size="15">1.61</text>
+<text x="1030" y="262" font-size="15">342.88</text>
+<text x="30" y="313" font-size="15">LMDB no readahead</text>
+<rect x="250" y="296" width="233.91058217977107" height="24" rx="3" fill="#6596cc"/>
+<path d="M475.3575252555563 308H492.71130064731574" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="313" font-size="15">1,097,158</text>
+<text x="720" y="313" font-size="15">0.78</text>
+<text x="820" y="313" font-size="15">1.86</text>
+<text x="925" y="313" font-size="15">1.87</text>
+<text x="1030" y="313" font-size="15">342.88</text>
+<text x="30" y="364" font-size="15">COW pread borrowed</text>
+<rect x="250" y="347" width="167.15516058166548" height="24" rx="3" fill="#108272"/>
+<path d="M408.21696858848503 359H422.23493451726307" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="364" font-size="15">784,041</text>
+<text x="720" y="364" font-size="15">1.14</text>
+<text x="820" y="364" font-size="15">3.17</text>
+<text x="925" y="364" font-size="15">2.61</text>
+<text x="1030" y="364" font-size="15">342.04</text>
+<text x="30" y="415" font-size="15">COW pread owned</text>
+<rect x="250" y="398" width="148.7790780015062" height="24" rx="3" fill="#108272"/>
+<path d="M392.31018353816694 410H401.30257636986784" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="415" font-size="15">697,848</text>
+<text x="720" y="415" font-size="15">1.32</text>
+<text x="820" y="415" font-size="15">3.33</text>
+<text x="925" y="415" font-size="15">2.93</text>
+<text x="1030" y="415" font-size="15">342.04</text>
+<text x="30" y="466" font-size="15">SQLite</text>
+<rect x="250" y="449" width="114.42484566623406" height="24" rx="3" fill="#6596cc"/>
+<path d="M354.84085332500774 461H369.0179396940183" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="466" font-size="15">536,710</text>
+<text x="720" y="466" font-size="15">1.62</text>
+<text x="820" y="466" font-size="15">4.38</text>
+<text x="925" y="466" font-size="15">3.82</text>
+<text x="1030" y="466" font-size="15">342.20</text>
+<text x="30" y="517" font-size="15">redb</text>
+<rect x="250" y="500" width="76.97501342145442" height="24" rx="3" fill="#6596cc"/>
+<path d="M321.5281477286965 512H333.0712613921803" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="517" font-size="15">361,051</text>
+<text x="720" y="517" font-size="15">2.49</text>
+<text x="820" y="517" font-size="15">6.10</text>
+<text x="925" y="517" font-size="15">5.67</text>
+<text x="1030" y="517" font-size="15">538.68</text>
+<text x="30" y="568" font-size="15">RocksDB</text>
+<rect x="250" y="551" width="52.21185633477814" height="24" rx="3" fill="#6596cc"/>
+<path d="M294.0504461326218 563H306.5582960488064" stroke="#142d41" stroke-width="3"/>
+<text x="600" y="568" font-size="15">244,900</text>
+<text x="720" y="568" font-size="15">3.80</text>
+<text x="820" y="568" font-size="15">8.58</text>
+<text x="925" y="568" font-size="15">8.36</text>
+<text x="1030" y="568" font-size="15">262.01</text>
+<text x="30" y="615" font-size="15">COW variants share the aligned layout. Mapped reads use the same borrowed decoder as pread borrowed.</text>
+<text x="30" y="644" font-size="15">File MiB measures logical file lengths. All lookups return owned values checked outside the timed region.</text>
+</g></svg>
