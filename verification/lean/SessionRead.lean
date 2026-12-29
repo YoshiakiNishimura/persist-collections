@@ -259,4 +259,13 @@ theorem coveredLeaf {V : Type} (lo hi : Nat) (a : Nat × V) (xs : List (Nat × V
     · exact ⟨low, Nat.le_trans (Nat.le_of_lt ab) (next b (by simp)).2⟩
     · exact next p mem
 
+-- A trace can choose a different initial buffer for each request.
+theorem mixedWidths (size : Bytes → Nat) (requests : List (Bytes × Nat))
+    (choose : Nat → Nat) :
+    requests.map (fun r => sized size r.1 (choose r.2)) =
+      requests.map (fun r => record size r.1) := by
+  apply List.map_congr_left
+  intro r _
+  exact anyWindow size r.1 (choose r.2)
+
 end PersistCollectionsProofKernel.SessionRead

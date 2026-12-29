@@ -11,6 +11,69 @@ fn main() -> io::Result<()> {
     }
     assert_eq!(db.len(), N);
     let mut session = db.read_session(CachePolicy::Disabled)?;
+    if args[2] == "mixed" {
+        use persist_collections::ScanBuffers;
+        let initial: usize = args[3].parse().unwrap();
+        let make = |kib| ScanBuffers::<false>::adaptive_dual(kib * 1024usize, 256 * 1024, 4096);
+        let mut primary = make(if initial == 0 { 4 } else { initial })?;
+        let mut large = (initial == 0).then(|| make(256)).transpose()?;
+        let counters = || -> io::Result<(u64, u64)> {
+            let io = std::fs::read_to_string("/proc/self/io")?;
+            let field = |prefix| {
+                io.lines()
+                    .find_map(|s| s.strip_prefix(prefix))
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap()
+            };
+            Ok((field("syscr: "), field("rchar: ")))
+        };
+        let mut short = Vec::with_capacity(448);
+        let mut long = Vec::with_capacity(64);
+        let before = counters()?;
+        let start = Instant::now();
+        for i in 0..512 {
+            let lo = (i * 197 % 512) * (N / 512);
+            let wide = i % 8 == 7;
+            let n = if wide { 16384 } else { 100 };
+            let buffers = if wide {
+                large.as_mut().unwrap_or(&mut primary)
+            } else {
+                &mut primary
+            };
+            let mut next = lo;
+            let t = Instant::now();
+            session.try_visit_range_buffered(&lo, &(lo + n - 1), buffers, |k, v| {
+                assert_eq!((k, v), (next, next * 31 + 7));
+                next += 1;
+                Ok(())
+            })?;
+            let ns = t.elapsed().as_nanos();
+            if wide {
+                long.push(ns)
+            } else {
+                short.push(ns)
+            }
+            assert_eq!(next, lo + n);
+        }
+        let elapsed = start.elapsed().as_secs_f64();
+        let after = counters()?;
+        short.sort_unstable();
+        long.sort_unstable();
+        let rows = short.len() * 100 + long.len() * 16384;
+        println!(
+            "{rows},{:.3},{:.0},{},{},{},{},{},{}",
+            elapsed * 1000.,
+            rows as f64 / elapsed,
+            short[223],
+            short[425],
+            long[31],
+            long[60],
+            after.0 - before.0,
+            after.1 - before.1
+        );
+        return Ok(());
+    }
     if matches!(
         args[2].as_str(),
         "width" | "hint" | "dual" | "stream" | "reuse" | "grow" | "adaptive" | "adaptive-hint"
