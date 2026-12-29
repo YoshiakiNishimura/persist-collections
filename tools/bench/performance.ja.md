@@ -2684,3 +2684,23 @@ Postcardでは同じスキーマの `DurableBPlusTree<u64, Vec<u8>, Postcard>` �
 `taskset -c 3 python3 cold.py RUST NATIVE OUT.csv --compare-binary` と `python3 cold_compare.py OUT.csv` で再現できる。別途両ページ幅構成をstraceで検査し、初回4194回・再読2048回のpread64と[初回オフセット列](measurements/trace293-boundary.csv)が一致した。デコード比較の差をシステムコール数の違いでは説明できない。
 
 Rust対象378件成功、20件ignore。Clippy、既存Leanの配置・探索証明、Aeneasカーネル再抽出一致を確認。実測比やベンチマーク自体は証明対象外。
+
+### 296. 葉のバイト列を借用してヒットした値だけをコピー
+
+[実装 922f432](https://github.com/YoshiakiNishimura/persist-collections/commit/922f432d276a9dc68370e3da13932d0f2f6386cd)。Claudeと検討し、PostcardとBinaryValueの読み取りセッションに `view.get_binary(&key, unit)?` を追加。unitは293節のページ境界幅。分岐だけをキャッシュする場合とキャッシュ無効時に、葉の値を読み取りバッファから借用する。ヘッダー、末尾余分、キー順、境界キー、子アドレスは既存の検証を共用。二分探索で見つけた値だけを所有するBinaryValueへコピーする。葉の行リストとキーのデコードは残る。全ページキャッシュでは葉を保存するため通常経路を使う。
+
+[環境](measurements/cold296.csv.host.json) はWSL2 ext4、CPU 3、release。 `cold.py RUST NATIVE OUT --borrow-leaf`。予測＋境界内配置、OSページ幅、Random、分岐キャッシュを共通にし、262144件×1 KiBから2048件を全値照合。20組交互。対象ファイルの初回残留ページ0、ホスト側キャッシュは未制御。
+
+|条件|2048件 ms 中央値（範囲）|件/秒|p50 / p99 µs|
+|---|---:|---:|---:|
+|初回 所有|337.24 (254–624)|6073|140.06 / 481.52|
+|初回 借用|323.18 (269–645)|6337|127.07 / 475.97|
+|再読 所有|3.27 (2.76–6.34)|626302|1.39 / 3.64|
+|再読 借用|3.04 (2.60–6.09)|673352|1.33 / 3.38|
+
+再読は20組中14組で短縮、速度中央値の比は1.08倍、各組内の速度比の中央値は1.05倍。初回は13組で短縮。両方式のread_bytesは初回8.61 MiB、再読0。別実行のstraceで初回4194回、再読2048回のpread64と[初回オフセット列](measurements/trace293-boundary.csv)の一致を確認。メモリ割り当て回数自体は未計測。
+
+![初回](measurements/borrow296-cold.svg)
+![再読](measurements/borrow296-repeat.svg)
+
+[初回CSV](measurements/borrow296-cold.csv)・[再読CSV](measurements/borrow296-repeat.csv)。Rust対象379件成功、20件ignore。空の木、ヒットと欠落、長い値、全キャッシュ方針の統計、旧版を保持した更新を検査。Clippy通過。Lean SessionRead.copySelected は検証後のキー列だけから位置を選ぶ場合、選択と所有値への変換の順序を入れ替えても結果が一致することを示す。既存Aeneasカーネル再抽出一致。新しい借用経路のRustコード自体は抽出対象外。
