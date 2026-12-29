@@ -109,6 +109,7 @@ pub struct DurableBPlusTree<K, V, F> {
     state: State<K>,
     anchor_sync: AnchorSync,
     leaf_budget: Option<usize>,
+    predict_leaf_size: bool,
     format: PhantomData<fn() -> (V, F)>,
 }
 
@@ -137,6 +138,7 @@ where
             state,
             anchor_sync: AnchorSync::Full,
             leaf_budget: None,
+            predict_leaf_size: false,
             format: PhantomData,
         })
     }
@@ -152,7 +154,16 @@ where
     /// An oversized singleton is allowed within the record limit. Readers
     /// need no configuration. Reopening restores count-only packing.
     pub fn with_leaf_budget(mut self, bytes: std::num::NonZeroUsize) -> Self {
+        self.predict_leaf_size = false;
         self.leaf_budget = Some(bytes.get());
+        self
+    }
+
+    /// Use prior encoded widths to reduce probe work. Can increase point-read
+    /// amplification. Use with_leaf_budget to return to bisection.
+    pub fn with_predicted_leaf_budget(mut self, bytes: std::num::NonZeroUsize) -> Self {
+        self.leaf_budget = Some(bytes.get());
+        self.predict_leaf_size = true;
         self
     }
 
@@ -312,7 +323,7 @@ where
     }
 
     /// Bulk-load with a target size for each encoded leaf, including its
-    /// four-byte length. Bisect groups of up to 16 rows until they fit.
+    /// four-byte length. Check actual encoded sizes using the handle’s packing policy.
     /// A single row may exceed the target but not the record limit.
     /// Overrides the handle target for this load only. Use a deterministic codec suitable for repeated
     /// encoding. The iterator runs under the same lock as load_sorted.
@@ -434,6 +445,7 @@ where
         }
         let mut pages = PageWriter::<F> {
             pending: None,
+            leaf_hint: self.predict_leaf_size.then_some(FANOUT),
             file,
             committed_end: durable.end,
             tail: durable.end,
@@ -536,6 +548,7 @@ where
             .open(&target_path)?;
         let mut pages = PageWriter::<F> {
             pending: None,
+            leaf_hint: self.predict_leaf_size.then_some(FANOUT),
             file,
             committed_end: 0,
             tail: 0,
@@ -671,6 +684,7 @@ where
             state: self.tree.state.clone(),
             anchor_sync: self.tree.anchor_sync,
             leaf_budget: self.tree.leaf_budget,
+            predict_leaf_size: self.tree.predict_leaf_size,
             format: PhantomData,
         }
     }
@@ -867,6 +881,7 @@ impl<F: SnapshotFormat> PageReader<F> {
 
 struct PageWriter<F> {
     pending: Option<Vec<u8>>,
+    leaf_hint: Option<usize>,
     file: File,
     committed_end: u64,
     tail: u64,
@@ -1109,7 +1124,11 @@ fn emit_leaves<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     level: &mut Vec<Link<K>>,
 ) -> io::Result<()> {
     if let Some(bytes) = budget {
-        pack_leaf(pages, rows, bytes, level)
+        if let Some(hint) = pages.leaf_hint {
+            predict_leaf(pages, rows, bytes, level, hint)
+        } else {
+            pack_leaf(pages, rows, bytes, level)
+        }
     } else {
         level.push(write_leaf(pages, rows)?);
         Ok(())
@@ -1140,6 +1159,45 @@ fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     Ok(())
 }
 
+fn predict_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
+    pages: &mut PageWriter<F>,
+    rows: Vec<(K, V)>,
+    budget: usize,
+    level: &mut Vec<Link<K>>,
+    mut hint: usize,
+) -> io::Result<()> {
+    // The hint only sizes a probe. Even non-monotone codecs must pass
+    // the actual byte check before publication (except indivisible rows).
+    let limit = budget
+        .saturating_sub(size_of::<u32>())
+        .min(MAX_RECORD_BYTES);
+    let mut remaining = rows;
+    while !remaining.is_empty() {
+        let n = hint.min(remaining.len());
+        let mut rest = remaining.split_off(n);
+        let leaf = Page::Leaf(remaining);
+        let mut payload = Vec::new();
+        F::encode(&mut payload, &leaf)?;
+        let Page::Leaf(mut prefix) = leaf else {
+            unreachable!()
+        };
+        let estimate = limit.saturating_mul(n) / payload.len().max(1);
+        if n > 1 && payload.len() > limit {
+            hint = estimate.clamp(1, n - 1);
+            prefix.append(&mut rest);
+            remaining = prefix;
+            continue;
+        }
+        hint = estimate.clamp(1, FANOUT);
+        let first = prefix[0].0.clone();
+        let (address, _) = pages.write_payload(payload)?;
+        level.push(Link { first, address });
+        remaining = rest;
+    }
+    pages.leaf_hint = Some(hint);
+    Ok(())
+}
+
 fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     pages: &mut PageWriter<F>,
     mut entries: impl Iterator<Item = io::Result<(K, V)>>,
@@ -1149,7 +1207,11 @@ fn build_sorted<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     loop {
         let rows = entries
             .by_ref()
-            .take(FANOUT)
+            .take(if budget.is_some() {
+                pages.leaf_hint.unwrap_or(FANOUT)
+            } else {
+                FANOUT
+            })
             .collect::<io::Result<Vec<_>>>()?;
         if rows.is_empty() {
             break;
@@ -1860,45 +1922,51 @@ mod tests {
             }
             Ok(n)
         }
-        let dir = tempfile::tempdir()?;
-        let open = || Tree::open(dir.path(), 1);
-        let target = std::num::NonZeroUsize::new(256).unwrap();
-        let mut model: BTreeMap<_, _> = (0..64).map(|k| (k, vec![1; 90])).collect();
-        let mut db = open()?;
-        db.load_sorted(0, model.clone())?;
-        assert_eq!(oversized(&db)?, 4);
-        let mut db = db.with_leaf_budget(target);
-        let mut batch = db.begin_write();
-        batch.put(1, vec![9; 500]);
-        batch.remove(2);
-        batch.commit()?;
-        model.insert(1, vec![9; 500]);
-        model.remove(&2);
-        assert_eq!(oversized(&db)?, 3);
-        let mut tx =
-            db.begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)?;
-        tx.put(17, vec![3; 100]);
-        tx.commit()?;
-        model.insert(17, vec![3; 100]);
-        assert_eq!(oversized(&db)?, 2);
-        db.publish(
-            db.generation(),
-            [
-                MapChange::Remove { key: 33 },
-                MapChange::Associate {
-                    key: 33,
-                    value: vec![4; 90],
-                },
-            ],
-        )?;
-        model.insert(33, vec![4; 90]);
-        assert_eq!(oversized(&db)?, 1);
-        let mut old = db.read_session(CachePolicy::Disabled)?;
-        db.compact(db.generation())?;
-        assert_eq!(oversized(&db)?, 0);
-        let rows = model.into_iter().collect::<Vec<_>>();
-        assert_eq!(old.range(&0, &64)?, rows);
-        assert_eq!(open()?.range(&0, &64)?, rows);
+        for predict in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let open = || Tree::open(dir.path(), 1);
+            let target = std::num::NonZeroUsize::new(256).unwrap();
+            let mut model: BTreeMap<_, _> = (0..64).map(|k| (k, vec![1; 90])).collect();
+            let mut db = open()?;
+            db.load_sorted(0, model.clone())?;
+            assert_eq!(oversized(&db)?, 4);
+            let mut db = if predict {
+                db.with_predicted_leaf_budget(target)
+            } else {
+                db.with_leaf_budget(target)
+            };
+            let mut batch = db.begin_write();
+            batch.put(1, vec![9; 500]);
+            batch.remove(2);
+            batch.commit()?;
+            model.insert(1, vec![9; 500]);
+            model.remove(&2);
+            assert_eq!(oversized(&db)?, 3);
+            let mut tx =
+                db.begin_transaction(ConcurrencyControl::VersionHistory, CachePolicy::Disabled)?;
+            tx.put(17, vec![3; 100]);
+            tx.commit()?;
+            model.insert(17, vec![3; 100]);
+            assert_eq!(oversized(&db)?, 2);
+            db.publish(
+                db.generation(),
+                [
+                    MapChange::Remove { key: 33 },
+                    MapChange::Associate {
+                        key: 33,
+                        value: vec![4; 90],
+                    },
+                ],
+            )?;
+            model.insert(33, vec![4; 90]);
+            assert_eq!(oversized(&db)?, 1);
+            let mut old = db.read_session(CachePolicy::Disabled)?;
+            db.compact(db.generation())?;
+            assert_eq!(oversized(&db)?, 0);
+            let rows = model.into_iter().collect::<Vec<_>>();
+            assert_eq!(old.range(&0, &64)?, rows);
+            assert_eq!(open()?.range(&0, &64)?, rows);
+        }
         Ok(())
     }
 

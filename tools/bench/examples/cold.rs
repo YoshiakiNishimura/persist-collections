@@ -62,7 +62,11 @@ fn main() -> Result<()> {
             if args[3] == "repack" {
                 tree.load_sorted(0, (0..N).map(|k| (k, value(k))))?;
                 if let Ok(bytes) = std::env::var("PC_LEAF_BYTES") {
-                    tree = tree.with_leaf_budget(bytes.parse()?);
+                    tree = if std::env::var_os("PC_PREDICT").is_some() {
+                        tree.with_predicted_leaf_budget(bytes.parse()?)
+                    } else {
+                        tree.with_leaf_budget(bytes.parse()?)
+                    };
                 }
                 let start = Instant::now();
                 let mut tx = tree.begin_write();

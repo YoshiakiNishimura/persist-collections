@@ -180,6 +180,7 @@ where
             .open(&target_path)?;
         let mut writer = PageWriter::<F> {
             pending: None,
+            leaf_hint: None,
             file,
             committed_end: 0,
             tail: 0,
@@ -424,6 +425,7 @@ where
         file.set_len(durable.end)?;
         let mut pages = PageWriter::<F> {
             pending: None,
+            leaf_hint: None,
             file,
             committed_end: durable.end,
             tail: durable.end,

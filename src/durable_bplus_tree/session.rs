@@ -1455,6 +1455,7 @@ where
                     schema: tree.schema,
                     anchor_sync: tree.anchor_sync,
                     leaf_budget: tree.leaf_budget,
+                    predict_leaf_size: tree.predict_leaf_size,
                     state,
                     format: PhantomData,
                 };

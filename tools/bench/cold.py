@@ -50,17 +50,28 @@ parser.add_argument("output")
 parser.add_argument("--leaf", action="store_true")
 parser.add_argument("--repack", action="store_true")
 parser.add_argument("--budget", help="os-page (default for --leaf/--repack), fs-block or positive bytes")
+parser.add_argument("--baseline", help="compare two Rust binaries with the same --repack budget")
 args = parser.parse_args()
 rust, native, output = args.rust, args.native, args.output
 repack = args.repack
 leaf = args.leaf or repack or args.budget is not None
 policy = (args.budget if args.budget is not None else "os-page") if leaf else None
 engines = ["pc","budget"] if leaf else ["pc","redb","lmdb","sqlite","rocksdb"]
+if args.baseline:
+    if not repack:
+        parser.error("--baseline requires --repack")
+    engines = ["bisect", "hint"]
+
 def invoke(engine, directory, mode):
     binary = native if engine in ("lmdb","rocksdb") else rust
     env = dict(os.environ)
     env.pop("PC_LEAF_BYTES", None)
-    if engine == "budget":
+    env.pop("PC_PREDICT", None)
+    if engine == "hint":
+        env["PC_PREDICT"] = "1"
+    if engine == "bisect":
+        binary = args.baseline
+    if engine in ("budget", "bisect", "hint"):
         engine = "pc"
         env["PC_LEAF_BYTES"] = str(host["leaf_bytes"])
     return subprocess.check_output([binary,engine,directory,mode],text=True,timeout=300,env=env)

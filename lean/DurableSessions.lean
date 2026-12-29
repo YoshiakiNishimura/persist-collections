@@ -1298,3 +1298,34 @@ theorem repackExact {α β : Type} (fits : List α → Bool) (blocks : List (Boo
     cases h : b.1 <;> simp [h, head, tail]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Successful probes consume prefixes. The size predictor need not be accurate.
+inductive Hinted {α : Type} (fits : List α → Bool) : List α → List (List α) → Prop where
+  | nil : Hinted fits [] []
+  | step (xs : List α) (n : Nat) {tail : List (List α)}
+      (pos : 0 < n) (bound : n ≤ xs.length) (fan : n ≤ 16)
+      (ok : n = 1 ∨ fits (xs.take n) = true)
+      (next : Hinted fits (xs.drop n) tail) : Hinted fits xs (xs.take n :: tail)
+
+theorem retryProgress (n estimate : Nat) (h : 1 < n) :
+    0 < min (max estimate 1) (n - 1) ∧ min (max estimate 1) (n - 1) < n := by
+  omega
+
+theorem hintedExact {α : Type} {fits : List α → Bool} {xs : List α}
+    {out : List (List α)} (run : Hinted fits xs out) :
+    out.flatten = xs ∧ ∀ l ∈ out, 0 < l.length ∧ l.length ≤ 16 ∧
+      (l.length = 1 ∨ fits l = true) := by
+  induction run with
+  | nil => simp
+  | step xs n pos bound fan ok next ih =>
+    constructor
+    · simp [ih.1]
+    · intro l hl
+      rcases List.mem_cons.mp hl with rfl | h
+      · rw [List.length_take, Nat.min_eq_left bound]
+        exact ⟨pos, fan, ok⟩
+      · exact ih.2 l h
+
+end PersistCollections.BPlusTree.Cow.Sessions
