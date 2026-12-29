@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="558">
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" font-size="15" fill="#203753">
+<text x="20" y="28">Updates/s · fixed (blue), defer (green), adaptive (orange), both (purple)</text>
+<text x="20" y="78">split × 4</text>
+<rect x="110" y="45" width="231.99940115760734" height="18" fill="#325999"/><text x="349.99940115760734" y="60">2040</text>
+<rect x="110" y="67" width="252.34859303167852" height="18" fill="#118075"/><text x="370.34859303167855" y="82">2218</text>
+<rect x="110" y="89" width="249.6780302091893" height="18" fill="#bd642c"/><text x="367.6780302091893" y="104">2195</text>
+<rect x="110" y="111" width="246.21517552302112" height="18" fill="#704ca4"/><text x="364.2151755230211" y="126">2165</text>
+<text x="20" y="202">split × 8</text>
+<rect x="110" y="169" width="473.9657580399005" height="18" fill="#325999"/><text x="591.9657580399005" y="184">4167</text>
+<rect x="110" y="191" width="450.8997747828931" height="18" fill="#118075"/><text x="568.899774782893" y="206">3964</text>
+<rect x="110" y="213" width="454.00353843503666" height="18" fill="#bd642c"/><text x="572.0035384350367" y="228">3991</text>
+<rect x="110" y="235" width="456.03609467002974" height="18" fill="#704ca4"/><text x="574.0360946700298" y="250">4009</text>
+<text x="20" y="326">hot × 4</text>
+<rect x="110" y="293" width="59.62978422829642" height="18" fill="#325999"/><text x="177.62978422829642" y="308">524</text>
+<rect x="110" y="315" width="54.235612984263724" height="18" fill="#118075"/><text x="172.23561298426372" y="330">477</text>
+<rect x="110" y="337" width="57.8296921594201" height="18" fill="#bd642c"/><text x="175.8296921594201" y="352">508</text>
+<rect x="110" y="359" width="59.40697455279671" height="18" fill="#704ca4"/><text x="177.40697455279673" y="374">522</text>
+<text x="20" y="450">hot × 8</text>
+<rect x="110" y="417" width="51.99914937585452" height="18" fill="#325999"/><text x="169.99914937585453" y="432">457</text>
+<rect x="110" y="439" width="56.91877244364077" height="18" fill="#118075"/><text x="174.91877244364076" y="454">500</text>
+<rect x="110" y="461" width="56.923714761730814" height="18" fill="#bd642c"/><text x="174.92371476173082" y="476">500</text>
+<rect x="110" y="483" width="56.46192837896191" height="18" fill="#704ca4"/><text x="174.46192837896191" y="498">496</text>
+</g></svg>
