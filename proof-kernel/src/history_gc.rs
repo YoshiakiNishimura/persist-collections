@@ -563,3 +563,17 @@ pub fn finish_sweep<E, B: SweepBarrier<E>>(
     barrier.sync()?;
     Ok(counts)
 }
+
+/// Search an ascending prefix from the right for descending walk queries.
+/// Start at keys.len() and thread the returned exclusive end through the walk.
+pub fn probe_descending(keys: &[u64], mut end: usize, generation: u64) -> (bool, usize) {
+    while end > 0 {
+        let i = end - 1;
+        let key = keys[i];
+        if key <= generation {
+            return (key == generation, end);
+        }
+        end = i;
+    }
+    (false, end)
+}

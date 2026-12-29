@@ -119,6 +119,71 @@ theorem replay (gs ks : List Nat) (desc : gs.Pairwise (· > ·))
     · simp [hit]
     · exact List.map_congr_left (fun h mem => by simp [kept h (Nat.le_of_lt (bound h mem))])
 
+open Maintenance.Allocator.Mutation.Recursive.Routing
+
+def pending (p : Slice K) (e : Index) := ((roots p).take e.val).reverse
+
+theorem cursor (p : Slice K) (g : K) (n : Nat) (e : Index)
+    (size : e.val = n) (room : n ≤ p.val.length) :
+    ∃ j : Index, j.val ≤ e.val ∧ pending p j = trim g.val (pending p e) ∧
+      history_gc.probe_descending p e g =
+        ok (decide ((pending p j).head? = some g.val),j) := by
+  induction n generalizing e with
+  | zero =>
+    refine ⟨e,le_rfl,by simp [pending,size,trim],?_⟩
+    have no : ¬ e > 0#usize := by scalar_tac
+    unfold history_gc.probe_descending history_gc.probe_descending_loop
+    rw [loop]
+    simp [history_gc.probe_descending_loop.body,no,pending,size]
+  | succ n ih =>
+    have pos : e > 0#usize := by scalar_tac
+    obtain ⟨i,sub,hi⟩ := minus e 1#usize (by scalar_tac)
+    change i.val = e.val - 1 at hi
+    have lt : i.val < p.val.length := by omega
+    have get : Slice.index_usize p i = ok p.val[i.val] := by
+      simp [Slice.index_usize,List.getElem?_eq_getElem lt]
+    have head : pending p e = p.val[i.val].val :: pending p i := by
+      unfold pending roots
+      rw [show e.val = i.val + 1 by omega,List.take_add_one,
+        List.getElem?_eq_getElem (by simpa using lt)]
+      simp
+    unfold history_gc.probe_descending history_gc.probe_descending_loop
+    rw [loop,history_gc.probe_descending_loop.body]
+    simp only [pos,ite_true,sub,get,bind_ok]
+    by_cases le : p.val[i.val] ≤ g
+    · have bound : p.val[i.val].val ≤ g.val := le
+      refine ⟨e,le_rfl,by rw [head,trim,ite_eq_right (Nat.not_lt.mpr bound)],?_⟩
+      rw [ite_eq_left le,bind_ok,head]
+      simp
+      exact ⟨fun h => congrArg UScalar.val h,UScalar.eq_of_val_eq⟩
+    · obtain ⟨j,hj,same,run⟩ := ih i (by omega) (by omega)
+      have gt : g.val < p.val[i.val].val := Nat.lt_of_not_ge le
+      refine ⟨j,by omega,by rw [head,trim,ite_eq_left gt,same],?_⟩
+      rw [ite_eq_right le,bind_ok]
+      exact run
+
+def runCursor (p : Slice K) : List K → Index → Result (List Bool)
+  | [], _ => ok []
+  | g::gs, e => do
+    let (hit,j) ← history_gc.probe_descending p e g
+    let tail ← runCursor p gs j
+    ok (hit::tail)
+
+theorem threaded (p : Slice K) (ls : List K) (e : Index) (room : e.val ≤ p.val.length) :
+    runCursor p ls e = ok (probes (ls.map UScalar.val) (pending p e)) := by
+  induction ls generalizing e with
+  | nil => rfl
+  | cons g gs ih =>
+    obtain ⟨j,le,eq,step⟩ := cursor p g _ e rfl room
+    simp only [runCursor,step,bind_ok,uncurry,ih j (le.trans room),List.map_cons,probes,eq]
+
+theorem started (p : Slice K) (ls : List K) :
+    runCursor p ls (Slice.len p) = ok (probes (ls.map UScalar.val) (roots p).reverse) := by
+  rw [threaded _ _ _ (by exact le_refl _)]
+  have size : (Slice.len p).val = (roots p).length := by simp [roots]
+  unfold pending
+  rw [size,List.take_length]
+
 -- The checked link walk supplies the descending order. Each cursor answer
 -- equals the old extracted binary search on the untouched candidate slice.
 theorem walkProbes {read : Node → Option Node} {stop : K} {x last : Node}
@@ -136,5 +201,12 @@ theorem walkProbes {read : Node → Option Node} {stop : K} {x last : Node}
   | nil => exact .nil
   | cons g gs ih =>
     exact .cons (by simp [Function.comp,probe pack,eq,perm.mem_iff]) ih
+
+theorem extractedWalk {read : Node → Option Node} {stop : K} {x last : Node}
+    (ls : List K) (done : walk read stop x = some (last,ls.map UScalar.val))
+    {ids : List Nat} {p : Slice K} (pack : Packed ids p) :
+    ∃ answers, runCursor p ls (Slice.len p) = ok answers ∧
+      List.Forall₂ (fun g b => history_gc.marked p g = ok b) ls answers :=
+  ⟨_,started p ls,walkProbes ls done pack⟩
 
 end PersistCollectionsProofKernel.HistoryAvailability

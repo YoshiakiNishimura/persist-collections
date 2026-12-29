@@ -1276,6 +1276,45 @@ def history_gc.finish_sweep
         (Std.U64 × Std.U64) (core.convert.FromSame E) residual
     ok (r, barrier)
 
+/-- [persist_collections_proof_kernel::history_gc::probe_descending]: loop body 0:
+    Source: 'src/history_gc.rs', lines 570:4-579:1
+    Visibility: public -/
+@[rust_loop_body]
+def history_gc.probe_descending_loop.body
+  (keys : Slice Std.U64) (generation : Std.U64) («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize (Bool × Std.Usize))
+  := do
+  if «end» > 0#usize
+  then
+    let i ← «end» - 1#usize
+    let key ← Slice.index_usize keys i
+    if key <= generation
+    then ok (done (key = generation, «end»))
+    else ok (cont i)
+  else ok (done (false, «end»))
+
+/-- [persist_collections_proof_kernel::history_gc::probe_descending]: loop 0:
+    Source: 'src/history_gc.rs', lines 570:4-579:1
+    Visibility: public -/
+@[rust_loop]
+def history_gc.probe_descending_loop
+  (keys : Slice Std.U64) («end» : Std.Usize) (generation : Std.U64) :
+  Result (Bool × Std.Usize)
+  := do
+  loop
+    (fun end1 => history_gc.probe_descending_loop.body keys generation end1)
+    «end»
+
+/-- [persist_collections_proof_kernel::history_gc::probe_descending]:
+    Source: 'src/history_gc.rs', lines 569:0-579:1
+    Visibility: public -/
+@[reducible]
+def history_gc.probe_descending
+  (keys : Slice Std.U64) («end» : Std.Usize) (generation : Std.U64) :
+  Result (Bool × Std.Usize)
+  := do
+  history_gc.probe_descending_loop keys «end» generation
+
 /-- [persist_collections_proof_kernel::joining::{impl persist_collections_proof_kernel::folding::Source<(T, Clause1_Right)> for persist_collections_proof_kernel::joining::Product<L, R, T>}::next_item]:
     Source: 'src/joining.rs', lines 21:4-43:5
     Visibility: public -/

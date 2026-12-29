@@ -4754,10 +4754,14 @@ retry start belongs to the new trace or is current. This does not guarantee
 I/O progress. The locked compaction-gap test checks that rejection preserves
 an orphan delta, retry removes it, and the older reader still detects conflict.
 
-Mark-and-sweep checks available segments in descending walk order by popping
-larger IDs from the sorted candidate vector. Each candidate is popped at
-most once. After sorting, checking m links against n candidates therefore
-takes O(m + n) comparisons overall. `HistoryAvailability.walkProbes` uses
-checked link descent to show that the list model returns the same answers
-as the extracted binary searches, including misses. Vec tail access and
-pop are modeled here, not extracted. The sort and disk reads remain.
+Mark-and-sweep checks available segments in descending walk order by
+shrinking an exclusive end index into a sorted candidate slice. Each
+candidate is discarded at most once. After sorting, checking m links
+against n candidates takes O(m + n) comparisons overall.
+`HistoryAvailability.cursor` proves the extracted Rust loop terminates
+without index underflow or out-of-bounds access for a valid starting
+index. Its remaining list is the reversal of the retained prefix.
+`threaded` and `started` connect successive returned indices to the list
+model. `walkProbes` uses checked link descent to show that its answers
+match the extracted binary searches, including misses. The outer callback
+and sorting remain adapter obligations.

@@ -743,14 +743,7 @@ fn pack_candidates(
     Ok(index)
 }
 
-// The checked walk visits strictly decreasing generations. Discard only
-// larger candidates, so each entry is popped at most once across the walk.
-fn probe_descending(available: &mut Vec<u64>, g: u64) -> bool {
-    while available.last().is_some_and(|&k| k > g) {
-        available.pop();
-    }
-    available.last() == Some(&g)
-}
+use persist_collections_proof_kernel::history_gc::probe_descending;
 
 impl HistoryGcStrategy {
     fn protect<K>(
@@ -779,11 +772,14 @@ impl HistoryGcStrategy {
                 let stop = oldest.unwrap_or(state.generation);
                 let mut gaps = Vec::new();
                 if oldest.is_some() {
-                    let mut available =
+                    let available =
                         mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g))?;
+                    let mut end = available.len();
                     let mut upper = state.generation;
                     walk(dir, state, stop, |g, _, _| {
-                        if !probe_descending(&mut available, g) {
+                        let (found, next) = probe_descending(&available, end, g);
+                        end = next;
+                        if !found {
                             return Err(invalid("missing reachable history segment"));
                         }
                         record_link(&mut gaps, upper, g, |v| v.try_reserve(1).is_ok())?;
@@ -1833,10 +1829,13 @@ fn sweep_barrier_runs_once_on_success_and_preserves_the_first_error() {
 fn descending_probes_match_membership_across_missing_links() {
     for mask in 0u64..256 {
         let keys: Vec<_> = (0..8).filter(|i| mask & (1 << i) != 0).collect();
-        let mut available = keys.clone();
+        let mut end = keys.len();
         for g in [u64::MAX, 9, 7, 7, 6, 4, 2, 1, 0] {
-            assert_eq!(probe_descending(&mut available, g), keys.contains(&g));
-            assert_eq!(available, keys[..keys.partition_point(|&k| k <= g)]);
+            let (found, next) = probe_descending(&keys, end, g);
+            assert_eq!(found, keys.contains(&g));
+            assert!(next <= end);
+            end = next;
+            assert_eq!(end, keys.partition_point(|&k| k <= g));
         }
     }
 }
