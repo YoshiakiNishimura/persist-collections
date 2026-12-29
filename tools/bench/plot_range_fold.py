@@ -1,18 +1,20 @@
 """Compare aggregate throughput and publication count by interval size."""
 import csv
+import sys
 from pathlib import Path
 from statistics import median
 
-path = Path("measurements/fold333.csv")
+gather = sys.argv[1:] == ["gather"]
+path = Path("measurements/fold334.csv" if gather else "measurements/fold333.csv")
 rows = list(csv.DictReader(path.open()))
 assert len(rows)==54
 data = []
 for width in [4,4096,65536]:
-    for method in ["vec","direct","ahead"]:
+    for method in (["during","drain","before"] if gather else ["vec","direct","ahead"]):
         g = [r for r in rows if (int(r["width"]),r["method"]) == (width,method)]
         assert [int(r["round"]) for r in g]==list(range(1,7))
         rates = [256e9/int(r["wall_ns"]) for r in g]
-        if method=="vec":
+        if method in ("vec","during"):
             base = rates
         ratio = median(x/y for x,y in zip(rates,base))
         tail = median(int(r["p99_ns"]) for r in g)/1e6

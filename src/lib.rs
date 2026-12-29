@@ -112,7 +112,7 @@ pub use durable_bplus_tree::{
     DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc,
     HistoryGcPolicy, HistoryGcStrategy, HistoryRamp, HistoryReleaseGate, HistorySample,
     HistoryThrottle, RangeFold, ReadSession, ScanBuffers, StoredCollectionRoot, Transaction,
-    WholeValueDurableDatabaseSystem, WriteBatch,
+    UpdateGathering, WholeValueDurableDatabaseSystem, WriteBatch,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

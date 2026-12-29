@@ -6,16 +6,23 @@ import subprocess
 import sys
 import tempfile
 
-binary, out = sys.argv[1:]
+binary, out = sys.argv[1:3]
+gather = sys.argv[3:] == ["gather"]
+modes = ["during","drain","before"] if gather else ["vec","direct","ahead"]
 with open(out, "w") as f:
     w = csv.writer(f, lineterminator="\n")
     w.writerow("round,width,method,wall_ns,retries,p50_ns,p99_ns,max_ns,groups".split(","))
-    for i, order in enumerate(itertools.permutations(["vec","direct","ahead"])):
+    for i, order in enumerate(itertools.permutations(modes)):
         for width in ([4,4096,65536] if i%2 else [65536,4096,4]):
             for method in order:
                 env = dict(os.environ, PC_PIN="1", PC_CERTIFY_US="180",
                            PC_HISTORY_LIMIT=str(os.sysconf("SC_PAGE_SIZE")), PC_FOLD_WIDTH=str(width))
                 env.pop("PC_FOLD_AHEAD", None)
+                env.pop("PC_GATHER_FIRST", None)
+                if method in ("drain","before"):
+                    env["PC_GATHER_FIRST"]="1"
+                if method=="drain":
+                    env["PC_CERTIFY_US"]="0"
                 if method != "vec":
                     env["PC_FOLD_AHEAD"] = "0" if method=="direct" else str(16*1024)
                 with tempfile.TemporaryDirectory(dir=env["TMPDIR"]) as tmp:

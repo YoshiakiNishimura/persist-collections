@@ -2355,3 +2355,47 @@ theorem foldGroups (base edits : Values → List Change)
   simp only [MVCC.rangeBatchesSerial, foldStream, streamComplete]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+variable {α A Acc R : Type}
+
+-- extra is limit - 1. The schedule specifies how many further commands
+-- arrive before each deadline. An empty schedule drains one at a time.
+def gather (extra : Nat) : List Nat → List α → List (List α)
+  | [], xs => xs.map (fun x => [x])
+  | _::_, [] => []
+  | n::ns, x::xs =>
+    let count := min n extra
+    (x :: xs.take count) :: gather extra ns (xs.drop count)
+
+theorem gatherFIFO (extra : Nat) (schedule : List Nat) (xs : List α) :
+    (gather extra schedule xs).flatten = xs := by
+  induction schedule generalizing xs with
+  | nil => simp only [gather]; induction xs <;> simp_all
+  | cons n ns ih => cases xs <;> simp [gather, ih]
+
+theorem gatherBound (extra : Nat) (schedule : List Nat) (xs : List α) :
+    ∀ g ∈ gather extra schedule xs, 0 < g.length ∧ g.length ≤ extra + 1 := by
+  induction schedule generalizing xs with
+  | nil => simp [gather]
+  | cons n ns ih =>
+    cases xs with
+    | nil => simp [gather]
+    | cons x xs =>
+      intro g hg
+      rw [gather] at hg
+      rcases List.mem_cons.mp hg with rfl|tail
+      · simp only [List.length_cons,List.length_take]; omega
+      · exact ih _ _ tail
+
+theorem gatherFoldSerial (base edits : Values → List Change)
+    (seed : Nat → A → Acc) (step : Acc → Change → Acc)
+    (finish : Nat → Acc → A → String × R) (s : Values)
+    (extra : Nat) (schedule : List Nat) (xs : List (MVCC.RangeCommand A)) :
+    MVCC.rangeBatches (fun k v arg =>
+      finish k (reduce step (seed k arg) (base v) (edits v)) arg) s (gather extra schedule xs) =
+    MVCC.rangeSerial (fun k v arg =>
+      finish k ((emit (merge (base v) (edits v))).foldl step (seed k arg)) arg) s xs := by
+  rw [foldGroups, gatherFIFO]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay

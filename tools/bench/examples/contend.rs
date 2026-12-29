@@ -284,6 +284,11 @@ fn main() {
                     .eq((0..size).map(|k| (k, 0)))
             );
             let (tx, rx) = persist_collections::CowRangeUpdates::channel(n);
+            let rx = if std::env::var_os("PC_GATHER_FIRST").is_some() {
+                rx.with_gathering(persist_collections::UpdateGathering::BeforeStaging)
+            } else {
+                rx
+            };
             let inline = std::env::var("PC_HISTORY_LIMIT")
                 .ok()
                 .map(|v| v.parse().unwrap());

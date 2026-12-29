@@ -153,14 +153,34 @@ impl<K, A, R> Clone for CowUpdates<K, A, R> {
     }
 }
 
+/// When ordered updates join the same publication.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateGathering {
+    /// Process the first command immediately. Processing consumes the wait window.
+    #[default]
+    DuringStaging,
+    /// Gather up to the group limit before taking the snapshot. Zero wait
+    /// drains only ready commands. The window does not bound processing time.
+    BeforeStaging,
+}
+
 /// One consumer for [CowUpdates]. Run separately from producers.
-pub struct CowUpdateInbox<K, A, R>(Receiver<Update<K, A, R>>);
+pub struct CowUpdateInbox<K, A, R>(Receiver<Update<K, A, R>>, UpdateGathering);
+
+impl<K, A, R> CowUpdateInbox<K, A, R> {
+    /// Choose when to gather. BeforeStaging can retain a full group of
+    /// arguments in addition to the channel capacity.
+    pub fn with_gathering(mut self, policy: UpdateGathering) -> Self {
+        self.1 = policy;
+        self
+    }
+}
 
 impl<K, A, R> CowUpdates<K, A, R> {
     /// Bound queued requests. Zero requests a rendezvous.
     pub fn channel(capacity: usize) -> (Self, CowUpdateInbox<K, A, R>) {
         let (tx, rx) = mpsc::sync_channel(capacity);
-        (Self(tx), CowUpdateInbox(rx))
+        (Self(tx), CowUpdateInbox(rx, UpdateGathering::default()))
     }
 
     /// Wait for the local durable generation and this operation's result.
@@ -234,8 +254,18 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         stage: impl Fn(&mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
         let mut replies = Vec::new();
+        let mut buffered = Vec::new();
         while let Ok(first) = self.0.recv() {
             let start = Instant::now();
+            if self.1 == UpdateGathering::BeforeStaging {
+                while buffered.len() < limit.get() - 1 {
+                    let Some(req) = next_request(&self.0, start, window) else {
+                        break;
+                    };
+                    buffered.push(req);
+                }
+            }
+            let mut pending = buffered.drain(..);
             let mut batch = tree.begin_snapshot_write(super::CachePolicy::Disabled)?;
             let mut current = first;
             loop {
@@ -246,7 +276,11 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
                 if replies.len() == limit.get() {
                     break;
                 }
-                let Some(next) = next_request(&self.0, start, window) else {
+                let next = match self.1 {
+                    UpdateGathering::BeforeStaging => pending.next(),
+                    UpdateGathering::DuringStaging => next_request(&self.0, start, window),
+                };
+                let Some(next) = next else {
                     break;
                 };
                 current = next;
@@ -289,6 +323,13 @@ impl<K, A, R> Clone for CowRangeUpdates<K, A, R> {
 
 /// Single consumer of [CowRangeUpdates]. Run separately from producers.
 pub struct CowRangeUpdateInbox<K, A, R>(CowUpdateInbox<K, (K, K, A), R>);
+
+impl<K, A, R> CowRangeUpdateInbox<K, A, R> {
+    /// Select gathering separately from range materialization and folding.
+    pub fn with_gathering(self, policy: UpdateGathering) -> Self {
+        Self(self.0.with_gathering(policy))
+    }
+}
 
 impl<K: Ord, A, R> CowRangeUpdates<K, A, R> {
     /// Bound queued commands, not the memory used by each interval.
@@ -1052,6 +1093,101 @@ mod tests {
         ))
         .unwrap();
         rx
+    }
+
+    #[test]
+    fn gather_first_preserves_fifo_limit_and_partial_shutdown() -> io::Result<()> {
+        for limit in [1usize, 2, 4] {
+            for window in [Duration::ZERO, Duration::from_secs(1)] {
+                let dir = tempfile::tempdir()?;
+                let mut db = Tree::open(dir.path(), 1)?;
+                let (tx, rx) = CowUpdates::channel(5);
+                let replies: Vec<_> = (1..=5).map(|d| command(&tx, 1, d)).collect();
+                drop(tx);
+                rx.with_gathering(UpdateGathering::BeforeStaging).serve(
+                    &mut db,
+                    limit.try_into().unwrap(),
+                    window,
+                    |v, d| {
+                        let next = v.unwrap_or(0) * 10 + d;
+                        (next, next)
+                    },
+                )?;
+                for (i, r) in replies.into_iter().enumerate() {
+                    assert_eq!(
+                        r.recv().unwrap()?,
+                        (1 + (i / limit) as u64, [1, 12, 123, 1234, 12345][i])
+                    );
+                }
+                assert_eq!(Tree::open(dir.path(), 1)?.get(&1)?, Some(12345));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn gather_first_discards_entire_buffer_on_stage_error() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        let (tx, rx) = CowUpdates::channel(4);
+        let replies: Vec<_> = (1..=4).map(|d| command(&tx, 1, d)).collect();
+        drop(tx);
+        let err = rx
+            .with_gathering(UpdateGathering::BeforeStaging)
+            .serve_core(
+                &mut db,
+                3.try_into().unwrap(),
+                Duration::ZERO,
+                None,
+                |_, _, arg| {
+                    if arg == 2 {
+                        return Err(io::Error::other("failed stage"));
+                    }
+                    Ok((arg, arg))
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.to_string(), "failed stage");
+        for r in replies {
+            assert_eq!(
+                r.recv().unwrap().unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+        }
+        assert_eq!(Tree::open(dir.path(), 1)?.generation(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn gather_first_commit_error_marks_only_attempted_group_unknown() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        let (tx, rx) = CowUpdates::channel(3);
+        let replies: Vec<_> = (1..=3).map(|d| command(&tx, 1, d)).collect();
+        drop(tx);
+        let err = rx
+            .with_gathering(UpdateGathering::BeforeStaging)
+            .serve(&mut db, 2.try_into().unwrap(), Duration::ZERO, |_, arg| {
+                if arg == 2 {
+                    let mut other = Tree::open(dir.path(), 1).unwrap();
+                    let mut w = other.begin_write();
+                    w.put(1, 42);
+                    w.commit().unwrap();
+                }
+                (arg, arg)
+            })
+            .unwrap_err();
+        assert!(err.get_ref().unwrap().is::<SaveOutcomeUnknown>());
+        for (i, r) in replies.into_iter().enumerate() {
+            let err = r.recv().unwrap().unwrap_err();
+            if i < 2 {
+                assert!(err.get_ref().unwrap().is::<SaveOutcomeUnknown>());
+            } else {
+                assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+            }
+        }
+        assert_eq!(Tree::open(dir.path(), 1)?.get(&1)?, Some(42));
+        Ok(())
     }
 
     #[test]
