@@ -1,0 +1,19 @@
+diff --git a/src/durable_bplus_tree/session.rs b/src/durable_bplus_tree/session.rs
+index ccd312b..24e3a7c 100644
+--- a/src/durable_bplus_tree/session.rs
++++ b/src/durable_bplus_tree/session.rs
+@@ -298,8 +298,12 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
+             .min(self.limit as u64) as usize;
+         if count >= 4 {
+             self.valid = 0;
+-            self.bytes.resize(count, 0);
+-            if let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes) {
++            // A probe near the published end may be shorter. Keep the
++            // initialized storage, but expose only the current extent.
++            if self.bytes.len() < count {
++                self.bytes.resize(count, 0);
++            }
++            if let Ok(n) = read_window(&mut reader.file, link.address, &mut self.bytes[..count]) {
+                 self.start = link.address;
+                 self.valid = n;
+                 if let Some(payload) = self.payload(link.address) {

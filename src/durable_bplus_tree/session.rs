@@ -1760,6 +1760,15 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
         assert_eq!(secondary.valid, expected);
     }
+    // The file can grow beyond the session's pinned extent.
+    secondary.reset();
+    secondary.bytes.resize(64, 0xff);
+    reader.file.seek(SeekFrom::End(0))?;
+    reader.file.write_all(&[42; 64])?;
+    let (_, size) = secondary.secondary::<u64, u64, _>(&mut reader, &link)?;
+    assert_eq!(size, data.len() + 4);
+    assert_eq!(secondary.valid, size);
+    assert!(secondary.payload(size as u64).is_none());
     Ok(())
 }
 
