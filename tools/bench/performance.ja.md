@@ -449,3 +449,20 @@ Lean の Folding.partitionCount は行列を任意のグループに分割した
 ![GPU大規模](measurements/gpu-4194307.svg)
 
 [CPU小規模 CSV](measurements/simd-65539.csv) · [CPU大規模 CSV](measurements/simd-4194307.csv) · [GPU CSV](measurements/gpu-count.csv)
+
+### 173　MVCC変更履歴の索引を指定長で読み取る
+
+[変更 d971657](https://github.com/YoshiakiNishimura/persist-collections/commit/d971657)。VersionHistory の検証で64 KiB以下の索引は長さを確認して必要分だけを読み、末尾確認の追加呼び出しを省いた。Unixは位置指定。大きい索引は従来通り。チェックサムと世代、履歴の接続、ブロック検査を維持した。Lean の indexSuffix は排他ロック下で内容が固定されたファイルから正常に読み取った場合に、指定長の読み取りと末尾までの読み取りが同じバイト列を返すことを示す。
+
+WSL Linux 領域の release。7647fa9 に同じ history_latency / delta_index_io を加えた版と7組交互に比較。読み手64件を開始してから同一キーを64世代更新し、4スレッドで各16件の読取専用トランザクションを検証。別キーは全件成功、同一キーは全件競合。再試行・準備の更新を含まない。各値は7回の中央値。
+
+|対象|総時間 ms（最小〜最大）変更前→後|検証数/秒|p50 / p95 µs|syscr|
+|---|---|---|---|---|
+|別キー|15.24（12.61〜26.55）→11.67（10.17〜15.72）|4201→5484|521 / 1029 → 411 / 780|12548→8452|
+|同一キー|17.23（15.01〜23.89）→14.39（11.90〜15.13）|3716→4449|612 / 1157 → 496 / 985|16644→12548|
+
+総時間は別キーで23.4%、同一キーで16.5%短縮した。別キーの最悪値は2.21→4.48 msに悪化。syscr は計測用読み取りも含むプロセス全体の呼び出し数。書き手の確定速度や分散環境での性能は未測定。
+
+![別キー](measurements/index-read-disjoint.svg)
+![同一キー](measurements/index-read-conflict.svg)
+[別キー CSV](measurements/index-read-disjoint.csv) · [同一キー CSV](measurements/index-read-conflict.csv)
