@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="570">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="24" y="36" font-size="23">Cold start · disjoint 8, 32 and 128-row ranges</text>
+<text x="24" y="67">Median of 16 trial means · 129 scans after first lookup · lower is faster</text>
+<text x="24" y="147">PC · buffer</text>
+<text x="24" y="195">SQLite</text>
+<text x="24" y="243">32 KiB</text>
+<text x="24" y="291">48 KiB</text>
+<text x="24" y="339">160 KiB</text>
+<text x="24" y="387">Plan · 7 rows</text>
+<text x="24" y="435">Plan · 3 rows</text>
+<text x="24" y="483">Plan · 14 rows</text>
+<text x="162" y="104" font-weight="bold">µs per range</text>
+<rect x="162" y="129" width="305.0" height="24" fill="#527ba0"/>
+<text x="473.0" y="147">1140.1</text>
+<rect x="162" y="177" width="197.26415605392197" height="24" fill="#527ba0"/>
+<text x="365.26415605392197" y="195">737.4</text>
+<rect x="162" y="225" width="161.4000727797502" height="24" fill="#527ba0"/>
+<text x="329.4000727797502" y="243">603.3</text>
+<rect x="162" y="273" width="142.66408354207186" height="24" fill="#527ba0"/>
+<text x="310.66408354207186" y="291">533.3</text>
+<rect x="162" y="321" width="112.30934286015957" height="24" fill="#527ba0"/>
+<text x="280.3093428601596" y="339">419.8</text>
+<rect x="162" y="369" width="92.23384621887023" height="24" fill="#008576"/>
+<text x="260.2338462188702" y="387">344.8</text>
+<rect x="162" y="417" width="91.20583979420458" height="24" fill="#008576"/>
+<text x="259.20583979420456" y="435">340.9</text>
+<rect x="162" y="465" width="112.30331626412007" height="24" fill="#008576"/>
+<text x="280.3033162641201" y="483">419.8</text>
+<text x="556" y="104" font-weight="bold">Input MiB per process</text>
+<rect x="556" y="129" width="64.1020146681983" height="24" fill="#527ba0"/>
+<text x="626.1020146681983" y="147">9.3</text>
+<rect x="556" y="177" width="305.0" height="24" fill="#527ba0"/>
+<text x="867.0" y="195">44.2</text>
+<rect x="556" y="225" width="76.66099673058231" height="24" fill="#527ba0"/>
+<text x="638.6609967305823" y="243">11.1</text>
+<rect x="556" y="273" width="85.39299284262614" height="24" fill="#527ba0"/>
+<text x="647.3929928426262" y="291">12.4</text>
+<rect x="556" y="321" width="142.07011575505877" height="24" fill="#527ba0"/>
+<text x="704.0701157550587" y="339">20.6</text>
+<rect x="556" y="369" width="67.28218609172042" height="24" fill="#008576"/>
+<text x="629.2821860917204" y="387">9.8</text>
+<rect x="556" y="417" width="85.93200494830786" height="24" fill="#008576"/>
+<text x="647.9320049483078" y="435">12.5</text>
+<rect x="556" y="465" width="76.33758946717329" height="24" fill="#008576"/>
+<text x="638.3375894671733" y="483">11.1</text>
+</g></svg>
