@@ -5199,3 +5199,25 @@ theorem phaseExact (file : PageFile) (lim : Limit) (a b : List (List Access × A
   exact (phaseFailure 0 (.ok ()) _).2.2
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Bisection chunks and predicted prefixes may end at different rows.
+    A reader over the flattened ordered rows sees the same sequence. -/
+theorem packingReadEquivalence {α β : Type} (fits : List α → Bool)
+    (chunks : List (List α)) (nonempty : ∀ c ∈ chunks, 0 < c.length)
+    (predicted : List (List α)) (run : Hinted fits chunks.flatten predicted)
+    (read : List α → β) :
+    read (chunks.flatMap (fun c => packRows fits c.length c)).flatten =
+    read predicted.flatten := by
+  rw [(hintedExact run).1]
+  apply congrArg read
+  clear run
+  induction chunks with
+  | nil => rfl
+  | cons c cs ih =>
+    have head := (packExact fits c.length c (nonempty c (by simp)) (Nat.le_refl _)).1
+    have rest := ih (fun l h => nonempty l (by simp [h]))
+    simp only [List.flatMap_cons, List.flatten_append, List.flatten_cons, head, rest]
+
+end PersistCollections.BPlusTree.Cow.Sessions

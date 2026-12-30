@@ -110,6 +110,11 @@ fn main() -> Result<()> {
             if seed == 0 {
                 let entries = input.map(|(k, v)| (k, BinaryValue(v)));
                 if let Some(limit) = env::var_os("MIXED_LEAF_BYTES") {
+                    if env::var_os("MIXED_PREDICT").is_some() {
+                        db = db.with_predicted_leaf_budget(
+                            limit.to_str().ok_or("invalid budget")?.parse()?,
+                        );
+                    }
                     if let Ok(policy) = env::var("MIXED_PADDING") {
                         let unit = limit.to_str().ok_or("bad unit")?.parse()?;
                         db = match policy.as_str() {
