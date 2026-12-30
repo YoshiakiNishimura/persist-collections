@@ -9,9 +9,12 @@ import tempfile
 exe, dest, *options = sys.argv[1:]
 size, total = 4096, 1 << 20
 plans = ["append", "fixed"] if options == ["layout"] else ["cow", "leaf", "redo", "bounded"]
+dense = options == ["dense"]
+if dense:
+    plans = ["fixed", "dense"]
 with open(dest, "w") as f:
     out = csv.writer(f, lineterminator="\n")
-    out.writerow(["seed", "plan", "op", "key", "ns", "checkpoint_ns", "wchar", "write_bytes"])
+    out.writerow(["seed", "plan", "op", "key", "ns", "checkpoint_ns", "wchar", "write_bytes"] + (["prime_ns"] if dense else []))
     for seed in range(12):
         rng = random.Random(seed + 404)
         image = bytearray(rng.randbytes(total))
@@ -38,5 +41,5 @@ with open(dest, "w") as f:
                     if not cut:
                         header, *times = result.stdout.decode().splitlines()
                         for i, (key, ns) in enumerate(zip(keys, times, strict=True)):
-                            out.writerow([seed, plan, i, key, ns, *header.split(",")])
+                            out.writerow([seed, plan, i, key, ns, *header.split(",")[:4 if dense else 3]])
                         f.flush()

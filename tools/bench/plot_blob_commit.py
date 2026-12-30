@@ -6,6 +6,8 @@ from statistics import median as med
 layout = sys.argv[1:] == ["layout"]
 stem = "measurements/blob407" if layout else "measurements/blob405"
 plans = ["append", "fixed"] if layout else ["cow", "leaf", "redo", "bounded"]
+if sys.argv[1:] == ["dense"]:
+    stem, plans = "measurements/blob408", ["fixed", "dense"]
 rows = list(csv.DictReader(open(stem+".csv")))
 rates = {}
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="720" height="245" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="16" y="28">4 KiB synchronous puts/s including final checkpoint · median of 12 trials</text>']
@@ -16,7 +18,8 @@ for i, plan in enumerate(plans):
         ns = sorted(int(r["ns"]) for r in trial)
         assert len(ns) == 96
         drain, wchar, wb = (int(trial[0][k]) for k in ("checkpoint_ns","wchar","write_bytes"))
-        stats.append([96e9/(sum(ns)+drain),med(ns)/1e3,ns[91]/1e3,ns[-1]/1e3,drain/1e6,wchar/96/1024,wb/96/1024])
+        prime = int(trial[0].get("prime_ns", 0))
+        stats.append([96e9/(sum(ns)+drain+prime),med(ns)/1e3,ns[91]/1e3,ns[-1]/1e3,drain/1e6,wchar/96/1024,wb/96/1024,prime/1e6,96e9/(sum(ns)+drain)])
     rates[plan] = [x[0] for x in stats]
     v = med(rates[plan])
     ratios = [x/y for x,y in zip(rates[plan],rates[plans[0]])]

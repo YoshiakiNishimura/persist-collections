@@ -3486,3 +3486,27 @@ theorem correctionReads (file suffix : PageFile) (capacity : Nat) (positive : 0 
   exact hit
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A positioned zero write interrupted after any prefix of an empty
+    segment leaves exactly the same logical bytes, including short writes. -/
+theorem primeRangeEmpty (capacity written : Nat) (h : written ≤ capacity) :
+    List.replicate written (0 : Nat) ++
+      (List.replicate capacity 0).drop written = List.replicate capacity 0 := by
+  rw [List.drop_replicate]
+  induction written generalizing capacity with
+  | zero => simp
+  | succ n ih =>
+    cases capacity with
+    | zero => omega
+    | succ m =>
+      rw [List.replicate_succ, List.cons_append, Nat.succ_sub_succ, ih m (by omega), List.replicate_succ]
+
+theorem primeRangeRecovery (capacity written : Nat) (h : written ≤ capacity) :
+    fixedRead (List.replicate written 0 ++
+      (List.replicate capacity 0).drop written) = [] := by
+  rw [primeRangeEmpty capacity written h]
+  simpa [fixedDigits] using fixedZeroTail [] capacity
+
+end PersistCollections.BPlusTree.Cow.Sessions

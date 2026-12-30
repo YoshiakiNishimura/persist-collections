@@ -895,6 +895,47 @@ impl<
         self
     }
 
+    /// Write and sync zeros across the current empty Fixed segment once.
+    /// This may reduce allocation work on subsequent synchronous puts. It
+    /// costs twice the logical segment size in writes and does not reserve
+    /// blocks on all filesystems. Checkpoint or rotation can discard the
+    /// benefit. Call again on a new empty segment to opt in for another run.
+    /// The caller supplies the write buffer, which is cleared. Reopen on I/O error.
+    pub fn prime_empty_fixed(&mut self, scratch: &mut [u8]) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
+        let active = &mut self.active;
+        active.ready()?;
+        if active.layout != RedoLayout::Fixed || scratch.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected fixed layout and nonempty scratch",
+            ));
+        }
+        if self.worker.is_some() || active.end != 0 || !active.pending.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "expected idle empty segment",
+            ));
+        }
+        let capacity = active.layout.physical(active.limits.bytes)?;
+        active.stopped = true;
+        if active.log.metadata()?.len() != capacity {
+            return Err(invalid("unexpected fixed segment length"));
+        }
+        scratch.fill(0);
+        let mut offset = 0;
+        while offset < capacity {
+            let count = (capacity - offset).min(scratch.len() as u64);
+            active
+                .log
+                .write_all_at(&scratch[..count as usize], offset)?;
+            offset += count;
+        }
+        active.log.sync_all()?;
+        active.stopped = false;
+        Ok(())
+    }
+
     /// Request a single positioned zero write before syncing each future
     /// freshly prepared fixed-size successor. This may move some allocation
     /// work off the writer path. Append logs and existing spares are unchanged.
@@ -1409,4 +1450,58 @@ fn prepared_checkpoint_recovery_cuts() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn dense_fixed_empty_only_and_reopen() -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    let dir = tempfile::tempdir()?;
+    let limits = RedoLimits {
+        keys: 4,
+        bytes: 256,
+    };
+    type Db = PipelinedRedo<u64, u64, crate::Postcard>;
+    let open = || Db::open_with_layout(dir.path(), 17, limits, RedoSync::Data, RedoLayout::Fixed);
+    let mut scratch = [255; 37];
+    let mut db = open()?;
+    assert!(db.prime_empty_fixed(&mut []).is_err());
+    db.prime_empty_fixed(&mut scratch)?;
+    assert_eq!(scratch, [0; 37]);
+    assert_eq!(db.active.log.stream_position()?, 0);
+    assert_eq!(
+        fs::read(RedoLayout::Fixed.path(dir.path(), 0))?,
+        vec![0; 512]
+    );
+    db.put(1, 11)?;
+    assert_eq!(
+        db.prime_empty_fixed(&mut scratch).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(db);
+    let mut db = open()?;
+    assert!(db.prime_empty_fixed(&mut scratch).is_err());
+    db.checkpoint()?;
+    db.prime_empty_fixed(&mut scratch)?;
+    db.put(2, 22)?;
+    db.checkpoint()?;
+    // Stop after a non-block-aligned prefix before sync.
+    db.active.log.write_all_at(&scratch, 0)?;
+    drop(db);
+    let mut db = open()?;
+    assert_eq!(db.lookup(CachePolicy::Disabled)?(&1)?, Some(11));
+    assert_eq!(db.lookup(CachePolicy::Disabled)?(&2)?, Some(22));
+    let path = RedoLayout::Fixed.path(dir.path(), db.epoch);
+    let original = db.active.replace_log_for_test(File::open(path)?);
+    assert!(db.prime_empty_fixed(&mut scratch).is_err());
+    assert!(db.put(3, 33).is_err());
+    drop(original);
+    drop(db);
+    let mut db = open()?;
+    db.put(3, 33)?;
+    drop(db);
+    let other = tempfile::tempdir()?;
+    let mut append = Db::open(other.path(), 17, limits)?;
+    assert!(append.prime_empty_fixed(&mut scratch).is_err());
+    append.put(1, 11)
 }

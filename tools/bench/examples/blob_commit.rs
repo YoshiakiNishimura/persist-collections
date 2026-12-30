@@ -22,20 +22,22 @@ impl Storage {
             "leaf" => Self::Cow(Box::new(
                 Tree::open(dir, 1)?.with_predicted_leaf_budget(size.try_into().unwrap()),
             )),
-            "append" | "fixed" => Self::Pipeline(Box::new(PipelinedRedo::open_with_layout(
-                dir,
-                1,
-                RedoLimits {
-                    keys: 256,
-                    bytes: 1 << 20,
-                },
-                RedoSync::Data,
-                if plan == "fixed" {
-                    RedoLayout::Fixed
-                } else {
-                    RedoLayout::Append
-                },
-            )?)),
+            "append" | "fixed" | "dense" => {
+                Self::Pipeline(Box::new(PipelinedRedo::open_with_layout(
+                    dir,
+                    1,
+                    RedoLimits {
+                        keys: 256,
+                        bytes: 1 << 20,
+                    },
+                    RedoSync::Data,
+                    if plan != "append" {
+                        RedoLayout::Fixed
+                    } else {
+                        RedoLayout::Append
+                    },
+                )?))
+            }
             "redo" => Self::Logged(Box::new(Log::open(dir, 1)?)),
             "bounded" => Self::Logged(Box::new(Log::open_bounded(
                 dir,
@@ -119,6 +121,16 @@ fn main() -> io::Result<()> {
     db.seed(&buf[..total], size)?;
     let mut times = Vec::new();
     let before = counters()?;
+    let prime = if args[1] == "dense" {
+        let Storage::Pipeline(tree) = &mut db else {
+            unreachable!()
+        };
+        let t = Instant::now();
+        tree.prime_empty_fixed(&mut vec![0; size])?;
+        t.elapsed().as_nanos()
+    } else {
+        0
+    };
     for row in buf[total..].chunks_exact(8 + size) {
         let key = u64::from_le_bytes(row[..8].try_into().unwrap());
         let t = Instant::now();
@@ -140,7 +152,11 @@ fn main() -> io::Result<()> {
         0
     };
     let after = counters()?;
-    println!("{drain},{},{}", after.0 - before.0, after.1 - before.1);
+    println!(
+        "{drain},{},{},{prime}",
+        after.0 - before.0,
+        after.1 - before.1
+    );
     for ns in times {
         println!("{ns}");
     }
