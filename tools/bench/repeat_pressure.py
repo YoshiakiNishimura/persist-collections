@@ -11,11 +11,14 @@ import tempfile
 import time
 from private_cache import evict
 
-rust,native,dest=sys.argv[1:]
+rust,native,dest,*options=sys.argv[1:]
+layout=options==["--layout"]
 limit=64*2**20
 unit=2*mmap.PAGESIZE
 count=12288
 plans=['plain','rocksdb','warm','sqlite','retain','redb','lmdb']
+if layout:
+    plans=['plain','rocksdb','small','sqlite','fifo','smallfifo','lmdb_random']
 wrapper="""
 set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
@@ -30,21 +33,28 @@ awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
 
 
 def command(plan,seed):
-    pc=plan in ('plain','warm','retain')
-    engine='borrow_branch' if pc else plan
-    exe=native if plan in ('lmdb','rocksdb') else rust
+    pc=plan in ('plain','warm','retain','small','fifo','smallfifo')
+    engine='borrow_branch' if pc else plan.removesuffix('_random')
+    exe=native if engine in ('lmdb','rocksdb') else rust
     env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
     if seed:
         env['RANGE_REPEAT']=trace
     if pc:
         env.update(MIXED_LEAF_BYTES=unit,MIXED_PADDING='full',MIXED_PREDICT=1,STARTUP_SCRATCH=unit)
+        if plan.startswith('small'):
+            env.update(MIXED_LEAF_BYTES=mmap.PAGESIZE)
+            env.pop('STARTUP_SCRATCH')
+        if plan.endswith('fifo'):
+            env['RANGE_FIFO']=count
         if plan=='warm':
             env['STARTUP_TAIL']=1
         if plan=='retain':
             env['STARTUP_RETAIN']=1
+    if plan=='lmdb_random':
+        env['STARTUP_NORDAHEAD']=1
     if plan=='sqlite':
         env.update(STARTUP_SQL_PAGE=unit,STARTUP_ROWID=1)
-    path=root/('pc' if pc else plan)
+    path=root/('small' if plan.startswith('small') else 'pc' if pc else engine)
     path.mkdir(exist_ok=True)
     return path,['/usr/bin/env','-i',*[f'{k}={v}' for k,v in env.items()],exe,engine,path,str(seed),'1']
 
@@ -52,7 +62,7 @@ def command(plan,seed):
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') as f:
     root=Path(d)
     trace=root/'keys'
-    for p in ('plain','sqlite','redb','lmdb','rocksdb'):
+    for p in ('plain','sqlite','small' if layout else 'redb','lmdb','rocksdb'):
         subprocess.run(command(p,0)[1],check=True,timeout=180)
     w=csv.writer(f,lineterminator='\n')
     w.writerow('seed,position,plan,pass,unique,digest,setup_ns,peak,max_events,oom_kill,major,io_bytes,total_ns,p50_ns,p99_ns'.split(','))

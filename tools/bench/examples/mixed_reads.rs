@@ -516,6 +516,16 @@ fn main() -> Result<()> {
                     libc::sysconf(libc::_SC_PAGESIZE)
                 })?)
                 .unwrap();
+                if let Ok(limit) = env::var("RANGE_FIFO") {
+                    use persist_collections::result_cache::{Group, Plan, Replacement};
+                    let group = Group::new(view, 0);
+                    let mut reader = group.reader(Plan::Local(Replacement::Fifo), limit.parse()?);
+                    return pairs(open, seed, |k, end| {
+                        assert!(end.is_none());
+                        let value = reader.get_binary(&k, unit)?.ok_or("missing fixture key")?;
+                        Ok(vec![(k, value.0)])
+                    });
+                }
                 if env::var_os("MIXED_AUDIT").is_some() {
                     let mut prev = None;
                     let mut leaves = 0;
