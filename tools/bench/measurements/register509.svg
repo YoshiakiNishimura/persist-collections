@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="24" y="36" font-size="23">Cold start · disjoint 8, 32 and 128-row ranges</text>
+<text x="24" y="67">Median of 20 trial means · 129 scans after first lookup · lower is faster</text>
+<text x="24" y="147">PC · buffer</text>
+<text x="24" y="195">PC · global</text>
+<text x="24" y="243">PC · regional</text>
+<text x="24" y="291">PC · half</text>
+<text x="24" y="339">PC · double</text>
+<text x="24" y="387">SQLite</text>
+<text x="24" y="435">redb</text>
+<text x="24" y="483">LMDB</text>
+<text x="24" y="531">LMDB · random</text>
+<text x="24" y="579">RocksDB</text>
+<text x="162" y="104" font-weight="bold">µs per range</text>
+<rect x="162" y="129" width="156.93153203143132" height="24" fill="#008576"/>
+<text x="324.9315320314313" y="147">1076.7</text>
+<rect x="162" y="177" width="56.12437082453454" height="24" fill="#008576"/>
+<text x="224.12437082453454" y="195">385.1</text>
+<rect x="162" y="225" width="55.16997678873697" height="24" fill="#008576"/>
+<text x="223.16997678873696" y="243">378.5</text>
+<rect x="162" y="273" width="62.86458444299708" height="24" fill="#008576"/>
+<text x="230.86458444299709" y="291">431.3</text>
+<rect x="162" y="321" width="52.51477124953559" height="24" fill="#008576"/>
+<text x="220.51477124953558" y="339">360.3</text>
+<rect x="162" y="369" width="110.8229143997422" height="24" fill="#527ba0"/>
+<text x="278.8229143997422" y="387">760.4</text>
+<rect x="162" y="417" width="112.57812699701853" height="24" fill="#527ba0"/>
+<text x="280.57812699701856" y="435">772.4</text>
+<rect x="162" y="465" width="151.57362987141198" height="24" fill="#527ba0"/>
+<text x="319.573629871412" y="483">1040.0</text>
+<rect x="162" y="513" width="305.0" height="24" fill="#527ba0"/>
+<text x="473.0" y="531">2092.7</text>
+<rect x="162" y="561" width="211.20637864684196" height="24" fill="#527ba0"/>
+<text x="379.2063786468419" y="579">1449.1</text>
+<text x="556" y="104" font-weight="bold">Input MiB per process</text>
+<rect x="556" y="129" width="9.428307738756914" height="24" fill="#008576"/>
+<text x="571.4283077387569" y="147">8.8</text>
+<rect x="556" y="177" width="12.931745508940947" height="24" fill="#008576"/>
+<text x="574.9317455089409" y="195">12.1</text>
+<rect x="556" y="225" width="12.467131897841272" height="24" fill="#008576"/>
+<text x="574.4671318978412" y="243">11.6</text>
+<rect x="556" y="273" width="10.621234578066888" height="24" fill="#008576"/>
+<text x="572.6212345780668" y="291">9.9</text>
+<rect x="556" y="321" width="15.405499059931108" height="24" fill="#008576"/>
+<text x="577.4054990599311" y="339">14.4</text>
+<rect x="556" y="369" width="76.1464037218494" height="24" fill="#527ba0"/>
+<text x="638.1464037218494" y="387">71.1</text>
+<rect x="556" y="417" width="51.78558195067726" height="24" fill="#527ba0"/>
+<text x="613.7855819506773" y="435">48.3</text>
+<rect x="556" y="465" width="305.0" height="24" fill="#527ba0"/>
+<text x="867.0" y="483">284.6</text>
+<rect x="556" y="513" width="10.939348401882881" height="24" fill="#527ba0"/>
+<text x="572.9393484018829" y="531">10.2</text>
+<rect x="556" y="561" width="10.326142149395475" height="24" fill="#527ba0"/>
+<text x="572.3261421493954" y="579">9.6</text>
+</g></svg>

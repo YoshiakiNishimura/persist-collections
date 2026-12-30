@@ -1,0 +1,11 @@
+plan,calls
+buffer,1358
+sqlite,1317
+global,455
+redb,2691
+regional,433
+lmdb,4
+half,505
+rocksdb,1849
+double,432
+lmdb_random,4
