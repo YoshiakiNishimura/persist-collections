@@ -889,6 +889,7 @@ pub struct PipelinedRedo<K, V, F> {
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
     prepare: bool,
     prime_fixed: bool,
+    repeat_prefix: Option<(u64, Arc<Vec<u8>>)>,
     spare: Option<File>,
     epoch: u64,
     dir: PathBuf,
@@ -998,6 +999,7 @@ impl<
             worker: None,
             prepare: false,
             prime_fixed: false,
+            repeat_prefix: None,
             spare: None,
             dir,
             epoch,
@@ -1148,8 +1150,12 @@ impl<
 
     // Caller establishes an empty fixed segment and a non-empty buffer.
     fn zero_prefix(file: &File, target: u64, scratch: &mut [u8]) -> io::Result<()> {
-        use std::os::unix::fs::FileExt;
         scratch.fill(0);
+        Self::write_zeros(file, target, scratch)
+    }
+
+    fn write_zeros(file: &File, target: u64, scratch: &[u8]) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
         let mut offset = 0;
         while offset < target {
             let count = (target - offset).min(scratch.len() as u64);
@@ -1166,6 +1172,30 @@ impl<
     pub fn with_fixed_priming(mut self) -> Self {
         self.prime_fixed = true;
         self
+    }
+
+    /// Configure every automatic rotation to prepare a fresh Fixed
+    /// successor after durable retirement. Reuses one zeroed buffer.
+    /// Call start_preparation separately to cover the first rotation.
+    /// Explicit one-shot prefixes take precedence. Existing workers,
+    /// spares, put barriers and the two-segment bound are unchanged.
+    pub fn repeat_fixed_preparation(
+        &mut self,
+        logical_bytes: u64,
+        mut scratch: Vec<u8>,
+    ) -> io::Result<()> {
+        self.validate_fixed_preparation(logical_bytes, &scratch)?;
+        if logical_bytes == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty repeated prefix",
+            ));
+        }
+        self.active.layout.physical(logical_bytes)?;
+        scratch.fill(0);
+        self.repeat_prefix = Some((logical_bytes, Arc::new(scratch)));
+        self.prepare = true;
+        Ok(())
     }
 
     /// Start preparing the first empty successor now. Call after seeding,
@@ -1221,6 +1251,12 @@ impl<
         let layout = self.active.layout;
         let sync = self.active.sync;
         let capacity = self.active.limits.bytes;
+        let prefix = prefix
+            .map(|(logical, mut buf)| {
+                buf.fill(0);
+                (logical, Arc::new(buf))
+            })
+            .or_else(|| self.repeat_prefix.clone());
         let prime = self.prime_fixed;
         self.worker = Some(std::thread::Builder::new().spawn(move || {
             Self::prepare_file(&dir, epoch, layout, sync, capacity, prime, prefix).map(Some)
@@ -1243,12 +1279,12 @@ impl<
         sync: RedoSync,
         capacity: u64,
         prime: bool,
-        prefix: Option<(u64, Vec<u8>)>,
+        prefix: Option<(u64, Arc<Vec<u8>>)>,
     ) -> io::Result<File> {
         let file = sync.open_log(layout.path(dir, epoch), true, true)?;
         layout.size_empty(&file, capacity)?;
-        if let Some((logical, mut scratch)) = prefix {
-            Self::zero_prefix(&file, layout.physical(logical)?, &mut scratch)?;
+        if let Some((logical, scratch)) = prefix {
+            Self::write_zeros(&file, layout.physical(logical)?, &scratch)?;
         } else if prime && layout == RedoLayout::Fixed && capacity != 0 {
             // Exclusive creation and zero extension guarantee byte zero is
             // already zero. Do not advance the first frame's write cursor.
@@ -1358,6 +1394,12 @@ impl<
         let sync = self.active.sync;
         let layout = self.active.layout;
         let capacity = self.active.limits.bytes;
+        let prefix = prefix
+            .map(|(logical, mut buf)| {
+                buf.fill(0);
+                (logical, Arc::new(buf))
+            })
+            .or_else(|| self.repeat_prefix.clone());
         let prime = self.prime_fixed;
         let newer = if let Some(log) = self.spare.take() {
             // The current tree can have advanced via an explicit checkpoint
@@ -2326,5 +2368,47 @@ fn live_base_ignores_retired_pages_and_preserves_old_pool() -> io::Result<()> {
     assert_eq!(db.lookup_reused(policy)?(&0)?, Some(999));
     db.start_checkpoint()?;
     assert!(db.try_warm_live_base(512, 1 << 20).is_err());
+    db.checkpoint()
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn repeated_spares_preserve_latest_acknowledgement() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 1,
+                bytes: 512,
+            },
+            RedoSync::Data,
+            RedoLayout::Fixed,
+        )
+    };
+    let mut db = open()?;
+    db.repeat_fixed_preparation(512, vec![77; 17])?;
+    for (n, buf) in [(0, vec![1]), (513, vec![1]), (512, vec![])] {
+        assert_eq!(
+            db.repeat_fixed_preparation(n, buf).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+    assert_eq!(db.repeat_prefix.as_ref().unwrap().0, 512);
+    assert_eq!(db.repeat_prefix.as_ref().unwrap().1.as_slice(), &[0; 17]);
+    db.start_fixed_preparation(31, vec![45; 7])?;
+    for k in 0..8 {
+        db.put(k, 100 + k)?;
+        db.wait_for_preparation()?;
+        assert_eq!(db.epoch, k);
+        let spare = RedoLayout::Fixed.path(dir.path(), k + 1);
+        assert_eq!(fs::read(spare)?, vec![0; 1024]);
+    }
+    drop(db);
+    let mut db = open()?;
+    for k in 0..8 {
+        assert_eq!(db.lookup_reused(CachePolicy::Disabled)?(&k)?, Some(100 + k));
+    }
     db.checkpoint()
 }

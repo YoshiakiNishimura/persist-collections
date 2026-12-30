@@ -3914,3 +3914,23 @@ theorem fillLiveExact (lim : Limit) (pool frames : Pool)
     simpa using ih (pool ++ [f]) (by simpa using pages) (by simpa using bytes)
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Repeated preparations with independently interrupted prefix writes.
+    Each complete segment is replayed over its own zero-filled spare. -/
+theorem repeatedSpareReplay (limit hint : Nat) (fits : hint ≤ limit)
+    (segments : List (Nat × List Nat))
+    (valid : ∀ x ∈ segments, x.1 ≤ 2 * hint ∧ (fixedDigits x.2).length ≤ 2 * limit) :
+    segments.flatMap (fun x =>
+      let spare := List.replicate x.1 0 ++ (List.replicate (2 * limit) 0).drop x.1
+      fixedRead (fixedDigits x.2 ++ spare.drop (fixedDigits x.2).length)) =
+    segments.flatMap Prod.snd := by
+  induction segments with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨cut,room⟩ := valid x (by simp)
+    have head := (preparedPrefixHandoff limit hint x.1 0 [] x.2 fits cut room).2
+    simp only [List.flatMap_cons, head, ih (fun y hy => valid y (by simp [hy]))]
+
+end PersistCollections.BPlusTree.Cow.Sessions

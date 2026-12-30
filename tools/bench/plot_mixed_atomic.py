@@ -27,6 +27,6 @@ with open(stem+".svg","w") as f:
     print(f'<svg xmlns="http://www.w3.org/2000/svg" width="620" height="{60+40*len(series)}"><rect width="100%" height="100%" fill="white"/><text x="12" y="25">Median values/s · 8 atomic writes then 72 independent reads</text>',file=f)
     for i,(plan,rate) in enumerate(series):
         y=45+40*i
-        color="#137970" if plan in ("prepared","inherit","reuse","cached","warm","fit","cached_full","live") else "#4b5e7a"
+        color="#137970" if plan in ("repeat","prepared","inherit","reuse","cached","warm","fit","cached_full","live") else "#4b5e7a"
         print(f'<text x="12" y="{y+17}">{plan}</text><rect x="100" y="{y}" width="{rate*420/max(x[1] for x in series)}" height="23" fill="{color}"/><text x="535" y="{y+17}">{rate:.0f}</text>',file=f)
     print('</svg>',file=f)

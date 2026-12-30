@@ -114,6 +114,7 @@ fn main() -> io::Result<()> {
             }
         }
     }
+    let repeat = std::env::var_os("PC_MIX_REPEAT").is_some();
     let rotate_ready = std::env::var_os("PC_MIX_PREPARE").is_some();
     if rotate_ready {
         db = db.with_preparation().with_fixed_priming();
@@ -151,7 +152,10 @@ fn main() -> io::Result<()> {
             "pipeline" | "capacity" | "bounded" | "drain" => {
                 if epoch == 0 {
                     db.prime_empty_fixed(&mut scratch)?;
-                    if epochs > 1 || rotate_ready {
+                    if repeat {
+                        db.repeat_fixed_preparation(cap, vec![0; size])?;
+                        db.start_preparation()?;
+                    } else if epochs > 1 || rotate_ready {
                         db.start_fixed_preparation(cap, vec![0; size])?;
                     }
                 }
