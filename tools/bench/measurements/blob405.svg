@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="245" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="16" y="28">4 KiB synchronous puts/s including final checkpoint · median of 12 trials</text>
+<text x="16" y="70">cow</text><rect x="110" y="50" height="28" width="248.46083918675768" fill="#14796e"/><text x="368.46083918675765" y="70">379</text>
+<text x="16" y="117">leaf</text><rect x="110" y="97" height="28" width="272.0359328693156" fill="#14796e"/><text x="392.0359328693156" y="117">414</text>
+<text x="16" y="164">redo</text><rect x="110" y="144" height="28" width="490.0" fill="#14796e"/><text x="610.0" y="164">746</text>
+<text x="16" y="211">bounded</text><rect x="110" y="191" height="28" width="449.43924475545487" fill="#14796e"/><text x="569.4392447554549" y="211">685</text>
+</svg>

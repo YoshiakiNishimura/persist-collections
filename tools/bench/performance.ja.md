@@ -5498,3 +5498,31 @@ pcは標準COW＋Postcard BinaryValue、SQLiteはDELETE/FULL、redbはImmediate�
 ![同期部分更新の処理量](measurements/blob404.svg)
 
 pcは分割で全10組改善したが、4 KiB時の処理量はredbの約30%。単一キーのCOWでは旧版が残りファイル長が25 MiBになった。KV操作の比較であり、DB固有の部分BLOB API、画像全体の配信、圧縮、複数キーをまたぐ変更、電源断、複数ライターは未検証。測定用コードのみ追加し、ライブラリや証明対象は変更していない。
+
+### 405. 4 KiB同期置換の書き込み量とチェックポイント
+
+[コード](https://github.com/YoshiakiNishimura/persist-collections/commit/d9cdd52)・[全試行](measurements/blob405.csv)。
+404節のpcの遅さを切り分けるため、Claudeと検討して既存の4方式を比較。WSL ext4、release、CPU 3、単独クライアント。1 MiBを256キーに分け、初期投入後に異なる96キーを1件ずつ同期確定。入力をそろえ、方式順を巡回・反転して12組、計4,608更新。leafは予測葉予算4 KiB、redoは標準RedoTree、boundedは未反映32キーを上限としたRedoTree。32は境界を複数回通す実験条件。
+
+|方式|件/s [最小–最大]|p50 / p95 / 最大 µs|末尾反映 ms|wchar / write_bytes KiB毎件|対cow倍率 / 勝数|
+|---|---:|---:|---:|---:|---:|
+|cow|379 [196–435]|2497 / 3827 / 5610|0|64.24 / 72.17|基準|
+|leaf|414 [272–472]|2302 / 3242 / 5086|0|4.25 / 12.17|1.11 / 9|
+|redo|746 [692–950]|1158 / 1708 / 2126|5.37|14.72 / 18.75|2.15 / 12|
+|bounded|685 [398–867]|1220 / 1962 / 6965|5.45|33.07 / 37.29|1.92 / 12|
+
+![同期確定と末尾反映の処理量](measurements/blob405.svg)
+
+各列は試行ごとの統計の中央値。倍率は同じ入力同士の比の中央値。件/sは各put時間の合計に末尾のcheckpointを加算。遅延はputのみで途中の反映を含む。Linux /proc/self/io の差分には末尾反映も含む。CSVの末尾反映時間と両カウンタは試行単位で各行に同値を記載。物理SSDの書き込み量は未測定。
+
+葉の小型化でwcharは約93%減ったが処理量の改善は11%。書込量だけでは差を説明できず、同期を伴う公開経路の違いが有力。redoは全組でcowを上回った一方、32キー制限では試行内最大遅延が増えた。404節とは更新数が違い、他社との直接比較はできない。
+
+通常終了48件に加え、1・32・33・96件目の成功直後、末尾反映前にプロセスを終了する48件も、別プロセスで開いて1 MiB全体が期待値と一致。電源断、確定途中の障害、並行更新は対象外。既存のライブラリ・証明対象に変更なし。関連Rustテスト143件成功、4件除外。DurableSessionsのLean検査とAeneas再抽出の一致を確認。
+
+再現はtools/benchでTMPDIRをWSLネイティブ領域に設定し、次を実行する。
+
+~~~sh
+cargo build --release --locked --example blob_commit
+taskset -c 3 python3 blob_commit.py "${CARGO_TARGET_DIR:-target}/release/examples/blob_commit" measurements/blob405.csv
+python3 plot_blob_commit.py
+~~~
