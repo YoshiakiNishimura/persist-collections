@@ -4806,3 +4806,23 @@ theorem eagerGroup (base : Values) (before group after : List Action) (key : Nat
   simp [List.filter_append, logicalOnly]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Retained
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- After sequential registration the sampled body is visible, including
+    the newest ID. Auxiliary writes live above all registered IDs. -/
+theorem registeredProbe (s : Values) (i : Nat) (body : Nat → String)
+    (aux : List Change) (prior : ∀ k < i, s k = some (body k))
+    (separate : ∀ k ∈ aux.map Prod.fst, i < k) :
+    let k := (i * 7919 + 17) % (i + 1)
+    k ≤ i ∧ run s ((i, some (body i)) :: aux) k = some (body k) := by
+  intro k
+  have bound : k < i + 1 := Nat.mod_lt _ (by omega)
+  refine ⟨by omega, ?_⟩
+  change run (put s (i, some (body i))) aux k = _
+  rw [requestPreserved _ _ _ (fun h => (Nat.not_lt_of_ge (Nat.le_of_lt_succ bound)) (separate k h))]
+  by_cases eq : k = i
+  · simp [put, eq]
+  · simp [put, eq, prior k (by omega)]
+
+end PersistCollections.BPlusTree.Cow.Sessions

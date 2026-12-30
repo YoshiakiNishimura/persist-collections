@@ -1,0 +1,163 @@
+//! Pair with register_native.cc. One independent writer per temporary DB.
+use persist_collections::{BinaryValue, CachePolicy, Postcard, RedoTree};
+use redb::{Database, Durability, ReadableDatabase, ReadableTable, TableDefinition};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use std::{io::Read, path::Path, time::Instant};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Tx = [([u8; 8], Vec<u8>); 8];
+type Pc = RedoTree<[u8; 8], BinaryValue, Postcard>;
+const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("kv");
+trait Store {
+    fn put(&mut self, rows: &Tx) -> Result<bool>;
+    fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>>;
+}
+impl Store for Pc {
+    fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
+        Ok(self.lookup_reused(CachePolicy::Disabled)?(key)?.map(|x| x.0))
+    }
+    fn put(&mut self, rows: &Tx) -> Result<bool> {
+        if self.get(&rows[0].0)?.is_some() || self.get(&rows[1].0)?.is_some() {
+            return Ok(false);
+        }
+        self.put_atomic(
+            rows.iter()
+                .map(|(k, v)| (*k, BinaryValue(v.clone())))
+                .collect(),
+        )?;
+        Ok(true)
+    }
+}
+impl Store for Connection {
+    fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .prepare_cached("SELECT v FROM kv WHERE k=?")?
+            .query_row([key.as_slice()], |r| r.get(0))
+            .optional()?)
+    }
+    fn put(&mut self, rows: &Tx) -> Result<bool> {
+        let tx = self.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut query = tx.prepare_cached("SELECT v FROM kv WHERE k=?")?;
+            for (k, _) in &rows[..2] {
+                if query.exists([k.as_slice()])? {
+                    return Ok(false);
+                }
+            }
+        }
+        {
+            let mut ins = tx.prepare_cached("INSERT INTO kv VALUES(?,?)")?;
+            for (k, v) in rows {
+                ins.execute((k.as_slice(), v.as_slice()))?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+}
+impl Store for Database {
+    fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
+        let tx = self.begin_read()?;
+        let table = tx.open_table(TABLE)?;
+        Ok(table.get(key.as_slice())?.map(|v| v.value().to_vec()))
+    }
+    fn put(&mut self, rows: &Tx) -> Result<bool> {
+        let mut tx = self.begin_write()?;
+        tx.set_durability(Durability::Immediate)?;
+        {
+            let mut table = tx.open_table(TABLE)?;
+            for (k, _) in &rows[..2] {
+                if table.get(k.as_slice())?.is_some() {
+                    return Ok(false);
+                }
+            }
+            for (k, v) in rows {
+                table.insert(k.as_slice(), v.as_slice())?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+}
+fn run(mut db: impl Store, data: &[Tx], verify: bool) -> Result<()> {
+    if verify {
+        for tx in data {
+            for (k, v) in tx {
+                assert_eq!(db.get(k)?.as_ref(), Some(v));
+            }
+        }
+    } else {
+        let mut times = Vec::with_capacity(data.len());
+        for (i, tx) in data.iter().enumerate() {
+            let start = Instant::now();
+            assert!(db.put(tx)?);
+            let end = Instant::now();
+            let old = &data[(i * 7919 + 17) % (i + 1)][0];
+            let got = db.get(&old.0)?;
+            let stop = Instant::now();
+            assert_eq!(got.as_ref(), Some(&old.1));
+            times.push(((end - start).as_nanos(), (stop - end).as_nanos()));
+        }
+        let mut bad = data[0].clone();
+        bad[0].0 = [255; 8];
+        assert!(!db.put(&bad)? && db.get(&bad[0].0)?.is_none() && !db.put(data.last().unwrap())?);
+        for (w, q) in times {
+            println!("{w},{q}");
+        }
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    let dir = Path::new(&args[2]);
+    let n: usize = args[3].parse()?;
+    assert!(n > 0);
+    let verify = match args[4].as_str() {
+        "verify" => true,
+        "load" => false,
+        _ => panic!(),
+    };
+    let mut data = Vec::<Tx>::with_capacity(n);
+    let mut input = std::io::stdin().lock();
+    for _ in 0..n {
+        let mut tx: Tx = Default::default();
+        for (i, (k, v)) in tx.iter_mut().enumerate() {
+            v.resize(if i == 0 { 1024 } else { 8 }, 0);
+            input.read_exact(k)?;
+            input.read_exact(v)?;
+        }
+        data.push(tx);
+    }
+    assert_eq!(input.read(&mut [0])?, 0);
+    let file = dir.join("db");
+    match args[1].as_str() {
+        "pc" => run(Pc::open(dir, 1)?, &data, verify),
+        "sqlite" => {
+            let db = Connection::open(file)?;
+            if !verify {
+                db.execute_batch("PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;CREATE TABLE kv(k BLOB PRIMARY KEY,v BLOB NOT NULL) WITHOUT ROWID;")?;
+                assert_eq!(
+                    db.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))?,
+                    "wal"
+                );
+                assert_eq!(
+                    db.query_row("PRAGMA synchronous", [], |r| r.get::<_, i64>(0))?,
+                    2
+                );
+            }
+            run(db, &data, verify)
+        }
+        "redb" => {
+            let db = if verify {
+                Database::open(file)?
+            } else {
+                let db = Database::create(file)?;
+                let tx = db.begin_write()?;
+                tx.open_table(TABLE)?;
+                tx.commit()?;
+                db
+            };
+            run(db, &data, verify)
+        }
+        _ => panic!(),
+    }
+}

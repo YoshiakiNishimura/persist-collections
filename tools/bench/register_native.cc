@@ -1,0 +1,134 @@
+// Linux single-writer registration: two uniqueness probes, one durable batch.
+#include <rocksdb/db.h>
+#include <lmdb.h>
+#include <array>
+#include <chrono>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <vector>
+using namespace std;
+using namespace chrono;
+using Tx = array<pair<string,string>,8>;
+using Clock = steady_clock;
+void check(int rc) { if(rc) throw runtime_error(mdb_strerror(rc)); }
+void check(const rocksdb::Status& s) { if(!s.ok()) throw runtime_error(s.ToString()); }
+void require(bool ok) { if(!ok) throw runtime_error("registration mismatch"); }
+struct Rocks {
+    unique_ptr<rocksdb::DB> db;
+    explicit Rocks(const char* path,bool create){
+        rocksdb::Options opt;
+        opt.create_if_missing=create;
+        opt.compression=rocksdb::kNoCompression;
+        rocksdb::DB* raw=nullptr;
+        check(rocksdb::DB::Open(opt,path,&raw));
+        db.reset(raw);
+    }
+    optional<string> get(const string& key){
+        string v;
+        auto st=db->Get(rocksdb::ReadOptions{},key,&v);
+        if(st.IsNotFound()) return nullopt;
+        check(st);
+        return v;
+    }
+    bool put(const Tx& rows){
+        if(get(rows[0].first)||get(rows[1].first)) return false;
+        rocksdb::WriteBatch b;
+        for(auto& [k,v]:rows) check(b.Put(k,v));
+        rocksdb::WriteOptions opt;
+        opt.sync=true;
+        check(db->Write(opt,&b));
+        return true;
+    }
+    void close(){ check(db->Close()); }
+};
+struct Lmdb {
+    MDB_env* env;
+    MDB_dbi table;
+    explicit Lmdb(const char* path,bool create){
+        check(mdb_env_create(&env));
+        check(mdb_env_set_mapsize(env,1ULL<<30));
+        check(mdb_env_open(env,path,create?0:MDB_RDONLY,0600));
+        MDB_txn* tx;
+        check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&tx));
+        check(mdb_dbi_open(tx,nullptr,0,&table));
+        check(mdb_txn_commit(tx));
+    }
+    static MDB_val bytes(const string& s){return {s.size(),const_cast<char*>(s.data())};}
+    optional<string> get(const string& key){
+        MDB_txn* tx;
+        check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&tx));
+        auto k=bytes(key);
+        MDB_val v;
+        int rc=mdb_get(tx,table,&k,&v);
+        optional<string> result;
+        if(rc!=MDB_NOTFOUND){
+            check(rc);
+            result.emplace(static_cast<char*>(v.mv_data),v.mv_size);
+        }
+        mdb_txn_abort(tx);
+        return result;
+    }
+    bool put(const Tx& rows){
+        MDB_txn* tx;
+        check(mdb_txn_begin(env,nullptr,0,&tx));
+        for(size_t i=0;i<2;i++){
+            auto k=bytes(rows[i].first);
+            MDB_val v;
+            int rc=mdb_get(tx,table,&k,&v);
+            if(!rc){mdb_txn_abort(tx);return false;}
+            if(rc!=MDB_NOTFOUND) check(rc);
+        }
+        for(auto& [key,value]:rows){
+            auto k=bytes(key),v=bytes(value);
+            check(mdb_put(tx,table,&k,&v,0));
+        }
+        check(mdb_txn_commit(tx));
+        return true;
+    }
+    void close(){mdb_env_close(env);}
+};
+template<class Store> void run(const char* path,const vector<Tx>& data,bool verify){
+    Store db(path,!verify);
+    if(verify){
+        for(auto& tx:data) for(auto& [k,v]:tx) require(db.get(k)==v);
+    }else{
+        vector<pair<long long,long long>> times;
+        for(size_t i=0;i<data.size();i++){
+            auto start=Clock::now();
+            require(db.put(data[i]));
+            auto end=Clock::now();
+            auto& old=data[(i*7919+17)%(i+1)];
+            auto v=db.get(old[0].first);
+            auto stop=Clock::now();
+            require(v==old[0].second);
+            times.emplace_back(duration_cast<nanoseconds>(end-start).count(),
+                               duration_cast<nanoseconds>(stop-end).count());
+        }
+        auto bad=data.front();
+        bad[0].first=string(8,'\xff');
+        require(!db.put(bad)&&!db.get(bad[0].first)&&!db.put(data.back()));
+        for(auto [w,q]:times) cout<<w<<','<<q<<'\n';
+    }
+    db.close();
+}
+int main(int argc,char** argv){
+    require(argc==5);
+    vector<Tx> data(stoul(argv[3]));
+    require(!data.empty());
+    for(auto& tx:data) for(size_t i=0;i<8;i++){
+        auto& [k,v]=tx[i];
+        k.resize(8);
+        v.resize(i==0?1024:8);
+        cin.read(k.data(),k.size());
+        cin.read(v.data(),v.size());
+        require(cin.good());
+    }
+    require(cin.peek()==EOF);
+    bool verify=string(argv[4])=="verify";
+    require(verify||string(argv[4])=="load");
+    if(string(argv[1])=="lmdb") run<Lmdb>(argv[2],data,verify);
+    else if(string(argv[1])=="rocksdb") run<Rocks>(argv[2],data,verify);
+    else return 1;
+}
