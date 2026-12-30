@@ -90,15 +90,31 @@ fn pairs(
     if env::var_os("COLD_RANGES").is_some() {
         let variable = env::var_os("RANGE_VARIABLE").is_some();
         let mut samples = Vec::new();
-        for j in 0..if variable { 130 } else { 129 } {
+        let mix = env::var("RANGE_MIX")
+            .ok()
+            .map(|x| x.parse::<usize>())
+            .transpose()?;
+        for j in 0..if mix.is_some() {
+            301
+        } else if variable {
+            130
+        } else {
+            129
+        } {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let width = if variable { [8, 32, 128][j % 3] } else { WIDTH };
+            let width = match mix {
+                Some(0) => 1,
+                Some(step) if j == 0 || j % step != 0 => 1,
+                Some(step) => [8, 32, 128][(j / step - 1) % 3],
+                None if variable => [8, 32, 128][j % 3],
+                None => WIDTH,
+            };
             let slot = if variable { 128 } else { WIDTH };
             let first = (u64::from(seed) % (count / slot)) * slot;
             let lo = first.to_be_bytes();
             let hi = (first + width - 1).to_be_bytes();
             let t = Instant::now();
-            let rows = query(lo, Some(hi))?;
+            let rows = query(lo, (width != 1).then_some(hi))?;
             samples.push((width, first, t.elapsed().as_nanos()));
             assert!(rows.into_iter().eq((first..first + width).map(row)));
         }

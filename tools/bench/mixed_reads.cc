@@ -54,8 +54,11 @@ template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query que
         const bool variable=getenv("RANGE_VARIABLE")!=nullptr;
         const uint64_t slot=variable?128:width;
         const uint64_t sizes[]={8,32,128};
-        for(int j=0;j<(variable?130:129);j++){
-            const auto n=variable?sizes[j%3]:width;
+        const auto mix=getenv("RANGE_MIX");
+        const int step=mix?stoi(mix):0;
+        for(int j=0;j<(mix?301:(variable?130:129));j++){
+            const auto n=mix ? (step && j && j%step==0 ? sizes[(j/step-1)%3] : 1)
+                             : (variable?sizes[j%3]:width);
             seed=seed*1664525u+1013904223u;
             auto first=(uint64_t(seed)%(count_rows/slot))*slot;
             auto lo=key(first),hi=key(first+n-1);

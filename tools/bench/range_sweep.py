@@ -12,8 +12,9 @@ import sys
 import tempfile
 
 rust,native,dest,*opts=sys.argv[1:]
-assert opts in ([],["--cold"],["--padding"],["--early"],["--variable"],["--learn"],["--five"])
-five=opts==['--five']
+assert opts in ([],["--cold"],["--padding"],["--early"],["--variable"],["--learn"],["--five"],["--mix"])
+mix=opts==['--mix']
+five=mix or opts==['--five']
 learn=five or opts==['--learn']
 variable=learn or opts==['--variable']
 padding=opts==["--padding"]
@@ -32,6 +33,8 @@ if learn:
     plans=['buffer','sqlite','new48','new160','auto','low','global','regional']
 if five:
     plans=['buffer','sqlite','global','redb','regional','lmdb','half','rocksdb','double','lmdb_random']
+if mix:
+    plans=['buffer','sqlite','mapped','redb','regional','lmdb','rocksdb']
 env={k:v for k,v in os.environ.items() if not k.startswith(('MIXED_', 'STARTUP_', 'WARM_', 'PAIRED_', 'RANGE_'))}
 env.update(MIXED_LARGE='1',RANGE_SWEEP='1')
 env.pop('COLD_RANGES',None)
@@ -96,6 +99,32 @@ with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as ou
     for p in ('buffer','sqlite','redb','rocksdb','lmdb'):
         if p in plans:
             run(p,0)
+    if mix:
+        w=csv.writer(out,lineterminator='\n')
+        w.writerow(['trial','position','plan','step','blocks','keys_sha256','latencies_ns'])
+        for t in range(2*len(plans)):
+            order=plans[t%len(plans):]+plans[:t%len(plans)]
+            if t>=len(plans):
+                order.reverse()
+            expected=None
+            steps=[0,10,1]
+            steps=steps[t%3:]+steps[:t%3]
+            for step in steps:
+                env['RANGE_MIX']=str(step)
+                for pos,plan in enumerate(order):
+                    before=resource.getrusage(resource.RUSAGE_CHILDREN)
+                    lines=run(plan,523+t).splitlines()
+                    after=resource.getrusage(resource.RUSAGE_CHILDREN)
+                    widths,keys,ns=zip(*(tuple(map(int,l.split(b','))) for l in lines))
+                    assert len(keys)==len(set(keys))==301 and all(k%128==0 for k in keys)
+                    assert all(widths[j]==([8,32,128][(j//step-1)%3] if j and step and j%step==0 else 1) for j in range(301))
+                    if expected is None:
+                        expected=keys
+                    assert expected==keys
+                    w.writerow([t,pos,plan,step,after.ru_inblock-before.ru_inblock,
+                                hashlib.sha256(str(keys).encode()).hexdigest(),' '.join(map(str,ns))])
+                    out.flush()
+        sys.exit(0)
     if cold:
         w=csv.writer(out,lineterminator='\n')
         w.writerow(['trial','position','plan','first_ns','total_ns','p50_ns','p95_ns','p99_ns','input_blocks','major','trace'])
