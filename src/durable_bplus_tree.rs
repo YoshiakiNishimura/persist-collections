@@ -1004,7 +1004,7 @@ pub use redo::{
     RedoTree, SharedRedoReadSession,
 };
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
-pub use session::MappedBinaryIndex;
+pub use session::{MappedBinaryIndex, MappedLeafIndex};
 #[cfg(target_os = "linux")]
 pub use session::{RedoUpdateInbox, RedoUpdates};
 mod session;

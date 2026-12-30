@@ -1884,7 +1884,7 @@ pub enum BinaryBatch<'a> {
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
 mod binary_index;
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
-pub use binary_index::MappedBinaryIndex;
+pub use binary_index::{MappedBinaryIndex, MappedLeafIndex};
 
 #[cfg(feature = "postcard")]
 impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {

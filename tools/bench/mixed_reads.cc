@@ -14,7 +14,8 @@
 using namespace std;
 using Rows=vector<pair<string,string>>;
 using Clock=chrono::steady_clock;
-constexpr uint64_t count_rows=32768, width=32;
+const uint64_t count_rows=getenv("MIXED_LARGE")?262144:32768;
+constexpr uint64_t width=32;
 void check(int rc){if(rc)throw runtime_error(mdb_strerror(rc));}
 void check(const rocksdb::Status& s){if(!s.ok())throw runtime_error(s.ToString());}
 string key(uint64_t i){

@@ -3,7 +3,13 @@ use persist_collections::{BinaryValue, CachePolicy, DurableBPlusTree, PageEvicti
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use rusqlite::Connection;
 use std::{env, path::Path, time::Instant};
-const ROWS: u64 = 32768;
+fn row_count() -> u64 {
+    if std::env::var_os("MIXED_LARGE").is_some() {
+        262144
+    } else {
+        32768
+    }
+}
 const WIDTH: u64 = 32;
 type Key = [u8; 8];
 type Row = (Key, Vec<u8>);
@@ -12,13 +18,14 @@ fn row(i: u64) -> Row {
     (i.to_be_bytes(), i.to_le_bytes().repeat(128))
 }
 fn pairs(mut seed: u32, mut query: impl FnMut(Key, Option<Key>) -> Result<Vec<Row>>) -> Result<()> {
+    let count = row_count();
     let mut samples = Vec::with_capacity(8192);
     for _ in 0..2 {
         samples.clear();
         for _ in 0..4096 {
             for width in [1, WIDTH] {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                let first = (u64::from(seed) * (ROWS + 1 - width)) >> 32;
+                let first = (u64::from(seed) * (count + 1 - width)) >> 32;
                 let lo = first.to_be_bytes();
                 let hi = (width > 1).then(|| (first + width - 1).to_be_bytes());
                 let start = Instant::now();
@@ -39,10 +46,11 @@ fn main() -> Result<()> {
     let path = dir.join("db");
     let seed = args[3].parse::<u32>()?;
     let budget = args[4].parse::<usize>()? << 20;
-    let input = (0..ROWS).map(row);
+    let input = (0..row_count()).map(row);
     match args[1].as_str() {
         "pc"
         | "fifo"
+        | "mapped_leaf"
         | "mapped_index"
         | "mapped"
         | "branch"
@@ -60,7 +68,7 @@ fn main() -> Result<()> {
                     PageEviction::Fifo
                 };
                 let branches = args[1].ends_with("branch");
-                let policy = if args[1] == "mapped_index" {
+                let policy = if matches!(args[1].as_str(), "mapped_index" | "mapped_leaf") {
                     CachePolicy::Disabled
                 } else if branches {
                     CachePolicy::Branches {
@@ -83,6 +91,23 @@ fn main() -> Result<()> {
                     }
                     #[cfg(not(target_os = "linux"))]
                     return Err("mapped trial requires Linux mmap".into());
+                }
+                #[cfg(target_os = "linux")]
+                if args[1] == "mapped_leaf" {
+                    let start = Instant::now();
+                    let index = view
+                        .mapped_leaf_index(budget)?
+                        .ok_or("leaf budget exceeded")?;
+                    let elapsed = start.elapsed().as_nanos();
+                    println!("index,{elapsed},{}", index.reserved_bytes());
+                    return pairs(seed, |k, end| match end {
+                        None => Ok(vec![(k, index.get(&k)?.unwrap().to_vec())]),
+                        Some(last) => {
+                            let mut rows = Vec::with_capacity(WIDTH as usize);
+                            index.visit(&k, &last, |key, v| rows.push((key, v.to_vec())))?;
+                            Ok(rows)
+                        }
+                    });
                 }
                 #[cfg(target_os = "linux")]
                 if args[1] == "mapped_index" {

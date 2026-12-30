@@ -57,14 +57,14 @@ mod durable_bplus_tree;
 pub use durable_bplus_tree::BinaryBatch;
 #[cfg(all(target_os = "linux", feature = "mmap"))]
 pub use durable_bplus_tree::FrozenPrefault;
-#[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
-pub use durable_bplus_tree::MappedBinaryIndex;
 #[cfg(target_os = "linux")]
 pub use durable_bplus_tree::{
     AccessPattern, PipelinedRedo, PrefixPlan, RedoLayerCache, RedoLayout, RedoLimits,
     RedoReadSession, RedoRecovery, RedoSync, RedoTree, RedoUpdateInbox, RedoUpdates,
     SharedRedoReadSession,
 };
+#[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
+pub use durable_bplus_tree::{MappedBinaryIndex, MappedLeafIndex};
 pub mod egraph;
 mod folding;
 mod hash_index;

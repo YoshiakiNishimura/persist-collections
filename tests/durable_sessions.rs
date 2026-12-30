@@ -5566,3 +5566,48 @@ fn borrowed_index_is_bounded_sorted_and_pinned() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+#[test]
+fn sparse_fences_match_dense_index_across_gaps_and_republication() -> io::Result<()> {
+    use persist_collections::{AccessPattern, BinaryValue};
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    let empty = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(empty.mapped_leaf_index(0)?.unwrap().get(&0)?, None);
+    drop(empty);
+    db.load_sorted(
+        0,
+        (1..=4096u64).map(|i| (3 * i, BinaryValue(vec![i as u8; (i % 17) as usize * 40]))),
+    )?;
+    let mut session = db.read_session(CachePolicy::Disabled)?;
+    assert!(session.mapped_leaf_index(1 << 20).is_err());
+    // SAFETY: this private store only appends under the pinned session.
+    unsafe {
+        session.map_committed(AccessPattern::Random)?;
+    }
+    assert!(session.mapped_leaf_index(0)?.is_none());
+    let dense = session.mapped_binary_index(1 << 20)?.unwrap();
+    let sparse = session.mapped_leaf_index(1 << 15)?.unwrap();
+    assert!(sparse.reserved_bytes() <= 1 << 15);
+    assert!(session.mapped_binary_index(1 << 15)?.is_none());
+    let mut tx = db.begin_snapshot_write(CachePolicy::Disabled)?;
+    tx.put(3, BinaryValue(vec![88]));
+    tx.commit()?;
+    for k in 0..=12291 {
+        assert_eq!(sparse.get(&k)?, dense.get(&k));
+    }
+    for (a, b) in (0..=12291).step_by(11).map(|k| (k, k + 99)).chain([
+        (0, 0),
+        (6, 3),
+        (0, u64::MAX),
+        (3, 3),
+        (1, 2),
+        (12288, 12289),
+    ]) {
+        let mut rows = Vec::new();
+        sparse.visit(&a, &b, |k, v| rows.push((k, v)))?;
+        assert_eq!(rows, dense.range(&a, &b));
+    }
+    Ok(())
+}

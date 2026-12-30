@@ -7,11 +7,17 @@ import sys
 import tempfile
 
 rust,native,dest,*options=sys.argv[1:]
-assert options in ([],["--mapped"],["--borrow"],["--index"])
+assert options in ([],["--mapped"],["--borrow"],["--index"],["--large"])
+large=options==["--large"]
+indexed=large or options==["--index"]
+if large:
+    os.environ["MIXED_LARGE"]="1"
+else:
+    os.environ.pop("MIXED_LARGE",None)
 plans=['pc','sqlite','lmdb','redb','rocksdb']
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w=csv.writer(f,lineterminator='\n')
-    w.writerow(['trial','position','engine','budget_mib','width','start','ns']+(['index_ns','index_bytes'] if options==['--index'] else []))
+    w.writerow(['trial','position','engine','budget_mib','width','start','ns']+(['index_ns','index_bytes'] if indexed else []))
     def run(engine,seed,budget):
         exe=native if engine in ('rocksdb','lmdb') else rust
         path=Path(root)/(engine if engine in plans else 'pc')
@@ -31,9 +37,9 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                     engines=['pc','mapped','branch','mapped_branch']
                     if options==['--borrow']:
                         engines=['mapped_branch','mapped_point_branch','mapped_borrow_branch','branch','borrow_branch']
-                    if options==['--index']:
-                        engines=['mapped_borrow_branch','mapped_index']
-                    off=0 if options==['--index'] else t%len(engines)
+                    if indexed:
+                        engines=['mapped_borrow_branch','mapped_leaf' if large else 'mapped_index']
+                    off=0 if indexed else t%len(engines)
                     engines=engines[off:]+engines[:off]
                 if (t+budget)%2:
                     engines.reverse()
@@ -42,9 +48,9 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                     result=run(engine,485+t,budget)
                     lines=result.splitlines()
                     extra=[]
-                    if options==['--index']:
+                    if indexed:
                         extra=['','']
-                        if engine=='mapped_index':
+                        if engine in ('mapped_leaf','mapped_index'):
                             header=lines.pop(0).split(b',')
                             assert header[0]==b'index'
                             extra=list(map(int,header[1:]))

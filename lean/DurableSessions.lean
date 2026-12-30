@@ -5101,3 +5101,40 @@ theorem mappedBudget (count stride budget : Nat) (pos : 0 < stride) :
   Nat.le_div_iff_mul_le pos
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+/-- The selected lower fence is at or below lo. Strict global ordering
+    excludes all rows in previous leaves. The first omitted fence above hi
+    similarly excludes its entire suffix. -/
+theorem sparseInterval {V : Type} (before selected after : List (Nat × V))
+    (lo hi : Nat)
+    (ordered : (before ++ selected ++ after).Pairwise (fun x y => x.1 < y.1))
+    (lower : before = [] ∨ ∃ r ∈ selected, r.1 ≤ lo)
+    (upper : ∀ x xs, after = x :: xs → hi < x.1) :
+    let keep := fun x : Nat × V => decide (lo ≤ x.1 ∧ x.1 ≤ hi)
+    (before ++ selected ++ after).filter keep = selected.filter keep := by
+  intro keep
+  obtain ⟨prefixOrd, tailOrd, _⟩ := List.pairwise_append.mp ordered
+  have left : before.filter keep = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro x hx
+    rcases lower with h | ⟨r,hr,le⟩
+    · simp [h] at hx
+    · have lt := (List.pairwise_append.mp prefixOrd).2.2 x hx r hr
+      simp [keep, Nat.not_le.mpr (Nat.lt_of_lt_of_le lt le)]
+  have right : after.filter keep = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro x hx
+    have gt : hi < x.1 := by
+      cases after with
+      | nil => simp at hx
+      | cons y ys =>
+        have bound := upper y ys rfl
+        rcases List.mem_cons.mp hx with rfl | h
+        · exact bound
+        · exact Nat.lt_trans bound ((List.pairwise_cons.mp tailOrd).1 x h)
+    simp [keep, Nat.not_le.mpr gt]
+  simp [List.filter_append,left,right]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay
