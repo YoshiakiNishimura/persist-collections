@@ -19,6 +19,7 @@ fn main() -> io::Result<()> {
     let cap = total as u64;
     let mut buf = Vec::new();
     io::stdin().read_to_end(&mut buf)?;
+    let opened = Instant::now();
     let mut db = PipelinedRedo::<u64, BinaryValue, Postcard>::open_with_layout(
         &args[2],
         1,
@@ -34,6 +35,9 @@ fn main() -> io::Result<()> {
         },
     )?;
     if buf.is_empty() {
+        if args.get(6).is_some_and(|s| s == "open-time") {
+            eprintln!("{}", opened.elapsed().as_nanos());
+        }
         let mut out = io::stdout().lock();
         for (i, (key, value)) in db
             .read_session(CachePolicy::Disabled)?
@@ -74,6 +78,8 @@ fn main() -> io::Result<()> {
     let mut stats = vec![];
     let mut done = 0;
     let epochs = counts.len();
+    let mut prepare_next = true;
+    let coalesce = plan == "coalesce";
     for (epoch, count) in counts.into_iter().enumerate() {
         let mut times = Vec::with_capacity(count);
         let t = Instant::now();
@@ -89,6 +95,15 @@ fn main() -> io::Result<()> {
                     }
                 }
                 cap
+            }
+            "coalesce" => {
+                if epoch == 0 {
+                    db.prime_empty_fixed(&mut scratch)?;
+                }
+                if prepare_next && epoch + 1 < epochs {
+                    db.start_fixed_preparation(cap, vec![0; size])?;
+                }
+                0
             }
             "spare" | "half" | "full" => {
                 let next = match plan {
@@ -135,7 +150,10 @@ fn main() -> io::Result<()> {
             }
         }
         let t = Instant::now();
-        let actual = if pipeline && epoch + 1 < epochs {
+        let actual = if coalesce && epoch + 1 < epochs {
+            prepare_next = db.checkpoint_if(|_, bytes| bytes >= cap / 4)?;
+            u64::from(prepare_next)
+        } else if pipeline && epoch + 1 < epochs {
             if epoch + 2 < epochs {
                 assert!(db.start_checkpoint_preparing_fixed(cap, vec![0; size])?);
             } else {

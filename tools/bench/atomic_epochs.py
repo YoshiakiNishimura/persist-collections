@@ -12,9 +12,12 @@ size, total = 4096, 1 << 20
 plans = ["dense", "full", "sqlite", "redb", "rocksdb", "lmdb"]
 if opts == ["pipeline"]:
     plans[0] = "pipeline"
+coalesce = opts == ["coalesce"]
+if coalesce:
+    plans[0] = "coalesce"
 with open(dest, "w") as f:
     out = csv.writer(f,lineterminator="\n")
-    out.writerow("seed,position,plan,width,epoch,op,key,ns,prime_ns,checkpoint_ns,blocks".split(","))
+    out.writerow("seed,position,plan,width,epoch,op,key,ns,prime_ns,checkpoint_ns,blocks".split(",") + (["rss_kib","published"] if coalesce else []))
     for seed in range(12):
         rng = random.Random(seed+421)
         initial = rng.randbytes(total)
@@ -30,7 +33,7 @@ with open(dest, "w") as f:
         order = [0,1,5,2,4,3]
         for position,i in enumerate(order if seed<6 else reversed(order)):
             plan = plans[(i+seed)%6]
-            pc = plan in ("pipeline","dense","full")
+            pc = plan in ("coalesce","pipeline","dense","full")
             for width in (4,8)[::1 if seed%2 else -1]:
                 data = bytearray(initial)
                 seq = []
@@ -46,13 +49,14 @@ with open(dest, "w") as f:
                     else:
                         exe = native if plan in ("rocksdb","lmdb") else Path(rust)/"blob_patch"
                         cmd = [exe,plan,d,str(size),str(total),str(width*size)]
-                    p = subprocess.run(["/usr/bin/time","-f","%O",*cmd],input=data,capture_output=True,timeout=120)
+                    p = subprocess.run(["/usr/bin/time","-f","%O %M",*cmd],input=data,capture_output=True,timeout=120)
                     if p.returncode:
                         raise RuntimeError((seed,plan,p.stderr))
+                    blocks,rss = map(int,p.stderr.split())
                     if subprocess.check_output(cmd,input=b"",timeout=120)!=image:
                         raise RuntimeError((seed,plan,width,"reopen mismatch"))
                     for (epoch,op,key),line in zip(seq,p.stdout.decode().splitlines(),strict=True):
                         prime,ck,ns = map(int,line.split(",")[2:]) if pc else (0,0,int(line))
                         out.writerow([seed,position,plan,width,epoch,op,key,ns,prime if not op else 0,
-                                      ck if not op else 0,int(p.stderr)])
+                                      ck if not op else 0,blocks] + ([rss,int(pc and not op and (plan=="full" or epoch==5 or line.split(",")[1]=="1"))] if coalesce else []))
                     f.flush()

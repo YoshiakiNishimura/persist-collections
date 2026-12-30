@@ -718,6 +718,18 @@ impl<
         Ok(())
     }
 
+    /// Offer a soft checkpoint based on distinct pending keys and
+    /// encoded bytes. False leaves the synced log for a later checkpoint.
+    /// Hard segment limits still force a checkpoint before overflow.
+    pub fn checkpoint_if(&mut self, due: impl FnOnce(usize, u64) -> bool) -> io::Result<bool> {
+        let (keys, bytes) = self.pending_usage()?;
+        if bytes == 0 || !due(keys, bytes) {
+            return Ok(false);
+        }
+        self.checkpoint()?;
+        Ok(true)
+    }
+
     /// Publish the last put per key before retiring any redo bytes.
     pub fn checkpoint(&mut self) -> io::Result<()> {
         self.publish_pending()?;
@@ -1551,6 +1563,22 @@ impl<
             }
             direct.as_mut().expect("unsealed session").get(key)
         })
+    }
+
+    /// Offer a soft checkpoint opportunity. The predicate receives the
+    /// active segment's distinct key count and encoded logical byte count.
+    /// False defers publication without joining an earlier worker. True
+    /// means the active changes were checkpointed, consuming a prepared
+    /// spare if available. This never changes put acknowledgement or
+    /// per-segment limits. A sealed segment can coexist with the active
+    /// segment. Call [Self::checkpoint] for an unconditional final barrier.
+    pub fn checkpoint_if(&mut self, due: impl FnOnce(usize, u64) -> bool) -> io::Result<bool> {
+        let (keys, bytes) = self.active.pending_usage()?;
+        if bytes == 0 || !due(keys, bytes) {
+            return Ok(false);
+        }
+        self.checkpoint_prepared()?;
+        Ok(true)
     }
 
     /// Checkpoint using a prepared, durable empty successor when available.

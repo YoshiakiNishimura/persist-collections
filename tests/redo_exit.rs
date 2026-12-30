@@ -522,3 +522,75 @@ fn explicit_checkpoint_exit() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn deferred_checkpoint_exit() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync, RedoTree};
+    let _driver = DRIVER.lock().unwrap();
+    let limits = RedoLimits {
+        keys: 2,
+        bytes: 512,
+    };
+    let open = |dir: &std::path::Path| {
+        PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+            dir,
+            31,
+            limits,
+            RedoSync::Data,
+            RedoLayout::Fixed,
+        )
+    };
+    if let Some(path) = std::env::var_os("PC_HINT_EXIT") {
+        let mut db = open(std::path::Path::new(&path))?;
+        assert!(!db.checkpoint_if(|_, _| panic!("empty"))?);
+        db.start_fixed_preparation(512, vec![0; 32])?;
+        db.put_atomic(vec![(1, 10), (1, 11)])?;
+        assert!(!db.checkpoint_if(|keys, n| {
+            assert_eq!(keys, 1);
+            assert!(n > 0);
+            false
+        })?);
+        db.put_atomic(vec![(2, 20), (1, 12)])?;
+        let mut pin = db.read_session(CachePolicy::Disabled)?;
+        assert!(!db.checkpoint_if(|_, _| false)?);
+        if std::env::var_os("PC_HINT_FORCE").is_some() {
+            db.put_atomic(vec![(3, 30), (1, 13)])?;
+            assert!(!db.checkpoint_if(|_, _| false)?);
+            assert_eq!(pin.get(&1)?, Some(12));
+        }
+        std::process::exit(42);
+    }
+    for force in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        command
+            .args(["--exact", "deferred_checkpoint_exit"])
+            .env("PC_HINT_EXIT", dir.path())
+            .env_remove("PC_HINT_FORCE");
+        if force {
+            command.env("PC_HINT_FORCE", "yes");
+        }
+        assert_eq!(command.status()?.code(), Some(42));
+        let mut db = open(dir.path())?;
+        let expected = if force {
+            vec![(1, 13), (2, 20), (3, 30)]
+        } else {
+            vec![(1, 12), (2, 20)]
+        };
+        assert_eq!(
+            db.read_session(CachePolicy::Disabled)?.range(&1, &3)?,
+            expected
+        );
+        db.put(4, 40)?;
+        assert!(db.checkpoint_if(|keys, _| keys >= 1)?);
+        assert!(!db.checkpoint_if(|_, _| true)?);
+    }
+    let dir = tempfile::tempdir()?;
+    let mut db = RedoTree::<u64, u64, Postcard>::open_bounded(dir.path(), 31, limits)?;
+    db.put(1, 10)?;
+    let n = db.pending_usage()?.1;
+    assert!(!db.checkpoint_if(|_, bytes| bytes > n)?);
+    assert!(db.checkpoint_if(|_, bytes| bytes >= n)?);
+    assert_eq!(db.pending_usage()?, (0, 0));
+    Ok(())
+}

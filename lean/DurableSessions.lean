@@ -3769,3 +3769,45 @@ theorem explicitCheckpointRecovery (s : Values) (logs : List (List Change))
     exact List.foldl_append.symm
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Each decision follows a synced interval. A hard rotation can always
+    be represented by a true decision, independent of soft hints. -/
+def hintedState (s : Values) (pending : List Change) :
+    List (List Change × Bool) → Values × List Change
+  | [] => (s, pending)
+  | (rows, due) :: tail =>
+    let all := pending ++ rows
+    if due then hintedState (run s (grouped all)) [] tail
+    else hintedState s all tail
+
+theorem hintedCheckpointExact (s : Values) (pending : List Change)
+    (steps : List (List Change × Bool)) :
+    let result := hintedState s pending steps
+    run result.1 result.2 = run s (pending ++ steps.flatMap Prod.fst) := by
+  induction steps generalizing s pending with
+  | nil => simp [hintedState]
+  | cons step tail ih =>
+    rcases step with ⟨rows,due⟩
+    cases due <;> simp only [hintedState, List.flatMap_cons, Bool.false_eq_true,
+      ↓reduceIte, ih, grouped_eq, List.nil_append, List.append_assoc] <;>
+      simp [run, List.foldl_append]
+
+theorem hintedRecovery (s : Values) (steps : List (List Change × Bool))
+    (later : List Change) (published retired : Bool)
+    (order : retired = true → published = true) :
+    let result := hintedState s [] steps
+    let base := if published then run result.1 (grouped result.2) else result.1
+    let log := if retired then [] else result.2
+    run base (log ++ later) = run s (steps.flatMap Prod.fst ++ later) := by
+  have h := redoCheckpoint (hintedState s [] steps).1 (hintedState s [] steps).2 later
+    published retired order
+  have exactState := hintedCheckpointExact s [] steps
+  simp only [List.nil_append] at exactState
+  refine h.trans ?_
+  have append (a : Values) (xs : List Change) :
+      run a (xs ++ later) = run (run a xs) later := List.foldl_append
+  rw [append, exactState, append]
+
+end PersistCollections.BPlusTree.Cow.Sessions
