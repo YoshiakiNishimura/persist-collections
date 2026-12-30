@@ -1,4 +1,4 @@
-//! 256 operations shared by 1, 4 or 8 concurrent clients. See contend.cc and contention.py.
+//! 256 operations shared by 1, 2, 4 or 8 concurrent clients. See contend.cc and contention.py.
 use persist_collections::admission;
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,
@@ -122,7 +122,7 @@ fn main() {
     let dir = Path::new(&args[2]);
     let hot = args[3] == "hot";
     let n: usize = args.get(4).map_or(4, |x| x.parse().unwrap());
-    assert!(matches!(n, 1 | 4 | 8));
+    assert!(matches!(n, 1 | 2 | 4 | 8));
     let expected = |k: u64| {
         if hot {
             if k == 0 { 256 } else { 0 }
@@ -169,7 +169,27 @@ fn main() {
         }
     };
     let path = dir.join("db");
-    match args[1].as_str() {
+    let adapter = if args[1] == "auto-range" {
+        use admission::{RangeAccess, RangePlan};
+        assert!(ranges && pinned);
+        let start = Instant::now();
+        let accesses: Vec<_> = (0..n as u64)
+            .map(|id| {
+                let key = id * stride;
+                let low = if shared { 0 } else { key };
+                RangeAccess::new(low, low + span - 1, key).unwrap()
+            })
+            .collect();
+        let plan = RangePlan::choose(&accesses);
+        eprintln!("{plan:?},{}", start.elapsed().as_nanos());
+        match plan {
+            RangePlan::GroupedMvcc => "history",
+            RangePlan::Ordered => "ordered-range",
+        }
+    } else {
+        args[1].as_str()
+    };
+    match adapter {
         #[cfg(target_os = "linux")]
         "redo-group" | "pipeline-group" => {
             use persist_collections::{PipelinedRedo, RedoLimits, RedoTree, RedoUpdates};

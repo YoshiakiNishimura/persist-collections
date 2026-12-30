@@ -13,17 +13,64 @@ use std::{
     thread::{self, ThreadId},
 };
 
-struct Request<K> {
-    owner: ThreadId,
+/// One inclusive read interval and the key updated by a deterministic
+/// range command. A declaration is a scheduling hint, not a validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeAccess<K> {
     low: K,
     high: K,
     write: K,
 }
-impl<K: Ord> Request<K> {
-    fn conflicts(&self, other: &Self) -> bool {
+
+impl<K: Ord> RangeAccess<K> {
+    /// Range commands read their update key as part of the interval.
+    pub fn new(low: K, high: K, write: K) -> io::Result<Self> {
+        if write < low || high < write {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self { low, high, write })
+    }
+
+    /// Read/read overlap alone is compatible. Both endpoints are included.
+    pub fn conflicts(&self, other: &Self) -> bool {
         self.write == other.write
             || (self.low <= other.write && other.write <= self.high)
             || (other.low <= self.write && self.write <= other.high)
+    }
+}
+
+/// Select once before submitting work. Drain the previous writer before
+/// changing plans. Both implementations must support the same command;
+/// use normal MVCC for arbitrary client transactions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangePlan {
+    /// Independent snapshots with admission and commit-time certification.
+    GroupedMvcc,
+    /// Serialize deterministic range commands within a shared commit.
+    Ordered,
+}
+
+impl RangePlan {
+    /// For a finite cohort, prefer ordered evaluation on the first pair
+    /// with a write conflict. No allocation; quadratic worst-case time.
+    /// Never use this decision to skip validation or a durability barrier.
+    pub fn choose<K: Ord>(clients: &[RangeAccess<K>]) -> Self {
+        for (i, a) in clients.iter().enumerate() {
+            if clients[i + 1..].iter().any(|b| a.conflicts(b)) {
+                return Self::Ordered;
+            }
+        }
+        Self::GroupedMvcc
+    }
+}
+
+struct Request<K> {
+    owner: ThreadId,
+    access: RangeAccess<K>,
+}
+impl<K: Ord> Request<K> {
+    fn conflicts(&self, other: &Self) -> bool {
+        self.access.conflicts(&other.access)
     }
 }
 
@@ -95,9 +142,8 @@ impl<K: Ord> Admission<K> {
         let owner = thread::current().id();
         let req = Arc::new(Request {
             owner,
-            low,
-            high,
-            write,
+            // General transactions can write outside the read range.
+            access: RangeAccess { low, high, write },
         });
         // Declare before the lock so unwinding releases the mutex first.
         // Only complete Arc entries are exposed to fallible user comparisons.
@@ -146,6 +192,25 @@ impl<K> Drop for Permit<'_, K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn range_planner_checks_closed_intervals() {
+        use RangePlan::*;
+        assert_eq!(RangePlan::choose::<u8>(&[]), GroupedMvcc);
+        assert!(RangeAccess::new(2, 1, 2).is_err());
+        assert!(RangeAccess::new(1, 2, 0).is_err());
+        assert!(RangeAccess::new(1, 2, 3).is_err());
+        let a = RangeAccess::new(0, 2, 0).unwrap();
+        let b = RangeAccess::new(2, 4, 4).unwrap();
+        let c = RangeAccess::new(2, 2, 2).unwrap();
+        assert_eq!(RangePlan::choose(&[a]), GroupedMvcc);
+        assert_eq!(RangePlan::choose(&[a, b]), GroupedMvcc);
+        for clients in [[a, b, c], [c, a, b], [a, b, a]] {
+            assert_eq!(RangePlan::choose(&clients), Ordered);
+        }
+        assert!(a.conflicts(&c) && c.conflicts(&a));
+        assert!(b.conflicts(&c) && c.conflicts(&b));
+        assert!(Admission::default().enter(0, 1, 3).is_ok());
+    }
     #[test]
     fn earlier_waiters_prevent_overtaking() {
         let gate = Admission::default();

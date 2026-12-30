@@ -4061,3 +4061,48 @@ theorem hintedSpareReplay (cap frame after logical physical written : Nat)
   exact escapedPadded xs _
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+def conflictFlag (a b : AccessHint) : Bool :=
+  a.target == b.target || (a.lo ≤ b.target && b.target ≤ a.hi) ||
+    (b.lo ≤ a.target && a.target ≤ b.hi)
+
+def chooseOrdered : List AccessHint → Bool
+  | [] => false
+  | a :: rest => rest.any (conflictFlag a) || chooseOrdered rest
+
+theorem independentPlan (xs : List AccessHint) :
+    chooseOrdered xs = false ↔ xs.Pairwise (fun a b => ¬ incompatible a b) := by
+  induction xs with
+  | nil => simp [chooseOrdered]
+  | cons a xs ih =>
+    simp [chooseOrdered, ih, List.pairwise_cons, conflictFlag, incompatible, and_assoc]
+
+def rangeProgram (f : Nat → Values → A → String × R) (q : RangeCommand A) : Program :=
+  .read q.lo q.hi (fun view => .write (q.key, some (f q.key view q.arg).1) .done)
+
+theorem rangeProgramSerial (f : Nat → Values → A → String × R)
+    (s : Values) (qs : List (RangeCommand A)) :
+    sequential s (qs.map (rangeProgram f)) = (rangeSerial f s qs).1 := by
+  induction qs generalizing s with
+  | nil => rfl
+  | cons q qs ih =>
+    simp only [List.map_cons, sequential, rangeProgram, execute, rangeSerial]
+    exact ih _
+
+/-- The accepted command order must be the same. Scheduling hints may be stale.
+    Grouped execution must still supply a certified admission trace. -/
+theorem selectedRangeSerial (f : Nat → Values → A → String × R)
+    (s final : Values) (qs : List (RangeCommand A)) (hints : List AccessHint)
+    (valid : if chooseOrdered hints then
+        final = run s (grouped (rangeStage f s [] qs).1)
+      else ∃ events, AdmissionTrace s events final ∧
+        (events.filterMap id).flatten = qs.map (rangeProgram f)) :
+    final = (rangeSerial f s qs).1 := by
+  split at valid
+  · exact valid.trans (congrArg Prod.fst (orderedRanges f s [] qs))
+  · obtain ⟨events, cert, order⟩ := valid
+    rw [admissionSerial cert, order, rangeProgramSerial]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC
