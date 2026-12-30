@@ -9,7 +9,7 @@ const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 /// Physical layout of a pipeline's log files. Choose once per directory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RedoLayout {
-    /// PCR1 bytes ending at EOF.
+    /// PCR1 single puts and PCR2 atomic groups ending at EOF.
     #[default]
     Append,
     /// Experimental sparse segments. Two nonzero bytes per logical byte;
@@ -39,6 +39,14 @@ impl RedoLayout {
         let suffix = if self == Self::Fixed { ".fixed" } else { "" };
         dir.join(format!("segment-{epoch:020}{suffix}"))
     }
+}
+
+fn take_batch_u32(bytes: &mut &[u8]) -> io::Result<usize> {
+    let (n, rest) = bytes
+        .split_at_checked(4)
+        .ok_or_else(|| invalid("truncated atomic redo field"))?;
+    *bytes = rest;
+    Ok(read_u32(n) as usize)
 }
 
 fn fixed_encode(bytes: &[u8]) -> Vec<u8> {
@@ -232,7 +240,8 @@ impl<
         while end - pos >= HEADER as u64 {
             let mut h = [0; HEADER];
             reader.read_exact(&mut h)?;
-            if &h[..4] != b"PCR1"
+            let atomic = &h[..4] == b"PCR2";
+            if (!atomic && &h[..4] != b"PCR1")
                 || read_u64(&h[4..12]) != schema
                 || read_u64(&h[12..20]) != pos
                 || read_u32(&h[24..]) != crc32(&h[..24])
@@ -254,11 +263,35 @@ impl<
             if crc32(&payload) != read_u32(&checksum) {
                 return Err(invalid("invalid redo checksum"));
             }
-            let (k, v) = F::decode_slice::<(K, V)>(&payload)?;
-            if pending.len() == limits.keys && !pending.contains_key(&k) {
-                return Err(invalid("existing redo exceeds key limit"));
+            // pending remains private to open until every frame validates.
+            let mut apply = |bytes: &[u8]| -> io::Result<()> {
+                let (k, v) = F::decode_slice::<(K, V)>(bytes)?;
+                if pending.len() == limits.keys && !pending.contains_key(&k) {
+                    return Err(invalid("existing redo exceeds key limit"));
+                }
+                pending.insert(k, v);
+                Ok(())
+            };
+            if atomic {
+                let mut body = payload.as_slice();
+                let count = take_batch_u32(&mut body)?;
+                if count == 0 || count > body.len() / 4 {
+                    return Err(invalid("invalid atomic redo count"));
+                }
+                for _ in 0..count {
+                    let len = take_batch_u32(&mut body)?;
+                    let (row, rest) = body
+                        .split_at_checked(len)
+                        .ok_or_else(|| invalid("invalid atomic redo row"))?;
+                    apply(row)?;
+                    body = rest;
+                }
+                if !body.is_empty() {
+                    return Err(invalid("trailing atomic redo bytes"));
+                }
+            } else {
+                apply(&payload)?;
             }
-            pending.insert(k, v);
             pos += size;
         }
         let physical = layout.physical(pos)?;
@@ -359,6 +392,63 @@ impl<
             self.checkpoint()?;
         }
         self.append_group(rows, &buffer)
+    }
+
+    /// Atomically sync a group of blind puts as one PCR2 frame. The last
+    /// occurrence of a key wins. An interrupted append exposes all or none
+    /// under the same durable-prefix assumptions as a single put. Older
+    /// readers reject PCR2. Checkpoint before downgrading.
+    pub fn put_atomic(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+        self.ready()?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let (rotate, bytes) = self.prepare_atomic(&rows)?;
+        if rotate {
+            self.checkpoint()?;
+        }
+        self.append_group(rows, &bytes)
+    }
+
+    // PCR2 payload: little-endian u32 count and length-prefixed codec
+    // tuples. Each tuple uses its normal standalone representation.
+    fn prepare_atomic(&self, rows: &[(K, V)]) -> io::Result<(bool, Vec<u8>)> {
+        let too_large = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "atomic group exceeds redo limits",
+            )
+        };
+        if rows.len() > (MAX_RECORD_BYTES - 4) / 4 {
+            return Err(too_large());
+        }
+        let mut bytes = vec![0; HEADER];
+        bytes.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+        let mut distinct = std::collections::BTreeSet::new();
+        for (k, v) in rows {
+            distinct.insert(k);
+            if distinct.len() > self.limits.keys {
+                return Err(too_large());
+            }
+            let at = bytes.len();
+            bytes.extend_from_slice(&[0; 4]);
+            F::encode(&mut bytes, &(k, v))?;
+            if bytes.len() - HEADER > MAX_RECORD_BYTES || bytes.len() as u64 + 4 > self.limits.bytes
+            {
+                return Err(too_large());
+            }
+            let len = (bytes.len() - at - 4) as u32;
+            bytes[at..at + 4].copy_from_slice(&len.to_le_bytes());
+        }
+        let new_keys = distinct
+            .into_iter()
+            .filter(|k| !self.pending.contains_key(*k))
+            .count();
+        let rotate = new_keys > self.limits.keys - self.pending.len()
+            || bytes.len() as u64 + 4 > self.limits.bytes - self.end;
+        bytes.extend_from_slice(&[0; 4]);
+        self.seal_version(&mut bytes, if rotate { 0 } else { self.end }, b"PCR2");
+        Ok((rotate, bytes))
     }
 
     // Encode relative to the future log before starting any I/O. Both
@@ -463,9 +553,12 @@ impl<
         self.seal_reserved(frame, offset);
     }
     fn seal_reserved(&self, bytes: &mut [u8], offset: u64) {
+        self.seal_version(bytes, offset, b"PCR1");
+    }
+    fn seal_version(&self, bytes: &mut [u8], offset: u64, magic: &[u8; 4]) {
         let (frame, trailer) = bytes.split_at_mut(bytes.len() - 4);
         let n = frame.len() - HEADER;
-        frame[..4].copy_from_slice(b"PCR1");
+        frame[..4].copy_from_slice(magic);
         frame[4..12].copy_from_slice(&self.tree.schema.to_le_bytes());
         frame[12..20].copy_from_slice(&offset.to_le_bytes());
         frame[20..24].copy_from_slice(&(n as u32).to_le_bytes());
@@ -1278,6 +1371,20 @@ impl<
         self.active.append_group(rows, &buffer)
     }
 
+    /// Sync one atomic PCR2 batch as in [RedoTree::put_atomic]. Rotate
+    /// before the complete frame if necessary, never within it.
+    pub fn put_atomic(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+        self.active.ready()?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let (rotate, bytes) = self.active.prepare_atomic(&rows)?;
+        if rotate {
+            self.rotate()?;
+        }
+        self.active.append_group(rows, &bytes)
+    }
+
     // Never open a session on a changing root. The frozen view is pinned
     // until finish refreshes the active tree. Rotation may transfer the
     // same pin into the frozen view, never across a base publication.
@@ -1789,5 +1896,61 @@ fn group_encoding_cpu() -> io::Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn atomic_preflight_and_corrupt_lengths() -> io::Result<()> {
+    type Db = RedoTree<u64, u64, crate::Postcard>;
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        Db::open_bounded(
+            dir.path(),
+            11,
+            RedoLimits {
+                keys: 2,
+                bytes: 512,
+            },
+        )
+    };
+    let mut db = open()?;
+    let rows = vec![(1, 10), (2, 20)];
+    db.put_atomic(vec![])?;
+    let (_, frame) = db.prepare_atomic(&rows)?;
+    let bound = frame.len() as u64;
+    db.limits.bytes = bound - 1;
+    assert!(db.put_atomic(rows.clone()).is_err());
+    assert_eq!(db.pending_usage()?, (0, 0));
+    db.limits.bytes = bound;
+    db.put_atomic(rows.clone())?;
+    assert_eq!(db.pending_usage()?, (2, bound));
+    assert!(db.put_atomic(vec![(1, 1), (2, 2), (3, 3)]).is_err());
+    assert_eq!(db.pending_usage()?, (2, bound));
+    db.put_atomic(rows)?;
+    assert_eq!(db.pending_usage()?, (2, bound));
+    drop(db);
+    let path = dir.path().join("puts.redo");
+    for (at, n) in [
+        (HEADER, 0),
+        (HEADER, 1),
+        (HEADER, u32::MAX),
+        (HEADER + 4, u32::MAX),
+    ] {
+        let mut bad = frame.clone();
+        bad[at..at + 4].copy_from_slice(&n.to_le_bytes());
+        let end = bad.len() - 4;
+        let crc = crc32(&bad[HEADER..end]);
+        bad[end..].copy_from_slice(&crc.to_le_bytes());
+        fs::write(&path, &bad)?;
+        assert!(open().is_err());
+        assert_eq!(fs::read(&path)?, bad);
+    }
+    fs::write(&path, &frame)?;
+    let mut db = open()?;
+    let _original = db.replace_log_for_test(File::open(&path)?);
+    let err = db.put_atomic(vec![(1, 99)]).unwrap_err();
+    assert!(err.get_ref().unwrap().is::<crate::SaveOutcomeUnknown>());
+    assert!(db.put(2, 0).is_err());
     Ok(())
 }

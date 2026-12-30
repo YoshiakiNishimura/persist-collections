@@ -8,9 +8,12 @@ import subprocess
 import sys
 import tempfile
 
-rust, native, dest = sys.argv[1:]
+rust, native, dest, *opts = sys.argv[1:]
+atomic = opts == ["atomic"]
 size, total = 4096, 1 << 20
 plans = ["pc", "dense", "sqlite", "redb", "rocksdb", "lmdb"]
+if atomic:
+    plans[1] = "atomic"
 orders = list(itertools.permutations([1,4,8]))
 with open(dest, "w") as f:
     out = csv.writer(f, lineterminator="\n")
@@ -26,8 +29,8 @@ with open(dest, "w") as f:
         order = [0,1,5,2,4,3]
         for position, i in enumerate(order if seed<6 else reversed(order)):
             plan = plans[(i+seed)%6]
-            for width in orders[(position+seed)%6]:
-                dense = plan=="dense"
+            for width in orders[seed%6 if atomic else (position+seed)%6]:
+                dense = plan in ("dense","atomic")
                 data = bytearray(initial)
                 for k in keys[::width]:
                     data.extend((k if dense else k*size).to_bytes(8,"little"))

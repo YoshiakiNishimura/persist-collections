@@ -3691,3 +3691,46 @@ theorem sameBytes (pack : Nat → Bytes → Bytes) (header trailer base used : N
     rw [take, drop, ih, size, Nat.add_assoc base used]
 
 end PersistCollections.BPlusTree.Cow.Sessions.RedoFrames
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- The outer frame decoder checks for the entire declared length before
+    exposing any row. Invalid complete frames cause open to fail and are excluded
+    from the successful recovery relation. -/
+def atomicRows (decode : List UInt8 → Option (List Change)) (len : Nat)
+    (bytes : List UInt8) : Option (List Change) :=
+  if bytes.length < len then some [] else decode (bytes.take len)
+
+theorem atomicFrameCut (decode : List UInt8 → Option (List Change))
+    (frame : List UInt8) (batch : List Change) (cut : Nat)
+    (valid : decode frame = some batch) :
+    atomicRows decode frame.length (frame.take cut) =
+      some (if cut < frame.length then [] else batch) := by
+  unfold atomicRows
+  by_cases h : cut < frame.length
+  · rw [if_pos h, if_pos (by rw [List.length_take]; omega)]
+  · rw [if_neg h, List.take_of_length_le (by omega)]
+    simp [valid]
+
+theorem atomicPipelineRecovery (s : Values) (sealed active batch later : List Change)
+    (decode : List UInt8 → Option (List Change)) (frame : List UInt8)
+    (valid : decode frame = some batch) (cut : Nat)
+    (published removed spare : Bool)
+    (commit : removed = true → published = true)
+    (barrier : spare = true → removed = true) :
+    (atomicRows decode frame.length (frame.take cut)).map (fun rows =>
+      let live := active ++ rows
+      let base := if published then run s (grouped sealed) else s
+      let recovered := if spare then run base (grouped live)
+                       else run base ((if removed then [] else sealed) ++ live)
+      run recovered later) =
+    some (run (run (run s (sealed ++ active))
+      (if cut < frame.length then [] else batch)) later) := by
+  rw [atomicFrameCut decode frame batch cut valid]
+  let rows := if cut < frame.length then [] else batch
+  have h := pipelineGroupPrefix s sealed active rows later rows.length
+    published removed spare commit barrier
+  simp only [List.take_length] at h
+  exact congrArg some h
+
+end PersistCollections.BPlusTree.Cow.Sessions

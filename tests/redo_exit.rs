@@ -340,3 +340,117 @@ fn exit_after_consuming_spare() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn atomic_exit_after_rotation() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+    let _driver = DRIVER.lock().unwrap();
+    let open = |dir: &std::path::Path| {
+        PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+            dir,
+            17,
+            RedoLimits {
+                keys: 2,
+                bytes: 512,
+            },
+            RedoSync::Data,
+            RedoLayout::Fixed,
+        )
+    };
+    if let Some(path) = std::env::var_os("PC_ATOMIC_EXIT") {
+        let mut db = open(std::path::Path::new(&path))?;
+        db.put(1, 1)?;
+        db.start_fixed_preparation(512, vec![0; 17])?;
+        db.put_atomic(vec![(2, 2), (3, 3), (2, 20)])?;
+        std::process::exit(42);
+    }
+    let dir = tempfile::tempdir()?;
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "atomic_exit_after_rotation"])
+        .env("PC_ATOMIC_EXIT", dir.path())
+        .status()?;
+    assert_eq!(status.code(), Some(42));
+    let mut db = open(dir.path())?;
+    assert_eq!(
+        db.read_session(CachePolicy::Disabled)?.range(&1, &3)?,
+        vec![(1, 1), (2, 20), (3, 3)]
+    );
+    db.checkpoint()?;
+    Ok(())
+}
+
+#[test]
+fn atomic_replay_every_physical_cut() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+    use std::fs;
+    let _driver = DRIVER.lock().unwrap();
+    type Db = PipelinedRedo<u64, u64, Postcard>;
+    for layout in [RedoLayout::Append, RedoLayout::Fixed] {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            Db::open_with_layout(
+                dir.path(),
+                9,
+                RedoLimits {
+                    keys: 3,
+                    bytes: 256,
+                },
+                RedoSync::Data,
+                layout,
+            )
+        };
+        let mut db = open()?;
+        db.put(1, 11)?;
+        let path = fs::read_dir(dir.path())?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .find(|e| e.file_name().to_string_lossy().starts_with("segment-"))
+            .unwrap()
+            .path();
+        let used = || -> io::Result<usize> {
+            let bytes = fs::read(&path)?;
+            Ok(if layout == RedoLayout::Fixed {
+                bytes.iter().take_while(|b| **b != 0).count()
+            } else {
+                bytes.len()
+            })
+        };
+        let begin = used()?;
+        db.put_atomic(vec![(1, 20), (2, 22), (1, 21)])?;
+        let end = used()?;
+        assert!(end > begin);
+        drop(db);
+
+        let original = fs::read(&path)?;
+        for cut in begin..=end {
+            let mut bytes = original.clone();
+            if layout == RedoLayout::Fixed {
+                bytes[cut..].fill(0);
+            } else {
+                bytes.truncate(cut);
+            }
+            fs::write(&path, bytes)?;
+            let mut db = open()?;
+            let expected = if cut == end {
+                vec![(1, 21), (2, 22)]
+            } else {
+                vec![(1, 11)]
+            };
+            assert_eq!(
+                db.read_session(CachePolicy::Disabled)?.range(&0, &3)?,
+                expected
+            );
+            db.put(3, 33)?;
+            drop(db);
+            let mut db = open()?;
+            assert_eq!(db.lookup(CachePolicy::Disabled)?(&3)?, Some(33));
+        }
+        let mut damaged = original.clone();
+        // An interior bit flip cannot look like a truncated zero tail.
+        damaged[end - 3] ^= 1;
+        fs::write(&path, &damaged)?;
+        assert_eq!(open().err().unwrap().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&path)?, damaged);
+    }
+    Ok(())
+}

@@ -22,7 +22,7 @@ impl Storage {
             "leaf" => Self::Cow(Box::new(
                 Tree::open(dir, 1)?.with_predicted_leaf_budget(size.try_into().unwrap()),
             )),
-            "append" | "fixed" | "dense" | "prefix" => {
+            "append" | "fixed" | "dense" | "atomic" | "prefix" => {
                 Self::Pipeline(Box::new(PipelinedRedo::open_with_layout(
                     dir,
                     1,
@@ -128,7 +128,9 @@ fn main() -> io::Result<()> {
     let mut drain = 0;
     let mut updates = buf[total..].chunks_exact(8 + patch).peekable();
     while let Some(row) = updates.next() {
-        if times.len().is_multiple_of(period) && matches!(args[1].as_str(), "dense" | "prefix") {
+        if times.len().is_multiple_of(period)
+            && matches!(args[1].as_str(), "dense" | "atomic" | "prefix")
+        {
             let Storage::Pipeline(tree) = &mut db else {
                 unreachable!()
             };
@@ -144,7 +146,7 @@ fn main() -> io::Result<()> {
         }
         let key = u64::from_le_bytes(row[..8].try_into().unwrap());
         let t = Instant::now();
-        if width == 1 {
+        if width == 1 && args[1] != "atomic" {
             db.put(key, &row[8..])?;
         } else {
             let Storage::Pipeline(tree) = &mut db else {
@@ -155,7 +157,11 @@ fn main() -> io::Result<()> {
                 .enumerate()
                 .map(|(i, bytes)| (key + i as u64, BinaryValue(bytes.to_vec())))
                 .collect();
-            tree.put_group(group)?;
+            if args[1] == "atomic" {
+                tree.put_atomic(group)?;
+            } else {
+                tree.put_group(group)?;
+            }
         }
         times.push(t.elapsed().as_nanos());
         if stop == times.len() {
