@@ -272,7 +272,7 @@ pub struct DurableBPlusTree<K, V, F> {
     anchor_sync: AnchorSync,
     leaf_budget: Option<usize>,
     predict_leaf_size: bool,
-    leaf_boundary: Option<std::num::NonZeroU32>,
+    leaf_boundary: Option<LeafPadding>,
     format: PhantomData<fn() -> (V, F)>,
 }
 
@@ -343,7 +343,28 @@ where
     /// Orthogonal to the leaf byte budget. None restores packed placement.
     /// Reopening resets the policy; absolute links need no alignment metadata.
     pub fn with_leaf_boundary(mut self, unit: Option<std::num::NonZeroU32>) -> Self {
-        self.leaf_boundary = unit;
+        self.leaf_boundary = unit.map(LeafPadding::Full);
+        self
+    }
+
+    /// Allow up to one padding byte per `divisor` encoded leaf bytes
+    /// (rounded down per leaf), and at most `max_bytes` per page writer.
+    /// Credit carries forward within that write, never across publications.
+    /// A gap is paid in full or skipped. The cap excludes actual records,
+    /// including metadata, and is not a file size or disk allocation limit.
+    /// Use the measured physical boundary for `unit`. Reopening resets it.
+    pub fn with_leaf_padding_budget(
+        mut self,
+        unit: std::num::NonZeroU32,
+        divisor: std::num::NonZeroU32,
+        max_bytes: u64,
+    ) -> Self {
+        self.leaf_boundary = Some(LeafPadding::Budgeted {
+            unit,
+            divisor,
+            remaining: max_bytes,
+            credit: 0,
+        });
         self
     }
 
@@ -1096,10 +1117,45 @@ fn leaf_gap(tail: u64, size: usize, unit: std::num::NonZeroU32) -> usize {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum LeafPadding {
+    Full(std::num::NonZeroU32),
+    Budgeted {
+        unit: std::num::NonZeroU32,
+        divisor: std::num::NonZeroU32,
+        remaining: u64,
+        credit: u64,
+    },
+}
+
+impl LeafPadding {
+    fn gap(&mut self, tail: u64, size: usize) -> usize {
+        match self {
+            Self::Full(unit) => leaf_gap(tail, size, *unit),
+            Self::Budgeted {
+                unit,
+                divisor,
+                remaining,
+                credit,
+            } => {
+                let earned = size as u64 / u64::from(divisor.get());
+                *credit += earned.min(*remaining - *credit);
+                let gap = leaf_gap(tail, size, *unit);
+                if gap as u64 > *credit {
+                    return 0;
+                }
+                *credit -= gap as u64;
+                *remaining -= gap as u64;
+                gap
+            }
+        }
+    }
+}
+
 struct PageWriter<F> {
     pending: Option<(Vec<u8>, usize)>,
     leaf_hint: Option<usize>,
-    leaf_boundary: Option<std::num::NonZeroU32>,
+    leaf_boundary: Option<LeafPadding>,
     file: File,
     committed_end: u64,
     tail: u64,
@@ -1202,7 +1258,8 @@ impl<F: SnapshotFormat> PageWriter<F> {
         let size = payload.len() + size_of::<u32>();
         let gap = if leaf {
             self.leaf_boundary
-                .map_or(0, |unit| leaf_gap(self.tail, size, unit))
+                .as_mut()
+                .map_or(0, |policy| policy.gap(self.tail, size))
         } else {
             0
         };
@@ -2271,6 +2328,60 @@ mod tests {
     use super::*;
     use crate::{Associate, Json, One, Postcard, restrict};
     use std::collections::BTreeMap;
+    #[test]
+    fn padding_spends_only_earned_bytes() {
+        let unit = std::num::NonZeroU32::new(257).unwrap();
+        for cap in [0, 1, 256, 4096, u64::MAX] {
+            for d in [1, 3, 8, u32::MAX] {
+                let mut policy = LeafPadding::Budgeted {
+                    unit,
+                    divisor: d.try_into().unwrap(),
+                    remaining: cap,
+                    credit: 0,
+                };
+                let (mut tail, mut earned, mut spent) = (0u64, 0u64, 0u64);
+                for i in 1..4096 {
+                    let size = 1 + (i * 47) % 400;
+                    earned += size as u64 / u64::from(d);
+                    let need = leaf_gap(tail, size, unit);
+                    let gap = policy.gap(tail, size);
+                    assert_eq!(
+                        gap,
+                        if need as u64 <= earned.min(cap) - spent {
+                            need
+                        } else {
+                            0
+                        }
+                    );
+                    spent += gap as u64;
+                    assert!(spent <= cap && spent <= earned);
+                    tail += gap as u64 + size as u64;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn capped_padding_keeps_snapshots_across_compaction() -> io::Result<()> {
+        type Tree = DurableBPlusTree<u64, Vec<u8>, Postcard>;
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut tree = open()?
+            .with_leaf_budget(257.try_into().unwrap())
+            .with_leaf_padding_budget(257.try_into().unwrap(), 8.try_into().unwrap(), 512);
+        let mut data: Vec<_> = (0..1024).map(|k| (k, vec![k as u8; 100])).collect();
+        tree.load_sorted(0, data.clone())?;
+        let mut pin = tree.read_session(CachePolicy::Disabled)?;
+        let mut write = tree.begin_write();
+        write.put(17, vec![7; 70000]);
+        write.commit()?;
+        tree.compact(tree.generation())?;
+        assert_eq!(pin.range_with_read_ahead(&0, &1023)?, data);
+        data[17].1 = vec![7; 70000];
+        assert_eq!(open()?.range(&0, &1023)?, data);
+        Ok(())
+    }
+
     #[test]
     fn leaf_boundary_preserves_absolute_links_and_pinned_versions() -> io::Result<()> {
         type Tree = DurableBPlusTree<u64, Vec<u8>, Postcard>;

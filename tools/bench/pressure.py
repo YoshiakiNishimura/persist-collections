@@ -31,7 +31,8 @@ prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
 sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
-spans = sys.argv[7:8]==["--spans"] and len(sys.argv)==9
+gaps = sys.argv[7:8]==["--gap-budget"] and len(sys.argv)==9
+spans = gaps or sys.argv[7:8]==["--spans"] and len(sys.argv)==9
 packing = spans or placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
 coverage = sys.argv[7:8]==["--coverage"] and len(sys.argv)==9
@@ -93,7 +94,7 @@ if orders:
 if crossed:
     plans = ["dense","file-normal","normal","map-normal"]
 if packing:
-    plans = ["mapped","dense"]
+    plans = ["mapped","dense","budgeted"] if gaps else ["mapped","dense"]
 if placement:
     plans.append("auto-placement")
     if sampled:
@@ -117,7 +118,7 @@ if handoff:
     budgets.update({name: ("bypass",32) for name in plans})
 
 def uses_pc(plan):
-    return plan in budgets or plan in ("direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch","file-normal","map-normal")
+    return plan in budgets or plan in ("budgeted","direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch","file-normal","map-normal")
 
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
@@ -169,6 +170,9 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
         if batch:
             env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
         if spans: env["PC_SPANS"]="1"
+        if plan == "budgeted" and mode == "load":
+            # One eighth of the encoded leaf bytes, capped at 1/8 of RAM.
+            env.update(PC_GAP_DIVISOR="8",PC_GAP_CAP=str(allowance//8))
         if (advice and not spans) or plan == "dense":
             del env["PC_LEAF_BOUNDARY"]
         if plan == "auto-placement" and mode == "load":
@@ -264,7 +268,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if orders: second ^= 0x450 if spans else 0x449 if coverage else 0x400
+        if orders: second ^= 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377

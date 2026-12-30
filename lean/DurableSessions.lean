@@ -4241,3 +4241,41 @@ theorem leafSpanOnePage (tail size unit : Nat) (u : 0 < unit)
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- Each event supplies (earned bytes, gap to the next physical unit).
+-- This bound does not depend on the intervening branch/manifest offsets.
+def spendPadding (remaining credit : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (earn, gap) :: xs =>
+    let available := credit + min earn (remaining - credit)
+    let paid := if gap ≤ available then gap else 0
+    paid + spendPadding (remaining - paid) (available - paid) xs
+
+theorem paddingCreditBound (xs : List (Nat × Nat)) (remaining credit : Nat)
+    (valid : credit ≤ remaining) :
+    spendPadding remaining credit xs ≤ remaining ∧
+    spendPadding remaining credit xs ≤ credit + (xs.map Prod.fst).sum := by
+  induction xs generalizing remaining credit with
+  | nil => simp [spendPadding]
+  | cons entry xs ih =>
+    obtain ⟨earn, gap⟩ := entry
+    let available := credit + min earn (remaining - credit)
+    let paid := if gap ≤ available then gap else 0
+    have within : available ≤ remaining := by unfold available; omega
+    have cost : paid ≤ available := by unfold paid; split <;> omega
+    have funds : available ≤ credit + earn := by unfold available; omega
+    have next := ih (remaining - paid) (available - paid) (by omega)
+    simp only [spendPadding, List.map_cons, List.sum_cons]
+    change paid + spendPadding (remaining - paid) (available - paid) xs ≤ remaining ∧
+      paid + spendPadding (remaining - paid) (available - paid) xs ≤
+        credit + (earn + (xs.map Prod.fst).sum)
+    omega
+
+theorem paddingCapped (xs : List (Nat × Nat)) (cap : Nat) :
+    spendPadding cap 0 xs ≤ min cap (xs.map Prod.fst).sum := by
+  have h := paddingCreditBound xs cap 0 (Nat.zero_le _)
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions

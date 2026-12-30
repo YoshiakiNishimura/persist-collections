@@ -1,22 +1,26 @@
 """Compare boundary and dense records, checking both passes per input."""
+import sys
 from collections import defaultdict
 import csv
 from pathlib import Path
 from statistics import median
 
 folder = Path(__file__).parent/"measurements"
+budgeted = sys.argv[1:] == ["--gap-budget"]
+stem = "ram451" if budgeted else "ram450"
+plans = ("dense", "budgeted", "mapped") if budgeted else ("dense","mapped")
 groups = defaultdict(list)
 traces = defaultdict(set)
-with (folder/"ram450.csv").open() as f:
+with (folder/f"{stem}.csv").open() as f:
     for r in csv.DictReader(f):
         k = (r["round"], r["layout"])
         traces[k].add(r["trace_sha256"])
         groups[r["plan"], r["order"], k].append(r)
-assert len(groups)==48 and len(traces)==12 and all(len(t)==1 for t in traces.values())
+assert len(groups)==24*len(plans) and len(traces)==12 and all(len(t)==1 for t in traces.values())
 summary = []
 for order in ("cold","forward"):
     results = {}
-    for plan in ("dense","mapped"):
+    for plan in plans:
         metrics = {}
         for k in traces:
             a,b = groups[plan,order,k]
@@ -33,17 +37,18 @@ for order in ("cold","forward"):
         results[plan]=metrics
         print(order,plan,*[round(v,2) for v in [*mid,min(totals),max(totals)]])
         summary.append((order,plan,mid))
-    print("boundary wins",sum(results["mapped"][k][0]<results["dense"][k][0] for k in traces))
-svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="225">',
+    for plan in plans[1:]:
+        print(plan,"wins",sum(results[plan][k][0]<results["dense"][k][0] for k in traces))
+svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="320">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="183" y="26">Median total ms</text><text x="485" y="26">Median major faults</text>']
 for i,(order,plan,metrics) in enumerate(summary):
     y = 65+43*i
     label = "boundary" if plan=="mapped" else plan
-    color = "#04796c" if plan=="mapped" else "#466396"
+    color = {"mapped":"#04796c","dense":"#466396","budgeted":"#ac5315"}[plan]
     svg.append(f'<text x="15" y="{y}">{order} / {label}</text>')
     for k,x in [(0,183),(3,485)]:
         width = 214*metrics[k]/max(m[k] for _,_,m in summary)
         svg.append(f'<rect x="{x}" y="{y-16}" width="{width}" height="20" fill="{color}"/>'
                    f'<text x="{x+width+6}" y="{y}">{metrics[k]:.1f}</text>')
-(folder/"ram450.svg").write_text("\n".join(svg+["</svg>"])+"\n")
+(folder/f"{stem}.svg").write_text("\n".join(svg+["</svg>"])+"\n")

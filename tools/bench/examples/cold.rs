@@ -682,7 +682,13 @@ fn main() -> Result<()> {
         "pc" => {
             let mut tree = DurableBPlusTree::<u64, Vec<u8>, Postcard>::open(dir, 1)?;
             if let Ok(unit) = std::env::var("PC_LEAF_BOUNDARY") {
-                tree = if let Ok(budget) = std::env::var("PC_LAYOUT_BUDGET") {
+                tree = if let Ok(divisor) = std::env::var("PC_GAP_DIVISOR") {
+                    tree.with_leaf_padding_budget(
+                        unit.parse()?,
+                        divisor.parse()?,
+                        std::env::var("PC_GAP_CAP")?.parse()?,
+                    )
+                } else if let Ok(budget) = std::env::var("PC_LAYOUT_BUDGET") {
                     tree.with_leaf_placement(persist_collections::LeafPlacement::Adaptive {
                         unit: unit.parse()?,
                         budget: budget.parse()?,
