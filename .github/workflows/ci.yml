@@ -2,55 +2,54 @@ name: Persistence tests
 
 on:
   push:
+    branches: [main]
+    paths:
+      - 'Cargo.*'
+      - 'build.rs'
+      - 'rust-toolchain*'
+      - '.cargo/**'
+      - 'src/**'
+      - 'examples/**'
+      - 'benches/**'
+      - 'tests/**'
+      - 'proof-kernel/**'
+      - '!**.md'
+      - 'README.md'
+      - '.github/workflows/ci.yml'
   pull_request:
+    paths:
+      - 'Cargo.*'
+      - 'build.rs'
+      - 'rust-toolchain*'
+      - '.cargo/**'
+      - 'src/**'
+      - 'examples/**'
+      - 'benches/**'
+      - 'tests/**'
+      - 'proof-kernel/**'
+      - '!**.md'
+      - 'README.md'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+    inputs:
+      macos_only:
+        description: Run macOS instead of Linux and Windows
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  lean:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
-        with:
-          lake-package-directory: lean
-          auto-config: false
-          build: false
-          test: false
-          lint: false
-          use-mathlib-cache: false
-          use-github-cache: false
-      - name: Check formal models
-        working-directory: lean
-        run: ./check.sh
-
-  rust-lean-bridge:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Check generated Lean is current
-        run: ./verification/regenerate.sh --check
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
-        with:
-          lake-package-directory: verification/lean
-          auto-config: true
-          use-mathlib-cache: true
-      - name: Check proofs over extracted Rust
-        working-directory: verification/lean
-        run: ./check.sh
-
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.macos_only && '["macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

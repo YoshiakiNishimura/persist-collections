@@ -1,0 +1,15 @@
+# Continuous integration
+
+Pushes to main and pull requests run only the checks affected by the changed files.
+A newer run replaces a pending or running check for the same workflow, event and branch or PR.
+
+| Workflow | Inputs |
+| --- | --- |
+| Persistence tests | Rust code, examples, tests, Cargo configuration, proof kernel and README.md (doctests) |
+| Lean models | Formal models and checks in lean/ |
+| Rust to Lean | Extraction, proof kernel, Cargo configuration in .cargo/, verification and shared Lean models |
+
+Each workflow also runs when its own YAML changes. Changes confined to docs/ or
+tools/bench/ skip these checks. All three workflows can be run manually from Actions.
+Before a release or after platform-specific filesystem changes, open Persistence tests,
+select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
