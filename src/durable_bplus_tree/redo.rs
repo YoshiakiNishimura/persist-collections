@@ -1980,8 +1980,41 @@ fn pipeline_preserves_log_flags_across_spares_and_reopen() -> io::Result<()> {
 }
 
 #[cfg(all(test, feature = "postcard"))]
+fn isolated_reopens(name: &str, check: fn() -> io::Result<()>) -> io::Result<()> {
+    // Parallel crash tests can transiently inherit locked descriptors
+    // between fork and exec. Keep these loops free of sibling spawners.
+    // The completion marker also detects a stale --exact filter.
+    const CHILD: &str = "PC_REOPEN_TEST_CHILD";
+    if std::env::var(CHILD).as_deref() == Ok(name) {
+        check()?;
+        println!("completed {name}");
+        return Ok(());
+    }
+    let child = std::process::Command::new(std::env::current_exe()?)
+        .arg("--exact")
+        .arg(format!("durable_bplus_tree::redo::{name}"))
+        .arg("--nocapture")
+        .env(CHILD, name)
+        .output()?;
+    assert!(
+        child.status.success()
+            && String::from_utf8_lossy(&child.stdout).contains(&format!("completed {name}")),
+        "{child:?}"
+    );
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
 #[test]
 fn fixed_reopens_every_prefix_and_rejects_interior_damage() -> io::Result<()> {
+    isolated_reopens(
+        "fixed_reopens_every_prefix_and_rejects_interior_damage",
+        check_fixed_reopens_every_prefix_and_rejects_interior_damage,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_fixed_reopens_every_prefix_and_rejects_interior_damage() -> io::Result<()> {
     let all: Vec<_> = (0..=255).collect();
     assert_eq!(fixed_prefix(fixed_encode(&all).as_slice())?.0, all);
     let dir = tempfile::tempdir()?;
@@ -2650,26 +2683,14 @@ fn reserved_spare_is_empty_and_recovers() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
-    // A parallel crash test can temporarily inherit our locked descriptors
-    // between fork and exec. Keep the immediate-reopen sequence in a process
-    // without sibling spawners. Never retry or relax production try_lock.
-    const CHILD: &str = "PC_ESCAPED_REPAIR_CHILD";
-    if std::env::var_os(CHILD).is_none() {
-        let child = std::process::Command::new(std::env::current_exe()?)
-            .args([
-                "--exact",
-                "durable_bplus_tree::redo::escaped_prefix_repair_and_atomic_append",
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .output()?;
-        assert!(
-            child.status.success()
-                && String::from_utf8_lossy(&child.stdout).contains("escaped repair complete"),
-            "{child:?}"
-        );
-        return Ok(());
-    }
+    isolated_reopens(
+        "escaped_prefix_repair_and_atomic_append",
+        check_escaped_prefix_repair_and_atomic_append,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
     let all: Vec<u8> = (0..=255).collect();
     let encoded = escaped_encode(&all);
     assert!(!encoded.contains(&0));
@@ -2732,7 +2753,6 @@ fn escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
     }
     fs::write(path, [1u8; 512])?;
     assert!(open(RedoLayout::Escaped).is_err());
-    println!("escaped repair complete");
     Ok(())
 }
 
