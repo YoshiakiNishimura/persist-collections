@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="990" height="502">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="18" y="34" font-size="22">Reusable aligned read buffers · 256 MiB payload</text>
+<text x="18" y="62">Median ms over 16 processes per plan · independent scales · shorter is faster</text>
+<text x="18" y="132">PC · original</text>
+<text x="18" y="179">SQLite · 8 KiB</text>
+<text x="18" y="226">Read · 4 KiB</text>
+<text x="18" y="273">Read · 8 KiB</text>
+<text x="18" y="320">Buffer · 8 KiB</text>
+<text x="18" y="367">Read · 16 KiB</text>
+<text x="18" y="414">Buffer · 16 KiB</text>
+<text x="18" y="461">Map · 8 KiB</text>
+<text x="174" y="98" font-weight="bold">1 key</text>
+<rect x="174" y="115" width="141.07739834527996" height="22" fill="#527ba0"/>
+<text x="321.07739834527996" y="132">1.36</text>
+<rect x="174" y="162" width="168.0" height="22" fill="#b75b39"/>
+<text x="348.0" y="179">1.61</text>
+<rect x="174" y="209" width="111.67809423821093" height="22" fill="#527ba0"/>
+<text x="291.6780942382109" y="226">1.07</text>
+<rect x="174" y="256" width="116.27801154866373" height="22" fill="#527ba0"/>
+<text x="296.2780115486637" y="273">1.12</text>
+<rect x="174" y="303" width="95.27489628965498" height="22" fill="#007d73"/>
+<text x="275.274896289655" y="320">0.92</text>
+<rect x="174" y="350" width="132.51960624909992" height="22" fill="#527ba0"/>
+<text x="312.5196062490999" y="367">1.27</text>
+<rect x="174" y="397" width="110.99593706303453" height="22" fill="#007d73"/>
+<text x="290.99593706303455" y="414">1.07</text>
+<rect x="174" y="444" width="121.0774615238104" height="22" fill="#527ba0"/>
+<text x="301.07746152381037" y="461">1.16</text>
+<text x="444" y="98" font-weight="bold">32 keys</text>
+<rect x="444" y="115" width="168.0" height="22" fill="#527ba0"/>
+<text x="618.0" y="132">17.06</text>
+<rect x="444" y="162" width="139.19194235912715" height="22" fill="#b75b39"/>
+<text x="589.1919423591271" y="179">14.14</text>
+<rect x="444" y="209" width="95.09052706638482" height="22" fill="#527ba0"/>
+<text x="545.0905270663848" y="226">9.66</text>
+<rect x="444" y="256" width="140.35788120725024" height="22" fill="#527ba0"/>
+<text x="590.3578812072502" y="273">14.26</text>
+<rect x="444" y="303" width="92.53245850361893" height="22" fill="#007d73"/>
+<text x="542.532458503619" y="320">9.40</text>
+<rect x="444" y="350" width="136.53725411566379" height="22" fill="#527ba0"/>
+<text x="586.5372541156638" y="367">13.87</text>
+<rect x="444" y="397" width="92.62904864905633" height="22" fill="#007d73"/>
+<text x="542.6290486490564" y="414">9.41</text>
+<rect x="444" y="444" width="125.12876274598104" height="22" fill="#527ba0"/>
+<text x="575.128762745981" y="461">12.71</text>
+<text x="714" y="98" font-weight="bold">1,024 keys</text>
+<rect x="714" y="115" width="168.0" height="22" fill="#527ba0"/>
+<text x="888.0" y="132">356.90</text>
+<rect x="714" y="162" width="94.98637530448954" height="22" fill="#b75b39"/>
+<text x="814.9863753044896" y="179">201.79</text>
+<rect x="714" y="209" width="78.95113492981498" height="22" fill="#527ba0"/>
+<text x="798.951134929815" y="226">167.72</text>
+<rect x="714" y="256" width="125.6812066539731" height="22" fill="#527ba0"/>
+<text x="845.681206653973" y="273">267.00</text>
+<rect x="714" y="303" width="78.15089088973536" height="22" fill="#007d73"/>
+<text x="798.1508908897354" y="320">166.02</text>
+<rect x="714" y="350" width="133.01442430410688" height="22" fill="#527ba0"/>
+<text x="853.0144243041069" y="367">282.57</text>
+<rect x="714" y="397" width="79.083218643067" height="22" fill="#007d73"/>
+<text x="799.083218643067" y="414">168.00</text>
+<rect x="714" y="444" width="116.65985519381341" height="22" fill="#527ba0"/>
+<text x="836.6598551938134" y="461">247.83</text>
+</g></svg>
