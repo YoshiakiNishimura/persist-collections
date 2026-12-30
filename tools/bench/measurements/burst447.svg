@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="395">
+<rect width="100%" height="100%" fill="white"/>
+<text x="16" y="24">Median synchronous updates/s</text>
+<text x="485" y="24">Median trial p99 (ms)</text>
+<text x="16" y="58">8 partition / initial</text>
+<rect x="182" y="43" width="155.66669041990406" height="18" fill="#64748b"/><text x="342.66669041990406" y="58">668.3</text>
+<rect x="485" y="43" width="7.155198360585994" height="18" fill="#64748b"/><text x="497.155198360586" y="58">29.3</text>
+<text x="16" y="94">8 partition / long</text>
+<rect x="182" y="79" width="195.20094479518494" height="18" fill="#3667a3"/><text x="382.2009447951849" y="94">838.0</text>
+<rect x="485" y="79" width="5.623686244872314" height="18" fill="#3667a3"/><text x="495.6236862448723" y="94">23.0</text>
+<text x="16" y="130">8 partition / burst</text>
+<rect x="182" y="115" width="195.78987255346632" height="18" fill="#04796e"/><text x="382.78987255346635" y="130">840.6</text>
+<rect x="485" y="115" width="5.419230144117052" height="18" fill="#04796e"/><text x="495.4192301441171" y="130">22.2</text>
+<text x="16" y="175">4 partition / initial</text>
+<rect x="182" y="160" width="102.66176923332341" height="18" fill="#64748b"/><text x="289.6617692333234" y="175">440.7</text>
+<rect x="485" y="160" width="6.139485336961536" height="18" fill="#64748b"/><text x="496.1394853369615" y="175">25.1</text>
+<text x="16" y="211">4 partition / long</text>
+<rect x="182" y="196" width="102.27220602025182" height="18" fill="#3667a3"/><text x="289.2722060202518" y="211">439.1</text>
+<rect x="485" y="196" width="7.809464136233703" height="18" fill="#3667a3"/><text x="497.8094641362337" y="211">32.0</text>
+<text x="16" y="247">4 partition / burst</text>
+<rect x="182" y="232" width="104.59447231638788" height="18" fill="#04796e"/><text x="291.59447231638785" y="247">449.0</text>
+<rect x="485" y="232" width="5.979440243685392" height="18" fill="#04796e"/><text x="495.9794402436854" y="247">24.5</text>
+<text x="16" y="292">8 shared / initial</text>
+<rect x="182" y="277" width="25.749604868061873" height="18" fill="#64748b"/><text x="212.74960486806188" y="292">110.5</text>
+<rect x="485" y="277" width="24.475794778979058" height="18" fill="#64748b"/><text x="514.475794778979" y="292">100.2</text>
+<text x="16" y="328">8 shared / long</text>
+<rect x="182" y="313" width="25.32253553235925" height="18" fill="#3667a3"/><text x="212.32253553235924" y="328">108.7</text>
+<rect x="485" y="313" width="30.054433457010653" height="18" fill="#3667a3"/><text x="520.0544334570106" y="328">123.0</text>
+<text x="16" y="364">8 shared / burst</text>
+<rect x="182" y="349" width="26.04996864272946" height="18" fill="#04796e"/><text x="213.04996864272945" y="364">111.8</text>
+<rect x="485" y="349" width="25.409590722424163" height="18" fill="#04796e"/><text x="515.4095907224241" y="364">104.0</text>
+</svg>
