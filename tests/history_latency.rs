@@ -1210,6 +1210,9 @@ fn staggered_pins() -> io::Result<()> {
     const OVERLAP: usize = 4;
     let plan = std::env::var("GC_PLAN").unwrap_or_else(|_| "paced".into());
     let mut gate = persist_collections::HistoryThrottle::new(BLOCK);
+    let mut ramp = persist_collections::HistoryRamp::new(CAP, CAP).with_minimum_batch(CAP);
+    let mut release = persist_collections::HistoryReleaseGate::new(CAP.try_into().unwrap(), BLOCK);
+    let mut skipped = 0;
     let dir = tempfile::tempdir()?;
     let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
     let mut writer = open()?;
@@ -1236,11 +1239,15 @@ fn staggered_pins() -> io::Result<()> {
                 "paced" => Some(sweep()?),
                 "selective" => Some(gc.collect_watermark_selective(0, CAP)?),
                 "throttle" => gate.tick(sweep)?,
+                "full" => gate.tick(|| ramp.collect(&gc, Watermark, 0))?,
+                "wake" | "miss" => release.tick(|| ramp.collect(&gc, Watermark, 0))?,
                 _ => panic!("unknown GC_PLAN"),
             };
             let cost = t.elapsed().as_nanos();
             let oldest = pins.front().unwrap().0;
             let ran = stat.is_some();
+            skipped = if ran { 0 } else { skipped + 1 };
+            assert!(skipped <= BLOCK);
             if let Some(s) = stat {
                 assert_eq!(s.oldest_active, Some(oldest));
                 assert!(s.files_removed <= CAP);
@@ -1261,6 +1268,9 @@ fn staggered_pins() -> io::Result<()> {
             assert_eq!(tx.get(&0)?, (v != 0).then_some(v));
             assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
             gate.reset();
+            if plan == "wake" {
+                release.wake();
+            }
         }
     }
     for (v, mut tx) in pins {

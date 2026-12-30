@@ -4106,3 +4106,37 @@ theorem selectedRangeSerial (f : Nat → Values → A → String × R)
     rw [admissionSerial cert, order, rangeProgramSerial]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- Fixed eligible backlog, no failures or new releases, full-sized batches.
+-- The first signal can wake a sleeping collector. Later ticks need no signal.
+def gatedDebt (limit batch : Nat) : Nat → Nat → Bool → Nat → Nat
+  | 0, _, _, debt => debt
+  | n + 1, remaining, wake, debt =>
+    let removed := if !wake && remaining != 0 then 0 else min batch debt
+    gatedDebt limit batch n (gateNext limit batch remaining wake (some removed))
+      false (debt - removed)
+
+theorem gateDrains (limit batch n remaining debt : Nat) (wake : Bool)
+    (due : wake = true ∨ remaining = 0) :
+    gatedDebt limit batch n remaining wake debt = debt - n * batch := by
+  induction n generalizing remaining wake debt with
+  | zero => simp [gatedDebt]
+  | succ n ih =>
+    have run : (!wake && remaining != 0) = false := by
+      rcases due with h | h <;> simp [h]
+    rw [gatedDebt]
+    simp only [run, Bool.false_eq_true, ↓reduceIte, Nat.succ_mul]
+    by_cases h : batch ≤ debt
+    · rw [Nat.min_eq_left h, ih _ _ _ (Or.inr (by simp [gateNext, run]))]
+      omega
+    · have empty : ∀ k r w, gatedDebt limit batch k r w 0 = 0 := by
+        intro k
+        induction k with
+        | zero => intros; rfl
+        | succ k hk => intros; simp [gatedDebt, hk]
+      rw [Nat.min_eq_right (by omega), Nat.sub_self, empty]
+      omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

@@ -5,7 +5,9 @@ import subprocess
 import sys
 
 print("round,position,plan,update,step_ns,gc_ns,swept,live,debt,run_ns,drain_ns")
-for trial, order in enumerate(itertools.permutations(["paced", "selective", "throttle"]), 1):
+plans = sys.argv[2:] or ["paced", "selective", "throttle"]
+assert len(plans) == 3 and len(set(plans)) == 3
+for trial, order in enumerate(itertools.permutations(plans), 1):
     for position, plan in enumerate(order, 1):
         output = subprocess.check_output(
             [sys.argv[1], "--ignored", "--exact", "staggered_pins", "--nocapture"],
