@@ -1817,13 +1817,26 @@ where
     /// Older readers cannot validate transactions across PCDELTA2 entries.
     /// Upgrade every process before use. Normal commit keeps PCDELTA1.
     pub fn commit_inline_history(self, limit: std::num::NonZeroUsize) -> io::Result<u64> {
-        self.commit_with_buffer(None, Some(limit))
+        self.commit_inline_history_below(limit, u64::MAX)
+    }
+
+    /// As in `commit_inline_history`, but only embed a history entry if
+    /// its end (including the footer) fits within the current arena ceiling
+    /// in bytes. Equality is allowed. Otherwise use a sidecar. This does
+    /// not cap page data, sidecar footers or total disk usage. Compaction
+    /// can make room for inline entries again. Requires PCDELTA2 readers.
+    pub fn commit_inline_history_below(
+        self,
+        limit: std::num::NonZeroUsize,
+        ceiling: u64,
+    ) -> io::Result<u64> {
+        self.commit_with_buffer(None, Some((limit, ceiling)))
     }
 
     fn commit_with_buffer(
         self,
         bytes: Option<std::num::NonZeroUsize>,
-        inline: Option<std::num::NonZeroUsize>,
+        inline: Option<(std::num::NonZeroUsize, u64)>,
     ) -> io::Result<u64> {
         drop(self.snapshot);
         let generation = self.tree.generation();
@@ -2145,10 +2158,23 @@ where
     /// history readers, use the layout of WriteBatch::commit_inline_history.
     /// All readers must understand PCDELTA2 before enabling this option.
     pub fn commit_inline_history(self, limit: std::num::NonZeroUsize) -> io::Result<u64> {
-        self.commit_history(Some(limit))
+        self.commit_inline_history_below(limit, u64::MAX)
     }
 
-    fn commit_history(self, inline: Option<std::num::NonZeroUsize>) -> io::Result<u64> {
+    /// As in `commit_inline_history`, but only embed a history entry if
+    /// its end (including the footer) fits within the current arena ceiling
+    /// in bytes. Equality is allowed. Otherwise use a sidecar. This does
+    /// not cap page data, sidecar footers or total disk usage. Compaction
+    /// can make room for inline entries again. Requires PCDELTA2 readers.
+    pub fn commit_inline_history_below(
+        self,
+        limit: std::num::NonZeroUsize,
+        ceiling: u64,
+    ) -> io::Result<u64> {
+        self.commit_history(Some((limit, ceiling)))
+    }
+
+    fn commit_history(self, inline: Option<(std::num::NonZeroUsize, u64)>) -> io::Result<u64> {
         if self.strategy == ConcurrencyControl::Generation {
             return self.batch.commit_with_buffer(None, inline);
         }

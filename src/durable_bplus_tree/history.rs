@@ -257,7 +257,7 @@ fn history_directory_rejects_gaps_overlaps_and_bad_fences() {
 }
 
 struct Pending<K> {
-    inline: Option<std::num::NonZeroUsize>,
+    inline: Option<(std::num::NonZeroUsize, u64)>,
     header: Vec<u8>,
     rows: BTreeMap<K, Vec<u8>>,
     path: PathBuf,
@@ -326,7 +326,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
         }
         Ok(())
     }
-    pub(super) fn inline_limit(&mut self, limit: Option<std::num::NonZeroUsize>) {
+    pub(super) fn inline_limit(&mut self, limit: Option<(std::num::NonZeroUsize, u64)>) {
         if let Some(p) = &mut self.0 {
             p.inline = limit;
         }
@@ -334,10 +334,17 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
 
     // Keep the existing block and index codec. Only small single-block
     // changes can share the arena barrier. Bridges always use a sidecar.
-    fn inline_bytes<F: SnapshotFormat>(p: &Pending<K>) -> io::Result<Option<Vec<u8>>> {
-        let Some(limit) = p.inline else {
+    fn inline_bytes<F: SnapshotFormat>(p: &Pending<K>, tail: u64) -> io::Result<Option<Vec<u8>>> {
+        let Some((limit, ceiling)) = p.inline else {
             return Ok(None);
         };
+        let Some(room) = ceiling
+            .checked_sub(tail)
+            .and_then(|n| n.checked_sub(FOOTER as u64))
+        else {
+            return Ok(None);
+        };
+        let limit = limit.get().min(usize::try_from(room).unwrap_or(usize::MAX));
         let Some((lo, _)) = p.rows.first_key_value() else {
             return Ok(None);
         };
@@ -347,7 +354,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
         let hi = p.rows.last_key_value().unwrap().0;
         let mut payload = Vec::new();
         for bytes in p.rows.values() {
-            if bytes.len() > limit.get() - payload.len() {
+            if bytes.len() > limit - payload.len() {
                 return Ok(None);
             }
             payload.extend_from_slice(bytes);
@@ -361,7 +368,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
         };
         let mut index = Vec::new();
         F::encode(&mut index, &(p.base, vec![block]))?;
-        if index.len() > limit.get() - payload.len() {
+        if index.len() > limit - payload.len() {
             return Ok(None);
         }
         payload.extend_from_slice(&index);
@@ -380,7 +387,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
 
     pub fn finish<F: SnapshotFormat>(self, pages: &mut PageWriter<F>) -> io::Result<()> {
         if let Some(p) = self.0 {
-            if let Some(bytes) = Self::inline_bytes::<F>(&p)? {
+            if let Some(bytes) = Self::inline_bytes::<F>(&p, pages.tail)? {
                 let end = pages
                     .tail
                     .checked_add(bytes.len() as u64)

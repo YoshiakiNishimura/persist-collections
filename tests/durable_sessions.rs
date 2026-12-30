@@ -5066,3 +5066,47 @@ fn reused_pages_follow_the_new_root_through_rotations() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn inline_ceiling_counts_footer_before_publication() -> io::Result<()> {
+    let run = |ceiling: Option<u64>, transaction: bool| -> io::Result<(Vec<u8>, u64)> {
+        let dir = tempfile::tempdir()?;
+        let open = || Tree::open(dir.path(), 1);
+        let mut writer = open()?;
+        let mut reader = open()?;
+        let mut pin = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(pin.get(&1)?, None);
+        let limit = std::num::NonZeroUsize::MAX;
+        if transaction {
+            let mut tx = writer.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+            tx.put(1, 42);
+            tx.commit_inline_history_below(limit, ceiling.unwrap())?;
+        } else {
+            let mut batch = writer.begin_write();
+            batch.put(1, 42);
+            match ceiling {
+                None => batch.commit_inline_history(limit)?,
+                Some(n) => batch.commit_inline_history_below(limit, n)?,
+            };
+        }
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let removed = writer.collect_history_with(Watermark, Eager)?.files_removed;
+        assert_eq!(open()?.get(&1)?, Some(42));
+        Ok((std::fs::read(dir.path().join("pages.0"))?, removed))
+    };
+    let baseline = run(None, false)?;
+    assert_eq!(baseline.1, 0);
+    let magic = b"PCDELTA2";
+    let end = (baseline
+        .0
+        .windows(magic.len())
+        .position(|w| w == magic)
+        .unwrap()
+        + magic.len()) as u64;
+    for transaction in [false, true] {
+        assert_eq!(run(Some(end), transaction)?, baseline);
+        assert_eq!(run(Some(end - 1), transaction)?.1, 1);
+        assert_eq!(run(Some(0), transaction)?.1, 1);
+    }
+    Ok(())
+}

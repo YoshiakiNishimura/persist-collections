@@ -4140,3 +4140,36 @@ theorem gateDrains (limit batch n remaining debt : Nat) (wake : Bool)
       omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- For eligible single-block entries, the checked subtractions precede
+-- allocation. The usize conversion clamps room to the machine maximum.
+def fitsHistory (tail ceiling limit wordMax payload index : Nat) : Prop :=
+  tail + 52 ≤ ceiling ∧
+  let cap := min limit (min (ceiling - tail - 52) wordMax)
+  payload ≤ cap ∧ index ≤ cap - payload
+
+theorem fitsHistoryExact (tail ceiling limit wordMax payload index : Nat)
+    (machine : limit ≤ wordMax) :
+    fitsHistory tail ceiling limit wordMax payload index ↔
+    payload + index ≤ limit ∧ tail + payload + index + 52 ≤ ceiling := by
+  unfold fitsHistory
+  dsimp
+  omega
+
+theorem fitsHistoryRead (prior payload index footer suffix : List UInt8)
+    (ceiling limit wordMax : Nat) (machine : limit ≤ wordMax)
+    (size : footer.length = 52)
+    (fits : fitsHistory prior.length ceiling limit wordMax payload.length index.length) :
+    let span := payload.length + index.length + 52
+    prior.length + span ≤ ceiling ∧
+      inlineRead (prior ++ payload ++ index ++ footer ++ suffix)
+        (prior.length + span) span index.length = (payload, index) := by
+  have h := (fitsHistoryExact _ _ _ _ _ _ machine).mp fits
+  refine ⟨by omega, ?_⟩
+  have read := inlineExact prior payload index footer suffix size
+  simp only [size] at read
+  exact read
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

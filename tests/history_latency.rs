@@ -1210,9 +1210,15 @@ fn staggered_pins() -> io::Result<()> {
     const OVERLAP: usize = 4;
     let plan = std::env::var("GC_PLAN").unwrap_or_else(|_| "paced".into());
     let layout = std::env::var("GC_LAYOUT").unwrap_or_else(|_| "sidecar".into());
+    // Set the ceiling from the measured all-inline midpoint in a pilot.
+    let ceiling = std::env::var("GC_CEILING")
+        .ok()
+        .map(|s| s.parse::<u64>().unwrap());
+    let midpoint = BLOCK * 8;
     let sidecars = |n: u64| match layout.as_str() {
         "sidecar" => n,
         "alternate" => n / 2,
+        "bounded" => n.saturating_sub(midpoint),
         "inline" => 0,
         _ => panic!("unknown GC_LAYOUT"),
     };
@@ -1241,7 +1247,9 @@ fn staggered_pins() -> io::Result<()> {
             value += 1;
             let mut batch = writer.begin_write();
             batch.put(0, value);
-            if sidecars(value) == sidecars(value - 1) {
+            if layout == "bounded" {
+                batch.commit_inline_history_below(budget, ceiling.expect("GC_CEILING"))?;
+            } else if sidecars(value) == sidecars(value - 1) {
                 batch.commit_inline_history(budget)?;
             } else {
                 batch.commit()?;
@@ -1304,6 +1312,17 @@ fn staggered_pins() -> io::Result<()> {
     let tail = drain.elapsed().as_nanos();
     assert_eq!(removed, sidecars(value));
     let arena = std::fs::metadata(dir.path().join("pages.0"))?.len();
+    if layout == "inline" {
+        let data = std::fs::read(dir.path().join("pages.0"))?;
+        let marker = b"PCDELTA2";
+        let ends: Vec<_> = data
+            .windows(marker.len())
+            .enumerate()
+            .filter_map(|(i, w)| (w == marker).then_some(i + marker.len()))
+            .collect();
+        assert_eq!(ends.len(), value as usize);
+        println!("ceiling,{}", ends[midpoint as usize - 1]);
+    }
     println!("arena,{arena},{removed}");
     assert_eq!(std::fs::read_dir(dir.path().join("history"))?.count(), 0);
     assert_eq!(open()?.get(&0)?, Some(value));

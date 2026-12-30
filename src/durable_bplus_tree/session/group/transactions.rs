@@ -301,7 +301,7 @@ impl<
                     tree.state.clone(),
                     generation,
                     |pages, state, journal| {
-                        journal.inline_limit(inline);
+                        journal.inline_limit(inline.map(|n| (n, u64::MAX)));
                         apply_changes(pages, state, journal, merged, budget)
                     },
                 )
