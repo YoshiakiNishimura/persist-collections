@@ -331,7 +331,25 @@ fn main() -> Result<()> {
                 let width: usize = std::env::var("PC_BATCH_SIZE")?.parse()?;
                 assert!(width > 0 && count >= width && count.is_multiple_of(width));
                 let keys = std::env::var("PC_HINT_WINDOW")?.parse::<std::num::NonZeroUsize>()?;
-                let bytes = unit.get().checked_mul(keys.get() as u64).unwrap();
+                let scheduled = std::env::var_os("PC_BATCH_TRACE").is_some();
+                let trace = if scheduled {
+                    let input = std::fs::read_to_string(std::env::var("PC_POINT_TRACE")?)?;
+                    let rows = input
+                        .split_whitespace()
+                        .map(str::parse::<u64>)
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    assert_eq!(rows.len(), 2 * count);
+                    rows
+                } else {
+                    Vec::new()
+                };
+                let mut stream = trace.into_iter();
+                let mut issued = 0;
+                let mut advised = 0;
+                let mut pages = 0;
+                let mut accepted = 0;
+                let bytes = unit.get().checked_mul(keys.get() as u64).unwrap()
+                    * if scheduled { 2 } else { 1 };
                 let mut controller =
                     AdaptivePrefetch::new(true, std::env::var("PC_HINT_PERIOD")?.parse()?, 0)
                         .unwrap();
@@ -344,6 +362,9 @@ fn main() -> Result<()> {
                     for _ in 0..n {
                         let request: Vec<_> = (0..width)
                             .map(|_| {
+                                if scheduled {
+                                    return stream.next().unwrap();
+                                }
                                 state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
                                 state >> 46
                             })
@@ -351,6 +372,22 @@ fn main() -> Result<()> {
                         let start = Instant::now();
                         let plan = match mode.as_str() {
                             "direct" => BinaryBatch::Direct,
+                            "planned" => {
+                                let plan = view.plan_key_prefixes(
+                                    &request,
+                                    unit,
+                                    unit,
+                                    bytes * (width / keys.get()) as u64,
+                                );
+                                pages += plan.pages();
+                                if plan.pages() >= 2 {
+                                    issued += plan.requests();
+                                    advised += 1;
+                                }
+                                accepted += plan.issue_if(2);
+                                BinaryBatch::Direct
+                            }
+                            "merged" => BinaryBatch::Ahead { keys, bytes },
                             "ahead" => BinaryBatch::Ahead { keys, bytes },
                             "adaptive" => BinaryBatch::Adaptive {
                                 keys,
@@ -359,7 +396,20 @@ fn main() -> Result<()> {
                             },
                             _ => panic!("unknown batch plan"),
                         };
-                        let got = view.get_binary_batch(&request, unit, plan)?;
+                        let got = if scheduled && matches!(mode.as_str(), "merged" | "adaptive") {
+                            advised += usize::from(match &plan {
+                                BinaryBatch::Adaptive { controller, .. } => {
+                                    controller.should_hint()
+                                }
+                                _ => true,
+                            });
+                            view.get_binary_batch_with_prefix(&request, unit, plan, unit)?
+                        } else {
+                            if scheduled && mode == "ahead" {
+                                advised += 1;
+                            }
+                            view.get_binary_batch(&request, unit, plan)?
+                        };
                         times.push(start.elapsed().as_nanos());
                         assert_eq!(got.len(), request.len());
                         for (row, k) in got.into_iter().zip(request) {
@@ -375,6 +425,18 @@ fn main() -> Result<()> {
                         times[(99 * n).div_ceil(100) - 1],
                         times[(999 * n).div_ceil(1000) - 1]
                     );
+                }
+                if scheduled {
+                    let status = std::fs::read_to_string("/proc/self/status")?;
+                    let anon = status
+                        .lines()
+                        .find_map(|line| line.strip_prefix("RssAnon:"))
+                        .unwrap()
+                        .split_whitespace()
+                        .next()
+                        .unwrap();
+                    println!("{anon}");
+                    println!("{advised},{pages},{issued},{accepted}");
                 }
                 return Ok(());
             }

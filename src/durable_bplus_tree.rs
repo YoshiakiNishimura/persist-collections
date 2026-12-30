@@ -1006,14 +1006,14 @@ pub use redo::{
 #[cfg(target_os = "linux")]
 pub use session::{RedoUpdateInbox, RedoUpdates};
 mod session;
-#[cfg(target_os = "linux")]
-pub use session::AccessPattern;
 #[cfg(all(target_os = "linux", feature = "postcard"))]
 pub use session::BinaryBatch;
 #[cfg(all(target_os = "linux", feature = "mmap"))]
 pub use session::FrozenPrefault;
 #[cfg(unix)]
 pub use session::LeafHeat;
+#[cfg(target_os = "linux")]
+pub use session::{AccessPattern, PrefixPlan};
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
     CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,

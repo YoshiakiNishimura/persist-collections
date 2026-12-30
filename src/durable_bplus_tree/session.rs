@@ -826,6 +826,39 @@ where
         self.prefetch_missing(keys, |_| bytes.get())
     }
 
+    /// Plan a single budget across the entire batch without reading headers
+    /// or issuing hints. Uses only the current resident routing information.
+    /// A missing branch can stand for many keys. Supply the OS page size.
+    #[cfg(target_os = "linux")]
+    pub fn plan_key_prefixes(
+        &self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        prefix: std::num::NonZeroU64,
+        bytes: u64,
+    ) -> PrefixPlan<'_> {
+        let mut plan = PrefixPlan {
+            file: self.pages.as_ref().map(|r| r.file.as_ref()),
+            ranges: Vec::new(),
+            pages: 0,
+        };
+        if bytes < unit.get() {
+            return plan;
+        }
+        self.prefix_ranges(
+            keys,
+            unit,
+            prefix,
+            bytes,
+            &mut Vec::new(),
+            |start, len, pages| {
+                plan.ranges.push((start, len));
+                plan.pages += pages;
+            },
+        );
+        plan
+    }
+
     /// Merge overlapping and adjacent OS pages for one key window.
     /// Charge each distinct page once, including a partial final page.
     /// Prefer lower offsets when the budget runs out. Returns the number
@@ -856,6 +889,25 @@ where
         if bytes < unit.get() {
             return 0;
         }
+        let mut accepted = 0;
+        self.prefix_ranges(keys, unit, prefix, bytes, ranges, |start, len, _| {
+            accepted +=
+                usize::from(fadvise(&reader.file, start, Some(len), Advice::WillNeed).is_ok());
+        });
+        accepted
+    }
+
+    #[cfg(target_os = "linux")]
+    fn prefix_ranges(
+        &self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        prefix: std::num::NonZeroU64,
+        bytes: u64,
+        ranges: &mut Vec<(u64, u64)>,
+        mut emit: impl FnMut(u64, std::num::NonZeroU64, u64),
+    ) {
+        let Some(reader) = &self.pages else { return };
         ranges.clear();
         self.visit_missing(
             keys,
@@ -864,16 +916,13 @@ where
                 ranges.push((address / unit, (address + len.get() - 1) / unit + 1));
             },
         );
-        let mut accepted = 0;
         merge_hint_pages(ranges, bytes / unit, |lo, hi| {
             let start = lo * unit.get();
             let end = reader.end.min(hi.saturating_mul(unit.get()));
             if let Some(len) = std::num::NonZeroU64::new(end - start) {
-                accepted +=
-                    usize::from(fadvise(&reader.file, start, Some(len), Advice::WillNeed).is_ok());
+                emit(start, len, hi - lo);
             }
         });
-        accepted
     }
 
     #[cfg(target_os = "linux")]
@@ -1555,6 +1604,38 @@ where
             }
             levels = levels.saturating_sub(1);
         }
+    }
+}
+
+/// A one-shot Linux hint plan borrowing the pinned snapshot's file.
+/// Counts logical pages requested, not physical I/O or cache misses.
+#[cfg(target_os = "linux")]
+pub struct PrefixPlan<'a> {
+    file: Option<&'a std::fs::File>,
+    ranges: Vec<(u64, std::num::NonZeroU64)>,
+    pages: u64,
+}
+
+#[cfg(target_os = "linux")]
+impl PrefixPlan<'_> {
+    pub fn pages(&self) -> u64 {
+        self.pages
+    }
+    pub fn requests(&self) -> usize {
+        self.ranges.len()
+    }
+    /// Skip speculation for batches below the caller's page threshold.
+    /// Otherwise issue each merged range once. Returns accepted requests.
+    pub fn issue_if(self, minimum_pages: u64) -> usize {
+        use rustix::fs::{Advice, fadvise};
+        let Some(file) = self.file else { return 0 };
+        if self.pages < minimum_pages {
+            return 0;
+        }
+        self.ranges
+            .into_iter()
+            .filter(|&(start, len)| fadvise(file, start, Some(len), Advice::WillNeed).is_ok())
+            .count()
     }
 }
 

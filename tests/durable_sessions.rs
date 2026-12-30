@@ -4121,6 +4121,20 @@ fn point_hints_keep_order_stats_and_snapshot() -> io::Result<()> {
     tx.commit()?;
     for chunk in keys.chunks(2) {
         let stats = old.stats();
+        let none = old.plan_key_prefixes(chunk, unit, unit, unit.get() - 1);
+        assert_eq!((none.requests(), none.pages(), none.issue_if(0)), (0, 0, 0));
+        let plan = old.plan_key_prefixes(chunk, unit, unit, unit.get() * 2);
+        assert!(plan.pages() <= 2 && plan.requests() as u64 <= plan.pages());
+        let mut repeated = chunk.to_vec();
+        repeated.extend_from_slice(chunk);
+        let same = old.plan_key_prefixes(&repeated, unit, unit, unit.get() * 2);
+        assert_eq!(
+            (plan.requests(), plan.pages()),
+            (same.requests(), same.pages())
+        );
+        assert_eq!(plan.issue_if(3), 0);
+        let requests = same.requests();
+        assert!(same.issue_if(1) <= requests);
         assert!(old.prefetch_keys(chunk, unit) <= chunk.len());
         assert!(old.prefetch_key_prefixes(chunk, unit) <= chunk.len());
         assert!(old.prefetch_key_prefixes(chunk, std::num::NonZeroU64::MAX) <= chunk.len());

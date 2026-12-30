@@ -4360,3 +4360,33 @@ theorem cappedHintsBound (runs : List (Nat × Nat)) (budget : Nat)
   exact ⟨by rw [List.length_take]; omega, disjoint.take⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+def plannedHints (runs : List (Nat × Nat)) (budget minimum : Nat) : List Nat :=
+  let pages := cappedHints budget runs
+  if pages.length < minimum then [] else pages
+
+theorem plannedHintsBound (runs : List (Nat × Nat)) (budget minimum : Nat)
+    (disjoint : (hintPages runs).Nodup) :
+    let out := plannedHints runs budget minimum
+    out.Nodup ∧ out.length ≤ budget ∧ (out = [] ∨ minimum ≤ out.length) := by
+  have h := cappedHintsBound runs budget disjoint
+  unfold plannedHints
+  dsimp only
+  split
+  · simp
+  · exact ⟨h.2, h.1, Or.inr (by omega)⟩
+
+theorem plannedReads {K V : Type} [DecidableEq K]
+    (source : K → Option V) (load : List Nat → K → Option V)
+    (same : ∀ h k, load h k = source k) (c : Entries K V)
+    (ok : exactFor source c) (rs : List (Request K × List (Nat × Nat) × Bool))
+    (budget minimum : Nat) :
+    pageReads load c (rs.map (fun r =>
+      (r.1, plannedHints r.2.1 budget minimum, r.2.2))) =
+    rs.map (fun r => source r.1.key) := by
+  rw [pageReadsExact source load same c ok, List.map_map]
+  rfl
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
