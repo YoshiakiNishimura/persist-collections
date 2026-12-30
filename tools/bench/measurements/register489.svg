@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="520" viewBox="0 0 1160 520">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads / second · 256 MiB of values · 1 lookup + 1 ordered scan of 32 rows</text>
+<text x="24" y="63" font-size="14">10 warm trials · requested engine budgets exclude OS cache · LMDB uses OS cache in both panels</text>
+<text x="24" y="105" font-weight="bold">1 MiB requested</text>
+<text x="24" y="143">LMDB</text>
+<rect x="179" y="126" width="295.0" height="24" fill="#8fb5d9"/>
+<text x="482.0" y="143">272,546</text>
+<text x="24" y="187">Leaf directory</text>
+<rect x="179" y="170" width="270.599770314002" height="24" fill="#00ae98"/>
+<text x="457.599770314002" y="187">250,003</text>
+<text x="24" y="231">Borrow per read</text>
+<rect x="179" y="214" width="219.26869225745378" height="24" fill="#8fb5d9"/>
+<text x="406.2686922574538" y="231">202,579</text>
+<text x="24" y="275">redb</text>
+<rect x="179" y="258" width="87.42865424552186" height="24" fill="#8fb5d9"/>
+<text x="274.42865424552184" y="275">80,774</text>
+<text x="24" y="319">SQLite</text>
+<rect x="179" y="302" width="27.161396608278967" height="24" fill="#8fb5d9"/>
+<text x="214.16139660827898" y="319">25,094</text>
+<text x="24" y="363">RocksDB</text>
+<rect x="179" y="346" width="19.271884379150674" height="24" fill="#8fb5d9"/>
+<text x="206.27188437915066" y="363">17,805</text>
+<text x="594" y="105" font-weight="bold">32 MiB requested</text>
+<text x="594" y="143">LMDB</text>
+<rect x="749" y="126" width="264.8847717449531" height="24" fill="#8fb5d9"/>
+<text x="1021.8847717449531" y="143">244,723</text>
+<text x="594" y="187">Leaf directory</text>
+<rect x="749" y="170" width="253.65285126180532" height="24" fill="#00ae98"/>
+<text x="1010.6528512618054" y="187">234,346</text>
+<text x="594" y="231">Borrow per read</text>
+<rect x="749" y="214" width="228.8618801963705" height="24" fill="#8fb5d9"/>
+<text x="985.8618801963705" y="231">211,442</text>
+<text x="594" y="275">redb</text>
+<rect x="749" y="258" width="64.64117983753201" height="24" fill="#8fb5d9"/>
+<text x="821.641179837532" y="275">59,721</text>
+<text x="594" y="319">RocksDB</text>
+<rect x="749" y="302" width="26.720865468581447" height="24" fill="#8fb5d9"/>
+<text x="783.7208654685815" y="319">24,687</text>
+<text x="594" y="363">SQLite</text>
+<rect x="749" y="346" width="22.54718469542756" height="24" fill="#8fb5d9"/>
+<text x="779.5471846954275" y="363">20,831</text>
+</g></svg>
