@@ -17,7 +17,17 @@ const TABLE: TableDefinition<u64, u64> = TableDefinition::new("counts");
 
 fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + Sync) {
     let gate = Barrier::new(clients.len() + 1);
-    let steps = 256 / clients.len();
+    let width = clients.len();
+    let steps = 256 / width;
+    let epoch = std::sync::OnceLock::<Instant>::new();
+    let schedule = std::env::var("PC_PERIOD_US").ok().map(|us| {
+        let batch = std::env::var("PC_ARRIVALS")
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        assert!(batch > 0 && width.is_multiple_of(batch));
+        (Duration::from_micros(us.parse().unwrap()), batch)
+    });
     let (elapsed, mut times, retries) = thread::scope(|scope| {
         let jobs: Vec<_> = clients
             .into_iter()
@@ -25,13 +35,29 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
             .map(|(id, mut db)| {
                 let inc = &inc;
                 let gate = &gate;
+                let epoch = &epoch;
                 scope.spawn(move || {
                     let k = if hot { 0 } else { id as u64 };
                     let mut seed = 17 + id as u64;
                     let mut times = Vec::with_capacity(steps);
                     let mut retries = 0;
+                    let mut samples =
+                        Vec::with_capacity(if schedule.is_some() { steps } else { 0 });
                     gate.wait();
-                    for _ in 0..steps {
+                    for step in 0..steps {
+                        // Keep the original deadline if this worker is still
+                        // busy when a later request becomes due. Never drop it.
+                        let seq = step * width + id;
+                        let due = schedule.map(|(period, batch)| {
+                            let due = *epoch.get().unwrap() + period * ((seq / batch) as u32);
+                            while let Some(wait) = due.checked_duration_since(Instant::now()) {
+                                if wait.is_zero() {
+                                    break;
+                                }
+                                thread::sleep(wait);
+                            }
+                            due
+                        });
                         let t = Instant::now();
                         let mut n = 0;
                         while !inc(&mut db, k) {
@@ -41,10 +67,17 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
                             let cap = 100u64 << (n - 1).min(6);
                             thread::sleep(Duration::from_micros((seed >> 32) % (cap + 1)));
                         }
-                        times.push(t.elapsed().as_nanos());
+                        if let Some(due) = due {
+                            let end = Instant::now();
+                            let latency = end.duration_since(due).as_nanos();
+                            times.push(latency);
+                            samples.push((seq, t.duration_since(due).as_nanos(), latency));
+                        } else {
+                            times.push(t.elapsed().as_nanos());
+                        }
                         retries += n;
                     }
-                    (Instant::now(), times, retries)
+                    (Instant::now(), times, retries, samples)
                 })
             })
             .collect();
@@ -53,12 +86,16 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
             eprintln!("PC_BEGIN");
         }
         let start = Instant::now();
+        epoch.set(start).unwrap();
         gate.wait();
         let mut end = start;
         let mut all = Vec::new();
         let mut retries = 0;
         for job in jobs {
-            let (last, times, n) = job.join().unwrap();
+            let (last, times, n, samples) = job.join().unwrap();
+            for (seq, lag, latency) in samples {
+                eprintln!("arrival,{seq},{lag},{latency}");
+            }
             end = end.max(last);
             all.extend(times);
             retries += n;
