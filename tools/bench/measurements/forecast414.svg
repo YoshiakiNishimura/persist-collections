@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="330" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="15" y="26">4 KiB synchronous puts/s · variable intervals · 12 trials and median</text>
+<text x="15" y="67">warm_peak</text>
+<circle cx="546.8069345299928" cy="62" r="5" fill="#6784a2"/>
+<circle cx="475.3513960535247" cy="62" r="5" fill="#6784a2"/>
+<circle cx="401.3299075737582" cy="62" r="5" fill="#6784a2"/>
+<circle cx="434.48061232182204" cy="62" r="5" fill="#6784a2"/>
+<circle cx="600.0146413516638" cy="62" r="5" fill="#6784a2"/>
+<circle cx="484.5676872713268" cy="62" r="5" fill="#6784a2"/>
+<circle cx="598.9822171942826" cy="62" r="5" fill="#6784a2"/>
+<circle cx="489.87114155353567" cy="62" r="5" fill="#6784a2"/>
+<circle cx="484.00553927068046" cy="62" r="5" fill="#6784a2"/>
+<circle cx="517.6375283525927" cy="62" r="5" fill="#6784a2"/>
+<circle cx="452.6133753853827" cy="62" r="5" fill="#6784a2"/>
+<circle cx="476.7234801847493" cy="62" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M484.2866132710036 51v22"/><text x="660" y="67">1197</text>
+<text x="15" y="113">dense</text>
+<circle cx="541.3161279574479" cy="108" r="5" fill="#6784a2"/>
+<circle cx="486.4245731779751" cy="108" r="5" fill="#6784a2"/>
+<circle cx="557.5071292813509" cy="108" r="5" fill="#6784a2"/>
+<circle cx="533.7155668537088" cy="108" r="5" fill="#6784a2"/>
+<circle cx="543.8630115003568" cy="108" r="5" fill="#6784a2"/>
+<circle cx="510.59627786067244" cy="108" r="5" fill="#6784a2"/>
+<circle cx="546.5670222982191" cy="108" r="5" fill="#6784a2"/>
+<circle cx="547.6615813731153" cy="108" r="5" fill="#6784a2"/>
+<circle cx="568.6465024905862" cy="108" r="5" fill="#6784a2"/>
+<circle cx="601.767543107132" cy="108" r="5" fill="#6784a2"/>
+<circle cx="579.1666052809942" cy="108" r="5" fill="#6784a2"/>
+<circle cx="563.9702849480544" cy="108" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M547.1143018356672 97v22"/><text x="660" y="113">1409</text>
+<text x="15" y="159">sqlite</text>
+<circle cx="234.1898622155058" cy="154" r="5" fill="#6784a2"/>
+<circle cx="234.41887780060785" cy="154" r="5" fill="#6784a2"/>
+<circle cx="233.0265243037714" cy="154" r="5" fill="#6784a2"/>
+<circle cx="227.62537520066155" cy="154" r="5" fill="#6784a2"/>
+<circle cx="228.87791424697866" cy="154" r="5" fill="#6784a2"/>
+<circle cx="195.95327537730782" cy="154" r="5" fill="#6784a2"/>
+<circle cx="222.85684187456982" cy="154" r="5" fill="#6784a2"/>
+<circle cx="235.5610594344962" cy="154" r="5" fill="#6784a2"/>
+<circle cx="234.47206394355555" cy="154" r="5" fill="#6784a2"/>
+<circle cx="236.0326403952485" cy="154" r="5" fill="#6784a2"/>
+<circle cx="221.91371699491748" cy="154" r="5" fill="#6784a2"/>
+<circle cx="236.66649535497197" cy="154" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M233.60819325963863 143v22"/><text x="660" y="159">350</text>
+<text x="15" y="205">redb</text>
+<circle cx="612.2588931725993" cy="200" r="5" fill="#6784a2"/>
+<circle cx="588.7060459448353" cy="200" r="5" fill="#6784a2"/>
+<circle cx="624.8957342711835" cy="200" r="5" fill="#6784a2"/>
+<circle cx="510.3367525577005" cy="200" r="5" fill="#6784a2"/>
+<circle cx="612.2561815616147" cy="200" r="5" fill="#6784a2"/>
+<circle cx="540.8674176259728" cy="200" r="5" fill="#6784a2"/>
+<circle cx="503.6359430121835" cy="200" r="5" fill="#6784a2"/>
+<circle cx="565.3343235386545" cy="200" r="5" fill="#6784a2"/>
+<circle cx="545.6178951479388" cy="200" r="5" fill="#6784a2"/>
+<circle cx="640.0" cy="200" r="5" fill="#6784a2"/>
+<circle cx="563.6291804107681" cy="200" r="5" fill="#6784a2"/>
+<circle cx="595.063290661198" cy="200" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M577.0201847417449 189v22"/><text x="660" y="205">1510</text>
+<text x="15" y="251">rocksdb</text>
+<circle cx="396.25735747530877" cy="246" r="5" fill="#6784a2"/>
+<circle cx="357.3312955723253" cy="246" r="5" fill="#6784a2"/>
+<circle cx="349.98940708328297" cy="246" r="5" fill="#6784a2"/>
+<circle cx="346.64933002697285" cy="246" r="5" fill="#6784a2"/>
+<circle cx="376.7472158474893" cy="246" r="5" fill="#6784a2"/>
+<circle cx="382.41832632810076" cy="246" r="5" fill="#6784a2"/>
+<circle cx="338.2392875200806" cy="246" r="5" fill="#6784a2"/>
+<circle cx="387.9338096194915" cy="246" r="5" fill="#6784a2"/>
+<circle cx="376.35369420789516" cy="246" r="5" fill="#6784a2"/>
+<circle cx="401.4323294294552" cy="246" r="5" fill="#6784a2"/>
+<circle cx="366.58080671839946" cy="246" r="5" fill="#6784a2"/>
+<circle cx="379.52542961541195" cy="246" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M376.55045502769224 235v22"/><text x="660" y="251">833</text>
+<text x="15" y="297">lmdb</text>
+<circle cx="430.19273323892423" cy="292" r="5" fill="#6784a2"/>
+<circle cx="437.90619964387975" cy="292" r="5" fill="#6784a2"/>
+<circle cx="392.8626591491204" cy="292" r="5" fill="#6784a2"/>
+<circle cx="436.0489434952627" cy="292" r="5" fill="#6784a2"/>
+<circle cx="448.663220228748" cy="292" r="5" fill="#6784a2"/>
+<circle cx="419.6288974509331" cy="292" r="5" fill="#6784a2"/>
+<circle cx="447.93608846322985" cy="292" r="5" fill="#6784a2"/>
+<circle cx="452.4783513730666" cy="292" r="5" fill="#6784a2"/>
+<circle cx="433.4585746620553" cy="292" r="5" fill="#6784a2"/>
+<circle cx="420.75881276960854" cy="292" r="5" fill="#6784a2"/>
+<circle cx="371.67087675193505" cy="292" r="5" fill="#6784a2"/>
+<circle cx="463.68059937984503" cy="292" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M434.75375907865896 281v22"/><text x="660" y="297">1029</text>
+</svg>
