@@ -9,10 +9,14 @@ folder = Path(__file__).parent/"measurements"
 budgeted = sys.argv[1:] == ["--gap-budget"]
 stem = "ram451" if budgeted else "ram450"
 plans = ("dense", "budgeted", "mapped") if budgeted else ("dense","mapped")
-hints = sys.argv[1:] == ["--span-hints"]
+merged = sys.argv[1:] == ["--merged"]
+hints = merged or sys.argv[1:] == ["--span-hints"]
 if hints:
     stem = "ram452"
     plans = ("dense", "first", "span")
+if merged:
+    stem = "ram453"
+    plans = ("span", "merged", "capped")
 groups = defaultdict(list)
 traces = defaultdict(set)
 with (folder/f"{stem}.csv").open() as f:
@@ -32,8 +36,8 @@ for order in ("cold","forward"):
             assert int(a["observed"])==8192 and int(a["resident_before"])==int(a["oom_kill"])==0
             assert a["crossings"] == groups[plan,"cold",k][0]["crossings"]
             if hints:
-                assert a["db_bytes"] == groups["dense",order,k][0]["db_bytes"]
-                assert a["crossings"] == groups["dense",order,k][0]["crossings"]
+                assert a["db_bytes"] == groups[plans[0],order,k][0]["db_bytes"]
+                assert a["crossings"] == groups[plans[0],order,k][0]["crossings"]
                 assert 0 <= int(a["accepted"]) <= 8192
             metrics[k] = [int(a["wall_ns"])/1e6, int(a["db_bytes"])/2**20,
                           100*int(a["crossings"])/8192, int(a["major_faults"]),
@@ -48,14 +52,14 @@ for order in ("cold","forward"):
             print("accepted",median(int(groups[plan,order,k][0]["accepted"]) for k in traces))
         summary.append((order,plan,mid))
     for plan in plans[1:]:
-        print(plan,"wins",sum(results[plan][k][0]<results["dense"][k][0] for k in traces))
+        print(plan,"wins",sum(results[plan][k][0]<results[plans[0]][k][0] for k in traces))
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="320">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="183" y="26">Median total ms</text><text x="485" y="26">Median major faults</text>']
 for i,(order,plan,metrics) in enumerate(summary):
     y = 65+43*i
     label = "boundary" if plan=="mapped" else plan
-    color = {"first":"#ac5315","span":"#04796c","mapped":"#04796c","dense":"#466396","budgeted":"#ac5315"}[plan]
+    color = {"merged":"#466396","capped":"#ac5315","first":"#ac5315","span":"#04796c","mapped":"#04796c","dense":"#466396","budgeted":"#ac5315"}[plan]
     svg.append(f'<text x="15" y="{y}">{order} / {label}</text>')
     for k,x in [(0,183),(3,485)]:
         width = 214*metrics[k]/max(m[k] for _,_,m in summary)

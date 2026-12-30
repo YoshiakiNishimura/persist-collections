@@ -4208,6 +4208,16 @@ fn binary_windows_preserve_missing_duplicate_and_pinned_results() -> io::Result<
                 bytes,
             };
             assert_eq!(reader.get_binary_batch(&keys, page, plan)?, expected);
+            for prefix in [page, std::num::NonZeroU64::MAX] {
+                let plan = BinaryBatch::Ahead {
+                    keys: keys_per_window,
+                    bytes,
+                };
+                assert_eq!(
+                    reader.get_binary_batch_with_prefix(&keys, page, plan, prefix)?,
+                    expected
+                );
+            }
             let plan = BinaryBatch::Adaptive {
                 keys: keys_per_window,
                 bytes,

@@ -4311,3 +4311,52 @@ theorem prefixReads {K V : Type} [DecidableEq K]
   rfl
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+-- Half-open page intervals, sorted by starting page. Folding one overlap
+-- or adjacency into the current run neither loses nor adds pages.
+theorem mergeHintCover (a b c d page : Nat) (ordered : a ≤ c) (touch : c ≤ b) :
+    (a ≤ page ∧ page < max b d) ↔ (a ≤ page ∧ page < b) ∨ (c ≤ page ∧ page < d) := by
+  omega
+
+-- Expand only for the specification. Rust emits one range per kept run.
+def hintPages (runs : List (Nat × Nat)) : List Nat :=
+  runs.flatMap fun r => List.range' r.1 (r.2 - r.1)
+
+def cappedHints (budget : Nat) : List (Nat × Nat) → List Nat
+  | [] => []
+  | (a,b) :: rs =>
+    let charged := min (b-a) budget
+    List.range' a charged ++ cappedHints (budget - charged) rs
+
+theorem takeHintRange (a n k : Nat) :
+    (List.range' a n).take k = List.range' a (min n k) := by
+  induction n generalizing a k with
+  | zero => simp
+  | succ n ih =>
+    cases k with
+    | zero => simp
+    | succ k =>
+      rw [show min (n+1) (k+1) = min n k + 1 by omega]
+      simp [List.range', ih]
+
+theorem cappedHintsExact (runs : List (Nat × Nat)) (budget : Nat) :
+    cappedHints budget runs = (hintPages runs).take budget := by
+  induction runs generalizing budget with
+  | nil => simp [cappedHints, hintPages]
+  | cons r rs ih =>
+    obtain ⟨a,b⟩ := r
+    rw [cappedHints]
+    change List.range' a _ ++ _ =
+      (List.range' a (b-a) ++ hintPages rs).take budget
+    rw [ih, List.take_append, List.length_range', takeHintRange]
+    rw [show budget - min (b-a) budget = budget - (b-a) by omega]
+
+theorem cappedHintsBound (runs : List (Nat × Nat)) (budget : Nat)
+    (disjoint : (hintPages runs).Nodup) :
+    (cappedHints budget runs).length ≤ budget ∧ (cappedHints budget runs).Nodup := by
+  rw [cappedHintsExact]
+  exact ⟨by rw [List.length_take]; omega, disjoint.take⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

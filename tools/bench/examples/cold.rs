@@ -672,6 +672,15 @@ fn main() -> Result<()> {
                                 "dense" => 0,
                                 "first" => view.prefetch_keys(chunk, unit),
                                 "span" => view.prefetch_key_prefixes(chunk, unit),
+                                "capped" | "merged" => {
+                                    let pages = if plan == "capped" { WINDOW } else { 2 * WINDOW };
+                                    view.prefetch_bounded_prefixes(
+                                        chunk,
+                                        unit,
+                                        unit,
+                                        unit.get() * pages as u64,
+                                    )
+                                }
                                 _ => panic!("bad hint"),
                             };
                         }

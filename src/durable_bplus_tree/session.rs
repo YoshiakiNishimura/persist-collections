@@ -826,6 +826,56 @@ where
         self.prefetch_missing(keys, |_| bytes.get())
     }
 
+    /// Merge overlapping and adjacent OS pages for one key window.
+    /// Charge each distinct page once, including a partial final page.
+    /// Prefer lower offsets when the budget runs out. Returns the number
+    /// of accepted ranges, not pages. The budget covers requested pages,
+    /// not actual kernel readahead or outstanding work in other windows.
+    #[cfg(target_os = "linux")]
+    pub fn prefetch_bounded_prefixes(
+        &self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        prefix: std::num::NonZeroU64,
+        bytes: u64,
+    ) -> usize {
+        self.prefetch_ranges(keys, unit, prefix, bytes, &mut Vec::new())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn prefetch_ranges(
+        &self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        prefix: std::num::NonZeroU64,
+        bytes: u64,
+        ranges: &mut Vec<(u64, u64)>,
+    ) -> usize {
+        use rustix::fs::{Advice, fadvise};
+        let Some(reader) = &self.pages else { return 0 };
+        if bytes < unit.get() {
+            return 0;
+        }
+        ranges.clear();
+        self.visit_missing(
+            keys,
+            |_| prefix.get(),
+            |address, len| {
+                ranges.push((address / unit, (address + len.get() - 1) / unit + 1));
+            },
+        );
+        let mut accepted = 0;
+        merge_hint_pages(ranges, bytes / unit, |lo, hi| {
+            let start = lo * unit.get();
+            let end = reader.end.min(hi.saturating_mul(unit.get()));
+            if let Some(len) = std::num::NonZeroU64::new(end - start) {
+                accepted +=
+                    usize::from(fadvise(&reader.file, start, Some(len), Advice::WillNeed).is_ok());
+            }
+        });
+        accepted
+    }
+
     #[cfg(target_os = "linux")]
     fn prefetch_missing(&self, keys: &[K], width: impl Fn(u64) -> u64) -> usize {
         use rustix::fs::{Advice, fadvise};
@@ -1508,6 +1558,54 @@ where
     }
 }
 
+// Half-open page intervals. Flush a run only when no later start can
+// intersect it. Even a huge requested prefix uses one pair per key.
+#[cfg(target_os = "linux")]
+fn merge_hint_pages(ranges: &mut [(u64, u64)], mut left: u64, mut emit: impl FnMut(u64, u64)) {
+    ranges.sort_unstable();
+    let mut iter = ranges.iter().copied().peekable();
+    while let Some((lo, mut hi)) = iter.next() {
+        if left == 0 {
+            break;
+        }
+        while let Some(&(_, end)) = iter.peek().filter(|(start, _)| *start <= hi) {
+            hi = hi.max(end);
+            iter.next();
+        }
+        let take = (hi - lo).min(left);
+        emit(lo, lo + take);
+        left -= take;
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn merged_hints_match_distinct_page_prefix() {
+    for a in 0..6 {
+        for b in 0..6 {
+            for cap in 0..12 {
+                let mut input = [(b, b + 3), (a, a + 1), (a, a + 2), (b, b + 3), (8, 10)];
+                let expected: std::collections::BTreeSet<_> =
+                    input.iter().flat_map(|&(lo, hi)| lo..hi).collect();
+                let mut pages = Vec::new();
+                let mut previous = None;
+                merge_hint_pages(&mut input, cap, |lo, hi| {
+                    assert!(lo < hi && previous.is_none_or(|end| end < lo));
+                    previous = Some(hi);
+                    pages.extend(lo..hi);
+                });
+                assert_eq!(
+                    pages,
+                    expected.into_iter().take(cap as usize).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+    let mut result = Vec::new();
+    merge_hint_pages(&mut [(0, u64::MAX)], u64::MAX, |a, b| result.push((a, b)));
+    assert_eq!(result, [(0, u64::MAX)]);
+}
+
 /// Physical plan for ordered point reads. Windows bound speculative work,
 /// not the output vector or kernel cache residency.
 #[cfg(all(target_os = "linux", feature = "postcard"))]
@@ -1539,6 +1637,35 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         unit: std::num::NonZeroU64,
         plan: BinaryBatch<'_>,
     ) -> io::Result<Vec<Option<crate::BinaryValue>>> {
+        self.binary_batch_inner(keys, unit, plan, None)
+    }
+
+    /// Like get_binary_batch, with merged page ranges for speculative
+    /// prefixes. Each window has its own byte budget; the first two
+    /// windows may be advised before the first lookup. Direct never hints.
+    #[cfg(target_os = "linux")]
+    pub fn get_binary_batch_with_prefix(
+        &mut self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        plan: BinaryBatch<'_>,
+        prefix: std::num::NonZeroU64,
+    ) -> io::Result<Vec<Option<crate::BinaryValue>>> {
+        self.binary_batch_inner(keys, unit, plan, Some(prefix))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn binary_batch_inner(
+        &mut self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        plan: BinaryBatch<'_>,
+        prefix: Option<std::num::NonZeroU64>,
+    ) -> io::Result<Vec<Option<crate::BinaryValue>>> {
+        let budget = match &plan {
+            BinaryBatch::Direct => 0,
+            BinaryBatch::Ahead { bytes, .. } | BinaryBatch::Adaptive { bytes, .. } => *bytes,
+        };
         use rustix::fs::{Advice, fadvise};
         use std::num::NonZeroUsize;
         let Some(count) = NonZeroUsize::new(keys.len()) else {
@@ -1567,7 +1694,12 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         let enabled = requested > 0 && timing.as_ref().is_none_or(|(c, _)| c.should_hint());
         let mut results = Vec::with_capacity(keys.len());
         let mut scratch = Vec::new();
+        let mut ranges = Vec::new();
         let mut suggest = |view: &Self, chunk: &[K]| {
+            if let Some(width) = prefix {
+                view.prefetch_ranges(chunk, unit, width, budget, &mut ranges);
+                return;
+            }
             let Some(reader) = &view.pages else { return };
             scratch.clear();
             view.visit_hints(chunk, unit, |address, len| scratch.push((address, len)));

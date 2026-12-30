@@ -32,7 +32,8 @@ startup = prefix or sys.argv[7:]==["--startup"]
 sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
 gaps = sys.argv[7:8]==["--gap-budget"] and len(sys.argv)==9
-span_hints = sys.argv[7:8]==["--span-hints"] and len(sys.argv)==9
+merged = sys.argv[7:8]==["--merged"] and len(sys.argv)==9
+span_hints = merged or sys.argv[7:8]==["--span-hints"] and len(sys.argv)==9
 spans = span_hints or gaps or sys.argv[7:8]==["--spans"] and len(sys.argv)==9
 packing = spans or placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
@@ -97,7 +98,7 @@ if crossed:
 if packing:
     plans = ["mapped","dense","budgeted"] if gaps else ["mapped","dense"]
 if span_hints:
-    plans = ["dense","first","span"]
+    plans = ["span","merged","capped"] if merged else ["dense","first","span"]
 if placement:
     plans.append("auto-placement")
     if sampled:
@@ -272,7 +273,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if orders: second ^= 0x452 if span_hints else 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
+        if orders: second ^= 0x453 if merged else 0x452 if span_hints else 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
