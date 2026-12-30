@@ -180,6 +180,22 @@ fn main() {
         n as u64
     };
     let observations = std::sync::Mutex::new(Vec::new());
+    let audit_replies = std::env::var_os("PC_REPLIES").is_some();
+    assert!(!audit_replies || !ranges);
+    let check_replies = || {
+        let mut seen = observations.lock().unwrap();
+        assert_eq!(seen.len(), 256);
+        // Concurrent replies in one generation need not arrive in key order.
+        seen.sort_unstable();
+        let mut counts = vec![0u64; n];
+        for &(_, key, next) in seen.iter() {
+            counts[key as usize] += 1;
+            assert_eq!(next, counts[key as usize]);
+        }
+        for (key, count) in counts.into_iter().enumerate() {
+            assert_eq!(count, expected(key as u64));
+        }
+    };
     let final_value = |k: u64| {
         if k.is_multiple_of(stride) && k / stride < n as u64 {
             expected(k / stride)
@@ -330,10 +346,16 @@ fn main() {
                 db.generation()
             });
             run(vec![tx; n], hot, |tx, k| {
-                let (_, next) = tx.apply(k, 1).unwrap();
+                let (g, next) = tx.apply(k, 1).unwrap();
+                if audit_replies {
+                    observations.lock().unwrap().push((g, k, next));
+                }
                 assert!((1..=expected(k)).contains(&next));
                 true
             });
+            if audit_replies {
+                check_replies();
+            }
             let generations = server.join().unwrap() - 1;
             let start = Instant::now();
             let db = open();
@@ -687,6 +709,9 @@ fn main() {
                 };
                 match outcome {
                     Ok(g) => {
+                        if audit_replies {
+                            observations.lock().unwrap().push((g, k, next));
+                        }
                         if ranges {
                             observations.lock().unwrap().push((g, k, total));
                         }
@@ -700,6 +725,9 @@ fn main() {
                 }
             });
             drop(sender);
+            if audit_replies {
+                check_replies();
+            }
             if ranges {
                 let mut seen = observations.lock().unwrap();
                 seen.sort_unstable();
