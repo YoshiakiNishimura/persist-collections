@@ -6239,3 +6239,33 @@ taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit432.csv
 python3 plot_mixed_atomic.py measurements/repeat432
 python3 plot_rotations.py measurements/repeat432
 ~~~
+
+### 433. 予備ログの領域予約とゼロ書き込みを比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/6f472f8) · [操作別](measurements/storage433.csv) · [出力ブロックとRSS](measurements/storage433.csv.blocks.csv) · [強制終了](measurements/exit433.csv)
+
+![予備ログの準備方法別の混合速度](measurements/storage433.svg)
+
+PipelinedRedo::reserve_fixed_spares でLinuxのfallocate（KEEP_SIZE）を選択可能にした。対象は新規作成しゼロ拡張した固定長の予備ログだけ。単発の明示指定は優先し、未対応や空き容量不足はワーカー合流時にエラーとして返す。再開が必要。既定と同期順序は変更していない。
+
+432節と同じWSL ext4、CPU 3、release、136バッチ、12組。最初のログは全方式で全域に書き込む。以降の予備ログについて準備方法を交互に変更した。出力ブロックは初期投入・未使用の予備ログを含むプロセス会計の中央値で、SSD内部の書き込み量は測定していない。
+
+|予備ログ|混合値/s 中央値 [範囲]|8値更新 p50/p99 µs|検索p99 µs|出力ブロック|
+|---|---:|---:|---:|---:|
+|全域ゼロ|93906 [65622–104559]|612/2574|1.67|53868|
+|前半ゼロ|74089 [55629–80952]|909/2608|1.81|43628|
+|領域予約|56780 [36801–69585]|1233/3805|1.91|33388|
+|長さのみ設定|59135 [44689–67538]|1231/2975|1.77|33388|
+
+Claudeと検討した切替時の同期競合だけでは遅延を説明できない。切替後の各区間で、先頭を除いたバッチ番号1–14と15以降の更新中央値は、前半ゼロで707→1,302 µs、全域ゼロで692→561 µs。予約だけでは前半も1,420 µsだった。この環境で全域ゼロは他3方式を各12組すべてで上回った。未書込領域の変換コストは仮説で、カーネル内訳は未測定。
+
+48試行の検索・再開画像と別の48回の強制終了後の全件が一致。Lean reservedSpareReplayは領域予約で論理バイトが変わらない前提で再生結果を証明。OSの割当機構および新Rust API自体は未抽出。Rustで予約後のゼロ内容、再開、追記形式への誤指定を検査。関連テスト、Clippy、既存Aeneas対象の再抽出一致を確認。
+
+427節のビルド後に実行する。
+
+~~~sh
+bin="$CARGO_TARGET_DIR/release/examples"
+taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" measurements/storage433.csv storage
+taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit433.csv reserve sparse half full
+python3 plot_mixed_atomic.py measurements/storage433
+~~~
