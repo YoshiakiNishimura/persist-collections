@@ -410,6 +410,13 @@ where
 
     /// Read an inclusive interval under a shared lock. A stale handle returns WouldBlock.
     pub fn range(&self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        self.range_limit(first, last, usize::MAX)
+    }
+
+    /// Return at most the first `limit` entries of an inclusive range in key order.
+    /// The version check also applies to zero limits and reversed bounds.
+    /// Pages after the requested prefix are not read or validated.
+    pub fn range_limit(&self, first: &K, last: &K, limit: usize) -> io::Result<Vec<(K, V)>> {
         let guard = guard_snapshot(
             &self.directory,
             self.schema,
@@ -417,11 +424,17 @@ where
             self.state.arena,
             self.state.end,
         )?;
-        self.range_locked(first, last, &guard)
+        self.range_locked(first, last, limit, &guard)
     }
 
-    fn range_locked(&self, first: &K, last: &K, _lock: &File) -> io::Result<Vec<(K, V)>> {
-        if first > last || self.state.root.is_none() {
+    fn range_locked(
+        &self,
+        first: &K,
+        last: &K,
+        limit: usize,
+        _lock: &File,
+    ) -> io::Result<Vec<(K, V)>> {
+        if limit == 0 || first > last || self.state.root.is_none() {
             return Ok(Vec::new());
         }
         let mut pages = PageReader::<F>::open(&self.directory, self.state.arena, self.state.end)?;
@@ -431,6 +444,7 @@ where
             self.state.root.clone().expect("checked above"),
             first,
             last,
+            limit,
             &mut rows,
         )?;
         Ok(rows)
@@ -1340,6 +1354,7 @@ fn tree_visit<K, V, F>(
     link: Link<K>,
     first: &K,
     last: &K,
+    mut limit: usize,
     rows: &mut Vec<(K, V)>,
 ) -> io::Result<()>
 where
@@ -1352,6 +1367,7 @@ where
         link,
         first,
         last,
+        &mut limit,
         &mut |k, v| {
             rows.push((k, v));
             Ok(())
@@ -1364,8 +1380,12 @@ fn visit_with<K: Clone + Ord, V>(
     link: Link<K>,
     first: &K,
     last: &K,
+    remaining: &mut usize,
     emit: &mut impl FnMut(K, V) -> io::Result<()>,
 ) -> io::Result<()> {
+    if *remaining == 0 {
+        return Ok(());
+    }
     match read(&link)? {
         Page::Leaf(entries) => {
             // Both readers validate strict leaf order in decode_page.
@@ -1376,22 +1396,30 @@ fn visit_with<K: Clone + Ord, V>(
             {
                 for (k, v) in entries {
                     emit(k, v)?;
+                    *remaining -= 1;
+                    if *remaining == 0 {
+                        return Ok(());
+                    }
                 }
                 return Ok(());
             }
             for (k, v) in entries {
                 if &k >= first && &k <= last {
                     emit(k, v)?;
+                    *remaining -= 1;
+                    if *remaining == 0 {
+                        return Ok(());
+                    }
                 }
             }
         }
         Page::Branch(children) => {
             let start = child_index(&children, first);
             for child in children.into_iter().skip(start) {
-                if &child.first > last {
+                if *remaining == 0 || &child.first > last {
                     break;
                 }
-                visit_with(read, child, first, last, emit)?;
+                visit_with(read, child, first, last, remaining, emit)?;
             }
         }
     }
@@ -2336,6 +2364,43 @@ fn invalid(message: &'static str) -> io::Error {
 
 #[cfg(all(test, feature = "json", feature = "postcard"))]
 mod tests {
+    #[test]
+    fn prefix_stops_before_next_leaf() {
+        let mut out = vec![];
+        let mut budget = 2;
+        visit_with(
+            &mut |link| {
+                Ok(match link.address {
+                    0 => Page::Branch(vec![
+                        Link {
+                            first: 1,
+                            address: 1,
+                        },
+                        Link {
+                            first: 4,
+                            address: 2,
+                        },
+                    ]),
+                    1 => Page::Leaf(vec![(1, ()), (2, ()), (3, ())]),
+                    _ => panic!("read after limit"),
+                })
+            },
+            Link {
+                first: 1,
+                address: 0,
+            },
+            &2,
+            &9,
+            &mut budget,
+            &mut |k, _| {
+                out.push(k);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(out, [2, 3]);
+    }
+
     use super::*;
     use crate::{Associate, Json, One, Postcard, restrict};
     use std::collections::BTreeMap;

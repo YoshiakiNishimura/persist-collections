@@ -200,3 +200,36 @@ fn byte_budget_preserves_ranges_and_reopened_updates() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn bounded_scan_matches_prefix_across_splits() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..4097).map(|k| (2 * k, k)))?;
+    let stale = Tree::open(dir.path(), 1)?;
+    db.publish(
+        db.generation(),
+        [
+            MapChange::Remove { key: 30 },
+            MapChange::Associate { key: 31, value: 7 },
+        ],
+    )?;
+    for (a, b) in [
+        (0, 8192),
+        (31, 31),
+        (3, 1),
+        (19, 6000),
+        (8193, 9000),
+        (15, 65),
+    ] {
+        let all = db.range(&a, &b)?;
+        for n in [0, 1, 15, 16, 17, 256, usize::MAX] {
+            assert_eq!(db.range_limit(&a, &b, n)?, all[..n.min(all.len())]);
+        }
+    }
+    assert_eq!(
+        stale.range_limit(&0, &10, 0).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    Ok(())
+}

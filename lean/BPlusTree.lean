@@ -249,4 +249,38 @@ theorem restrict_visit (depth : Nat) (root : Page) (state : State) (predicate : 
   bplus_restrict state stateValid predicate (fun q => visit q depth root)
     (fun q => (visit_same_view q depth root state valid sameView).1)
 
+-- Each visited subtree consumes only the matches it emitted.
+def budgetChunks : Nat → List (List Row) → List Row
+  | 0, _ => []
+  | _ + 1, [] => []
+  | n + 1, xs :: rest =>
+    xs.take (n + 1) ++ budgetChunks (n + 1 - xs.length) rest
+
+private theorem take_split (xs ys : List Row) (n : Nat) :
+    xs.take n ++ ys.take (n - xs.length) = (xs ++ ys).take n := by
+  induction xs generalizing n with
+  | nil => simp
+  | cons x xs ih => cases n <;> simp [ih]
+
+theorem budgetChunks_eq_take (n : Nat) (chunks : List (List Row)) :
+    budgetChunks n chunks = chunks.flatten.take n := by
+  induction chunks generalizing n with
+  | nil => cases n <;> simp [budgetChunks]
+  | cons xs rest ih =>
+    cases n with
+    | zero => simp [budgetChunks]
+    | succ n => simp [budgetChunks, ih, take_split]
+
+def boundedVisit (q : Interval) (depth : Nat) (root : Page) (limit : Nat) : List Row :=
+  match depth, root with
+  | d + 1, .branch children =>
+    budgetChunks limit ((window q children).map (fun c => visit q d c.2))
+  | d, page => (visit q d page).take limit
+
+theorem boundedVisit_eq_prefix (q : Interval) (depth : Nat) (root : Page)
+    (limit : Nat) (valid : Valid depth root) :
+    boundedVisit q depth root limit = (rangeRows (flatten depth root) q).take limit := by
+  rw [← visit_eq_rangeRows q depth root valid]
+  cases depth <;> cases root <;> simp [boundedVisit, visit, budgetChunks_eq_take, List.flatMap_def]
+
 end PersistCollections.BPlusTree

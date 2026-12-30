@@ -860,6 +860,7 @@ impl ReadHeat {
             .ok()?;
         Some((bytes, faults))
     }
+    #[cfg(any(test, all(feature = "postcard", feature = "mmap")))]
     pub(crate) fn complete(&mut self, before: Option<(u64, u64)>, after: Option<(u64, u64)>) {
         if before.is_some() && before == after {
             self.quiet = self.quiet.saturating_add(1);

@@ -1351,7 +1351,7 @@ where
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
-            tree_visit(reader, root.clone(), first, last, &mut rows)?;
+            tree_visit(reader, root.clone(), first, last, usize::MAX, &mut rows)?;
         }
         Ok(rows)
     }
@@ -1605,6 +1605,7 @@ where
                 other.reset();
             }
             let mut descending = CACHE && matches!(self.pool.policy, CachePolicy::Branches { .. });
+            let mut remaining = usize::MAX;
             visit_with(
                 &mut |link| {
                     if !descending {
@@ -1651,6 +1652,7 @@ where
                 root.clone(),
                 first,
                 last,
+                &mut remaining,
                 &mut emit,
             )?;
         }
