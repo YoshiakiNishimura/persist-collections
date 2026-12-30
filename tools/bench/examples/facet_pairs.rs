@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pages: 4096,
         bytes: 16 << 20,
     })?;
+    let bounded = std::env::var_os("PC_FACET_LIMIT").is_some();
     println!("round,mode,engine,query,count,ns");
     for round in 0..=8 {
         for q in 0..64 {
@@ -50,13 +51,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "SELECT ts,id FROM p WHERE a=?1 AND b=?2 AND t=?3 {op} SELECT ts,id FROM p WHERE a=?1 AND b=?2 AND t=?4 ORDER BY ts DESC,id DESC"
             );
             let mut stmt = db.prepare_cached(&sql)?;
+            let base = if t == u && bounded {
+                "SELECT ts,id FROM p WHERE a=?1 AND b=?2 AND t=?3"
+            } else {
+                sql.trim_end_matches(" ORDER BY ts DESC,id DESC")
+            };
+            let mut count_stmt = db.prepare_cached(&format!("SELECT count(*) FROM ({base})"))?;
+            let mut page_stmt =
+                db.prepare_cached(&format!("{base} ORDER BY ts DESC,id DESC LIMIT 32"))?;
             let mut expected = None;
             for j in 0..4 {
-                let engine = ["sqlite", "concat", "merge", "stream"][(round + j) % 4];
+                let engines = if bounded {
+                    ["sqlite", "limit", "stream", "compact"]
+                } else {
+                    ["sqlite", "concat", "merge", "stream"]
+                };
+                let engine = engines[(round + j) % 4];
                 let start = Instant::now();
                 let mut out = Vec::new();
                 let mut streamed = None;
-                if engine == "sqlite" {
+                if engine == "limit" {
+                    let args = [a, b, t, u];
+                    let params = &args[..if t == u { 3 } else { 4 }];
+                    streamed = Some(usize::try_from(
+                        count_stmt.query_row(rusqlite::params_from_iter(params), |row| {
+                            row.get::<_, i64>(0)
+                        })?,
+                    )?);
+                    let mut cursor = page_stmt.query(rusqlite::params_from_iter(params))?;
+                    while let Some(row) = cursor.next()? {
+                        out.push((!row.get::<_, u32>(0)?, !row.get::<_, u32>(1)?));
+                    }
+                } else if engine == "compact" {
+                    let mut left = Vec::new();
+                    view.try_visit_range(
+                        &(a, b, t, 0, 0),
+                        &(a, b, t, u32::MAX, u32::MAX),
+                        |(_, _, _, x, y), _| {
+                            left.push((x, y));
+                            Ok(())
+                        },
+                    )?;
+                    if t == u {
+                        out = left;
+                    } else {
+                        let mut acc = Prefix::new(&left, all);
+                        view.try_visit_range(
+                            &(a, b, u, 0, 0),
+                            &(a, b, u, u32::MAX, u32::MAX),
+                            |(_, _, _, x, y), _| {
+                                acc.accept((x, y));
+                                Ok(())
+                            },
+                        )?;
+                        let (n, first) = acc.finish();
+                        streamed = Some(n);
+                        out = first;
+                    }
+                } else if engine == "sqlite" {
                     let mut cursor = stmt.query((a, b, t, u))?;
                     while let Some(row) = cursor.next()? {
                         out.push((!row.get::<_, u32>(0)?, !row.get::<_, u32>(1)?));

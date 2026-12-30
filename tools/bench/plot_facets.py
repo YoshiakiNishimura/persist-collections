@@ -1,10 +1,12 @@
 """Summarize paired exact-count + top-32 queries after the warmup."""
 import csv
+import sys
 from statistics import median
 from pathlib import Path
 
-path = Path(__file__).parent / 'measurements/facet457.csv'
-plans = ['sqlite', 'concat', 'merge', 'stream']
+bounded = '--bounded' in sys.argv
+path = Path(__file__).parent / ('measurements/facet458.csv' if bounded else 'measurements/facet457.csv')
+plans = ['sqlite', 'limit', 'stream', 'compact'] if bounded else ['sqlite', 'concat', 'merge', 'stream']
 with path.open() as src:
     rows = list(csv.DictReader(src))
 assert len(rows) == 9*64*4

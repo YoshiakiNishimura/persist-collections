@@ -4514,3 +4514,23 @@ theorem prefixExact (all : Bool) (p q : Nat → Bool) (xs : List Nat)
   rw [combineExact all p q xs ordered]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Postings
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Postings
+
+/-- Both union and intersection may skip the second range for identical tags. -/
+theorem sameTag (all : Bool) (xs : List Nat) :
+    combine all xs xs = xs := by
+  induction xs with
+  | nil => cases all <;> simp [combine]
+  | cons x xs ih => rw [combine]; simp [ih]
+
+/-- The remaining union tail contributes its entire length but only the
+    unfilled prefix slots need to be copied into the answer. -/
+theorem finishPrefix (n : Nat) (seen rest : List Nat) :
+    (seen.length + rest.length, seen.take n ++ rest.take (n - (seen.take n).length)) =
+    ((seen ++ rest).length, (seen ++ rest).take n) := by
+  rw [List.length_append, List.take_append, List.length_take]
+  have h : n - min n seen.length = n - seen.length := by omega
+  rw [h]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Postings
