@@ -3571,3 +3571,54 @@ theorem forecastReplay (cap weight limit cold written : Nat) (samples : List Nat
   (primePrefixReplay limit _ written (Nat.min_le_right _ _) cut log room).1
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Newest sample first. The physical ring may enumerate the window in
+    any permutation since the estimate uses only its maximum. -/
+def peakHint (cap cold extra : Nat) (window : List Nat) : Nat :=
+  min (if window.isEmpty then cold else window.foldr max 0 + extra) cap
+
+theorem peakBound (cap cold extra : Nat) (window : List Nat) :
+    peakHint cap cold extra window ≤ cap := Nat.min_le_right _ _
+
+theorem peakCovers (cap cold extra x : Nat) {window : List Nat} (h : x ∈ window) :
+    min (x + extra) cap ≤ peakHint cap cold extra window := by
+  have aux : ∀ l : List Nat, x ∈ l → x ≤ l.foldr max 0 := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons a rest ih =>
+      intro hx
+      rw [List.foldr_cons]
+      rcases List.mem_cons.mp hx with eq | mem
+      · subst a; exact Nat.le_max_left _ _
+      · exact Nat.le_trans (ih mem) (Nat.le_max_right _ _)
+  have le := aux window h
+  cases window with
+  | nil => contradiction
+  | cons a rest =>
+    simp only [peakHint, List.isEmpty_cons, Bool.false_eq_true, ite_false]
+    omega
+
+theorem peakPerm (cap cold extra : Nat) {xs ys : List Nat} (p : xs.Perm ys) :
+    peakHint cap cold extra xs = peakHint cap cold extra ys := by
+  have e : xs.foldr max 0 = ys.foldr max 0 := by
+    induction p with
+    | nil => rfl
+    | cons x _ ih => simp [ih]
+    | swap => simp only [List.foldr_cons]; omega
+    | trans _ _ a b => exact a.trans b
+  have len := p.length_eq
+  unfold peakHint
+  rw [e]
+  cases xs <;> cases ys <;> simp_all
+
+theorem predictorReplay (hint limit written : Nat)
+    (log : List Nat) (room : (fixedDigits log).length ≤ 2 * limit)
+    (cut : written ≤ 2 * min hint limit) :
+    fixedRead (fixedDigits log ++ (List.replicate written 0 ++
+      (List.replicate (2 * limit) 0).drop written).drop (fixedDigits log).length) = log :=
+  (primePrefixReplay limit _ written (Nat.min_le_right _ _) cut log room).1
+
+end PersistCollections.BPlusTree.Cow.Sessions

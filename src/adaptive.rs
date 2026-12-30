@@ -6,6 +6,81 @@ use crate::{
 };
 use std::{io, num::NonZeroU64};
 
+/// A byte-count hint, independent of the consumer's capacity and I/O policy.
+/// Observations should be infallible and must not perform storage operations.
+pub trait BytePredictor {
+    fn predict(&self) -> u64;
+    fn observe(&mut self, bytes: u64);
+}
+
+impl BytePredictor for ByteForecast {
+    fn predict(&self) -> u64 {
+        ByteForecast::predict(self)
+    }
+    fn observe(&mut self, bytes: u64) {
+        ByteForecast::observe(self, bytes)
+    }
+}
+
+/// Largest of the last W observations plus optional byte headroom.
+/// The cold hint applies only before the first observation. Storage is
+/// inline, updates are O(1), and a prediction scans at most W entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowPeak<const W: usize> {
+    samples: [u64; W],
+    next: usize,
+    len: usize,
+    cap: u64,
+    cold: u64,
+    headroom: u64,
+}
+impl<const W: usize> WindowPeak<W> {
+    pub fn new(cap: u64, cold: u64, headroom: u64) -> Self {
+        const {
+            assert!(W > 0, "empty forecast window");
+        }
+        Self {
+            samples: [0; W],
+            next: 0,
+            len: 0,
+            cap,
+            cold: cold.min(cap),
+            headroom,
+        }
+    }
+}
+impl<const W: usize> BytePredictor for WindowPeak<W> {
+    fn predict(&self) -> u64 {
+        self.samples[..self.len]
+            .iter()
+            .max()
+            .map_or(self.cold, |v| v.saturating_add(self.headroom).min(self.cap))
+    }
+    fn observe(&mut self, bytes: u64) {
+        self.samples[self.next] = bytes;
+        self.next = (self.next + 1) % W;
+        self.len = (self.len + 1).min(W);
+    }
+}
+
+#[test]
+fn peak_matches_trailing_history() {
+    fn check<const W: usize>() {
+        let mut p = WindowPeak::<W>::new(100, 120, 5);
+        assert_eq!(p.predict(), 100);
+        let mut history = Vec::new();
+        for v in [u64::MAX, 0, 9, 22, 3, 1, 2, 3, 0, 0, 0, 0, 0, 94, 95, 96] {
+            history.push(v);
+            p.observe(v);
+            let peak = *history.iter().rev().take(W).max().unwrap();
+            assert_eq!(p.predict(), peak.min(100).saturating_add(5).min(100));
+        }
+    }
+    check::<1>();
+    check::<3>();
+    check::<4>();
+}
+
 /// Bounded forecast for the byte size of the next interval. A divisor of
 /// one follows the latest observation. Larger divisors give the newest
 /// sample weight 1/divisor. The first observation replaces the cold hint.

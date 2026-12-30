@@ -1,10 +1,14 @@
 import csv
+import sys
 from statistics import median
 
-with open("measurements/forecast412.csv") as f:
+peak = sys.argv[1:] == ["peak"]
+stem = "measurements/forecast413" if peak else "measurements/forecast412"
+plans = ("ewma", "peak", "warm_avg", "warm_peak") if peak else ("append", "last", "ewma", "dense")
+with open(stem+".csv") as f:
     rows = list(csv.DictReader(f))
 series = {}
-for plan in ("append", "last", "ewma", "dense"):
+for plan in plans:
     trials = []
     errors = []
     for seed in range(8):
@@ -14,12 +18,17 @@ for plan in ("append", "last", "ewma", "dense"):
         heads = [r for r in run if r["op"]=="0"]
         assert len(heads) == 6
         prime, ck, hint = (sum(int(r[k]) for r in heads) for k in ("prime_ns","checkpoint_ns","hint"))
-        expected = 0
+        expected = 524288 if plan.startswith("warm") else 0
+        history = []
         for r in heads:
-            if plan in ("last", "ewma"):
+            if plan not in ("append", "dense"):
                 assert int(r["hint"]) == expected
                 actual = int(r["actual"])
                 errors.append(expected-actual)
+                history.append(actual)
+                if plan.endswith("peak"):
+                    expected = min(1<<20,max(history[-4:])+4096)
+                    continue
                 expected = actual if plan=="last" or r["epoch"]=="0" else (3*expected+actual)//4
         trials.append((272e9/(sum(ns)+prime+ck),median(ns)/1000,ns[258]/1000,prime/1e6,ck/1e6,2*hint/1024))
     rates = [x[0] for x in trials]
@@ -27,7 +36,7 @@ for plan in ("append", "last", "ewma", "dense"):
     print(plan, round(min(rates)),round(max(rates)),*(round(median(c),2) for c in zip(*trials)))
     if errors:
         print("under,over,mae KiB",sum(x<0 for x in errors),sum(x>0 for x in errors),sum(map(abs,errors))/len(errors)/1024)
-with open("measurements/forecast412.svg","w") as f:
+with open(stem+".svg","w") as f:
     print('<svg xmlns="http://www.w3.org/2000/svg" width="740" height="240" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="15" y="28">Variable checkpoints · puts/s with preparation · 8 trials, median marked</text>',file=f)
     scale = 500/max(map(max,series.values()))
     for i,(plan,rates) in enumerate(series.items()):

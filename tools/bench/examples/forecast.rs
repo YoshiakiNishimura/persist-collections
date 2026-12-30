@@ -1,7 +1,7 @@
 //! Repeated variable-size epochs. Feed the initial image and all patches via stdin.
 use persist_collections::{
     BinaryValue, CachePolicy, PipelinedRedo, Postcard, RedoLayout, RedoLimits, RedoSync,
-    adaptive::ByteForecast,
+    adaptive::{ByteForecast, WindowPeak},
 };
 use std::{
     io::{self, Read, Write},
@@ -52,10 +52,21 @@ fn main() -> io::Result<()> {
             .map(|(i, b)| (i as u64, BinaryValue(b.to_vec()))),
     )?;
     let mut scratch = vec![0; size];
+    let mut peak = WindowPeak::<4>::new(
+        cap,
+        if plan == "warm_peak" { cap / 2 } else { 0 },
+        size as u64,
+    );
     let mut forecast = ByteForecast::new(
         if plan == "append" { 0 } else { cap },
-        0,
-        if plan == "ewma" { 4 } else { 1 }.try_into().unwrap(),
+        if plan == "warm_avg" { cap / 2 } else { 0 },
+        if matches!(plan, "ewma" | "warm_avg") {
+            4
+        } else {
+            1
+        }
+        .try_into()
+        .unwrap(),
     );
     let mut rows = buf[total..].chunks_exact(size + 8);
     let mut stats = vec![];
@@ -69,7 +80,8 @@ fn main() -> io::Result<()> {
                 cap
             }
             "append" => 0,
-            "last" | "ewma" => db.prime_predicted(&forecast, &mut scratch)?,
+            "peak" | "warm_peak" => db.prime_predicted(&peak, &mut scratch)?,
+            "last" | "ewma" | "warm_avg" => db.prime_predicted(&forecast, &mut scratch)?,
             _ => panic!("unknown plan"),
         };
         let prime = t.elapsed().as_nanos();
@@ -85,7 +97,11 @@ fn main() -> io::Result<()> {
             }
         }
         let t = Instant::now();
-        let actual = db.checkpoint_observed(&mut forecast)?;
+        let actual = if matches!(plan, "peak" | "warm_peak") {
+            db.checkpoint_observed(&mut peak)?
+        } else {
+            db.checkpoint_observed(&mut forecast)?
+        };
         stats.push((hint, actual, prime, t.elapsed().as_nanos(), times));
     }
     assert!(rows.next().is_none() && rows.remainder().is_empty());

@@ -899,7 +899,7 @@ impl<
     /// changing the hint or the acknowledged write protocol.
     pub fn prime_predicted(
         &mut self,
-        forecast: &crate::adaptive::ByteForecast,
+        forecast: &impl crate::adaptive::BytePredictor,
         scratch: &mut [u8],
     ) -> io::Result<u64> {
         let bytes = forecast.predict().min(self.active.limits.bytes);
@@ -913,7 +913,7 @@ impl<
     /// segment is a separate call so its failure cannot mask this success.
     pub fn checkpoint_observed(
         &mut self,
-        forecast: &mut crate::adaptive::ByteForecast,
+        forecast: &mut impl crate::adaptive::BytePredictor,
     ) -> io::Result<u64> {
         let bytes = self.active.pending_usage()?.1;
         self.checkpoint()?;
