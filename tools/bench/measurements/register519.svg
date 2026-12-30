@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="970" height="390" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="25" y="35" font-size="20">History GC · 1,024 durable writes · medians of six runs</text>
+<text x="30" y="82">Updates/s incl. drain</text>
+<text x="30" y="124">paced</text><rect x="30" y="138" width="149.8047089343336" height="20" fill="#396cab"/><text x="187.8047089343336" y="155">101.6</text>
+<text x="340" y="82">Peak eligible files</text>
+<text x="340" y="124">paced</text><rect x="340" y="138" width="2.375" height="20" fill="#396cab"/><text x="350.375" y="155">12.0</text>
+<text x="650" y="82">Final drain (ms)</text>
+<text x="650" y="124">paced</text><rect x="650" y="138" width="19.42514079004977" height="20" fill="#396cab"/><text x="677.4251407900498" y="155">48.7</text>
+<text x="30" y="204">wake</text><rect x="30" y="218" width="184.31228968934005" height="20" fill="#00846b"/><text x="222.31228968934005" y="235">125.0</text>
+<text x="340" y="204">wake</text><rect x="340" y="218" width="1.5833333333333333" height="20" fill="#00846b"/><text x="349.5833333333333" y="235">8.0</text>
+<text x="650" y="204">wake</text><rect x="650" y="218" width="19.407446832173356" height="20" fill="#00846b"/><text x="677.4074468321734" y="235">48.6</text>
+<text x="30" y="284">defer</text><rect x="30" y="298" width="190.0" height="20" fill="#ad5e26"/><text x="228.0" y="315">128.9</text>
+<text x="340" y="284">defer</text><rect x="340" y="298" width="190.0" height="20" fill="#ad5e26"/><text x="538.0" y="315">960.0</text>
+<text x="650" y="284">defer</text><rect x="650" y="298" width="190.0" height="20" fill="#ad5e26"/><text x="848.0" y="315">476.0</text>
+</svg>
