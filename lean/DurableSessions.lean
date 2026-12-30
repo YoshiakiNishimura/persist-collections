@@ -4752,3 +4752,26 @@ theorem bodyBoundRead (s : Values) (limit stop k : Nat) (ok : bodyBound s limit 
   · rfl
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Model the validated leaf as borrowed payloads. Searching produces an
+    optional slot; an invalid slot also maps to absence in both expressions. -/
+theorem copySelected {A B : Type} (rows : List A) (copy : A → B) (slot : Option Nat) :
+    (slot.bind (fun i => rows[i]?)).map copy =
+      slot.bind (fun i => (rows.map copy)[i]?) := by
+  cases slot <;> simp
+
+/-- The overlay takes priority. Only a miss requires a valid base lookup. -/
+theorem binaryRedoRead {A : Type} (base : Values) (pending : List Change)
+    (k : Nat) (rows : List A) (copy : A → String) (slot : Option Nat)
+    (route : overlayAt k pending = none →
+      slot.bind (fun i => (rows.map copy)[i]?) = base k) :
+    (overlayAt k pending).getD ((slot.bind (fun i => rows[i]?)).map copy) =
+    run base pending k := by
+  rw [copySelected, ← overlayRun]
+  cases h : overlayAt k pending with
+  | none => exact route h
+  | some _ => rfl
+
+end PersistCollections.BPlusTree.Cow.Sessions

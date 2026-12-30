@@ -9,7 +9,8 @@ from statistics import median
 base = Path(__file__).parent / 'measurements'
 branch = '--branch' in sys.argv
 bounded = '--bound' in sys.argv
-run = 469 if bounded else 468 if branch else 467
+decode = '--decode' in sys.argv
+run = 470 if decode else 469 if bounded else 468 if branch else 467
 data = defaultdict(list)
 with gzip.open(base/f'cycles{run}.csv.gz', 'rt') as src:
     for r in csv.DictReader(src):
@@ -23,7 +24,7 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-fa
 bars = []
 for mode, name in enumerate(['Shifting window', 'Uniform history']):
     runs = [r for r in range(12) if (r+r//2)%2 == mode]
-    for i, engine in enumerate(['sqlite', 'branch', 'bounded'] if bounded else ['sqlite', 'fifo', 'branch' if branch else 'clock']):
+    for i, engine in enumerate(['sqlite','owned','borrow'] if decode else ['sqlite', 'branch', 'bounded'] if bounded else ['sqlite', 'fifo', 'branch' if branch else 'clock']):
         rates, reads, old = [], [], []
         breakdown = defaultdict(int)
         for r in runs:
@@ -58,6 +59,8 @@ for mode,name,i,p99 in bars:
     label = ['SQLite','PC FIFO','PC branch only' if branch else 'PC second chance'][i]
     if bounded:
         label = ['SQLite','PC branch only','PC + upper bound'][i]
+    if decode:
+        label = ['SQLite','PC owned','PC borrowed'][i]
     w = p99*535/peak
     svg.append(f'<text x="20" y="{y}">{label}</text><rect x="182" y="{y-16}" width="{w}" height="20" fill="{color}"/><text x="{192+w}" y="{y}">{p99:.2f}</text>')
 if bounded:

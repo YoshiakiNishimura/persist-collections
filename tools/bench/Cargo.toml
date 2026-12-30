@@ -14,3 +14,6 @@ memmap2 = "0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+[features]
+binary-probe = []

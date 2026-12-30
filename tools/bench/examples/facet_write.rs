@@ -48,7 +48,36 @@ fn insert(c: &mut Connection, rows: Vec<Row>) -> rusqlite::Result<()> {
     }
     tx.commit()
 }
-type Redo = RedoTree<u64, Vec<u8>, Postcard>;
+#[cfg(feature = "binary-probe")]
+type Payload = persist_collections::BinaryValue;
+#[cfg(not(feature = "binary-probe"))]
+type Payload = Vec<u8>;
+type Redo = RedoTree<u64, Payload, Postcard>;
+#[cfg(feature = "binary-probe")]
+fn body(v: Payload) -> Vec<u8> {
+    v.0
+}
+#[cfg(not(feature = "binary-probe"))]
+fn body(v: Payload) -> Vec<u8> {
+    v
+}
+#[cfg(feature = "binary-probe")]
+fn encode(rows: Vec<Row>) -> Vec<(u64, Payload)> {
+    rows.into_iter()
+        .map(|(k, v)| (k, persist_collections::BinaryValue(v)))
+        .collect()
+}
+#[cfg(not(feature = "binary-probe"))]
+fn encode(rows: Vec<Row>) -> Vec<Row> {
+    rows
+}
+fn dump(t: &Redo) -> io::Result<Vec<Row>> {
+    Ok(t.read_session(CachePolicy::Disabled)?
+        .range(&0, &u64::MAX)?
+        .into_iter()
+        .map(|(k, v)| (k, body(v)))
+        .collect())
+}
 fn record(t: &mut Redo, rows: Vec<Row>) -> io::Result<()> {
     record_with(t, rows, CachePolicy::Disabled)
 }
@@ -61,7 +90,7 @@ fn record_with(t: &mut Redo, rows: Vec<Row>, policy: CachePolicy) -> io::Result<
             }
         }
     }
-    t.put_atomic(rows)
+    t.put_atomic(encode(rows))
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("PC_REGISTER_CYCLES").is_some() {
@@ -120,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let elapsed = now.elapsed().as_nanos();
                 let now = Instant::now();
                 let body: Vec<u8> = if engine == "redo" {
-                    wal.as_mut().unwrap().lookup_reused(CachePolicy::Disabled)?(&id)?.unwrap()
+                    body(wal.as_mut().unwrap().lookup_reused(CachePolicy::Disabled)?(&id)?.unwrap())
                 } else if engine == "pc" {
                     t.get(&id)?.unwrap()
                 } else {
@@ -171,11 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(t.range(&0, &u64::MAX)?, expected);
         if compare {
             let w = Redo::open(&redo, 1)?;
-            assert_eq!(
-                w.read_session(CachePolicy::Disabled)?
-                    .range(&0, &u64::MAX)?,
-                expected
-            );
+            assert_eq!(dump(&w)?, expected);
         }
         let mut stmt = c.prepare("SELECT k,v FROM kv ORDER BY k")?;
         let sql = stmt
@@ -217,11 +242,7 @@ fn registration_conflicts_across_replay_and_checkpoint() -> io::Result<()> {
                 io::ErrorKind::AlreadyExists
             );
         }
-        assert_eq!(
-            t.read_session(CachePolicy::Disabled)?
-                .range(&0, &u64::MAX)?,
-            expected
-        );
+        assert_eq!(dump(&t)?, expected);
         if checkpoint {
             t.checkpoint()?;
         }
@@ -245,7 +266,11 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?
         .unwrap_or(0);
     assert!(base <= u32::MAX as u64 - 864);
+    let decode = std::env::var_os("PC_COMPARE_DECODE").is_some();
     let bounded = std::env::var_os("PC_BODY_BOUND").is_some();
+    if decode {
+        assert!(bounded && cfg!(feature = "binary-probe"));
+    }
     if bounded {
         assert!(branch.is_some() && !clock);
     }
@@ -307,9 +332,9 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         if base > 0 {
             let mut seed: Vec<_> = (0..base).flat_map(item).collect();
             seed.sort();
-            db.load_sorted(seed.clone())?;
+            db.load_sorted(encode(seed.clone()))?;
             if let Some(t) = &mut cached {
-                t.load_sorted(seed.clone())?;
+                t.load_sorted(encode(seed.clone()))?;
             }
             insert(&mut c, seed)?;
             c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -351,6 +376,12 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         };
         if bounded {
             w.seed_body_end(base);
+            #[cfg(feature = "binary-probe")]
+            if decode {
+                w.borrow_leaves(
+                    std::num::NonZeroU64::new(std::env::var("PC_PAGE_UNIT")?.parse()?).unwrap(),
+                );
+            }
         }
         let mut fifo = if clock || branch.is_some() {
             assert!(retain > 0);
@@ -374,6 +405,9 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        if decode {
+            fifo.as_mut().unwrap().seed_body_end(base);
+        }
         let mut observed = Vec::with_capacity(288);
         for cycle in 0..6 {
             let mut arms = vec!["redo", "sqlite"];
@@ -477,7 +511,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                             if let Some(f) = &mut fifo {
                                 f.get(k)?
                             } else {
-                                cached.as_mut().unwrap().lookup_reused(policy)?(&k)?
+                                cached.as_mut().unwrap().lookup_reused(policy)?(&k)?.map(body)
                             }
                         } else {
                             c.prepare_cached("SELECT v FROM kv WHERE k=?")?
@@ -506,18 +540,10 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         expected.sort();
         if compare {
             let t = Redo::open(&other, 1)?;
-            assert_eq!(
-                t.read_session(CachePolicy::Disabled)?
-                    .range(&0, &u64::MAX)?,
-                expected
-            );
+            assert_eq!(dump(&t)?, expected);
         }
         let w = Redo::open(&root, 1)?;
-        assert_eq!(
-            w.read_session(CachePolicy::Disabled)?
-                .range(&0, &u64::MAX)?,
-            expected
-        );
+        assert_eq!(dump(&w)?, expected);
         let c = Connection::open(&sql)?;
         let mut stmt = c.prepare("SELECT k,v FROM kv ORDER BY k")?;
         let rows = stmt
@@ -537,7 +563,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        let label = if bounded {
+        let label = if decode {
+            match e {
+                "redo" => "borrow",
+                "cached" => "owned",
+                _ => e,
+            }
+        } else if bounded {
             match e {
                 "redo" => "bounded",
                 "cached" => "branch",
@@ -580,6 +612,8 @@ mod registration {
         clock: bool,
         failed: bool,
         body_end: Option<u64>,
+        #[cfg(feature = "binary-probe")]
+        unit: Option<std::num::NonZeroU64>,
     }
     #[test]
     fn full_rotation_resets_hits_and_evicts_one() -> io::Result<()> {
@@ -617,6 +651,8 @@ mod registration {
                 values: BTreeMap::new(),
                 failed: false,
                 body_end: None,
+                #[cfg(feature = "binary-probe")]
+                unit: None,
                 clock: false,
             }
         }
@@ -624,6 +660,10 @@ mod registration {
         // An arbitrary reopen starts without a bound.
         pub(super) fn seed_body_end(&mut self, end: u64) {
             self.body_end = Some(end);
+        }
+        #[cfg(feature = "binary-probe")]
+        pub(super) fn borrow_leaves(&mut self, unit: std::num::NonZeroU64) {
+            self.unit = Some(unit);
         }
         pub(super) fn second_chance(&mut self) {
             self.clock = true;
@@ -688,6 +728,14 @@ mod registration {
                 }
                 return Ok(Some(v.clone()));
             }
+            #[cfg(feature = "binary-probe")]
+            let value = if let Some(unit) = self.unit {
+                self.db.lookup_binary_reused(self.policy, unit)?(&k)?
+            } else {
+                self.db.lookup_reused(self.policy)?(&k)?
+            }
+            .map(body);
+            #[cfg(not(feature = "binary-probe"))]
             let value = self.db.lookup_reused(self.policy)?(&k)?;
             if let Some(v) = &value {
                 self.admit(k, v);
@@ -704,7 +752,7 @@ mod registration {
         }
         pub(super) fn warm_reader(
             &mut self,
-        ) -> io::Result<impl FnMut(&u64) -> io::Result<Option<Vec<u8>>> + '_> {
+        ) -> io::Result<impl FnMut(&u64) -> io::Result<Option<Payload>> + '_> {
             self.ready()?;
             self.db.lookup_reused(self.policy)
         }

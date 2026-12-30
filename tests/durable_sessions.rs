@@ -5154,3 +5154,49 @@ fn inline_ceiling_counts_footer_before_publication() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn binary_redo_reads_prefer_pending_across_checkpoints() -> io::Result<()> {
+    use persist_collections::{BinaryValue, RedoTree};
+    let dir = tempfile::tempdir()?;
+    let open = || RedoTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1);
+    let unit = std::num::NonZeroU64::new(4096).unwrap();
+    let mut db = open()?;
+    db.load_sorted((0..256).map(|k| (k, BinaryValue(vec![k as u8; 1024]))))?;
+    let keys = [0, 3, 255, 300, 301, 3];
+    for phase in 0..4 {
+        match phase {
+            1 => db.put_atomic(vec![
+                (3, BinaryValue(vec![])),
+                (300, BinaryValue(vec![9; 8193])),
+            ])?,
+            2 => {
+                drop(db);
+                db = open()?;
+            }
+            3 => db.checkpoint()?,
+            _ => {}
+        }
+        for policy in [
+            CachePolicy::Disabled,
+            CachePolicy::Branches {
+                pages: 8,
+                bytes: 32768,
+            },
+            CachePolicy::All {
+                pages: 8,
+                bytes: 32768,
+            },
+        ] {
+            for k in keys {
+                let want = db.lookup_reused(policy)?(&k)?;
+                let got = db.lookup_binary_reused(policy, unit)?(&k)?;
+                assert_eq!(got, want);
+                if phase > 0 && k == 3 {
+                    assert_eq!(got, Some(BinaryValue(vec![])));
+                }
+            }
+        }
+    }
+    Ok(())
+}

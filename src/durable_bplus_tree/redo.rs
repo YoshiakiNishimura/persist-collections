@@ -731,6 +731,14 @@ impl<
         &mut self,
         policy: CachePolicy,
     ) -> io::Result<impl FnMut(&K) -> io::Result<Option<V>> + '_> {
+        self.lookup_with(policy, |session, key| session.get(key))
+    }
+
+    fn lookup_with<'a>(
+        &'a mut self,
+        policy: CachePolicy,
+        mut read: impl FnMut(&mut ReadSession<K, V, F>, &K) -> io::Result<Option<V>> + 'a,
+    ) -> io::Result<impl FnMut(&K) -> io::Result<Option<V>> + 'a> {
         self.ready()?;
         if self
             .retained
@@ -746,7 +754,7 @@ impl<
             if self.retained.is_none() {
                 self.retained = Some(Box::new((policy, self.tree.read_session(policy)?)));
             }
-            self.retained.as_mut().expect("opened base").1.get(key)
+            read(&mut self.retained.as_mut().expect("opened base").1, key)
         })
     }
 
@@ -2838,4 +2846,21 @@ fn remaining_hint_never_limits_atomic_writes() -> io::Result<()> {
         );
     }
     db.checkpoint()
+}
+
+#[cfg(feature = "postcard")]
+impl<K: Clone + Ord + Serialize + DeserializeOwned>
+    RedoTree<K, crate::BinaryValue, crate::Postcard>
+{
+    /// Like [Self::lookup_reused], with borrowed decoding of binary base
+    /// leaves. Pending values always take precedence. The returned value
+    /// is owned. Supply the host page size as the prefix boundary hint.
+    /// All-page caching falls back to ordinary owned decoding.
+    pub fn lookup_binary_reused(
+        &mut self,
+        policy: CachePolicy,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<impl FnMut(&K) -> io::Result<Option<crate::BinaryValue>> + '_> {
+        self.lookup_with(policy, move |session, key| session.get_binary(key, unit))
+    }
 }
