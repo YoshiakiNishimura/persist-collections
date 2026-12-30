@@ -62,21 +62,38 @@ fn fixed_prefix(input: impl Read) -> io::Result<(Vec<u8>, u64)> {
     let mut high = None;
     let mut used = 0;
     let mut padding = false;
-    for byte in io::BufReader::new(input).bytes() {
-        let digit = byte?;
-        if digit == 0 {
-            padding = true;
-            continue;
-        }
-        if padding || digit > 16 {
+    use std::io::BufRead;
+    let mut reader = io::BufReader::new(input);
+    loop {
+        let block = match reader.fill_buf() {
+            Ok([]) => break,
+            Ok(block) => block,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let len = block.len();
+        let end = if padding {
+            0
+        } else {
+            block.iter().position(|&b| b == 0).unwrap_or(len)
+        };
+        // Reduce entire padding blocks without skipping any later reads.
+        if block[end..].iter().fold(0u8, |acc, &b| acc | b) != 0 {
             return Err(invalid("invalid fixed redo prefix"));
         }
-        used += 1;
-        if let Some(hi) = high.take() {
-            bytes.push(hi | (digit - 1));
-        } else {
-            high = Some((digit - 1) << 4);
+        padding |= end < len;
+        for &digit in &block[..end] {
+            if digit > 16 {
+                return Err(invalid("invalid fixed redo prefix"));
+            }
+            if let Some(hi) = high.take() {
+                bytes.push(hi | (digit - 1));
+            } else {
+                high = Some((digit - 1) << 4);
+            }
         }
+        used += end as u64;
+        reader.consume(len);
     }
     Ok((bytes, used))
 }
@@ -2058,5 +2075,43 @@ fn failed_successor_worker_stops_publication() -> io::Result<()> {
         db.read_session(CachePolicy::Disabled)?.range(&1, &2)?,
         vec![(1, 10), (2, 20)]
     );
+    Ok(())
+}
+
+#[test]
+fn fixed_reader_boundaries() -> io::Result<()> {
+    struct Short<'a>(&'a [u8], usize, bool, bool);
+    impl Read for Short<'_> {
+        fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+            if std::mem::take(&mut self.2) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            if self.0.is_empty() && self.3 {
+                return Err(io::ErrorKind::Other.into());
+            }
+            let n = self.1.min(dst.len());
+            self.0.read(&mut dst[..n])
+        }
+    }
+    let bytes: Vec<_> = (0..=255).collect();
+    let encoded = fixed_encode(&bytes);
+    for size in [1, 2, 3, 17, 512] {
+        for cut in 0..=encoded.len() {
+            let mut file = encoded[..cut].to_vec();
+            file.resize(cut + 19, 0);
+            let (got, used) = fixed_prefix(Short(&file, size, true, false))?;
+            assert_eq!(got, bytes[..cut / 2]);
+            assert_eq!(used, cut as u64);
+            file.push(1);
+            assert!(fixed_prefix(Short(&file, size, false, false)).is_err());
+        }
+        assert!(fixed_prefix(Short(&[1, 17], size, false, false)).is_err());
+        assert_eq!(
+            fixed_prefix(Short(&[0; 33], size, false, true))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Other
+        );
+    }
     Ok(())
 }

@@ -3811,3 +3811,20 @@ theorem hintedRecovery (s : Values) (steps : List (List Change × Bool))
   rw [append, exactState, append]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem paddingOrExact (xs : List UInt8) (acc : UInt8) :
+    xs.foldl (· ||| ·) acc = 0 ↔ acc = 0 ∧ ∀ x ∈ xs, x = 0 := by
+  induction xs generalizing acc with
+  | nil => simp
+  | cons x xs ih =>
+    have pair : acc ||| x = 0 ↔ acc = 0 ∧ x = 0 := by bv_decide
+    simp [ih, pair, and_assoc]
+
+theorem paddingBlocksExact (blocks : List (List UInt8)) :
+    (∀ b ∈ blocks, b.foldl (· ||| ·) 0 = 0) ↔ ∀ x ∈ blocks.flatten, x = 0 := by
+  simp only [paddingOrExact, true_and, List.mem_flatten]
+  grind
+
+end PersistCollections.BPlusTree.Cow.Sessions
