@@ -28,6 +28,12 @@ if live:
     account=open(dest+".charges.csv","w")
     charges=csv.writer(account,lineterminator="\n")
     charges.writerow("seed,plan,extent,pages,bytes,warm_ns".split(","))
+long_run=sys.argv[4:]==["rotate"]
+if long_run:
+    plans[:2]=["fit","inherit"]
+if sys.argv[4:]==["prepared"]:
+    long_run=True
+    plans[:2]=["fit","prepared"]
 size,width,total=4096,8,1<<20
 with open(dest,"w") as f:
     out=csv.writer(f,lineterminator="\n")
@@ -38,7 +44,8 @@ with open(dest,"w") as f:
         image=bytearray(rng.randbytes(total))
         pcdata=image.copy()
         data=image.copy()
-        counts=[8,32,96]*2
+        counts=[8,32,96]*(8 if long_run else 2)
+        batches=sum(counts)//width
         rng.shuffle(counts)
         probes=random.Random(seed+427)
         trace=bytearray()
@@ -68,6 +75,11 @@ with open(dest,"w") as f:
                 if live and plan in ("fit","live"):
                     env["PC_MIX_ACCOUNT"]=str(Path(root)/"account")
                     if aged: env["PC_MIX_AGE"]=str(len(counts))
+                if plan in ("inherit","prepared"):
+                    env["PC_MIX_INHERIT" if plan=="inherit" else "PC_MIX_PREPARE"]="1"
+                    env["PC_MIX_CACHE"]="1"
+                    env["PC_MIX_EXTENT"]="1"
+                    env["PC_MIX_WARM"]="1"
                 if plan=="live": env["PC_MIX_LIVE"]="1"
                 if plan in ("fit","cached_full","live"):
                     env["PC_MIX_EXTENT"]="1"
@@ -75,9 +87,9 @@ with open(dest,"w") as f:
                     env["PC_MIX_WARM"]="1"
                 if plan in ("cached","warm","fit","cached_full","live"):
                     env["PC_MIX_CACHE"]="1"
-                pc=plan in ("reuse","cached","warm","fit","cached_full","live")
+                pc=plan in ("prepared","inherit","reuse","cached","warm","fit","cached_full","live")
                 if pc:
-                    cmd=[Path(rust)/"forecast","bounded",d,"34","0","8"]
+                    cmd=[Path(rust)/"forecast","bounded",d,str(batches),"0","8"]
                 else:
                     exe=native if plan in ("rocksdb","lmdb") else Path(rust)/"blob_patch"
                     cmd=[exe,plan,d,str(size),str(total),str(width*size)]
@@ -87,7 +99,7 @@ with open(dest,"w") as f:
                 if live and pc:
                     charges.writerow([seed,plan,*Path(env["PC_MIX_ACCOUNT"]).read_text().split(",")])
                 reads=list(map(int,p.stderr.split()))
-                if len(reads)!=34*72 or len(p.stdout.splitlines())!=34:
+                if len(reads)!=batches*72 or len(p.stdout.splitlines())!=batches:
                     raise RuntimeError("length")
                 if diag:
                     with open(env["PC_MIX_DIAG"]) as stats:
@@ -95,7 +107,7 @@ with open(dest,"w") as f:
                             record.writerow([seed,plan,j//72,ns,*values])
                 for b,line in enumerate(p.stdout.splitlines()):
                     prime,close,ns=map(int,line.split(b",")[2:]) if pc else (0,0,int(line))
-                    out.writerow([seed,pos,plan,b,ns,prime if b==0 else 0,close if b==33 else 0,
+                    out.writerow([seed,pos,plan,b,ns,prime if b==0 else 0,close if b==batches-1 else 0,
                                   *reads[b*72:(b+1)*72]])
                 f.flush()
 

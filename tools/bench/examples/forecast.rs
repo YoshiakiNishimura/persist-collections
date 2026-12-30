@@ -84,6 +84,9 @@ fn main() -> io::Result<()> {
     };
     if std::env::var_os("PC_MIX_TRACE").is_some() {
         db = db.with_frozen_cache(policy).with_cache_handoff();
+        if std::env::var_os("PC_MIX_INHERIT").is_some() {
+            db = db.with_pinned_page_reuse();
+        }
     }
     let mut warm_ns = 0;
     if std::env::var_os("PC_MIX_WARM").is_some() {
@@ -110,6 +113,10 @@ fn main() -> io::Result<()> {
                 )?;
             }
         }
+    }
+    let rotate_ready = std::env::var_os("PC_MIX_PREPARE").is_some();
+    if rotate_ready {
+        db = db.with_preparation().with_fixed_priming();
     }
     let mut scratch = vec![0; size];
     let mut peak = WindowPeak::<4>::new(
@@ -144,7 +151,7 @@ fn main() -> io::Result<()> {
             "pipeline" | "capacity" | "bounded" | "drain" => {
                 if epoch == 0 {
                     db.prime_empty_fixed(&mut scratch)?;
-                    if epochs > 1 {
+                    if epochs > 1 || rotate_ready {
                         db.start_fixed_preparation(cap, vec![0; size])?;
                     }
                 }
