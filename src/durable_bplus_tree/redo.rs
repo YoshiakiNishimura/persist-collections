@@ -2650,6 +2650,26 @@ fn reserved_spare_is_empty_and_recovers() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
+    // A parallel crash test can temporarily inherit our locked descriptors
+    // between fork and exec. Keep the immediate-reopen sequence in a process
+    // without sibling spawners. Never retry or relax production try_lock.
+    const CHILD: &str = "PC_ESCAPED_REPAIR_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "durable_bplus_tree::redo::escaped_prefix_repair_and_atomic_append",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()?;
+        assert!(
+            child.status.success()
+                && String::from_utf8_lossy(&child.stdout).contains("escaped repair complete"),
+            "{child:?}"
+        );
+        return Ok(());
+    }
     let all: Vec<u8> = (0..=255).collect();
     let encoded = escaped_encode(&all);
     assert!(!encoded.contains(&0));
@@ -2712,6 +2732,7 @@ fn escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
     }
     fs::write(path, [1u8; 512])?;
     assert!(open(RedoLayout::Escaped).is_err());
+    println!("escaped repair complete");
     Ok(())
 }
 
