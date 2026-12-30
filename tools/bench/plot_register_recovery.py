@@ -1,10 +1,13 @@
 """Plot warm reopen latency through the first 34 body lookups."""
 from pathlib import Path
 import csv
+import sys
 from statistics import median
 
 base = Path(__file__).parent/'measurements'
-with (base/'register475.csv').open() as f:
+assert sys.argv[1:] in ([], ['--overlap'])
+run = 'register478' if sys.argv[1:] else 'register475'
+with (base/f'{run}.csv').open() as f:
     rows=list(csv.DictReader(f))
 assert len(rows)==300
 for t in range(30):
@@ -34,4 +37,4 @@ for i,(kill,close,name) in enumerate(results):
         svg.extend([f'<rect x="190" y="{top}" width="{p50*scale}" height="18" fill="{color}"/>',
                     f'<circle cx="{190+p95*scale}" cy="{top+9}" r="3" fill="#172e42"/>',
                     f'<text x="{204+p95*scale}" y="{top+14}">{p50:.3f} / {p95:.3f}</text>'])
-(base/'register475.svg').write_text('\n'.join(svg+['</g></svg>']))
+(base/f'{run}.svg').write_text('\n'.join(svg+['</g></svg>']))
