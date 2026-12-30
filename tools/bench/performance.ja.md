@@ -8660,3 +8660,19 @@ PC は4 KiB葉・分岐キャッシュ1 MiB・結果保持なし。PC hint だ�
 反復先行の3周目はMappedがNormalの1.88倍。独立先行の最終周ではRandomがMappedを上回った。RandomはNormalに比べ入力が反復先行で31%、独立先行で43%少ない。全体中央値の差はそれぞれ約1%、約2%で、試行範囲が重なる。入力削減が比例して時間短縮につながるとは言えない。常時mmapを選ぶ根拠も得られなかった。
 
 §535と同じ実行ファイルで --access-first と --access-last を指定し、python3 plot_phase533.py access で集計。Claudeと比較条件を確認。計測用Pythonのみ変更、Rust・Lean・Aeneasは再実行していない。
+
+## 537. 点検索中のメモリ確保要求
+
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/13e9a06666c8993c4196531ad7481c3fc7dd1e80) · [生データ](measurements/register537.csv)
+
+Claudeの提案で物理アクセスとデコードの差を切り分けるため、計時用とは別のreleaseバイナリでRustのグローバルアロケータへの確保・再確保要求を数えた。§536のNormalとMappedで、6シード、各12,288件を3周、順序を交互に変更。全442,368件を照合。時間比較には使わず、メモリ上限や常駐ゼロの指定も行わない。返却する行のコンテナや値の確保は含み、結果照合と記録は除く。
+
+|周|Normal 回/件|Mapped 回/件|要求量から値の長さを引いた差（両方式、B/件）|
+|---|---:|---:|---:|
+|1|3.268|3.268|283.3|
+|2|3.000|3.000|176.9|
+|3|3.000|3.000|176.9|
+
+各試行の平均値の中央値。全シードで方式間の要求回数と要求バイト合計が一致した。確保回数から§536の方式間の速度差は説明できない。確保先別の時間は未測定。次は葉のデコード用一時領域を削減できるか、破損検出を維持して調べる。
+
+tools/bench で cargo build --release --locked --features alloc-probe --example mixed_reads の後、python3 probe537.py 実行ファイル 出力CSV。機能を外した通常ビルドで速度を測る。Clippyとテスト用ビルド成功（例の単体テスト0件）。ライブラリ変更なし、Lean・Aeneasの再実行なし。
