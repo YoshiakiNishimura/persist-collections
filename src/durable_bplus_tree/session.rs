@@ -242,6 +242,10 @@ fn prefix_len(
 fn mapped_payload(map: &[u8], end: u64, address: u64) -> io::Result<&[u8]> {
     let offset = usize::try_from(address).map_err(|_| invalid("page offset"))?;
     let bytes = map.get(offset..).ok_or_else(|| invalid("page offset"))?;
+    resident_payload(bytes, end, address)
+}
+
+fn resident_payload(bytes: &[u8], end: u64, address: u64) -> io::Result<&[u8]> {
     let header = bytes
         .first_chunk::<4>()
         .ok_or_else(|| invalid("short page header"))?;
@@ -681,6 +685,7 @@ pub(super) struct BaseHandles {
 
 /// A stable root and page prefix. Normal snapshots allow concurrent publication.
 pub struct ReadSession<K, V, F> {
+    committed_tail: Vec<u8>,
     aligned_read: Vec<u8>,
     state: State<K>,
     pages: Option<PageReader<F>>,
@@ -690,6 +695,32 @@ pub struct ReadSession<K, V, F> {
 
 #[cfg(unix)]
 impl<K, V, F> ReadSession<K, V, F> {
+    /// Retain up to `budget` bytes ending at this session's committed extent.
+    /// Sorted bulk loads place branch levels last. Later updates may scatter
+    /// them. This opt-in buffer is additional to the decoded page cache.
+    /// Point descents consult it on cache misses before mapping or file I/O.
+    /// A record beginning before the buffer uses the ordinary path in full.
+    /// Returns the bytes retained. Zero or a failed replacement disables it.
+    pub fn cache_committed_tail(&mut self, budget: usize) -> io::Result<usize> {
+        use std::os::unix::fs::FileExt;
+        self.committed_tail = Vec::new();
+        let Some(reader) = &self.pages else {
+            return Ok(0);
+        };
+        let size = budget.min(usize::try_from(reader.end).unwrap_or(usize::MAX));
+        if size == 0 {
+            return Ok(0);
+        }
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).map_err(io::Error::other)?;
+        bytes.resize(size, 0);
+        reader
+            .file
+            .read_exact_at(&mut bytes, reader.end - size as u64)?;
+        self.committed_tail = bytes;
+        Ok(size)
+    }
+
     /// Opt into a reusable first read on aligned, boundary-aware cache misses.
     /// Pass the physical layout unit used for loading, including the header.
     /// This can read past a record, never past the pinned publication.
@@ -1015,6 +1046,7 @@ where
             pool.admit(link.address, page, size);
         }
         ReadSession {
+            committed_tail: Vec::new(),
             aligned_read: Vec::new(),
             state,
             pages,
@@ -1980,12 +2012,24 @@ where
                     Route::Value(value) => return Ok(value),
                 }
             } else {
-                let (decoded, size) = reader.read_prefix::<N, K, _>(
-                    current,
-                    boundary,
-                    &mut self.aligned_read,
-                    |bytes| decode(current, bytes),
-                )?;
+                // The session owns one pinned snapshot and never rebinds its reader.
+                let tail = &self.committed_tail;
+                let (decoded, size) = if !tail.is_empty()
+                    && address >= reader.end - tail.len() as u64
+                {
+                    let relative = address - (reader.end - tail.len() as u64);
+                    let offset = usize::try_from(relative).map_err(|_| invalid("page offset"))?;
+                    let bytes = tail.get(offset..).ok_or_else(|| invalid("page offset"))?;
+                    let payload = resident_payload(bytes, reader.end, address)?;
+                    (decode(current, payload)?, payload.len() + 4)
+                } else {
+                    reader.read_prefix::<N, K, _>(
+                        current,
+                        boundary,
+                        &mut self.aligned_read,
+                        |bytes| decode(current, bytes),
+                    )?
+                };
                 let page = match decoded {
                     Route::Next(page) => page,
                     Route::Value(answer) => return Ok(answer),

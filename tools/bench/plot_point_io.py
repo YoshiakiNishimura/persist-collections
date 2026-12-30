@@ -7,6 +7,9 @@ from pathlib import Path
 import sys
 tail=sys.argv[1:]==['525']
 base=Path('measurements/register525' if tail else 'measurements/register524')
+retain=sys.argv[1:]==['526']
+if retain:
+    base=Path('measurements/register526')
 runs=defaultdict(list)
 calls=defaultdict(list)
 with base.with_suffix('.csv').open() as f:
@@ -28,6 +31,9 @@ svg=['<svg xmlns="http://www.w3.org/2000/svg" width="880" height="410" font-fami
 plans=[('pc2','Random'),('pc2tail','Random + tail'),('pc2normal','Normal'),
        ('pc2tailnormal','Normal + tail'),('rocksdb','RocksDB')] if tail else [('pc1','PC 4 KiB'),('pc2','PC 8 KiB'),('pc4','PC 16 KiB'),
                                 ('pc2normal','PC 8 KiB normal'),('rocksdb','RocksDB')]
+if retain:
+    plans=[('pc2normal','Normal'),('pc2tailnormal','Normal + warm'),
+           ('pc2keepnormal','Normal + retain'),('pc2keep','Random + retain'),('rocksdb','RocksDB')]
 for i,(name,label) in enumerate(plans):
     assert len(runs[name])==20 and len(calls[name])==5
     rate,p99,setup,total,blocks,size=map(median,zip(*runs[name]))

@@ -535,6 +535,10 @@ fn main() -> Result<()> {
                     let size = budget.min(usize::try_from(end)?);
                     file.read_exact_at(&mut vec![0; size], end - size as u64)?;
                 }
+                #[cfg(unix)]
+                if env::var_os("STARTUP_RETAIN").is_some() {
+                    assert_eq!(view.cache_committed_tail(budget)?, budget);
+                }
                 let trace_leaves = env::var_os("RANGE_SPANS").is_some();
                 let mut spans = Vec::new();
                 let before = view.stats();

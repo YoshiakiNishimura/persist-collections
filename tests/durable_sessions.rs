@@ -5822,3 +5822,33 @@ fn adaptive_batch_reuses_only_an_existing_mapping() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn committed_tail_stays_with_its_snapshot() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 11)?;
+    let mut empty = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(empty.cache_committed_tail(1024)?, 0);
+    drop(empty);
+    db.load_sorted(0, (1..4100).map(|i| (i, i)))?;
+    let mut old = db.read_session(CachePolicy::Disabled)?;
+    let extent = old.cache_committed_tail(usize::MAX)?;
+    assert!(extent > 1024);
+    let mut change = db.begin_write();
+    change.put(1, 9001);
+    change.remove(4099);
+    change.commit()?;
+    db.compact(db.generation())?;
+    for budget in [extent, 1, 3, 4, extent / 2, extent - 1, 0, usize::MAX] {
+        assert_eq!(old.cache_committed_tail(budget)?, extent.min(budget));
+        for key in [0, 1, 17, 2011, 4098, 4099, 4100] {
+            assert_eq!(old.get(&key)?, (1..4100).contains(&key).then_some(key));
+        }
+    }
+    let mut new = db.read_session(CachePolicy::Disabled)?;
+    new.cache_committed_tail(usize::MAX)?;
+    assert_eq!(new.get(&1)?, Some(9001));
+    assert_eq!(new.get(&4099)?, None);
+    Ok(())
+}

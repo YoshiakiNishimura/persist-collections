@@ -5520,3 +5520,31 @@ theorem intervalSafe (batch burst ticks limit : Nat)
     exact Nat.le_trans (bounds e he).1 (Nat.le_add_right _ _)
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- The committed prefix is immutable for the lifetime of the session.
+-- The decoder receives bytes at the original address and validates the same
+-- absolute record bounds regardless of whether the suffix was retained.
+def tailLookup {α : Type} (decode : Nat → List UInt8 → α)
+    (committed : List UInt8) (budget address : Nat) : α :=
+  let start := committed.length - budget
+  if budget ≠ 0 ∧ start ≤ address then
+    decode address ((committed.drop start).drop (address - start))
+  else decode address (committed.drop address)
+
+theorem tailLookupExact {α : Type} (decode : Nat → List UInt8 → α)
+    (committed : List UInt8) (budget address : Nat) :
+    tailLookup decode committed budget address = decode address (committed.drop address) := by
+  unfold tailLookup
+  dsimp
+  split
+  · next h => rw [List.drop_drop, Nat.add_sub_of_le h.2]
+  · rfl
+
+theorem retainedTailBound (committed : List UInt8) (budget : Nat) :
+    (committed.drop (committed.length - budget)).length = min budget committed.length := by
+  rw [List.length_drop]
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions
