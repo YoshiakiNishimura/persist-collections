@@ -1232,7 +1232,13 @@ fn staggered_pins() -> io::Result<()> {
     let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
     let mut writer = open()?;
     let gc = open()?;
-    let mut readers = (0..16).map(|_| open()).collect::<io::Result<Vec<_>>>()?;
+    let epochs = std::env::var("GC_EPOCHS")
+        .map(|s| s.parse::<usize>().unwrap())
+        .unwrap_or(16);
+    assert!(epochs >= 16);
+    let mut readers = (0..epochs)
+        .map(|_| open())
+        .collect::<io::Result<Vec<_>>>()?;
     let mut pins = std::collections::VecDeque::new();
     let mut samples = Vec::new();
     let (mut value, mut removed) = (0, 0);
@@ -1257,6 +1263,7 @@ fn staggered_pins() -> io::Result<()> {
             let sweep = || gc.collect_history_paced(Watermark, 0, CAP);
             let t = Instant::now();
             let stat = match plan.as_str() {
+                "defer" => None,
                 "paced" => Some(sweep()?),
                 "selective" => Some(gc.collect_watermark_selective(0, CAP)?),
                 "throttle" => gate.tick(sweep)?,
@@ -1268,7 +1275,7 @@ fn staggered_pins() -> io::Result<()> {
             let oldest = pins.front().unwrap().0;
             let ran = stat.is_some();
             skipped = if ran { 0 } else { skipped + 1 };
-            assert!(skipped <= BLOCK);
+            assert!(plan == "defer" || skipped <= BLOCK);
             if let Some(s) = stat {
                 assert_eq!(s.oldest_active, Some(oldest));
                 assert!(s.files_removed <= CAP);

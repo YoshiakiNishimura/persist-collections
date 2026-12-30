@@ -22,7 +22,7 @@ for trial, order in enumerate(itertools.permutations(plans), 1):
             env=dict(os.environ, GC_PLAN="wake" if layouts else plan, GC_LAYOUT=plan if layouts else "sidecar"), text=True,
         )
         rows = [line.split("sample,")[1] for line in output.splitlines() if "sample," in line]
-        assert len(rows) == 256
+        assert len(rows) == 16 * int(os.getenv("GC_EPOCHS", "16"))
         extra = ""
         if layouts:
             arena, removed = output.split("arena,")[1].splitlines()[0].split(",")
