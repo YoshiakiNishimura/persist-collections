@@ -5905,3 +5905,25 @@ cargo build --release --locked --example forecast --example blob_patch
 taskset -c 3 python3 atomic_epochs.py "${CARGO_TARGET_DIR:-target}/release/examples" "$TMPDIR/blob" measurements/atomic421.csv
 python3 plot_atomic_epochs.py
 ~~~
+
+### 422. 木への反映を次区間の更新と重ねる
+
+[実装と検証](https://github.com/YoshiakiNishimura/persist-collections/commit/c28655c)・[全試行](measurements/atomic422.csv)。
+421節では準備と反映が幅8の計測時間の過半を占めた。PipelinedRedo::start_checkpoint で前回の作業を待ち、現在のログを封印してワーカーへ渡せるようにした。start_checkpoint_preparing_fixed は旧ログの削除とディレクトリ同期の後に限り、さらに次の空ログを準備する。空のときはfalse。trueは処理の開始を意味し、木への反映完了はwait_for_preparation、最新の更新まで含む反映はcheckpointで確認する。同期更新への応答条件は同一。ワーカー失敗後は再オープンする。
+
+421節と同条件。WSL ext4、CPU 3、単一クライアント、release。値は4 KiB。幅4・8で全144試行、39,168更新、全バイト再読一致。今回のfullは後続ログのみ並行準備、pipelineは木への反映も重ねる。最終区間は両方式で全反映を待った。
+
+|方式|幅4 値/s [最小–最大]|幅8 値/s [最小–最大]|幅8 put p50 / p99 µs|
+|---|---:|---:|---:|
+|pc full|3784 [2650–4101]|4773 [2289–5054]|709 / 2807|
+|pc pipeline|3859 [2826–4142]|4804 [3999–5442]|788 / 2496|
+|SQLite DELETE/FULL|1203 [910–1504]|2651 [1302–2886]|3073 / 9154|
+|redb Immediate|5070 [3295–5669]|8538 [5520–9658]|836 / 2839|
+|RocksDB sync・非圧縮|3280 [2057–3882]|6186 [4682–7505]|1248 / 2362|
+|LMDB 既定同期|3935 [2335–4273]|7392 [5064–8264]|1016 / 2410|
+
+![後続ログのみと反映も重ねた処理量](measurements/atomic422.svg)
+
+値/sは準備と反映待ちを含む12試行の中央値。遅延は幅8で合計408回の同期応答。pipelineの入力別速度比中央値は幅4で1.053倍（8/12勝）、幅8で1.006倍（7/12勝）。幅8の準備・反映呼出の時間比率は52.52%から41.27%へ下がったが、put中央値が増え、全体の差は小さい。別スレッドも同じCPUとストレージを共有しており、競合要因の分離は未実施。既定は変更していない。
+
+Claudeとのレビューで世代数、再利用前の同期、失敗時の停止を重点確認。複数回の明示切替、後続準備失敗、公開開始直後・次の確定後・ワーカー待機後・最終反映後のプロセス終了を試験。LeanのexplicitCheckpointRecoveryで完了済みの任意個のログ列と進行中の世代対について、公開・削除・次世代作成順序の下で同時に残るログが最大2本、再生結果が直列適用と一致することを証明した。スレッド実装とOSは前提。既存Aeneas対象は再抽出一致。RustテストとClippy通過。再現は421節の両Pythonコマンド末尾にpipelineを付け出力をatomic422.csvに変更する。
