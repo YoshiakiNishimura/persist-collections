@@ -4,8 +4,9 @@ from pathlib import Path
 from statistics import median,quantiles
 
 base=Path(__file__).parent/'measurements'
-padding=sys.argv[1:]==['505']
-name='register505' if padding else 'register504'
+early=sys.argv[1:]==['506']
+padding=early or sys.argv[1:]==['505']
+name='register506' if early else 'register505' if padding else 'register504'
 n=8 if padding else 9
 with (base/(name+'.csv')).open() as f:
     rows=list(csv.DictReader(f))
@@ -25,6 +26,9 @@ if padding:
     svg[-1]=svg[-1].replace('18 trial','16 trial')
     plans=['buffer','sqlite','win32','pad32','win128','pad128','win512','pad512']
     labels=['PC · buffer','SQLite','32 KiB','32 + hint','128 KiB','128 + hint','512 KiB','512 + hint']
+if early:
+    plans=['buffer','sqlite','pad32','new32','pad48','new48','pad64','new64']
+    labels=['PC · buffer','SQLite','32 KiB','32 + early','48 KiB','48 + early','64 KiB','64 + early']
 data=[]
 for i,label in enumerate(labels):
     plan=plans[i]
@@ -45,7 +49,7 @@ for j,label in enumerate(['µs per range','Input MiB per process']):
     for i,row in enumerate(data):
         w=scale*row[j]
         y=129+i*48
-        color='#008576' if (plans[i].startswith('pad') if padding else i<2) else '#527ba0'
+        color='#008576' if (plans[i].startswith('new' if early else 'pad') if padding else i<2) else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="24" fill="{color}"/>')
         svg.append(f'<text x="{x+w+6}" y="{y+18}">{row[j]:.1f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

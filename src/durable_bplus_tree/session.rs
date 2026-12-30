@@ -374,6 +374,7 @@ fn positioned_buffer<R>(
 /// fixed at construction. Only allocations are reused, never cached records.
 /// Previous bytes are not securely erased. Drop to release both buffers.
 pub struct ScanBuffers<const PREFETCH: bool = false> {
+    start_aligned: bool,
     primary: RangeWindow<PREFETCH>,
     secondary: Option<RangeWindow<false>>,
 }
@@ -393,6 +394,14 @@ impl ScanBuffers<true> {
 }
 
 impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
+    /// On a branch-cached descent, fill the initial window at aligned
+    /// misses. Requires with_leaf_boundary. Aligned branches may also
+    /// trigger speculative I/O. Only pages reached by real links are used.
+    pub fn with_aligned_descent(mut self, enabled: bool) -> Self {
+        self.start_aligned = enabled;
+        self
+    }
+
     /// Permit a refill when the next tree link lands on the first physical
     /// boundary after a leaf. This never synthesizes a page address.
     /// Padding may be fetched but is not decoded as a record. None restores
@@ -421,6 +430,7 @@ impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
     fn allocate(initial: usize, limit: usize, secondary: usize) -> io::Result<Self> {
         Ok(Self {
             primary: RangeWindow::new(initial, limit)?,
+            start_aligned: false,
             secondary: (secondary != 0)
                 .then(|| RangeWindow::new(secondary, secondary))
                 .transpose()?,
@@ -492,7 +502,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         tail.get(4..4 + n)
     }
 
-    fn secondary<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
+    fn read_initial<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
         &mut self,
         reader: &mut PageReader<F>,
         link: &Link<K>,
@@ -506,7 +516,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         let count = reader
             .end
             .saturating_sub(link.address)
-            .min(self.limit as u64) as usize;
+            .min(self.initial as u64) as usize;
         if count >= 4 {
             self.valid = 0;
             self.bytes.resize(count, 0);
@@ -545,7 +555,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
                 // Keep the initial descent small. A leaf successor or a
                 // populated primary window signals a continuing scan.
                 Some(other) if self.next_leaf.is_some() || self.valid != 0 => {
-                    other.secondary(reader, link)?
+                    other.read_initial(reader, link)?
                 }
                 _ => reader.read_sized(link)?,
             };
@@ -1467,7 +1477,11 @@ where
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
-            let ScanBuffers { primary, secondary } = buffers;
+            let ScanBuffers {
+                primary,
+                secondary,
+                start_aligned,
+            } = buffers;
             primary.reset();
             if let Some(other) = secondary.as_mut() {
                 other.reset();
@@ -1491,7 +1505,15 @@ where
                         check_fence(page, link)?;
                         return Ok(Page::Branch(children.clone()));
                     }
-                    let (page, size) = reader.read_sized(link)?;
+                    let (page, size) = if *start_aligned
+                        && primary
+                            .boundary
+                            .is_some_and(|unit| address.is_multiple_of(unit.get()))
+                    {
+                        primary.read_initial(reader, link)?
+                    } else {
+                        reader.read_sized(link)?
+                    };
                     match &page {
                         Page::Branch(children) => {
                             pool.admit(address, Page::Branch(children.clone()), size)
@@ -3329,7 +3351,7 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     secondary.bytes.resize(64, 0xff);
     reader.file.as_ref().seek(SeekFrom::End(0))?;
     reader.file.as_ref().write_all(&[42; 64])?;
-    let (_, size) = secondary.secondary::<u64, u64, _>(&mut reader, &link)?;
+    let (_, size) = secondary.read_initial::<u64, u64, _>(&mut reader, &link)?;
     assert_eq!(size, data.len() + 4);
     assert_eq!(secondary.valid, size);
     assert!(secondary.payload(size as u64).is_none());

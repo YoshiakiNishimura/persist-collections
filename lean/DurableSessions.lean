@@ -5330,4 +5330,22 @@ theorem paddedScanExact {α : Type} (decode : List UInt8 → List α)
     (trace.flatMap (fun r => decode r.payload)).filter keep :=
   alignedRangeExact decode keep trace (fun r => if refill r then window else r.first)
 
+/-- A parent-selected record inside a speculative prefix. The bytes before
+    the payload may include previous records, padding and the header.
+    If the valid prefix is short, retry the ordinary pinned read. -/
+def initialWindow (file : List UInt8) (valid offset len : Nat) :=
+  if offset + len ≤ valid then
+    ((file.take valid).drop offset).take len
+  else (file.drop offset).take len
+
+theorem initialWindowExact (prior payload tail : List UInt8) (valid : Nat) :
+    initialWindow (prior ++ (payload ++ tail)) valid prior.length payload.length =
+      payload := by
+  unfold initialWindow
+  split
+  · next h =>
+    rw [List.drop_take, List.drop_left, List.take_take,
+      Nat.min_eq_left (show payload.length ≤ valid - prior.length by omega), List.take_left]
+  · rw [List.drop_left, List.take_left]
+
 end PersistCollections.BPlusTree.Cow.Sessions

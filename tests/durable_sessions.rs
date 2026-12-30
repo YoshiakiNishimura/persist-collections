@@ -5683,6 +5683,10 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
     )?;
     let mut reference = db.read_session(CachePolicy::Disabled)?;
     let mut session = db.read_session(CachePolicy::Disabled)?;
+    let mut cached = db.read_session(CachePolicy::Branches {
+        pages: 4,
+        bytes: 8192,
+    })?;
     for hint in [0, 8192, 257, 16384, u64::MAX] {
         let mut buffers = persist_collections::ScanBuffers::dual(32768, 0)?
             .with_leaf_boundary(std::num::NonZeroU64::new(hint));
@@ -5693,6 +5697,20 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
                 Ok(())
             })?;
             assert_eq!(rows, reference.range_binary(&a, &b)?);
+            for initial in [4, 8192, 32768] {
+                let mut early =
+                    persist_collections::ScanBuffers::<false>::adaptive_dual(initial, 32768, 512)?
+                        .with_leaf_boundary(std::num::NonZeroU64::new(hint))
+                        .with_aligned_descent(true);
+                for _ in 0..2 {
+                    let mut actual = Vec::new();
+                    cached.try_visit_range_cached(&a, &b, &mut early, |k, v| {
+                        actual.push((k, v));
+                        Ok(())
+                    })?;
+                    assert_eq!(actual, rows);
+                }
+            }
         }
     }
     let unit = 4096.try_into().unwrap();

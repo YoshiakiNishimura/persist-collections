@@ -417,7 +417,8 @@ fn main() -> Result<()> {
                             .map(|b| b.parse())
                             .transpose()?;
                         Ok(persist_collections::ScanBuffers::dual(n.parse()?, 0)?
-                            .with_leaf_boundary(boundary))
+                            .with_leaf_boundary(boundary)
+                            .with_aligned_descent(env::var_os("RANGE_EARLY").is_some()))
                     })
                     .transpose()?;
                 let borrowed = args[1].contains("borrow");

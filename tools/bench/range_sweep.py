@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 rust,native,dest,*opts=sys.argv[1:]
-assert opts in ([],["--cold"],["--padding"])
+assert opts in ([],["--cold"],["--padding"],["--early"])
 padding=opts==["--padding"]
 cold=bool(opts)
 plans=['buffer','sqlite','redb','mapped','rocksdb','lmdb','prefix']
@@ -20,6 +20,8 @@ if cold:
     plans=plans[:-1]+['win32','win128','win512']
 if padding:
     plans=['buffer','sqlite','win32','pad32','win128','pad128','win512','pad512']
+if opts==['--early']:
+    plans=['buffer','sqlite','pad32','new32','pad48','new48','pad64','new64']
 unit=2*mmap.PAGESIZE
 env={k:v for k,v in os.environ.items() if not k.startswith(('MIXED_', 'STARTUP_', 'WARM_', 'PAIRED_', 'RANGE_'))}
 env.update(MIXED_LARGE='1',RANGE_SWEEP='1')
@@ -32,14 +34,16 @@ with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as ou
         mode=plan
         exe=native if plan in ('rocksdb','lmdb') else rust
         path=Path(root)/plan
-        if plan in ('buffer','prefix','mapped') or plan.startswith(('win','pad')):
+        if plan in ('buffer','prefix','mapped') or plan.startswith(('win','pad','new')):
             path=Path(root)/'pc'
             mode='mapped_borrow_branch' if plan=='mapped' else 'borrow_branch'
             local.update(MIXED_LEAF_BYTES=str(unit),MIXED_PREDICT='1',MIXED_PADDING='full',
                          MIXED_RANDOM_IO='1',STARTUP_SCRATCH=str(unit))
-            if plan.startswith('pad'):
+            if plan.startswith('new'):
+                local['RANGE_EARLY']='1'
+            if plan.startswith(('pad','new')):
                 local['RANGE_BOUNDARY']=str(unit)
-            if plan.startswith(('win','pad')):
+            if plan.startswith(('win','pad','new')):
                 local['RANGE_WINDOW']=str(int(plan[3:])*1024)
             if plan=='buffer':
                 local['RANGE_ALIGNED']='1'
