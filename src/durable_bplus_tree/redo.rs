@@ -1484,6 +1484,30 @@ impl<
         }
     }
 
+    /// Traverse the current committed root once, admitting reachable
+    /// pages only. Returns exact encoded charges on success. None means
+    /// the live base exceeded a caller cap; the old cache is unchanged.
+    /// Obsolete pages and pending writes are excluded. Both pools and
+    /// traversal scratch can coexist. Reuse with the same All policy.
+    pub fn try_warm_live_base(
+        &mut self,
+        pages: usize,
+        bytes: usize,
+    ) -> io::Result<Option<CacheStats>> {
+        self.active.ready()?;
+        if self.frozen.is_some() {
+            return Err(invalid("checkpoint in flight"));
+        }
+        let policy = CachePolicy::All { pages, bytes };
+        let mut view = self.active.tree.read_session(policy)?;
+        if !view.fill_live_base()? {
+            return Ok(None);
+        }
+        let stats = view.stats();
+        self.active.retained = Some(Box::new((policy, view)));
+        Ok(Some(stats))
+    }
+
     /// Replace the retained base cache with paths for caller-selected keys.
     /// Reads only the committed base, never seeds values from uncommitted
     /// inputs. Pending writes still take precedence. Refuses a frozen base.
@@ -2248,4 +2272,59 @@ fn warmed_paths_respect_pending_and_frozen() -> io::Result<()> {
     assert_eq!(db.lookup_reused(policy)?(&1)?, Some(12));
     assert_eq!(db.lookup_reused(policy)?(&3)?, Some(30));
     Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn live_base_ignores_retired_pages_and_preserves_old_pool() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+        dir.path(),
+        17,
+        RedoLimits {
+            keys: 4,
+            bytes: 512,
+        },
+        RedoSync::Data,
+        RedoLayout::Fixed,
+    )?;
+    assert_eq!(db.try_warm_live_base(0, 0)?, Some(CacheStats::default()));
+    db.load_sorted((0..512).map(|i| (i, i)))?;
+    let policy = CachePolicy::All {
+        pages: 512,
+        bytes: 1 << 20,
+    };
+    for i in 0..4 {
+        db.put(i, 1000 + i)?;
+        db.checkpoint()?;
+        let stats = db.try_warm_live_base(512, 1 << 20)?.unwrap();
+        assert!(stats.pages > 1 && (stats.bytes as u64) < db.lookup_base_extent());
+        assert_eq!(stats.evictions, 0);
+        assert!(
+            db.try_warm_live_base(stats.pages - 1, stats.bytes)?
+                .is_none()
+        );
+        assert!(
+            db.try_warm_live_base(stats.pages, stats.bytes - 1)?
+                .is_none()
+        );
+        assert_eq!(db.lookup_stats(), Some(stats));
+        for k in 0..512 {
+            assert_eq!(
+                db.lookup_reused(policy)?(&k)?,
+                Some(if k <= i { 1000 + k } else { k })
+            );
+        }
+        assert_eq!(db.lookup_stats().unwrap().misses, 0);
+        assert_eq!(
+            db.try_warm_live_base(stats.pages, stats.bytes)?,
+            Some(stats)
+        );
+    }
+    db.put(0, 999)?;
+    db.try_warm_live_base(512, 1 << 20)?;
+    assert_eq!(db.lookup_reused(policy)?(&0)?, Some(999));
+    db.start_checkpoint()?;
+    assert!(db.try_warm_live_base(512, 1 << 20).is_err());
+    db.checkpoint()
 }

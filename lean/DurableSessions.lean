@@ -3885,3 +3885,32 @@ theorem lookupBudgetsEqual (file : PageFile) (payload extent : Limit)
   rw [cachedFile_eq, cachedFile_eq]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A stream of validated reachable frames. Abort before any eviction. -/
+def fillLive (lim : Limit) (pool : Pool) : Pool → Option Pool
+  | [] => some pool
+  | f :: fs =>
+    if pool.length < lim.pages ∧ used pool + f.charge ≤ lim.bytes
+    then fillLive lim (enqueue lim f pool) fs else none
+
+theorem fillLiveExact (lim : Limit) (pool frames : Pool)
+    (pages : (pool ++ frames).length ≤ lim.pages)
+    (bytes : used (pool ++ frames) ≤ lim.bytes) :
+    fillLive lim pool frames = some (pool ++ frames) := by
+  induction frames generalizing pool with
+  | nil => simp [fillLive]
+  | cons f fs ih =>
+    have count : pool.length < lim.pages := by simp at pages; omega
+    have size : used pool + f.charge ≤ lim.bytes := by
+      simp [used] at bytes ⊢
+      omega
+    have keep : enqueue lim f pool = pool ++ [f] := by
+      cases pool with
+      | nil => rfl
+      | cons a as => rw [enqueue, if_pos ⟨count,size⟩]
+    rw [fillLive, if_pos ⟨count,size⟩, keep]
+    simpa using ih (pool ++ [f]) (by simpa using pages) (by simpa using bytes)
+
+end PersistCollections.BPlusTree.Cow.Sessions

@@ -1109,6 +1109,51 @@ where
         Ok(())
     }
 
+    // Fresh All session only. With eviction excluded, pool residency
+    // doubles as the visited set. A failed attempt is discarded by caller.
+    #[cfg(target_os = "linux")]
+    pub(super) fn fill_live_base(&mut self) -> io::Result<bool> {
+        let CachePolicy::All { pages, bytes } = self.pool.policy else {
+            return Ok(false);
+        };
+        let Some(root) = &self.state.root else {
+            return Ok(true);
+        };
+        let Some((page, _)) = &self.pool.root_entry else {
+            return Ok(false);
+        };
+        check_fence(page, root)?;
+        let mut stack = match page {
+            Page::Leaf(_) => return Ok(true),
+            Page::Branch(children) => children.iter().rev().cloned().collect::<Vec<_>>(),
+        };
+        let reader = self
+            .pages
+            .as_mut()
+            .ok_or_else(|| invalid("missing base reader"))?;
+        while let Some(link) = stack.pop() {
+            let address = link.address;
+            if address == self.pool.root_address
+                || self.pool.resident_slot(address).is_some()
+                || self.pool.entries.contains_key(&address)
+            {
+                return Err(invalid("repeated base page"));
+            }
+            if self.pool.stats.pages >= pages {
+                return Ok(false);
+            }
+            let (page, size) = reader.read_sized(&link)?;
+            if size > bytes - self.pool.stats.bytes {
+                return Ok(false);
+            }
+            if let Page::Branch(children) = &page {
+                stack.extend(children.iter().rev().cloned());
+            }
+            self.pool.admit(address, page, size);
+        }
+        Ok(true)
+    }
+
     /// Populate the pinned search path without materializing a value.
     /// A missing key can still warm its candidate leaf. Normal cache
     /// limits and evictions apply. No row existence is implied.

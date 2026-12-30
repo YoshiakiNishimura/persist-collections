@@ -60,6 +60,16 @@ fn main() -> io::Result<()> {
             .enumerate()
             .map(|(i, b)| (i as u64, BinaryValue(b.to_vec()))),
     )?;
+    if let Ok(rounds) = std::env::var("PC_MIX_AGE") {
+        for k in 0..rounds.parse::<usize>().unwrap() {
+            let i = k % (total / size);
+            db.put(
+                i as u64,
+                BinaryValue(buf[i * size..(i + 1) * size].to_vec()),
+            )?;
+            db.checkpoint()?;
+        }
+    }
     let extent = usize::try_from(db.lookup_base_extent()).unwrap();
     let fit = std::env::var_os("PC_MIX_EXTENT").is_some();
     let diag = std::env::var_os("PC_MIX_DIAG");
@@ -78,8 +88,28 @@ fn main() -> io::Result<()> {
     let mut warm_ns = 0;
     if std::env::var_os("PC_MIX_WARM").is_some() {
         let t = Instant::now();
-        db.warm_lookup_paths(policy, 0..(total / size) as u64)?;
-        warm_ns = t.elapsed().as_nanos();
+        if std::env::var_os("PC_MIX_LIVE").is_some() {
+            let stats = db
+                .try_warm_live_base(total / size, extent)?
+                .expect("fresh live set fits");
+            warm_ns = t.elapsed().as_nanos();
+            if let Some(path) = std::env::var_os("PC_MIX_ACCOUNT") {
+                std::fs::write(
+                    path,
+                    format!("{extent},{},{},{warm_ns}", stats.pages, stats.bytes),
+                )?;
+            }
+        } else {
+            db.warm_lookup_paths(policy, 0..(total / size) as u64)?;
+            warm_ns = t.elapsed().as_nanos();
+            if let Some(path) = std::env::var_os("PC_MIX_ACCOUNT") {
+                let stats = db.lookup_stats().unwrap();
+                std::fs::write(
+                    path,
+                    format!("{extent},{},{},{warm_ns}", stats.pages, stats.bytes),
+                )?;
+            }
+        }
     }
     let mut scratch = vec![0; size];
     let mut peak = WindowPeak::<4>::new(

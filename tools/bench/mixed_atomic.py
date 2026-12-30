@@ -20,6 +20,14 @@ if diag:
     record.writerow("seed,plan,batch,ns,key,hits,misses,evictions,bytes,pages,extent".split(","))
 elif sys.argv[4:]==["fit"]:
     plans[:2]=["warm","fit"]
+live=sys.argv[4:] in (["live"],["aged"])
+aged=sys.argv[4:]==["aged"]
+if live:
+    plans[:2]=["fit","live"]
+    if aged: plans=plans[:2]
+    account=open(dest+".charges.csv","w")
+    charges=csv.writer(account,lineterminator="\n")
+    charges.writerow("seed,plan,extent,pages,bytes,warm_ns".split(","))
 size,width,total=4096,8,1<<20
 with open(dest,"w") as f:
     out=csv.writer(f,lineterminator="\n")
@@ -47,6 +55,7 @@ with open(dest,"w") as f:
             path=Path(root)/"trace"
             path.write_bytes(trace)
             order=[0,1,5,2,4,3]
+            if aged: order=[0,1]
             if diag: order=[0,1,3,2]
             for pos,i in enumerate(order if seed<6 else reversed(order)):
                 plan=plans[(seed+i)%len(plans)]
@@ -56,13 +65,17 @@ with open(dest,"w") as f:
                 env.update(PC_MIX_TRACE=str(path),PC_MIX_COUNT="72")
                 if diag:
                     env["PC_MIX_DIAG"]=str(Path(root)/"stats")
-                if plan in ("fit","cached_full"):
+                if live and plan in ("fit","live"):
+                    env["PC_MIX_ACCOUNT"]=str(Path(root)/"account")
+                    if aged: env["PC_MIX_AGE"]=str(len(counts))
+                if plan=="live": env["PC_MIX_LIVE"]="1"
+                if plan in ("fit","cached_full","live"):
                     env["PC_MIX_EXTENT"]="1"
-                if plan in ("warm","fit"):
+                if plan in ("warm","fit","live"):
                     env["PC_MIX_WARM"]="1"
-                if plan in ("cached","warm","fit","cached_full"):
+                if plan in ("cached","warm","fit","cached_full","live"):
                     env["PC_MIX_CACHE"]="1"
-                pc=plan in ("reuse","cached","warm","fit","cached_full")
+                pc=plan in ("reuse","cached","warm","fit","cached_full","live")
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,"34","0","8"]
                 else:
@@ -71,6 +84,8 @@ with open(dest,"w") as f:
                 p=subprocess.run(cmd,input=pcdata if pc else data,env=env,capture_output=True,timeout=120,check=True)
                 if subprocess.check_output(cmd,input=b"")!=image:
                     raise RuntimeError((seed,plan))
+                if live and pc:
+                    charges.writerow([seed,plan,*Path(env["PC_MIX_ACCOUNT"]).read_text().split(",")])
                 reads=list(map(int,p.stderr.split()))
                 if len(reads)!=34*72 or len(p.stdout.splitlines())!=34:
                     raise RuntimeError("length")
@@ -85,3 +100,5 @@ with open(dest,"w") as f:
                 f.flush()
 
 if diag: detail.close()
+
+if live: account.close()
