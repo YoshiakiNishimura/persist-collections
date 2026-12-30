@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="726" font-family="sans-serif" fill="#173753">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="28">Median requests/s by pass · each column scaled independently · 6 runs</text>
+<text x="100" y="65">Replay 1</text>
+<text x="15" y="105">PC</text>
+<text x="100" y="105">15,908</text><rect x="100" y="110" width="98.63857699451468" height="9" fill="#3970ac"/>
+<text x="15" y="151">PC hint</text>
+<text x="100" y="151">16,127</text><rect x="100" y="156" width="100.0" height="9" fill="#00846b"/>
+<text x="15" y="197">SQLite</text>
+<text x="100" y="197">12,975</text><rect x="100" y="202" width="80.45337193395545" height="9" fill="#3970ac"/>
+<text x="15" y="243">redb</text>
+<text x="100" y="243">13,417</text><rect x="100" y="248" width="83.195311882683" height="9" fill="#3970ac"/>
+<text x="15" y="289">RocksDB</text>
+<text x="100" y="289">10,930</text><rect x="100" y="294" width="67.77109822256898" height="9" fill="#3970ac"/>
+<text x="15" y="335">LMDB NR</text>
+<text x="100" y="335">11,208</text><rect x="100" y="340" width="69.49537138579426" height="9" fill="#3970ac"/>
+<text x="224" y="65">Replay 2</text>
+<text x="224" y="105">725,229</text><rect x="224" y="110" width="17.25628831558826" height="9" fill="#3970ac"/>
+<text x="224" y="151">4,202,692</text><rect x="224" y="156" width="100.0" height="9" fill="#00846b"/>
+<text x="224" y="197">18,658</text><rect x="224" y="202" width="0.44396139098086" height="9" fill="#3970ac"/>
+<text x="224" y="243">455,935</text><rect x="224" y="248" width="10.848639985029926" height="9" fill="#3970ac"/>
+<text x="224" y="289">280,453</text><rect x="224" y="294" width="6.673165037131098" height="9" fill="#3970ac"/>
+<text x="224" y="335">1,525,743</text><rect x="224" y="340" width="36.303957997887125" height="9" fill="#3970ac"/>
+<text x="348" y="65">Replay 3</text>
+<text x="348" y="105">830,861</text><rect x="348" y="110" width="15.736216829783812" height="9" fill="#3970ac"/>
+<text x="348" y="151">5,279,929</text><rect x="348" y="156" width="100.0" height="9" fill="#00846b"/>
+<text x="348" y="197">20,282</text><rect x="348" y="202" width="0.38412493292647176" height="9" fill="#3970ac"/>
+<text x="348" y="243">495,706</text><rect x="348" y="248" width="9.388497839120157" height="9" fill="#3970ac"/>
+<text x="348" y="289">303,043</text><rect x="348" y="294" width="5.739531981984568" height="9" fill="#3970ac"/>
+<text x="348" y="335">1,627,362</text><rect x="348" y="340" width="30.821668903549114" height="9" fill="#3970ac"/>
+<text x="472" y="65">Fresh 1</text>
+<text x="472" y="105">20,828</text><rect x="472" y="110" width="100.0" height="9" fill="#3970ac"/>
+<text x="472" y="151">20,808</text><rect x="472" y="156" width="99.90202283685545" height="9" fill="#00846b"/>
+<text x="472" y="197">18,231</text><rect x="472" y="202" width="87.52700238428022" height="9" fill="#3970ac"/>
+<text x="472" y="243">19,976</text><rect x="472" y="248" width="95.90552521461612" height="9" fill="#3970ac"/>
+<text x="472" y="289">13,282</text><rect x="472" y="294" width="63.76818116638916" height="9" fill="#3970ac"/>
+<text x="472" y="335">18,362</text><rect x="472" y="340" width="88.15970170222106" height="9" fill="#3970ac"/>
+<text x="596" y="65">Fresh 2</text>
+<text x="596" y="105">20,480</text><rect x="596" y="110" width="98.5172239156632" height="9" fill="#3970ac"/>
+<text x="596" y="151">20,392</text><rect x="596" y="156" width="98.09327524820577" height="9" fill="#00846b"/>
+<text x="596" y="197">19,215</text><rect x="596" y="202" width="92.4287017683002" height="9" fill="#3970ac"/>
+<text x="596" y="243">20,789</text><rect x="596" y="248" width="100.0" height="9" fill="#3970ac"/>
+<text x="596" y="289">11,524</text><rect x="596" y="294" width="55.43514051667264" height="9" fill="#3970ac"/>
+<text x="596" y="335">14,375</text><rect x="596" y="340" width="69.15009416714366" height="9" fill="#3970ac"/>
+<text x="720" y="65">Fresh 3</text>
+<text x="720" y="105">22,402</text><rect x="720" y="110" width="100.0" height="9" fill="#3970ac"/>
+<text x="720" y="151">21,201</text><rect x="720" y="156" width="94.63629088296807" height="9" fill="#00846b"/>
+<text x="720" y="197">18,487</text><rect x="720" y="202" width="82.52152936136048" height="9" fill="#3970ac"/>
+<text x="720" y="243">18,738</text><rect x="720" y="248" width="83.6443685878492" height="9" fill="#3970ac"/>
+<text x="720" y="289">13,354</text><rect x="720" y="294" width="59.60888461810418" height="9" fill="#3970ac"/>
+<text x="720" y="335">16,366</text><rect x="720" y="340" width="73.05517956169254" height="9" fill="#3970ac"/>
+<text x="100" y="401">Fresh 1</text>
+<text x="15" y="441">PC</text>
+<text x="100" y="441">9,758</text><rect x="100" y="446" width="77.51630335481062" height="9" fill="#3970ac"/>
+<text x="15" y="487">PC hint</text>
+<text x="100" y="487">11,821</text><rect x="100" y="492" width="93.90233682017293" height="9" fill="#00846b"/>
+<text x="15" y="533">SQLite</text>
+<text x="100" y="533">11,249</text><rect x="100" y="538" width="89.35610024589396" height="9" fill="#3970ac"/>
+<text x="15" y="579">redb</text>
+<text x="100" y="579">12,589</text><rect x="100" y="584" width="100.0" height="9" fill="#3970ac"/>
+<text x="15" y="625">RocksDB</text>
+<text x="100" y="625">8,019</text><rect x="100" y="630" width="63.703370955102514" height="9" fill="#3970ac"/>
+<text x="15" y="671">LMDB NR</text>
+<text x="100" y="671">10,139</text><rect x="100" y="676" width="80.54257520858623" height="9" fill="#3970ac"/>
+<text x="224" y="401">Fresh 2</text>
+<text x="224" y="441">18,892</text><rect x="224" y="446" width="100.0" height="9" fill="#3970ac"/>
+<text x="224" y="487">16,537</text><rect x="224" y="492" width="87.53676074962824" height="9" fill="#00846b"/>
+<text x="224" y="533">15,442</text><rect x="224" y="538" width="81.73852718164842" height="9" fill="#3970ac"/>
+<text x="224" y="579">17,384</text><rect x="224" y="584" width="92.01709609203388" height="9" fill="#3970ac"/>
+<text x="224" y="625">10,977</text><rect x="224" y="630" width="58.10243196611897" height="9" fill="#3970ac"/>
+<text x="224" y="671">17,340</text><rect x="224" y="676" width="91.78556510118702" height="9" fill="#3970ac"/>
+<text x="348" y="401">Fresh 3</text>
+<text x="348" y="441">21,778</text><rect x="348" y="446" width="99.99999999999999" height="9" fill="#3970ac"/>
+<text x="348" y="487">19,179</text><rect x="348" y="492" width="88.06270068431726" height="9" fill="#00846b"/>
+<text x="348" y="533">17,340</text><rect x="348" y="538" width="79.62209913280654" height="9" fill="#3970ac"/>
+<text x="348" y="579">20,882</text><rect x="348" y="584" width="95.88252512209287" height="9" fill="#3970ac"/>
+<text x="348" y="625">11,670</text><rect x="348" y="630" width="53.58440679573733" height="9" fill="#3970ac"/>
+<text x="348" y="671">16,668</text><rect x="348" y="676" width="76.53430501665314" height="9" fill="#3970ac"/>
+<text x="472" y="401">Replay 1</text>
+<text x="472" y="441">19,842</text><rect x="472" y="446" width="97.08797274938811" height="9" fill="#3970ac"/>
+<text x="472" y="487">16,090</text><rect x="472" y="492" width="78.7309356046456" height="9" fill="#00846b"/>
+<text x="472" y="533">18,812</text><rect x="472" y="538" width="92.04879883725097" height="9" fill="#3970ac"/>
+<text x="472" y="579">20,437</text><rect x="472" y="584" width="100.0" height="9" fill="#3970ac"/>
+<text x="472" y="625">12,982</text><rect x="472" y="630" width="63.521865118548256" height="9" fill="#3970ac"/>
+<text x="472" y="671">14,634</text><rect x="472" y="676" width="71.60720082489766" height="9" fill="#3970ac"/>
+<text x="596" y="401">Replay 2</text>
+<text x="596" y="441">23,219</text><rect x="596" y="446" width="0.5971731440131939" height="9" fill="#3970ac"/>
+<text x="596" y="487">3,888,205</text><rect x="596" y="492" width="100.0" height="9" fill="#00846b"/>
+<text x="596" y="533">15,501</text><rect x="596" y="538" width="0.398657449597019" height="9" fill="#3970ac"/>
+<text x="596" y="579">25,768</text><rect x="596" y="584" width="0.6627241246065423" height="9" fill="#3970ac"/>
+<text x="596" y="625">10,975</text><rect x="596" y="630" width="0.2822580021579604" height="9" fill="#3970ac"/>
+<text x="596" y="671">101,567</text><rect x="596" y="676" width="2.612180431125178" height="9" fill="#3970ac"/>
+<text x="720" y="401">Replay 3</text>
+<text x="720" y="441">165,043</text><rect x="720" y="446" width="3.645653637067388" height="9" fill="#3970ac"/>
+<text x="720" y="487">4,527,112</text><rect x="720" y="492" width="100.0" height="9" fill="#00846b"/>
+<text x="720" y="533">13,411</text><rect x="720" y="538" width="0.29624054802615213" height="9" fill="#3970ac"/>
+<text x="720" y="579">70,803</text><rect x="720" y="584" width="1.5639730973442245" height="9" fill="#3970ac"/>
+<text x="720" y="625">249,915</text><rect x="720" y="630" width="5.520403835414928" height="9" fill="#3970ac"/>
+<text x="720" y="671">611,159</text><rect x="720" y="676" width="13.499979062903646" height="9" fill="#3970ac"/>
+</svg>
