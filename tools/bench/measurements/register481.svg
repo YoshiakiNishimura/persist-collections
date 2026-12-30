@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="570" viewBox="0 0 940 570">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Warm range scans · median microseconds per query</text>
+<text x="24" y="60" font-size="14">7,680 queries per bar · 1 KiB values · independent scales per panel</text>
+<text x="24" y="102" font-weight="bold">1 rows</text>
+<text x="24" y="134">PC decoded</text>
+<rect x="178" y="118" width="8.355719237435009" height="21" fill="#00ae98"/>
+<text x="194.355719237435" y="134">0.203</text>
+<text x="24" y="166">LMDB</text>
+<rect x="178" y="150" width="22.556325823223574" height="21" fill="#88afd1"/>
+<text x="208.55632582322357" y="166">0.548</text>
+<text x="24" y="198">redb</text>
+<rect x="178" y="182" width="23.132582322357024" height="21" fill="#88afd1"/>
+<text x="209.13258232235702" y="198">0.562</text>
+<text x="24" y="230">RocksDB</text>
+<rect x="178" y="214" width="57.461005199306754" height="21" fill="#88afd1"/>
+<text x="243.46100519930675" y="230">1.396</text>
+<text x="24" y="262">PC bypass</text>
+<rect x="178" y="246" width="113.56369150779896" height="21" fill="#88afd1"/>
+<text x="299.563691507799" y="262">2.759</text>
+<text x="24" y="294">SQLite</text>
+<rect x="178" y="278" width="190.0" height="21" fill="#88afd1"/>
+<text x="376.0" y="294">4.616</text>
+<text x="484" y="102" font-weight="bold">8 rows</text>
+<text x="484" y="134">PC decoded</text>
+<rect x="638" y="118" width="10.403458213256485" height="21" fill="#00ae98"/>
+<text x="656.4034582132565" y="134">0.437</text>
+<text x="484" y="166">LMDB</text>
+<rect x="638" y="150" width="15.783736373887985" height="21" fill="#88afd1"/>
+<text x="661.783736373888" y="166">0.663</text>
+<text x="484" y="198">redb</text>
+<rect x="638" y="182" width="31.757925072046113" height="21" fill="#88afd1"/>
+<text x="677.7579250720461" y="198">1.334</text>
+<text x="484" y="230">PC bypass</text>
+<rect x="638" y="214" width="68.19383535897758" height="21" fill="#88afd1"/>
+<text x="714.1938353589776" y="230">2.865</text>
+<text x="484" y="262">RocksDB</text>
+<rect x="638" y="246" width="73.06227289813306" height="21" fill="#88afd1"/>
+<text x="719.0622728981331" y="262">3.069</text>
+<text x="484" y="294">SQLite</text>
+<rect x="638" y="278" width="190.0" height="21" fill="#88afd1"/>
+<text x="836.0" y="294">7.981</text>
+<text x="24" y="342" font-weight="bold">32 rows</text>
+<text x="24" y="374">PC decoded</text>
+<rect x="178" y="358" width="12.174575435766455" height="21" fill="#00ae98"/>
+<text x="198.17457543576646" y="374">1.430</text>
+<text x="24" y="406">LMDB</text>
+<rect x="178" y="390" width="17.24873414885513" height="21" fill="#88afd1"/>
+<text x="203.24873414885514" y="406">2.026</text>
+<text x="24" y="438">redb</text>
+<rect x="178" y="422" width="41.21051216561366" height="21" fill="#88afd1"/>
+<text x="227.21051216561366" y="438">4.840</text>
+<text x="24" y="470">PC bypass</text>
+<rect x="178" y="454" width="51.26943585607385" height="21" fill="#88afd1"/>
+<text x="237.26943585607384" y="470">6.022</text>
+<text x="24" y="502">RocksDB</text>
+<rect x="178" y="486" width="85.99677375991398" height="21" fill="#88afd1"/>
+<text x="271.996773759914" y="502">10.101</text>
+<text x="24" y="534">SQLite</text>
+<rect x="178" y="518" width="190.0" height="21" fill="#88afd1"/>
+<text x="376.0" y="534">22.317</text>
+<text x="484" y="342" font-weight="bold">256 rows</text>
+<text x="484" y="374">PC decoded</text>
+<rect x="638" y="358" width="12.176765180822633" height="21" fill="#00ae98"/>
+<text x="658.1767651808226" y="374">10.180</text>
+<text x="484" y="406">PC bypass</text>
+<rect x="638" y="390" width="35.01956328083932" height="21" fill="#88afd1"/>
+<text x="681.0195632808393" y="406">29.277</text>
+<text x="484" y="438">redb</text>
+<rect x="638" y="422" width="38.2551379187691" height="21" fill="#88afd1"/>
+<text x="684.2551379187692" y="438">31.982</text>
+<text x="484" y="470">LMDB</text>
+<rect x="638" y="454" width="38.521878452690856" height="21" fill="#88afd1"/>
+<text x="684.5218784526909" y="470">32.205</text>
+<text x="484" y="502">RocksDB</text>
+<rect x="638" y="486" width="86.18410573929687" height="21" fill="#88afd1"/>
+<text x="732.1841057392969" y="502">72.052</text>
+<text x="484" y="534">SQLite</text>
+<rect x="638" y="518" width="190.0" height="21" fill="#88afd1"/>
+<text x="836.0" y="534">158.844</text>
+</g></svg>
