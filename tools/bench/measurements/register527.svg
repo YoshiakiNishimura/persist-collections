@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="400" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="24" y="34" font-size="20">Cold point p99 (µs) · lower is better · median of 24 runs</text>
+<text x="22" y="85">Keep / plain</text><rect x="190" y="68" width="462.0" height="21" fill="#7790a1"/><text x="665.0" y="85">676</text>
+<text x="22" y="130">Keep / warm</text><rect x="190" y="113" width="309.1539660750836" height="21" fill="#3970ac"/><text x="512.1539660750836" y="130">453</text>
+<text x="22" y="175">Keep / retain</text><rect x="190" y="158" width="375.2008506731538" height="21" fill="#00846b"/><text x="578.2008506731538" y="175">549</text>
+<text x="22" y="247">Evict / plain</text><rect x="190" y="230" width="418.8941248999306" height="21" fill="#7790a1"/><text x="621.8941248999306" y="247">613</text>
+<text x="22" y="292">Evict / warm</text><rect x="190" y="275" width="372.5930717594697" height="21" fill="#3970ac"/><text x="575.5930717594697" y="292">546</text>
+<text x="22" y="337">Evict / retain</text><rect x="190" y="320" width="391.01315704854557" height="21" fill="#00846b"/><text x="594.0131570485455" y="337">572</text>
+</svg>
