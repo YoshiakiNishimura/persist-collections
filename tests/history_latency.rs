@@ -1209,6 +1209,15 @@ fn staggered_pins() -> io::Result<()> {
     const BLOCK: u64 = 2 * CAP;
     const OVERLAP: usize = 4;
     let plan = std::env::var("GC_PLAN").unwrap_or_else(|_| "paced".into());
+    let layout = std::env::var("GC_LAYOUT").unwrap_or_else(|_| "sidecar".into());
+    let sidecars = |n: u64| match layout.as_str() {
+        "sidecar" => n,
+        "alternate" => n / 2,
+        "inline" => 0,
+        _ => panic!("unknown GC_LAYOUT"),
+    };
+    // Generous workload budget for a single encoded u64 change and index.
+    let budget = std::num::NonZeroUsize::new(1024).unwrap();
     let mut gate = persist_collections::HistoryThrottle::new(BLOCK);
     let mut ramp = persist_collections::HistoryRamp::new(CAP, CAP).with_minimum_batch(CAP);
     let mut release = persist_collections::HistoryReleaseGate::new(CAP.try_into().unwrap(), BLOCK);
@@ -1232,7 +1241,11 @@ fn staggered_pins() -> io::Result<()> {
             value += 1;
             let mut batch = writer.begin_write();
             batch.put(0, value);
-            batch.commit()?;
+            if sidecars(value) == sidecars(value - 1) {
+                batch.commit_inline_history(budget)?;
+            } else {
+                batch.commit()?;
+            }
             let sweep = || gc.collect_history_paced(Watermark, 0, CAP);
             let t = Instant::now();
             let stat = match plan.as_str() {
@@ -1252,15 +1265,15 @@ fn staggered_pins() -> io::Result<()> {
                 assert_eq!(s.oldest_active, Some(oldest));
                 assert!(s.files_removed <= CAP);
                 removed += s.files_removed;
-                assert!(removed <= oldest);
+                assert!(removed <= sidecars(oldest));
             }
             samples.push((
                 value,
                 step.elapsed().as_nanos(),
                 cost,
                 ran,
-                value - removed,
-                oldest - removed,
+                sidecars(value) - removed,
+                sidecars(oldest) - removed,
             ));
         }
         if pins.len() == OVERLAP {
@@ -1278,14 +1291,20 @@ fn staggered_pins() -> io::Result<()> {
         assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
     }
     let drain = Instant::now();
-    while removed < value {
+    // A final sweep also retires stale pins when all history is inline.
+    loop {
         let s = gc.collect_history_paced(Watermark, 0, CAP)?;
-        assert!((1..=CAP).contains(&s.files_removed));
+        assert!(s.files_removed <= CAP);
+        if s.files_removed == 0 {
+            break;
+        }
         removed += s.files_removed;
     }
     let elapsed = start.elapsed().as_nanos();
     let tail = drain.elapsed().as_nanos();
-    assert_eq!(removed, value);
+    assert_eq!(removed, sidecars(value));
+    let arena = std::fs::metadata(dir.path().join("pages.0"))?.len();
+    println!("arena,{arena},{removed}");
     assert_eq!(std::fs::read_dir(dir.path().join("history"))?.count(), 0);
     assert_eq!(open()?.get(&0)?, Some(value));
     for (i, step, cost, ran, live, debt) in samples {
