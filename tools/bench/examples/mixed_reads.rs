@@ -94,6 +94,13 @@ fn pairs(
             .ok()
             .map(|x| x.parse::<usize>())
             .transpose()?;
+        if env::var_os("RANGE_PAUSE").is_some() {
+            // The parent verifies residency of its own fixture before allowing reads.
+            eprintln!("READY,{setup}");
+            let mut ack = String::new();
+            std::io::stdin().read_line(&mut ack)?;
+            assert_eq!(ack, "go\n");
+        }
         let audit = env::var_os("RANGE_PROFILE").is_some();
         if audit {
             eprintln!("BEGIN,{setup}");
