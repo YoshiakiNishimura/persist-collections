@@ -316,6 +316,11 @@ fn main() {
             let mut db = open();
             db.load_sorted(0, (0..n as u64).map(|k| (k, 0))).unwrap();
             let (tx, rx) = persist_collections::CowUpdates::<u64, u64, u64>::channel(n);
+            let rx = if std::env::var_os("PC_GATHER_FIRST").is_some() {
+                rx.with_gathering(persist_collections::UpdateGathering::BeforeStaging)
+            } else {
+                rx
+            };
             let pinned = args[1] == "pinned-group";
             let mut observer = open();
             let mut pin = pinned.then(|| {
