@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="520" viewBox="0 0 1160 520">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads / second · 32 MiB of values · 1 lookup + 1 ordered scan of 32 rows</text>
+<text x="24" y="63" font-size="14">10 warm trials · requested engine budgets exclude OS cache · LMDB uses OS cache in both panels</text>
+<text x="24" y="105" font-weight="bold">1 MiB requested</text>
+<text x="24" y="143">LMDB</text>
+<rect x="179" y="126" width="295.0" height="24" fill="#8fb5d9"/>
+<text x="482.0" y="143">457,655</text>
+<text x="24" y="187">Map borrow both</text>
+<rect x="179" y="170" width="229.58761512493035" height="24" fill="#00ae98"/>
+<text x="416.5876151249304" y="187">356,176</text>
+<text x="24" y="231">Map borrow get</text>
+<rect x="179" y="214" width="226.90418546721875" height="24" fill="#8fb5d9"/>
+<text x="413.9041854672188" y="231">352,013</text>
+<text x="24" y="275">Map owned</text>
+<rect x="179" y="258" width="221.17377719024157" height="24" fill="#8fb5d9"/>
+<text x="408.1737771902416" y="275">343,123</text>
+<text x="24" y="319">Read borrow both</text>
+<rect x="179" y="302" width="116.84360489888671" height="24" fill="#8fb5d9"/>
+<text x="303.8436048988867" y="319">181,268</text>
+<text x="24" y="363">Read owned</text>
+<rect x="179" y="346" width="105.08949973233112" height="24" fill="#8fb5d9"/>
+<text x="292.0894997323311" y="363">163,033</text>
+<text x="24" y="407">redb</text>
+<rect x="179" y="390" width="71.7951185937005" height="24" fill="#8fb5d9"/>
+<text x="258.7951185937005" y="407">111,381</text>
+<text x="24" y="451">RocksDB</text>
+<rect x="179" y="434" width="48.42356141635074" height="24" fill="#8fb5d9"/>
+<text x="235.42356141635074" y="451">75,123</text>
+<text x="24" y="495">SQLite</text>
+<rect x="179" y="478" width="26.11557832865368" height="24" fill="#8fb5d9"/>
+<text x="213.11557832865367" y="495">40,515</text>
+<text x="594" y="105" font-weight="bold">32 MiB requested</text>
+<text x="594" y="143">LMDB</text>
+<rect x="749" y="126" width="293.87132228425344" height="24" fill="#8fb5d9"/>
+<text x="1050.8713222842534" y="143">455,904</text>
+<text x="594" y="187">Map borrow both</text>
+<rect x="749" y="170" width="248.75128644939966" height="24" fill="#00ae98"/>
+<text x="1005.7512864493997" y="187">385,906</text>
+<text x="594" y="231">Map borrow get</text>
+<rect x="749" y="214" width="224.0660541237395" height="24" fill="#8fb5d9"/>
+<text x="981.0660541237395" y="231">347,610</text>
+<text x="594" y="275">Map owned</text>
+<rect x="749" y="258" width="214.88708743485813" height="24" fill="#8fb5d9"/>
+<text x="971.8870874348581" y="275">333,370</text>
+<text x="594" y="319">Read borrow both</text>
+<rect x="749" y="302" width="120.0375501196316" height="24" fill="#8fb5d9"/>
+<text x="877.0375501196316" y="319">186,223</text>
+<text x="594" y="363">Read owned</text>
+<rect x="749" y="346" width="102.80055937332708" height="24" fill="#8fb5d9"/>
+<text x="859.8005593733271" y="363">159,482</text>
+<text x="594" y="407">redb</text>
+<rect x="749" y="390" width="85.18906162939332" height="24" fill="#8fb5d9"/>
+<text x="842.1890616293933" y="407">132,160</text>
+<text x="594" y="451">RocksDB</text>
+<rect x="749" y="434" width="54.428565185565546" height="24" fill="#8fb5d9"/>
+<text x="811.4285651855655" y="451">84,439</text>
+<text x="594" y="495">SQLite</text>
+<rect x="749" y="478" width="25.4007276223356" height="24" fill="#8fb5d9"/>
+<text x="782.4007276223356" y="495">39,406</text>
+</g></svg>
