@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-exe,dest=sys.argv[1:]
+exe,dest,*modes=sys.argv[1:]
 with open(dest,"w") as f:
     out=csv.writer(f,lineterminator="\n")
     out.writerow(["batches","plan","segments","open_ns","output_blocks"])
@@ -21,10 +21,11 @@ with open(dest,"w") as f:
             v=rng.randbytes(4096*8)
             data.extend(k.to_bytes(8,"little")+v)
             image[k*4096:(k+8)*4096]=v
-        for plan in ["PREPARE","REPEAT"][::1 if i%2 else -1]:
+        for plan in (modes or ["PREPARE","REPEAT"])[::1 if i%2 else -1]:
             with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as d:
                 env={k:v for k,v in os.environ.items() if not k.startswith("PC_MIX_")}
-                env["PC_MIX_"+plan]="1"
+                if modes: env["PC_MIX_STORAGE"]=plan
+                else: env["PC_MIX_"+plan]="1"
                 cmd=[exe,"bounded",d,"136",str(done),"8","open-time"]
                 p=subprocess.run(["/usr/bin/time","-q","-f","%O",*cmd],input=data,env=env,capture_output=True,timeout=60)
                 n=len(list(Path(d).glob("segment-*")))

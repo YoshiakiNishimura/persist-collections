@@ -3934,3 +3934,15 @@ theorem repeatedSpareReplay (limit hint : Nat) (fits : hint ≤ limit)
     simp only [List.flatMap_cons, head, ih (fun y hy => valid y (by simp [hy]))]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Reserving blocks in a fresh, zero-extended file preserves its
+    logical bytes. Allocation metadata is outside the replay model. -/
+theorem reservedSpareReplay (limit : Nat) (log : List Nat)
+    (room : (fixedDigits log).length ≤ 2 * limit) :
+    fixedRead (fixedDigits log ++
+      (List.replicate (2 * limit) 0).drop (fixedDigits log).length) = log := by
+  simpa using (preparedPrefixHandoff limit 0 0 0 [] log (Nat.zero_le _) (by omega) room).2
+
+end PersistCollections.BPlusTree.Cow.Sessions

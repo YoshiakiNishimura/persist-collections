@@ -4,6 +4,12 @@ use std::{collections::BTreeMap, sync::Arc};
 
 type RetainedBase<K, V, F> = Box<(CachePolicy, ReadSession<K, V, F>)>;
 
+#[derive(Clone)]
+enum SpareStorage {
+    Zero(u64, Arc<Vec<u8>>),
+    Reserve,
+}
+
 const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 
 /// Physical layout of a pipeline's log files. Choose once per directory.
@@ -889,7 +895,7 @@ pub struct PipelinedRedo<K, V, F> {
     worker: Option<std::thread::JoinHandle<io::Result<Option<File>>>>,
     prepare: bool,
     prime_fixed: bool,
-    repeat_prefix: Option<(u64, Arc<Vec<u8>>)>,
+    spare_storage: Option<SpareStorage>,
     spare: Option<File>,
     epoch: u64,
     dir: PathBuf,
@@ -999,7 +1005,7 @@ impl<
             worker: None,
             prepare: false,
             prime_fixed: false,
-            repeat_prefix: None,
+            spare_storage: None,
             spare: None,
             dir,
             epoch,
@@ -1193,7 +1199,26 @@ impl<
         }
         self.active.layout.physical(logical_bytes)?;
         scratch.fill(0);
-        self.repeat_prefix = Some((logical_bytes, Arc::new(scratch)));
+        self.spare_storage = Some(SpareStorage::Zero(logical_bytes, Arc::new(scratch)));
+        self.prepare = true;
+        Ok(())
+    }
+
+    /// Reserve space for each new Fixed spare via Linux fallocate
+    /// (KEEP_SIZE). Replaces repeated zero writes. Explicit one-shot
+    /// prefixes take precedence. Start the first spare separately with
+    /// start_preparation. Unsupported filesystems and space errors surface
+    /// on worker join and require reopening. No silent fallback.
+    pub fn reserve_fixed_spares(&mut self) -> io::Result<()> {
+        self.active.ready()?;
+        if self.active.layout != RedoLayout::Fixed || self.active.limits.bytes == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected nonempty fixed log",
+            ));
+        }
+        self.active.layout.physical(self.active.limits.bytes)?;
+        self.spare_storage = Some(SpareStorage::Reserve);
         self.prepare = true;
         Ok(())
     }
@@ -1254,9 +1279,9 @@ impl<
         let prefix = prefix
             .map(|(logical, mut buf)| {
                 buf.fill(0);
-                (logical, Arc::new(buf))
+                SpareStorage::Zero(logical, Arc::new(buf))
             })
-            .or_else(|| self.repeat_prefix.clone());
+            .or_else(|| self.spare_storage.clone());
         let prime = self.prime_fixed;
         self.worker = Some(std::thread::Builder::new().spawn(move || {
             Self::prepare_file(&dir, epoch, layout, sync, capacity, prime, prefix).map(Some)
@@ -1279,17 +1304,30 @@ impl<
         sync: RedoSync,
         capacity: u64,
         prime: bool,
-        prefix: Option<(u64, Arc<Vec<u8>>)>,
+        prefix: Option<SpareStorage>,
     ) -> io::Result<File> {
         let file = sync.open_log(layout.path(dir, epoch), true, true)?;
         layout.size_empty(&file, capacity)?;
-        if let Some((logical, scratch)) = prefix {
-            Self::write_zeros(&file, layout.physical(logical)?, &scratch)?;
-        } else if prime && layout == RedoLayout::Fixed && capacity != 0 {
-            // Exclusive creation and zero extension guarantee byte zero is
-            // already zero. Do not advance the first frame's write cursor.
-            use std::os::unix::fs::FileExt;
-            file.write_all_at(&[0], 0)?;
+        match prefix {
+            Some(SpareStorage::Zero(logical, scratch)) => {
+                Self::write_zeros(&file, layout.physical(logical)?, &scratch)?
+            }
+            Some(SpareStorage::Reserve) => {
+                // Only a newly created, zero-extended file is eligible.
+                rustix::fs::fallocate(
+                    &file,
+                    rustix::fs::FallocateFlags::KEEP_SIZE,
+                    0,
+                    layout.physical(capacity)?,
+                )?;
+            }
+            None if prime && layout == RedoLayout::Fixed && capacity != 0 => {
+                // Exclusive creation and zero extension guarantee byte zero is
+                // already zero. Do not advance the first frame's write cursor.
+                use std::os::unix::fs::FileExt;
+                file.write_all_at(&[0], 0)?;
+            }
+            None => {}
         }
         file.sync_all()?;
         sync_directory(dir)?;
@@ -1397,9 +1435,9 @@ impl<
         let prefix = prefix
             .map(|(logical, mut buf)| {
                 buf.fill(0);
-                (logical, Arc::new(buf))
+                SpareStorage::Zero(logical, Arc::new(buf))
             })
-            .or_else(|| self.repeat_prefix.clone());
+            .or_else(|| self.spare_storage.clone());
         let prime = self.prime_fixed;
         let newer = if let Some(log) = self.spare.take() {
             // The current tree can have advanced via an explicit checkpoint
@@ -2395,8 +2433,7 @@ fn repeated_spares_preserve_latest_acknowledgement() -> io::Result<()> {
             io::ErrorKind::InvalidInput
         );
     }
-    assert_eq!(db.repeat_prefix.as_ref().unwrap().0, 512);
-    assert_eq!(db.repeat_prefix.as_ref().unwrap().1.as_slice(), &[0; 17]);
+    assert!(matches!(&db.spare_storage,Some(SpareStorage::Zero(512,b)) if b.as_slice()==[0;17]));
     db.start_fixed_preparation(31, vec![45; 7])?;
     for k in 0..8 {
         db.put(k, 100 + k)?;
@@ -2411,4 +2448,56 @@ fn repeated_spares_preserve_latest_acknowledgement() -> io::Result<()> {
         assert_eq!(db.lookup_reused(CachePolicy::Disabled)?(&k)?, Some(100 + k));
     }
     db.checkpoint()
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn reserved_spare_is_empty_and_recovers() -> io::Result<()> {
+    for layout in [RedoLayout::Append, RedoLayout::Fixed] {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 1,
+                    bytes: 512,
+                },
+                RedoSync::Data,
+                layout,
+            )
+        };
+        let mut db = open()?;
+        if layout == RedoLayout::Append {
+            assert_eq!(
+                db.reserve_fixed_spares().unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            continue;
+        }
+        db.put(0, 10)?;
+        db.reserve_fixed_spares()?;
+        db.start_preparation()?;
+        if let Err(e) = db.wait_for_preparation() {
+            if e.kind() != io::ErrorKind::Unsupported {
+                return Err(e);
+            }
+            assert!(db.put(1, 11).is_err());
+            drop(db);
+            assert_eq!(open()?.lookup_reused(CachePolicy::Disabled)?(&0)?, Some(10));
+            continue;
+        }
+        for k in 1..4 {
+            assert_eq!(fs::read(layout.path(dir.path(), k))?, vec![0; 1024]);
+            db.put(k, k + 10)?;
+            db.wait_for_preparation()?;
+        }
+        drop(db);
+        let mut db = open()?;
+        for k in 0..4 {
+            assert_eq!(db.lookup_reused(CachePolicy::Disabled)?(&k)?, Some(k + 10));
+        }
+        db.checkpoint()?;
+    }
+    Ok(())
 }

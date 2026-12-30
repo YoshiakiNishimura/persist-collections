@@ -37,6 +37,13 @@ if sys.argv[4:]==["prepared"]:
 if sys.argv[4:]==["repeat"]:
     long_run=True
     plans[:2]=["prepared","repeat"]
+storage=sys.argv[4:]==["storage"]
+if storage:
+    long_run=True
+    plans=["full","reserve","sparse","half"]
+    blocks=open(dest+".blocks.csv","w")
+    usage=csv.writer(blocks,lineterminator="\n")
+    usage.writerow(["seed","plan","blocks","rss_kib"])
 size,width,total=4096,8,1<<20
 with open(dest,"w") as f:
     out=csv.writer(f,lineterminator="\n")
@@ -66,7 +73,7 @@ with open(dest,"w") as f:
             path.write_bytes(trace)
             order=[0,1,5,2,4,3]
             if aged: order=[0,1]
-            if diag: order=[0,1,3,2]
+            if diag or storage: order=[0,1,3,2]
             for pos,i in enumerate(order if seed<6 else reversed(order)):
                 plan=plans[(seed+i)%len(plans)]
                 d=Path(root)/plan
@@ -93,12 +100,18 @@ with open(dest,"w") as f:
                 if plan in ("cached","warm","fit","cached_full","live"):
                     env["PC_MIX_CACHE"]="1"
                 pc=plan in ("repeat","prepared","inherit","reuse","cached","warm","fit","cached_full","live")
+                if storage:
+                    pc=True
+                    env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_STORAGE=plan)
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,str(batches),"0","8"]
                 else:
                     exe=native if plan in ("rocksdb","lmdb") else Path(rust)/"blob_patch"
                     cmd=[exe,plan,d,str(size),str(total),str(width*size)]
-                p=subprocess.run(cmd,input=pcdata if pc else data,env=env,capture_output=True,timeout=120,check=True)
+                run=["/usr/bin/time","-o",Path(root)/"usage","-f","%O %M",*cmd] if storage else cmd
+                p=subprocess.run(run,input=pcdata if pc else data,env=env,capture_output=True,timeout=120,check=True)
+                if storage:
+                    usage.writerow([seed,plan,*(Path(root)/"usage").read_text().split()])
                 if subprocess.check_output(cmd,input=b"")!=image:
                     raise RuntimeError((seed,plan))
                 if live and pc:
@@ -119,3 +132,5 @@ with open(dest,"w") as f:
 if diag: detail.close()
 
 if live: account.close()
+
+if storage: blocks.close()

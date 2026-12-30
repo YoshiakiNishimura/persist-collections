@@ -114,6 +114,7 @@ fn main() -> io::Result<()> {
             }
         }
     }
+    let storage = std::env::var("PC_MIX_STORAGE").ok();
     let repeat = std::env::var_os("PC_MIX_REPEAT").is_some();
     let rotate_ready = std::env::var_os("PC_MIX_PREPARE").is_some();
     if rotate_ready {
@@ -152,7 +153,16 @@ fn main() -> io::Result<()> {
             "pipeline" | "capacity" | "bounded" | "drain" => {
                 if epoch == 0 {
                     db.prime_empty_fixed(&mut scratch)?;
-                    if repeat {
+                    if let Some(mode) = &storage {
+                        match mode.as_str() {
+                            "reserve" => db.reserve_fixed_spares()?,
+                            "half" => db.repeat_fixed_preparation(cap / 2, vec![0; size])?,
+                            "sparse" => {}
+                            "full" => db.repeat_fixed_preparation(cap, vec![0; size])?,
+                            _ => panic!("unknown storage"),
+                        }
+                        db.start_preparation()?;
+                    } else if repeat {
                         db.repeat_fixed_preparation(cap, vec![0; size])?;
                         db.start_preparation()?;
                     } else if epochs > 1 || rotate_ready {
