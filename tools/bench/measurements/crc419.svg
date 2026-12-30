@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="450" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="16" y="25">CPU dispatch · paired speedup, excluding file I/O</text>
+<text x="16" y="59">crc 24 B × 1</text><rect x="195" y="43" width="17.807131306424353" height="22" fill="#466787"/><text x="658" y="59">5.42×</text>
+<text x="16" y="95">crc 52 B × 1</text><rect x="195" y="79" width="41.71770077896724" height="22" fill="#466787"/><text x="658" y="95">12.69×</text>
+<text x="16" y="131">crc 4096 B × 1</text><rect x="195" y="115" width="396.590103241525" height="22" fill="#466787"/><text x="658" y="131">120.62×</text>
+<text x="16" y="167">crc 32768 B × 1</text><rect x="195" y="151" width="435.0" height="22" fill="#466787"/><text x="658" y="167">132.30×</text>
+<text x="16" y="203">crc 65536 B × 1</text><rect x="195" y="187" width="299.4263225494501" height="22" fill="#466787"/><text x="658" y="203">91.07×</text>
+<text x="16" y="239">encode 16 B × 4</text><rect x="195" y="223" width="4.6660634668945615" height="22" fill="#087864"/><text x="658" y="239">1.42×</text>
+<text x="16" y="275">encode 16 B × 8</text><rect x="195" y="259" width="4.6382673415379525" height="22" fill="#087864"/><text x="658" y="275">1.41×</text>
+<text x="16" y="311">encode 16 B × 64</text><rect x="195" y="295" width="4.692246396486199" height="22" fill="#087864"/><text x="658" y="311">1.43×</text>
+<text x="16" y="347">encode 4096 B × 4</text><rect x="195" y="331" width="169.42254855585645" height="22" fill="#087864"/><text x="658" y="347">51.53×</text>
+<text x="16" y="383">encode 4096 B × 8</text><rect x="195" y="367" width="150.42261250299038" height="22" fill="#087864"/><text x="658" y="383">45.75×</text>
+<text x="16" y="419">encode 4096 B × 64</text><rect x="195" y="403" width="158.51655389657165" height="22" fill="#087864"/><text x="658" y="419">48.21×</text>
+<path d="M198.28797766103756 39v396" stroke="#cf8712"/></svg>
