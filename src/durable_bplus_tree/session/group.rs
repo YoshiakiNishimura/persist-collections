@@ -965,6 +965,12 @@ mod redo_updates {
         }
         #[test]
         fn pipeline_reads_active_frozen_and_base_across_rotations() -> io::Result<()> {
+            crate::durable_bplus_tree::redo::isolated_test(
+                "durable_bplus_tree::session::group::redo_updates::tests::pipeline_reads_active_frozen_and_base_across_rotations",
+                check_pipeline_reads_active_frozen_and_base_across_rotations,
+            )
+        }
+        fn check_pipeline_reads_active_frozen_and_base_across_rotations() -> io::Result<()> {
             let dir = tempfile::tempdir()?;
             let open = || {
                 PipelinedRedo::<u64, u64, crate::Postcard>::open(
@@ -1005,6 +1011,12 @@ mod redo_updates {
 
         #[test]
         fn repeated_updates_survive_rotation() -> io::Result<()> {
+            crate::durable_bplus_tree::redo::isolated_test(
+                "durable_bplus_tree::session::group::redo_updates::tests::repeated_updates_survive_rotation",
+                check_repeated_updates_survive_rotation,
+            )
+        }
+        fn check_repeated_updates_survive_rotation() -> io::Result<()> {
             let dir = tempfile::tempdir()?;
             let open = || {
                 Tree::open_bounded(
@@ -1046,6 +1058,13 @@ mod redo_updates {
 
         #[test]
         fn failed_log_write_stops_and_marks_only_attempted_commands_unknown() -> io::Result<()> {
+            crate::durable_bplus_tree::redo::isolated_test(
+                "durable_bplus_tree::session::group::redo_updates::tests::failed_log_write_stops_and_marks_only_attempted_commands_unknown",
+                check_failed_log_write_stops_and_marks_only_attempted_commands_unknown,
+            )
+        }
+        fn check_failed_log_write_stops_and_marks_only_attempted_commands_unknown() -> io::Result<()>
+        {
             let dir = tempfile::tempdir()?;
             let mut db = Tree::open(dir.path(), 17)?;
             db.put(1, 41)?;

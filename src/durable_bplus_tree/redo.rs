@@ -2107,6 +2107,14 @@ impl<
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn pipeline_preserves_log_flags_across_spares_and_reopen() -> io::Result<()> {
+    isolated_reopens(
+        "pipeline_preserves_log_flags_across_spares_and_reopen",
+        check_pipeline_preserves_log_flags_across_spares_and_reopen,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_pipeline_preserves_log_flags_across_spares_and_reopen() -> io::Result<()> {
     use rustix::fs::{OFlags, fcntl_getfl};
     for prepare in [false, true] {
         let dir = tempfile::tempdir()?;
@@ -2146,6 +2154,11 @@ fn pipeline_preserves_log_flags_across_spares_and_reopen() -> io::Result<()> {
 
 #[cfg(all(test, feature = "postcard"))]
 fn isolated_reopens(name: &str, check: fn() -> io::Result<()>) -> io::Result<()> {
+    isolated_test(&format!("durable_bplus_tree::redo::{name}"), check)
+}
+
+#[cfg(all(test, feature = "postcard"))]
+pub(super) fn isolated_test(name: &str, check: fn() -> io::Result<()>) -> io::Result<()> {
     // Parallel crash tests can transiently inherit locked descriptors
     // between fork and exec. Keep these loops free of sibling spawners.
     // The completion marker also detects a stale --exact filter.
@@ -2157,7 +2170,7 @@ fn isolated_reopens(name: &str, check: fn() -> io::Result<()>) -> io::Result<()>
     }
     let child = std::process::Command::new(std::env::current_exe()?)
         .arg("--exact")
-        .arg(format!("durable_bplus_tree::redo::{name}"))
+        .arg(name)
         .arg("--nocapture")
         .env(CHILD, name)
         .output()?;
@@ -2227,6 +2240,14 @@ fn check_fixed_reopens_every_prefix_and_rejects_interior_damage() -> io::Result<
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn prepared_checkpoint_recovery_cuts() -> io::Result<()> {
+    isolated_reopens(
+        "prepared_checkpoint_recovery_cuts",
+        check_prepared_checkpoint_recovery_cuts,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_prepared_checkpoint_recovery_cuts() -> io::Result<()> {
     for layout in [RedoLayout::Fixed, RedoLayout::Append] {
         for cut in 0..=4 {
             let dir = tempfile::tempdir()?;
@@ -2281,6 +2302,14 @@ fn prepared_checkpoint_recovery_cuts() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn dense_fixed_empty_only_and_reopen() -> io::Result<()> {
+    isolated_reopens(
+        "dense_fixed_empty_only_and_reopen",
+        check_dense_fixed_empty_only_and_reopen,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_dense_fixed_empty_only_and_reopen() -> io::Result<()> {
     use std::os::unix::fs::FileExt;
     let dir = tempfile::tempdir()?;
     let limits = RedoLimits {
@@ -2335,6 +2364,14 @@ fn dense_fixed_empty_only_and_reopen() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn fixed_prefix_prediction_is_not_a_write_limit() -> io::Result<()> {
+    isolated_reopens(
+        "fixed_prefix_prediction_is_not_a_write_limit",
+        check_fixed_prefix_prediction_is_not_a_write_limit,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_fixed_prefix_prediction_is_not_a_write_limit() -> io::Result<()> {
     let limits = RedoLimits {
         keys: 4,
         bytes: 256,
@@ -2381,6 +2418,14 @@ fn fixed_prefix_prediction_is_not_a_write_limit() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn forecast_tracks_only_checkpointed_segment() -> io::Result<()> {
+    isolated_reopens(
+        "forecast_tracks_only_checkpointed_segment",
+        check_forecast_tracks_only_checkpointed_segment,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_forecast_tracks_only_checkpointed_segment() -> io::Result<()> {
     use crate::adaptive::ByteForecast;
     let dir = tempfile::tempdir()?;
     let limits = RedoLimits {
@@ -2489,6 +2534,14 @@ fn group_encoding_cpu() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn atomic_preflight_and_corrupt_lengths() -> io::Result<()> {
+    isolated_reopens(
+        "atomic_preflight_and_corrupt_lengths",
+        check_atomic_preflight_and_corrupt_lengths,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_atomic_preflight_and_corrupt_lengths() -> io::Result<()> {
     type Db = RedoTree<u64, u64, crate::Postcard>;
     let dir = tempfile::tempdir()?;
     let open = || {
@@ -2545,6 +2598,14 @@ fn atomic_preflight_and_corrupt_lengths() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn failed_successor_worker_stops_publication() -> io::Result<()> {
+    isolated_reopens(
+        "failed_successor_worker_stops_publication",
+        check_failed_successor_worker_stops_publication,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_failed_successor_worker_stops_publication() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let open = || {
         PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
@@ -2622,6 +2683,14 @@ fn fixed_reader_boundaries() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn bounded_close_replays_after_publication() -> io::Result<()> {
+    isolated_reopens(
+        "bounded_close_replays_after_publication",
+        check_bounded_close_replays_after_publication,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_bounded_close_replays_after_publication() -> io::Result<()> {
     for layout in [RedoLayout::Fixed, RedoLayout::Append] {
         for keep in [false, true] {
             let dir = tempfile::tempdir()?;
@@ -2755,6 +2824,14 @@ fn live_base_ignores_retired_pages_and_preserves_old_pool() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn repeated_spares_preserve_latest_acknowledgement() -> io::Result<()> {
+    isolated_reopens(
+        "repeated_spares_preserve_latest_acknowledgement",
+        check_repeated_spares_preserve_latest_acknowledgement,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_repeated_spares_preserve_latest_acknowledgement() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let open = || {
         PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
@@ -2796,6 +2873,14 @@ fn repeated_spares_preserve_latest_acknowledgement() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn reserved_spare_is_empty_and_recovers() -> io::Result<()> {
+    isolated_reopens(
+        "reserved_spare_is_empty_and_recovers",
+        check_reserved_spare_is_empty_and_recovers,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_reserved_spare_is_empty_and_recovers() -> io::Result<()> {
     for layout in [RedoLayout::Append, RedoLayout::Fixed] {
         let dir = tempfile::tempdir()?;
         let open = || {
@@ -2924,6 +3009,14 @@ fn check_escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn escaped_prediction_preserves_variable_segments() -> io::Result<()> {
+    isolated_reopens(
+        "escaped_prediction_preserves_variable_segments",
+        check_escaped_prediction_preserves_variable_segments,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_escaped_prediction_preserves_variable_segments() -> io::Result<()> {
     assert_eq!(scaled_prefix(7, 0, 0), 7);
     assert_eq!(scaled_prefix(7, 3, 3), 4);
     assert_eq!(scaled_prefix(7, 3, 4), 5);
@@ -2968,6 +3061,14 @@ fn escaped_prediction_preserves_variable_segments() -> io::Result<()> {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn remaining_hint_never_limits_atomic_writes() -> io::Result<()> {
+    isolated_reopens(
+        "remaining_hint_never_limits_atomic_writes",
+        check_remaining_hint_never_limits_atomic_writes,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_remaining_hint_never_limits_atomic_writes() -> io::Result<()> {
     assert_eq!(spare_demand(100, 32, 2), 0);
     assert_eq!(spare_demand(100, 32, 3), 32);
     assert_eq!(spare_demand(100, 32, u64::MAX), 100);
@@ -3053,6 +3154,14 @@ fn overlap_requires_both_results() {
 #[cfg(all(test, feature = "postcard"))]
 #[test]
 fn preencoded_atomic_rotation_and_bounds() -> io::Result<()> {
+    isolated_reopens(
+        "preencoded_atomic_rotation_and_bounds",
+        check_preencoded_atomic_rotation_and_bounds,
+    )
+}
+
+#[cfg(all(test, feature = "postcard"))]
+fn check_preencoded_atomic_rotation_and_bounds() -> io::Result<()> {
     type Db = RedoTree<u64, u64, crate::Postcard>;
     let dir = tempfile::tempdir()?;
     let limits = RedoLimits {

@@ -99,6 +99,10 @@ impl SyncWorkers {
             result = result.and(reply);
         }
         if sent != 0 {
+            // A panicking thread can drop its reply before dropping the job
+            // receiver. Join the pool so no future flush can enqueue work
+            // into that dying receiver. Never retry the uncertain batch.
+            self.0.clear();
             return Err(io::Error::other("missing undo sync response"));
         }
         result
@@ -315,7 +319,7 @@ fn pooled_failure_drains_all_replies_before_retry() -> io::Result<()> {
 }
 
 #[test]
-fn missing_worker_reply_fails_closed_and_later_calls_fall_back() -> io::Result<()> {
+fn missing_worker_reply_fails_closed_and_retires_pool() -> io::Result<()> {
     fn fault(file: &File) -> io::Result<()> {
         assert_eq!(file.metadata()?.len(), 0);
         file.sync_all()
@@ -325,6 +329,7 @@ fn missing_worker_reply_fails_closed_and_later_calls_fall_back() -> io::Result<(
     let bad = tempfile::tempfile()?;
     bad.set_len(1)?;
     let result = pool.flush(vec![tempfile::tempfile()?, bad], fault);
+    assert!(pool.0.is_empty());
     assert!(result.is_err());
     pool.flush(vec![tempfile::tempfile()?, tempfile::tempfile()?], fault)
 }

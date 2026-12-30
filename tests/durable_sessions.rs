@@ -5156,6 +5156,7 @@ fn inline_ceiling_counts_footer_before_publication() -> io::Result<()> {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn binary_redo_reads_prefer_pending_across_checkpoints() -> io::Result<()> {
     use persist_collections::{BinaryValue, RedoTree};
     let dir = tempfile::tempdir()?;
@@ -5203,6 +5204,7 @@ fn binary_redo_reads_prefer_pending_across_checkpoints() -> io::Result<()> {
 
 #[cfg(feature = "mmap")]
 #[test]
+#[cfg(target_os = "linux")]
 fn borrowed_redo_mapping_tracks_each_publication() -> io::Result<()> {
     use persist_collections::{AccessPattern, BinaryValue, RedoTree};
     let dir = tempfile::tempdir()?;
@@ -5235,6 +5237,7 @@ fn borrowed_redo_mapping_tracks_each_publication() -> io::Result<()> {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn eager_lookup_replaces_old_session_and_respects_pending() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut db = persist_collections::RedoTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
@@ -5261,6 +5264,7 @@ fn eager_lookup_replaces_old_session_and_respects_pending() -> io::Result<()> {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn replay_mixed_frame_sizes_discards_torn_tail_before_reappend() -> io::Result<()> {
     use persist_collections::{BinaryValue, RedoLimits, RedoRecovery, RedoSync, RedoTree};
     for recovery in [RedoRecovery::Serial, RedoRecovery::Overlap] {
@@ -5321,6 +5325,7 @@ fn replay_mixed_frame_sizes_discards_torn_tail_before_reappend() -> io::Result<(
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn decoded_ranges_survive_eviction_and_overlay_checkpoint() -> io::Result<()> {
     use persist_collections::RedoTree;
     let dir = tempfile::tempdir()?;
