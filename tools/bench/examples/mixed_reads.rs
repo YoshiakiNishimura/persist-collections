@@ -526,6 +526,29 @@ fn main() -> Result<()> {
                     let group = Group::new(view, 0);
                     let limit = limit.parse::<usize>()?;
                     let mut reader = group.reader(Plan::Local(Replacement::Fifo), limit);
+                    if let Ok(hint) = env::var("RANGE_PHASE") {
+                        let boundary = env::var("RANGE_BOUNDARY")?.parse::<usize>()?;
+                        let fifo = Plan::Local(Replacement::Fifo);
+                        let (initial, next) = match hint.as_str() {
+                            "first" => (fifo, Plan::Bypass),
+                            "last" => (Plan::Bypass, fifo),
+                            "never" => (Plan::Bypass, Plan::Bypass),
+                            "always" => (fifo, fifo),
+                            _ => return Err("invalid phase hint".into()),
+                        };
+                        reader.switch(initial);
+                        let mut requests = 0;
+                        return pairs(open, seed, |k, end| {
+                            assert!(end.is_none());
+                            if requests == boundary && reader.plan() != next {
+                                reader.switch(next);
+                            }
+                            requests += 1;
+                            let value =
+                                reader.get_binary(&k, unit)?.ok_or("missing fixture key")?;
+                            Ok(vec![(k, value.0)])
+                        });
+                    }
                     if let Ok(divisor) = env::var("RANGE_SHADOW") {
                         use persist_collections::result_cache::ShadowFifo;
                         let divisor = divisor.parse::<std::num::NonZeroUsize>()?.get();

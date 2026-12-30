@@ -12,6 +12,11 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
+hint=options in (["--hint-first"],["--hint-last"],["--late-first"],["--late-last"])
+if hint:
+    delay=1 if options[0].startswith("--late") else 0
+    ordering=options[0].split("-")[-1]
+    options=["--repeat-"+ordering]
 phase=options in (["--repeat-first"],["--repeat-last"])
 passes=6 if phase else 3
 shadow=phase or options in (["--shadow"],["--replay-shadow"])
@@ -26,6 +31,8 @@ if layout:
     plans=['plain','rocksdb','small','sqlite','fifo','smallfifo','lmdb_random']
 if admission:
     plans=['small','smallfifo','smallshadow' if shadow else 'smallsecond']
+if hint:
+    plans=['smallnever','smallalways','smallhint']
 wrapper="""
 set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
@@ -40,7 +47,7 @@ awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
 
 
 def command(plan,seed):
-    pc=plan=='smallshadow' or plan in ('plain','warm','retain','small','fifo','smallfifo')
+    pc=plan.startswith('small') or plan in ('plain','warm','retain','fifo')
     engine='borrow_branch' if pc else plan.removesuffix('_random')
     exe=native if engine in ('lmdb','rocksdb') else rust
     env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
@@ -53,6 +60,9 @@ def command(plan,seed):
         if plan.startswith('small'):
             env.update(MIXED_LEAF_BYTES=mmap.PAGESIZE)
             env.pop('STARTUP_SCRATCH')
+        if hint:
+            env.update(RANGE_PHASE=ordering if plan=='smallhint' else plan.removeprefix('small'),
+                       RANGE_BOUNDARY=(3+delay)*count,RANGE_FIFO=count)
         if plan=='smallsecond':
             env['RANGE_SECOND']=1
         if plan=='smallshadow':

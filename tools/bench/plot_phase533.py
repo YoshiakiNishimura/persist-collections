@@ -1,4 +1,5 @@
 """Reconstruct policy decisions from verified traces and compare both phase orders."""
+import sys
 import csv
 import hashlib
 import random
@@ -6,10 +7,14 @@ from collections import OrderedDict
 from pathlib import Path
 from statistics import median
 
-base = Path('measurements/register533')
+variant = sys.argv[1:]
+assert variant in ([], ['hint'], ['late'])
+base = Path('measurements/register534-'+variant[0] if variant else 'measurements/register533')
 count = 12288
 weights = [(k+1)**(-0.7) for k in range(262144)]
 plans = [('small', 'Bypass'), ('smallfifo', 'FIFO'), ('smallshadow', 'Shadow')]
+if variant:
+    plans = [('smallnever', 'Bypass'), ('smallalways', 'FIFO'), ('smallhint', variant[0].title())]
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="850" height="450" font-family="sans-serif" fill="#173753">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="20" y="28">Median requests/s by pass · each column scaled independently · 6 runs</text>']
@@ -50,7 +55,8 @@ for i, order in enumerate(['first', 'last']):
         digest = hashlib.sha256(''.join(f'{v}\n' for v in ids).encode()).hexdigest()
         assert all(r['digest'] == digest and int(r['oom_kill']) == 0
                    for (s, _, _), r in data.items() if s == seed)
-        print('Prediction', order, seed, list(predict(ids)))
+        if not variant:
+            print('Prediction', order, seed, list(predict(ids)))
     rates = []
     for plan, label in plans:
         series = [[int(data[s, plan, p]['total_ns']) for p in range(1, 7)] for s in seeds]
