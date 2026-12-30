@@ -17,7 +17,37 @@ using Clock = steady_clock;
 void check(int rc) { if(rc) throw runtime_error(mdb_strerror(rc)); }
 void check(const rocksdb::Status& s) { if(!s.ok()) throw runtime_error(s.ToString()); }
 void require(bool ok) { if(!ok) throw runtime_error("registration mismatch"); }
+using Rows = vector<pair<string,string>>;
+template<class Scan> void scans(const vector<Tx>& data,Scan scan){
+    uint32_t seed=0;
+    for(int i=0;i<4;i++) seed=(seed<<8)|static_cast<unsigned char>(data[0][0].second[i]);
+    vector<array<long long,3>> times;
+    for(int pass=0;pass<2;pass++){
+        times.clear();
+        for(int j=0;j<256;j++) for(int width:{1,8,32,256}){
+            seed=seed*1664525u+1013904223u;
+            size_t i=(uint64_t(seed)*(data.size()+1-width))>>32;
+            auto start=Clock::now();
+            auto rows=scan(data[i][0].first,data[i+width-1][0].first,width);
+            auto ns=duration_cast<nanoseconds>(Clock::now()-start).count();
+            times.push_back({width,static_cast<long long>(i),ns});
+            require(rows.size()==size_t(width));
+            for(size_t k=0;k<rows.size();k++) require(rows[k]==data[i+k][0]);
+        }
+    }
+    for(auto [n,i,t]:times) cout<<n<<','<<i<<','<<t<<'\n';
+}
 struct Rocks {
+    void ranges(const vector<Tx>& data){
+        unique_ptr<rocksdb::Iterator> it(db->NewIterator(rocksdb::ReadOptions{}));
+        scans(data,[&](const string& lo,const string& hi,int n){
+            Rows out; out.reserve(n);
+            for(it->Seek(lo);it->Valid() && it->key().compare(hi)<=0;it->Next())
+                out.emplace_back(it->key().ToString(),it->value().ToString());
+            check(it->status());
+            return out;
+        });
+    }
     unique_ptr<rocksdb::DB> db;
     explicit Rocks(const char* path,bool create){
         rocksdb::Options opt;
@@ -46,6 +76,27 @@ struct Rocks {
     void close(){ check(db->Close()); }
 };
 struct Lmdb {
+    void ranges(const vector<Tx>& data){
+        MDB_txn* tx;
+        check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&tx));
+        MDB_cursor* c;
+        check(mdb_cursor_open(tx,table,&c));
+        scans(data,[&](const string& lo,const string& hi,int n){
+            Rows out; out.reserve(n);
+            auto k=bytes(lo),end=bytes(hi);
+            MDB_val v;
+            int rc=mdb_cursor_get(c,&k,&v,MDB_SET_RANGE);
+            while(!rc && mdb_cmp(tx,table,&k,&end)<=0){
+                out.emplace_back(string(static_cast<char*>(k.mv_data),k.mv_size),
+                                 string(static_cast<char*>(v.mv_data),v.mv_size));
+                rc=mdb_cursor_get(c,&k,&v,MDB_NEXT);
+            }
+            if(rc!=MDB_NOTFOUND) check(rc);
+            return out;
+        });
+        mdb_cursor_close(c);
+        mdb_txn_abort(tx);
+    }
     MDB_env* env;
     MDB_dbi table;
     explicit Lmdb(const char* path,bool create){
@@ -95,6 +146,7 @@ template<class Store> void run(const char* path,const vector<Tx>& data,bool veri
     auto start_open=Clock::now();
     Store db(path,!verify);
     if(verify){
+        if(getenv("REGISTER_RANGE")) db.ranges(data);
         if(getenv("REGISTER_EXIT")){
             for(size_t j=0;j<34;j++){
                 size_t i=j==0?0:j==1?data.size()-1:((j-2)*173+19)%data.size();

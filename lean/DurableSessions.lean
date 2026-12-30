@@ -4913,3 +4913,23 @@ theorem overlapSerial (decoded : Option Values) (repair late directory : Bool) :
   cases repair <;> simp [overlapResult]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+/-- A bounded start and positive width yield precisely the intended
+    inclusive interval, including the final legal start. -/
+theorem scanBounds (n first width k : Nat) (positive : 0 < width)
+    (fits : width ≤ n) (bound : first < n + 1 - width) :
+    first + width - 1 < n ∧
+    (first ≤ k ∧ k ≤ first + width - 1 ↔ first ≤ k ∧ k < first + width) := by
+  omega
+
+/-- Compare a materialized range against sequentially replayed edits
+    at every requested key, including the all-pending case. -/
+theorem scannedKeys (b ds : List Change) (hb : Sorted b) (hd : Sorted ds)
+    (keys : List Nat) :
+    keys.map (run (fun _ => none) (emit (merge b ds))) =
+      keys.map (run (run (fun _ => none) b) ds) := by
+  rw [(rangeMerge b ds hb hd).2]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay

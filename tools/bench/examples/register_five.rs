@@ -7,11 +7,48 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Tx = [([u8; 8], Vec<u8>); 8];
 type Pc = RedoTree<[u8; 8], BinaryValue, Postcard>;
 const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("kv");
+type Row = ([u8; 8], Vec<u8>);
+fn scans(
+    data: &[Tx],
+    mut scan: impl FnMut(&[u8; 8], &[u8; 8], usize) -> Result<Vec<Row>>,
+) -> Result<()> {
+    let mut seed = u32::from_be_bytes(data[0][0].1[..4].try_into()?);
+    let mut times = Vec::new();
+    for _ in 0..2 {
+        times.clear();
+        for _ in 0..256 {
+            for width in [1, 8, 32, 256] {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let i = ((u64::from(seed) * (data.len() + 1 - width) as u64) >> 32) as usize;
+                let expected = &data[i..i + width];
+                let start = Instant::now();
+                let rows = scan(&expected[0][0].0, &expected[width - 1][0].0, width)?;
+                times.push((width, i, start.elapsed().as_nanos()));
+                assert!(rows.iter().eq(expected.iter().map(|tx| &tx[0])));
+            }
+        }
+    }
+    for (n, i, t) in times {
+        println!("{n},{i},{t}");
+    }
+    Ok(())
+}
 trait Store {
+    fn ranges(&mut self, data: &[Tx]) -> Result<()>;
     fn put(&mut self, rows: &[Tx]) -> Result<bool>;
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>>;
 }
 impl Store for Pc {
+    fn ranges(&mut self, data: &[Tx]) -> Result<()> {
+        let mut session = self.read_session(CachePolicy::Disabled)?;
+        scans(data, |lo, hi, _| {
+            Ok(session
+                .range(lo, hi)?
+                .into_iter()
+                .map(|(k, v)| (k, v.0))
+                .collect())
+        })
+    }
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
         Ok(self.lookup_reused(CachePolicy::Disabled)?(key)?.map(|x| x.0))
     }
@@ -31,6 +68,18 @@ impl Store for Pc {
     }
 }
 impl Store for Connection {
+    fn ranges(&mut self, data: &[Tx]) -> Result<()> {
+        let tx = self.transaction()?;
+        let mut query = tx.prepare("SELECT k,v FROM kv WHERE k BETWEEN ? AND ? ORDER BY k")?;
+        scans(data, |lo, hi, n| {
+            let mut out = Vec::with_capacity(n);
+            let mut rows = query.query([lo.as_slice(), hi.as_slice()])?;
+            while let Some(row) = rows.next()? {
+                out.push((row.get_ref(0)?.as_blob()?.try_into()?, row.get(1)?));
+            }
+            Ok(out)
+        })
+    }
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
         Ok(self
             .prepare_cached("SELECT v FROM kv WHERE k=?")?
@@ -58,6 +107,18 @@ impl Store for Connection {
     }
 }
 impl Store for Database {
+    fn ranges(&mut self, data: &[Tx]) -> Result<()> {
+        let tx = self.begin_read()?;
+        let table = tx.open_table(TABLE)?;
+        scans(data, |lo, hi, n| {
+            let mut out = Vec::with_capacity(n);
+            for item in table.range(lo.as_slice()..=hi.as_slice())? {
+                let (k, v) = item?;
+                out.push((k.value().try_into()?, v.value().to_vec()));
+            }
+            Ok(out)
+        })
+    }
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
         let tx = self.begin_read()?;
         let table = tx.open_table(TABLE)?;
@@ -83,6 +144,9 @@ impl Store for Database {
 }
 fn run(mut db: impl Store, data: &[Tx], verify: bool, start: Instant) -> Result<()> {
     if verify {
+        if std::env::var_os("REGISTER_RANGE").is_some() {
+            db.ranges(data)?;
+        }
         if std::env::var_os("REGISTER_EXIT").is_some() {
             for i in [0, data.len() - 1]
                 .into_iter()
