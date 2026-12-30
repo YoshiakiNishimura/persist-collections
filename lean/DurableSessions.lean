@@ -4665,3 +4665,32 @@ theorem retainedCheckpoint (s : Values) (c : Entries Nat String) (rows : List Ch
   exact probeExact _ _ (fun _ => rfl) c (retainedInsert s c rows ok positive fresh) r
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- A sweep moves hot entries behind the original queue with hits reset.
+    Once the original queue is exhausted the next entry is always cold. -/
+def clockSkip : List (Nat × Nat) → Nat
+  | [] => 0
+  | (_, hits) :: xs => if 2 ≤ hits then clockSkip xs + 1 else 0
+
+theorem clockBound (xs : List (Nat × Nat)) : clockSkip xs + 1 ≤ xs.length + 1 := by
+  induction xs with
+  | nil => simp [clockSkip]
+  | cons x xs ih =>
+    cases x
+    simp only [clockSkip, List.length_cons]
+    split <;> omega
+
+/-- Regardless of rotations, evicting a victim only removes a cached value. -/
+theorem clockRead (s : Values) (c : Entries Nat String) (ok : exactFor s c)
+    (victim : Nat) (r : Request Nat) :
+    probe s (fun k => if k = victim then none else c k) r = s r.key := by
+  apply probeExact s s (fun _ => rfl)
+  intro k v hit
+  change (if k = victim then none else c k) = some v at hit
+  split at hit
+  · contradiction
+  · exact ok k v hit
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

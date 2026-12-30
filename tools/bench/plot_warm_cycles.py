@@ -6,10 +6,11 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-retained = '--retained' in sys.argv
+clock = '--clock' in sys.argv
+retained = clock or '--retained' in sys.argv
 sparse = '--sparse' in sys.argv
-run = 465 if retained else 464 if sparse else 463
-third = 'retained' if retained else 'warm'
+run = 466 if clock else 465 if retained else 464 if sparse else 463
+third = 'clock' if clock else 'retained' if retained else 'warm'
 base = Path(__file__).parent / 'measurements'
 groups = defaultdict(list)
 with gzip.open(base/f'cycles{run}.csv.gz','rt') as f:
@@ -23,7 +24,7 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="840" height="374" font-fa
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="20" y="33" font-size="20">Lookup p99 (µs) · all six cycles including the first checkpoint</text>']
 measures = []
-for j, engine in enumerate(['sqlite','cached',third]):
+for j, engine in enumerate(['sqlite','fifo' if clock else 'cached',third]):
     by_op = defaultdict(list)
     per_trial = []
     for t in range(6):
@@ -52,7 +53,7 @@ peak=max(x[2] for x in measures)
 for i,j,v in measures:
     color=['#536578','#276c9f','#007567'][j]
     if not i:
-        label=['SQLite','PC cached','PC FIFO bodies' if retained else 'PC sampled keys' if sparse else 'PC prior-key warmup'][j]
+        label=['SQLite','PC FIFO' if clock else 'PC cached','PC second chance' if clock else 'PC FIFO bodies' if retained else 'PC sampled keys' if sparse else 'PC prior-key warmup'][j]
         svg.append(f'<text x="{20+j*210}" y="71" fill="{color}">{label}</text>')
     y=110+92*i+23*j
     if not j:

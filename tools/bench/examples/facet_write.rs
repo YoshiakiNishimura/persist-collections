@@ -234,6 +234,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
     println!("trial,engine,cycle,operation,index,ns");
     let mut log = Vec::new();
     let compare = std::env::var_os("PC_COMPARE_CACHE").is_some();
+    let clock = std::env::var_os("PC_SECOND_CHANCE").is_some();
     let mut stats = Vec::new();
     let prewarm = std::env::var("PC_WARM_KEYS")
         .ok()
@@ -299,6 +300,17 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             CachePolicy::Disabled
         };
         let mut w = registration::Store::new(db, prior_policy, retain);
+        let mut fifo = if clock {
+            assert!(retain > 0);
+            w.second_chance();
+            Some(registration::Store::new(
+                cached.take().unwrap(),
+                prior_policy,
+                retain,
+            ))
+        } else {
+            None
+        };
         let mut observed = Vec::with_capacity(288);
         for cycle in 0..6 {
             let mut arms = vec!["redo", "sqlite"];
@@ -324,7 +336,11 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                             observed.push(expected[0].0);
                         }
                     } else if e == "cached" {
-                        record_with(cached.as_mut().unwrap(), rows, policy)?;
+                        if let Some(f) = &mut fifo {
+                            f.register(rows)?;
+                        } else {
+                            record_with(cached.as_mut().unwrap(), rows, policy)?;
+                        }
                     } else {
                         insert(&mut c, rows)?;
                     }
@@ -336,7 +352,11 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 if e == "redo" {
                     w.checkpoint()?;
                 } else if e == "cached" {
-                    cached.as_mut().unwrap().checkpoint()?;
+                    if let Some(f) = &mut fifo {
+                        f.checkpoint()?;
+                    } else {
+                        cached.as_mut().unwrap().checkpoint()?;
+                    }
                 } else {
                     let result: (i64, i64, i64) =
                         c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
@@ -383,7 +403,11 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                         let value: Option<Vec<u8>> = if e == "redo" {
                             w.get(k)?
                         } else if e == "cached" {
-                            cached.as_mut().unwrap().lookup_reused(policy)?(&k)?
+                            if let Some(f) = &mut fifo {
+                                f.get(k)?
+                            } else {
+                                cached.as_mut().unwrap().lookup_reused(policy)?(&k)?
+                            }
                         } else {
                             c.prepare_cached("SELECT v FROM kv WHERE k=?")?
                                 .query_row([k as i64], |r| r.get(0))
@@ -403,6 +427,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 stats.push((trial, cycle, st));
             }
         }
+        drop(fifo);
         drop(cached);
         drop(w);
         drop(c);
@@ -441,7 +466,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        let label = if std::env::var_os("PC_RETAIN_KIB").is_some() && e == "redo" {
+        let label = if clock {
+            match e {
+                "redo" => "clock",
+                "cached" => "fifo",
+                _ => e,
+            }
+        } else if std::env::var_os("PC_RETAIN_KIB").is_some() && e == "redo" {
             "retained"
         } else if prewarm.is_some() && e == "redo" {
             "warm"
@@ -462,8 +493,35 @@ mod registration {
         policy: CachePolicy,
         slots: usize,
         order: VecDeque<u64>,
-        values: BTreeMap<u64, Vec<u8>>,
+        values: BTreeMap<u64, (Vec<u8>, u8)>,
+        clock: bool,
         failed: bool,
+    }
+    #[test]
+    fn full_rotation_resets_hits_and_evicts_one() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut s = Store::new(Redo::open(dir.path(), 1)?, CachePolicy::Disabled, 2);
+        s.second_chance();
+        for id in 0..2 {
+            s.register(item(id))?;
+            for _ in 0..3 {
+                s.get(id)?;
+            }
+        }
+        s.register(item(2))?;
+        assert_eq!(s.order, [1, 2]);
+        assert_eq!(s.values[&1].1, 0);
+        s.get(1)?;
+        s.get(1)?;
+        s.get(2)?;
+        s.register(item(3))?;
+        assert_eq!(s.order, [1, 3]);
+        assert_eq!(s.values.len(), 2);
+        s.checkpoint()?;
+        for k in 0..4 {
+            assert_eq!(s.get(k)?, Some(item(k).remove(0).1));
+        }
+        Ok(())
     }
     impl Store {
         pub(super) fn new(db: Redo, policy: CachePolicy, slots: usize) -> Self {
@@ -474,7 +532,11 @@ mod registration {
                 order: VecDeque::new(),
                 values: BTreeMap::new(),
                 failed: false,
+                clock: false,
             }
+        }
+        pub(super) fn second_chance(&mut self) {
+            self.clock = true;
         }
         fn ready(&self) -> io::Result<()> {
             if self.failed {
@@ -488,10 +550,22 @@ mod registration {
                 return;
             }
             if self.order.len() == self.slots {
-                self.values.remove(&self.order.pop_front().unwrap());
+                loop {
+                    let victim = self.order.pop_front().unwrap();
+                    if self.clock {
+                        let hits = &mut self.values.get_mut(&victim).unwrap().1;
+                        if *hits >= 2 {
+                            *hits = 0;
+                            self.order.push_back(victim);
+                            continue;
+                        }
+                    }
+                    self.values.remove(&victim);
+                    break;
+                }
             }
             self.order.push_back(k);
-            assert!(self.values.insert(k, v.to_vec()).is_none());
+            assert!(self.values.insert(k, (v.to_vec(), 0)).is_none());
         }
         fn invalidate(&mut self) {
             self.failed = true;
@@ -511,7 +585,10 @@ mod registration {
         }
         pub(super) fn get(&mut self, k: u64) -> io::Result<Option<Vec<u8>>> {
             self.ready()?;
-            if let Some(v) = self.values.get(&k) {
+            if let Some((v, hits)) = self.values.get_mut(&k) {
+                if self.clock {
+                    *hits = (*hits + 1).min(2);
+                }
                 return Ok(Some(v.clone()));
             }
             let value = self.db.lookup_reused(self.policy)?(&k)?;
