@@ -12,7 +12,8 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
-hint=options in (["--hint-first"],["--hint-last"],["--late-first"],["--late-last"])
+compare=options in (["--compare-first"],["--compare-last"])
+hint=compare or options in (["--hint-first"],["--hint-last"],["--late-first"],["--late-last"])
 if hint:
     delay=1 if options[0].startswith("--late") else 0
     ordering=options[0].split("-")[-1]
@@ -33,13 +34,15 @@ if admission:
     plans=['small','smallfifo','smallshadow' if shadow else 'smallsecond']
 if hint:
     plans=['smallnever','smallalways','smallhint']
+if compare:
+    plans=['smallnever','sqlite','redb','smallhint','rocksdb','lmdb_random']
 wrapper="""
 set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
 test "$(cat "$cg/memory.max")" = "$1"
 test "$(cat "$cg/memory.swap.max")" = 0
 shift
-python3 -c 'import subprocess,sys,resource;subprocess.run(sys.argv[1:],check=True);print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock*512)' "$@"
+python3 -c 'import subprocess,sys,resource;subprocess.run(sys.argv[1:],check=True);print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock*512);print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)' "$@"
 cat "$cg/memory.peak"
 awk '$1=="max" || $1=="oom_kill" {print $2}' "$cg/memory.events"
 awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
@@ -85,10 +88,10 @@ def command(plan,seed):
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') as f:
     root=Path(d)
     trace=root/'keys'
-    for p in (['small'] if admission else ['plain','sqlite','small' if layout else 'redb','lmdb','rocksdb']):
+    for p in (['smallnever','sqlite','redb','lmdb_random','rocksdb'] if compare else ['small'] if admission else ['plain','sqlite','small' if layout else 'redb','lmdb','rocksdb']):
         subprocess.run(command(p,0)[1],check=True,timeout=180)
     w=csv.writer(f,lineterminator='\n')
-    w.writerow('seed,position,plan,pass,unique,digest,setup_ns,peak,max_events,oom_kill,major,io_bytes,total_ns,p50_ns,p99_ns'.split(','))
+    w.writerow('seed,position,plan,pass,unique,digest,setup_ns,peak,max_events,oom_kill,major,io_bytes,rss_kib,total_ns,p50_ns,p99_ns'.split(','))
     population=range(262144)
     weights=[(i+1)**(-0.7) for i in population]
     for i in range(6 if admission else len(plans)):
@@ -115,9 +118,9 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') a
             args=['systemd-run','--user','--quiet','--pipe','--wait','-p',f'MemoryMax={limit}',
                   '-p','MemorySwapMax=0','bash','-c',wrapper,'probe',str(limit),'taskset','-c','2-3',*cmd]
             lines=subprocess.check_output(args,text=True,timeout=240).splitlines()
-            assert len(lines)==passes*count+6 and lines[0].startswith('open,'),lines[-7:]
+            assert len(lines)==passes*count+7 and lines[0].startswith('open,'),lines[-7:]
             setup=int(lines[0].split(',')[1])
-            counters=list(map(int,lines[-4:]+[lines[-5]]))
+            counters=list(map(int,lines[-4:]+lines[-6:-4]))
             assert counters[2]==0
             for j in range(passes):
                 keys,ns=zip(*(map(int,l.split(',')) for l in lines[1+j*count:1+(j+1)*count]))
