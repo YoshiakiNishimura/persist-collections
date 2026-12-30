@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="390">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="24" y="36" font-size="23">Pinned access · repeated shuffled point lookups</text>
+<text x="24" y="66">Median ms for 32,768 keys · 12 trials · independent scales · shorter is faster</text>
+<text x="24" y="163">positioned</text>
+<text x="24" y="252">mapped</text>
+<text x="24" y="341">auto</text>
+<text x="150" y="109" font-weight="bold">Cold</text>
+<rect x="150" y="143" width="105.22381148937492" height="26" fill="#527ba0"/>
+<text x="261.22381148937495" y="163">700.63</text>
+<rect x="150" y="232" width="165.0" height="26" fill="#7441a6"/>
+<text x="321.0" y="252">1098.65</text>
+<rect x="150" y="321" width="106.5656248850965" height="26" fill="#007d73"/>
+<text x="262.5656248850965" y="341">709.57</text>
+<text x="410" y="109" font-weight="bold">Warm 1</text>
+<rect x="410" y="143" width="165.0" height="26" fill="#527ba0"/>
+<text x="581.0" y="163">53.82</text>
+<rect x="410" y="232" width="66.34229760691889" height="26" fill="#7441a6"/>
+<text x="482.3422976069189" y="252">21.64</text>
+<rect x="410" y="321" width="111.06676247382244" height="26" fill="#007d73"/>
+<text x="527.0667624738225" y="341">36.23</text>
+<text x="670" y="109" font-weight="bold">Warm 2</text>
+<rect x="670" y="143" width="165.00000000000003" height="26" fill="#527ba0"/>
+<text x="841.0" y="163">52.49</text>
+<rect x="670" y="232" width="70.87354768265533" height="26" fill="#7441a6"/>
+<text x="746.8735476826553" y="252">22.54</text>
+<rect x="670" y="321" width="88.490591936661" height="26" fill="#007d73"/>
+<text x="764.490591936661" y="341">28.15</text>
+</g></svg>
