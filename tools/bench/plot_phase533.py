@@ -8,9 +8,10 @@ from pathlib import Path
 from statistics import median
 
 variant = sys.argv[1:]
-assert variant in ([], ['hint'], ['late'], ['compare'])
+assert variant in ([], ['hint'], ['late'], ['compare'], ['access'])
+access = variant == ['access']
 compare = variant == ['compare']
-base = Path('measurements/register535' if compare else 'measurements/register534-'+variant[0] if variant else 'measurements/register533')
+base = Path('measurements/register536' if access else 'measurements/register535' if compare else 'measurements/register534-'+variant[0] if variant else 'measurements/register533')
 count = 12288
 weights = [(k+1)**(-0.7) for k in range(262144)]
 plans = [('small', 'Bypass'), ('smallfifo', 'FIFO'), ('smallshadow', 'Shadow')]
@@ -19,6 +20,8 @@ if variant:
 if compare:
     plans = [('smallnever', 'PC'), ('smallhint', 'PC hint'), ('sqlite', 'SQLite'),
              ('redb', 'redb'), ('rocksdb', 'RocksDB'), ('lmdb_random', 'LMDB NR')]
+if access:
+    plans = [('smallnever', 'Normal'), ('smallrandom', 'Random'), ('smallmapped', 'Mapped')]
 height = 450+92*(len(plans)-3)
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="850" height="{height}" font-family="sans-serif" fill="#173753">',
        '<rect width="100%" height="100%" fill="white"/>',
@@ -71,8 +74,8 @@ for i, order in enumerate(['first', 'last']):
         rates.append([median(count*1e9/t for t in col) for col in zip(*series)])
         mb = median(int(data[s, plan, 1]['io_bytes']) for s in seeds)/2**20
         latency = median(int(data[s, plan, 4]['p99_ns']) for s in seeds)/1000
-        rss = median(int(data[s, plan, 1]['rss_kib']) for s in seeds)/1024 if compare else None
-        extra = f'{rss:.1f}|' if compare else ''
+        rss = median(int(data[s, plan, 1]['rss_kib']) for s in seeds)/1024 if compare or access else None
+        extra = f'{rss:.1f}|' if compare or access else ''
         print(f'|{order}|{label}|' + ''.join(f'{v:,.0f}|' for v in rates[-1]) +
               f'{median(totals):,.0f} ({min(totals):,.0f}–{max(totals):,.0f})|{latency:.1f}|{mb:.1f}|{extra}')
     for p, col in enumerate(zip(*rates)):

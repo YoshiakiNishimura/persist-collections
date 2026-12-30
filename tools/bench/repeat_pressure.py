@@ -12,8 +12,9 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
+access=options in (["--access-first"],["--access-last"])
 compare=options in (["--compare-first"],["--compare-last"])
-hint=compare or options in (["--hint-first"],["--hint-last"],["--late-first"],["--late-last"])
+hint=access or compare or options in (["--hint-first"],["--hint-last"],["--late-first"],["--late-last"])
 if hint:
     delay=1 if options[0].startswith("--late") else 0
     ordering=options[0].split("-")[-1]
@@ -36,6 +37,8 @@ if hint:
     plans=['smallnever','smallalways','smallhint']
 if compare:
     plans=['smallnever','sqlite','redb','smallhint','rocksdb','lmdb_random']
+if access:
+    plans=['smallnever','smallrandom','smallmapped']
 wrapper="""
 set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
@@ -52,6 +55,8 @@ awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
 def command(plan,seed):
     pc=plan.startswith('small') or plan in ('plain','warm','retain','fifo')
     engine='borrow_branch' if pc else plan.removesuffix('_random')
+    if plan=='smallmapped':
+        engine='mapped_borrow_branch'
     exe=native if engine in ('lmdb','rocksdb') else rust
     env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
     if seed:
@@ -63,7 +68,11 @@ def command(plan,seed):
         if plan.startswith('small'):
             env.update(MIXED_LEAF_BYTES=mmap.PAGESIZE)
             env.pop('STARTUP_SCRATCH')
-        if hint:
+        if plan=='smallrandom':
+            env['MIXED_RANDOM_IO']=1
+        if access:
+            env.update(RANGE_PHASE='never',RANGE_BOUNDARY=3*count,RANGE_FIFO=count)
+        elif hint:
             env.update(RANGE_PHASE=ordering if plan=='smallhint' else plan.removeprefix('small'),
                        RANGE_BOUNDARY=(3+delay)*count,RANGE_FIFO=count)
         if plan=='smallsecond':
