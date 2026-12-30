@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="970" height="475" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="24" y="35" font-size="20">Point lookups/s · 64 MiB cgroup · 256 MiB payload · median of 7 runs</text>
+<text x="22" y="122">PC 8K</text>
+<text x="139" y="80">Pass 1 (own scale)</text>
+<rect x="139" y="106" width="168.90863714606917" height="20" fill="#00846b"/><text x="313.90863714606917" y="122">15,639</text>
+<text x="414" y="80">Pass 2 (own scale)</text>
+<rect x="414" y="106" width="154.23386877908166" height="20" fill="#00846b"/><text x="574.2338687790816" y="122">21,145</text>
+<text x="689" y="80">Pass 3 (own scale)</text>
+<rect x="689" y="106" width="159.53704346951707" height="20" fill="#00846b"/><text x="854.5370434695171" y="122">21,441</text>
+<text x="22" y="171">PC 4K</text>
+<rect x="139" y="155" width="164.77315036541998" height="20" fill="#00846b"/><text x="309.77315036541995" y="171">15,256</text>
+<rect x="414" y="155" width="172.0" height="20" fill="#00846b"/><text x="592.0" y="171">23,580</text>
+<rect x="689" y="155" width="172.0" height="20" fill="#00846b"/><text x="867.0" y="171">23,116</text>
+<text x="22" y="220">8K FIFO</text>
+<rect x="139" y="204" width="163.3065791173535" height="20" fill="#00846b"/><text x="308.3065791173535" y="220">15,120</text>
+<rect x="414" y="204" width="137.75479879095664" height="20" fill="#00846b"/><text x="557.7547987909567" y="220">18,885</text>
+<rect x="689" y="204" width="143.5752208974746" height="20" fill="#00846b"/><text x="838.5752208974745" y="220">19,296</text>
+<text x="22" y="269">4K FIFO</text>
+<rect x="139" y="253" width="172.0" height="20" fill="#00846b"/><text x="317.0" y="269">15,925</text>
+<rect x="414" y="253" width="150.04813437392747" height="20" fill="#00846b"/><text x="570.0481343739275" y="269">20,571</text>
+<rect x="689" y="253" width="134.79160819565732" height="20" fill="#00846b"/><text x="829.7916081956573" y="269">18,115</text>
+<text x="22" y="318">SQLite</text>
+<rect x="139" y="302" width="150.00780463836085" height="20" fill="#3970ac"/><text x="295.0078046383609" y="318">13,889</text>
+<rect x="414" y="302" width="126.94649568380098" height="20" fill="#3970ac"/><text x="546.946495683801" y="318">17,404</text>
+<rect x="689" y="302" width="131.81251455388977" height="20" fill="#3970ac"/><text x="826.8125145538897" y="318">17,715</text>
+<text x="22" y="367">RocksDB</text>
+<rect x="139" y="351" width="129.83484501918872" height="20" fill="#3970ac"/><text x="274.8348450191887" y="367">12,021</text>
+<rect x="414" y="351" width="120.37576741016234" height="20" fill="#3970ac"/><text x="540.3757674101623" y="367">16,503</text>
+<rect x="689" y="351" width="123.50960902659544" height="20" fill="#3970ac"/><text x="818.5096090265954" y="367">16,599</text>
+<text x="22" y="416">LMDB NR</text>
+<rect x="139" y="400" width="135.75937801818677" height="20" fill="#3970ac"/><text x="280.7593780181868" y="416">12,569</text>
+<rect x="414" y="400" width="133.53213054978727" height="20" fill="#3970ac"/><text x="553.5321305497873" y="416">18,307</text>
+<rect x="689" y="400" width="118.64800395872383" height="20" fill="#3970ac"/><text x="813.6480039587238" y="416">15,946</text>
+</svg>
