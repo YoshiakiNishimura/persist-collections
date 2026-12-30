@@ -4577,3 +4577,22 @@ theorem registrationMarker (s : Values) (body : Change) (k : Nat) (v : String)
     simp [put]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- A cache valid for this generation agrees with the sequential history
+    after any schedule of checkpoint decisions, including lookup misses. -/
+theorem cycleReads {H : Type} (s : Values) (steps : List (List Change × Bool))
+    (load : H → Values) (c : Entries Nat String)
+    (rs : List (Request Nat × H × Bool)) :
+    let state := hintedState s [] steps
+    let view := run state.1 state.2
+    (∀ h k, load h k = view k) → exactFor view c →
+    pageReads load c rs = rs.map (fun r => run s (steps.flatMap Prod.fst) r.1.key) := by
+  intro state view same ok
+  rw [pageReadsExact view load same c ok]
+  have eq : view = run s (steps.flatMap Prod.fst) := by
+    simpa [view, state] using hintedCheckpointExact s [] steps
+  rw [eq]
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

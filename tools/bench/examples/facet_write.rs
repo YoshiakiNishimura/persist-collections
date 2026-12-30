@@ -50,8 +50,11 @@ fn insert(c: &mut Connection, rows: Vec<Row>) -> rusqlite::Result<()> {
 }
 type Redo = RedoTree<u64, Vec<u8>, Postcard>;
 fn record(t: &mut Redo, rows: Vec<Row>) -> io::Result<()> {
+    record_with(t, rows, CachePolicy::Disabled)
+}
+fn record_with(t: &mut Redo, rows: Vec<Row>, policy: CachePolicy) -> io::Result<()> {
     {
-        let mut get = t.lookup_reused(CachePolicy::Disabled)?;
+        let mut get = t.lookup_reused(policy)?;
         for (k, _) in &rows[..2] {
             if get(k)?.is_some() {
                 return Err(io::ErrorKind::AlreadyExists.into());
@@ -61,6 +64,9 @@ fn record(t: &mut Redo, rows: Vec<Row>) -> io::Result<()> {
     t.put_atomic(rows)
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var_os("PC_REGISTER_CYCLES").is_some() {
+        return cycles();
+    }
     let compare = std::env::var_os("PC_REGISTER_REDO").is_some();
     let suffix = if compare { ",checkpoint_ns" } else { "" };
     println!("round,engine,id,commit_ns,read_ns{suffix}");
@@ -219,6 +225,163 @@ fn registration_conflicts_across_replay_and_checkpoint() -> io::Result<()> {
         if checkpoint {
             t.checkpoint()?;
         }
+    }
+    Ok(())
+}
+
+fn cycles() -> Result<(), Box<dyn std::error::Error>> {
+    use rusqlite::OptionalExtension;
+    println!("trial,engine,cycle,operation,index,ns");
+    let mut log = Vec::new();
+    let compare = std::env::var_os("PC_COMPARE_CACHE").is_some();
+    let mut stats = Vec::new();
+    for trial in 0..if compare { 6 } else { 4 } {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("redo");
+        std::fs::create_dir(&root)?;
+        let sql = dir.path().join("sql");
+        let mut c = Connection::open(&sql)?;
+        c.execute_batch("PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA wal_autocheckpoint=0;CREATE TABLE kv(k INTEGER PRIMARY KEY,v BLOB NOT NULL);")?;
+        assert_eq!(
+            c.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))?,
+            "wal"
+        );
+        for (p, v) in [
+            ("synchronous", 2),
+            ("wal_autocheckpoint", 0),
+            ("page_size", 4096),
+            ("cache_size", -2000),
+        ] {
+            assert_eq!(
+                c.query_row(&format!("PRAGMA {p}"), [], |r| r.get::<_, i64>(0))?,
+                v
+            );
+        }
+        let mut w = Redo::open(&root, 1)?;
+        let other = dir.path().join("cached");
+        let mut cached = if compare {
+            std::fs::create_dir(&other)?;
+            Some(Redo::open(&other, 1)?)
+        } else {
+            None
+        };
+        let budget = 2000 * 1024;
+        let policy = CachePolicy::All {
+            bytes: budget,
+            pages: budget / 4096,
+        };
+        for cycle in 0..6 {
+            let mut arms = vec!["redo", "sqlite"];
+            if compare {
+                arms.push("cached");
+            }
+            let phase = trial + cycle;
+            if phase % 2 == 1 {
+                arms.reverse();
+            }
+            if compare {
+                arms.rotate_left(((phase / 2) % 3) as usize);
+            }
+            let order = &arms;
+            for i in 0..144 {
+                let expected = item(cycle * 144 + i);
+                for &e in order {
+                    let rows = expected.clone();
+                    let now = Instant::now();
+                    if e == "redo" {
+                        record(&mut w, rows)?;
+                    } else if e == "cached" {
+                        record_with(cached.as_mut().unwrap(), rows, policy)?;
+                    } else {
+                        insert(&mut c, rows)?;
+                    }
+                    log.push((trial, e, cycle, "commit", i, now.elapsed().as_nanos()));
+                }
+            }
+            for &e in order {
+                let now = Instant::now();
+                if e == "redo" {
+                    w.checkpoint()?;
+                } else if e == "cached" {
+                    cached.as_mut().unwrap().checkpoint()?;
+                } else {
+                    let result: (i64, i64, i64) =
+                        c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                        })?;
+                    assert_eq!(result, (0, 0, 0));
+                }
+                log.push((trial, e, cycle, "checkpoint", 0, now.elapsed().as_nanos()));
+            }
+            for i in 0..144 {
+                let offset = i * 73 % 144;
+                for (op, k) in [
+                    ("old", offset),
+                    ("recent", cycle * 144 + offset),
+                    ("missing", 864 + offset),
+                ] {
+                    let expected = (op != "missing").then(|| item(k).remove(0).1);
+                    for &e in order {
+                        let now = Instant::now();
+                        let value: Option<Vec<u8>> = if e == "redo" {
+                            w.lookup_reused(CachePolicy::Disabled)?(&k)?
+                        } else if e == "cached" {
+                            cached.as_mut().unwrap().lookup_reused(policy)?(&k)?
+                        } else {
+                            c.prepare_cached("SELECT v FROM kv WHERE k=?")?
+                                .query_row([k as i64], |r| r.get(0))
+                                .optional()?
+                        };
+                        log.push((trial, e, cycle, op, i, now.elapsed().as_nanos()));
+                        assert_eq!(value, expected);
+                    }
+                }
+            }
+            if let Some(db) = &cached {
+                let st = db.retained_stats().unwrap();
+                assert!(st.bytes <= budget && st.pages <= budget / 4096);
+                stats.push((trial, cycle, st));
+            }
+        }
+        drop(cached);
+        drop(w);
+        drop(c);
+        let mut expected: Vec<_> = (0..864).flat_map(item).collect();
+        expected.sort();
+        if compare {
+            let t = Redo::open(&other, 1)?;
+            assert_eq!(
+                t.read_session(CachePolicy::Disabled)?
+                    .range(&0, &u64::MAX)?,
+                expected
+            );
+        }
+        let w = Redo::open(&root, 1)?;
+        assert_eq!(
+            w.read_session(CachePolicy::Disabled)?
+                .range(&0, &u64::MAX)?,
+            expected
+        );
+        let c = Connection::open(&sql)?;
+        let mut stmt = c.prepare("SELECT k,v FROM kv ORDER BY k")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        assert_eq!(rows, expected);
+    }
+    if compare {
+        eprintln!("trial,cycle,hits,misses,evictions,pages,bytes");
+        for (t, c, s) in stats {
+            eprintln!(
+                "{t},{c},{},{},{},{},{}",
+                s.hits, s.misses, s.evictions, s.pages, s.bytes
+            );
+        }
+    }
+    for (t, e, c, o, i, n) in log {
+        println!("{t},{e},{c},{o},{i},{n}");
     }
     Ok(())
 }
