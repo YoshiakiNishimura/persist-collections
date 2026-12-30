@@ -9,6 +9,7 @@
 #include <chrono>
 #include <endian.h>
 #include <iostream>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -32,6 +33,24 @@ string value(uint64_t i){
 }
 template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query query){
     auto setup=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-open).count();
+    if(auto path=getenv("RANGE_REPEAT")){
+        ifstream input(path);
+        vector<uint64_t> ids;
+        for(uint64_t id; input>>id;) ids.push_back(id);
+        if(!input.eof() || ids.empty()) throw runtime_error("invalid trace");
+        vector<pair<uint64_t,uint64_t>> samples;
+        samples.reserve(3*ids.size());
+        for(int pass=0;pass<3;pass++) for(auto id:ids){
+            auto k=key(id);
+            auto t=Clock::now();
+            auto out=query(k,k,1);
+            samples.emplace_back(id,chrono::duration_cast<chrono::nanoseconds>(Clock::now()-t).count());
+            if(out!=Rows{{k,value(id)}})throw runtime_error("bad point");
+        }
+        cout<<"open,"<<setup<<'\n';
+        for(auto [id,t]:samples)cout<<id<<','<<t<<'\n';
+        return;
+    }
     if(getenv("STARTUP_POINTS")){
         unordered_set<uint64_t> seen;
         vector<pair<uint64_t,uint64_t>> times;

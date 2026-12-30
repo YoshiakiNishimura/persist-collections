@@ -1,0 +1,88 @@
+"""Three identical, verified point passes per fresh, swap-free memory cgroup."""
+import csv
+import hashlib
+import mmap
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+import time
+from private_cache import evict
+
+rust,native,dest=sys.argv[1:]
+limit=64*2**20
+unit=2*mmap.PAGESIZE
+count=12288
+plans=['plain','rocksdb','warm','sqlite','retain','redb','lmdb']
+wrapper="""
+set -eu
+cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+test "$(cat "$cg/memory.max")" = "$1"
+test "$(cat "$cg/memory.swap.max")" = 0
+shift
+python3 -c 'import subprocess,sys,resource;subprocess.run(sys.argv[1:],check=True);print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock*512)' "$@"
+cat "$cg/memory.peak"
+awk '$1=="max" || $1=="oom_kill" {print $2}' "$cg/memory.events"
+awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
+"""
+
+
+def command(plan,seed):
+    pc=plan in ('plain','warm','retain')
+    engine='borrow_branch' if pc else plan
+    exe=native if plan in ('lmdb','rocksdb') else rust
+    env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
+    if seed:
+        env['RANGE_REPEAT']=trace
+    if pc:
+        env.update(MIXED_LEAF_BYTES=unit,MIXED_PADDING='full',MIXED_PREDICT=1,STARTUP_SCRATCH=unit)
+        if plan=='warm':
+            env['STARTUP_TAIL']=1
+        if plan=='retain':
+            env['STARTUP_RETAIN']=1
+    if plan=='sqlite':
+        env.update(STARTUP_SQL_PAGE=unit,STARTUP_ROWID=1)
+    path=root/('pc' if pc else plan)
+    path.mkdir(exist_ok=True)
+    return path,['/usr/bin/env','-i',*[f'{k}={v}' for k,v in env.items()],exe,engine,path,str(seed),'1']
+
+
+with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') as f:
+    root=Path(d)
+    trace=root/'keys'
+    for p in ('plain','sqlite','redb','lmdb','rocksdb'):
+        subprocess.run(command(p,0)[1],check=True,timeout=180)
+    w=csv.writer(f,lineterminator='\n')
+    w.writerow('seed,position,plan,pass,unique,digest,setup_ns,peak,max_events,oom_kill,major,io_bytes,total_ns,p50_ns,p99_ns'.split(','))
+    population=range(262144)
+    weights=[(i+1)**(-0.7) for i in population]
+    for i in range(len(plans)):
+        seed=528+i
+        rng=random.Random(seed)
+        ids=rng.choices(population,weights,k=count)
+        trace.write_text(''.join(f'{v}\n' for v in ids))
+        digest=hashlib.sha256(trace.read_bytes()).hexdigest()
+        for pos,p in enumerate(plans[i:]+plans[:i]):
+            path,cmd=command(p,seed)
+            for _ in range(20):
+                if not evict(path)[-1]:
+                    break
+                time.sleep(.02)
+            else:
+                raise RuntimeError('resident pages')
+            args=['systemd-run','--user','--quiet','--pipe','--wait','-p',f'MemoryMax={limit}',
+                  '-p','MemorySwapMax=0','bash','-c',wrapper,'probe',str(limit),'taskset','-c','2-3',*cmd]
+            lines=subprocess.check_output(args,text=True,timeout=240).splitlines()
+            assert len(lines)==3*count+6 and lines[0].startswith('open,'),lines[-7:]
+            setup=int(lines[0].split(',')[1])
+            counters=list(map(int,lines[-4:]+[lines[-5]]))
+            assert counters[2]==0
+            for j in range(3):
+                keys,ns=zip(*(map(int,l.split(',')) for l in lines[1+j*count:1+(j+1)*count]))
+                assert list(keys)==ids
+                ns=sorted(ns)
+                w.writerow([seed,pos,p,j+1,len(set(ids)),digest,setup,*counters,sum(ns),ns[count//2-1],ns[(99*count-1)//100]])
+            f.flush()
+            print(seed,p,flush=True)

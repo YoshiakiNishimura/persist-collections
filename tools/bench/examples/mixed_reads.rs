@@ -31,6 +31,28 @@ fn pairs(
 ) -> Result<()> {
     let setup = open.elapsed().as_nanos();
     let count = row_count();
+    if let Some(path) = env::var_os("RANGE_REPEAT") {
+        let ids = std::fs::read_to_string(path)?
+            .lines()
+            .map(str::parse::<u64>)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        assert!(!ids.is_empty());
+        let mut samples = Vec::with_capacity(3 * ids.len());
+        for _ in 0..3 {
+            for &id in &ids {
+                let key = id.to_be_bytes();
+                let t = Instant::now();
+                let out = query(key, None)?;
+                samples.push((id, t.elapsed().as_nanos()));
+                assert_eq!(out, [row(id)]);
+            }
+        }
+        println!("open,{setup}");
+        for (id, t) in samples {
+            println!("{id},{t}");
+        }
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     if let Ok(percent) = env::var("WARM_SHUFFLE") {
         let percent: usize = percent.parse()?;
