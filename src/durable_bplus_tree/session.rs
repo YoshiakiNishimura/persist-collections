@@ -393,6 +393,15 @@ impl ScanBuffers<true> {
 }
 
 impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
+    /// Permit a refill when the next tree link lands on the first physical
+    /// boundary after a leaf. This never synthesizes a page address.
+    /// Padding may be fetched but is not decoded as a record. None restores
+    /// exact adjacency. Use the same unit as with_leaf_boundary.
+    pub fn with_leaf_boundary(mut self, unit: Option<std::num::NonZeroU64>) -> Self {
+        self.primary.boundary = unit;
+        self
+    }
+
     /// Grow the primary window on contiguous refills, restarting at the
     /// chosen width on each scan. The initial size is clamped to the leaf
     /// budget with a minimum of four bytes when possible. A smaller budget
@@ -427,6 +436,7 @@ struct RangeWindow<const PREFETCH: bool> {
     start: u64,
     valid: usize,
     next_leaf: Option<u64>,
+    boundary: Option<std::num::NonZeroU64>,
 }
 
 // Speculative reads can be short. Only the returned prefix is valid.
@@ -445,6 +455,15 @@ fn read_window(file: &std::fs::File, address: u64, buf: &mut [u8]) -> io::Result
 }
 
 impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
+    fn adjacent(&self, address: u64) -> bool {
+        self.next_leaf.is_some_and(|end| {
+            end == address
+                || self
+                    .boundary
+                    .is_some_and(|unit| end.checked_next_multiple_of(unit.get()) == Some(address))
+        })
+    }
+
     fn new(initial: usize, limit: usize) -> io::Result<Self> {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(io::Error::other)?;
@@ -455,6 +474,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             start: 0,
             valid: 0,
             next_leaf: None,
+            boundary: None,
         })
     }
 
@@ -515,7 +535,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         }
         // Interleaved branch reads must not evict the leaf run. Refill
         // only for a contiguous successor or an incomplete window tail.
-        let adjacent = self.next_leaf == Some(link.address);
+        let adjacent = self.adjacent(link.address);
         let at_tail = link
             .address
             .checked_sub(self.start)
@@ -3266,6 +3286,7 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
             start: 0,
             valid,
             next_leaf: None,
+            boundary: None,
         };
         let page = window.read::<u64, u64, _>(&mut reader, &link, None)?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
@@ -3391,6 +3412,25 @@ pub enum AccessPattern {
     Random,
     /// Sequential scans of physically adjacent pages.
     Sequential,
+}
+
+#[test]
+fn padded_successors_are_hints_only() {
+    let mut w = RangeWindow::<false>::new(128, 128).unwrap();
+    w.next_leaf = Some(135);
+    assert!(w.adjacent(135));
+    assert!(!w.adjacent(192));
+    w.boundary = std::num::NonZeroU64::new(64);
+    assert!(w.adjacent(192));
+    for other in [128, 134, 136, 191, 193, 256] {
+        assert!(!w.adjacent(other));
+    }
+    w.next_leaf = Some(192);
+    assert!(!w.adjacent(256));
+    w.next_leaf = Some(u64::MAX);
+    assert!(!w.adjacent(0));
+    w.reset();
+    assert!(!w.adjacent(0));
 }
 
 #[test]

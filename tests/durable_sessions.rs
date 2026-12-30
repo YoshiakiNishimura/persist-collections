@@ -5683,6 +5683,18 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
     )?;
     let mut reference = db.read_session(CachePolicy::Disabled)?;
     let mut session = db.read_session(CachePolicy::Disabled)?;
+    for hint in [0, 8192, 257, 16384, u64::MAX] {
+        let mut buffers = persist_collections::ScanBuffers::dual(32768, 0)?
+            .with_leaf_boundary(std::num::NonZeroU64::new(hint));
+        for (a, b) in [(0, 511), (240, 270), (500, 512), (4, 1), (0, 12)] {
+            let mut rows = Vec::new();
+            session.try_visit_range_buffered(&a, &b, &mut buffers, |k, v| {
+                rows.push((k, v));
+                Ok(())
+            })?;
+            assert_eq!(rows, reference.range_binary(&a, &b)?);
+        }
+    }
     let unit = 4096.try_into().unwrap();
     for (size, cap, ok) in [
         (0, 0, false),

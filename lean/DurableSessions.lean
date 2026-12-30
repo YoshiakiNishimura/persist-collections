@@ -5310,4 +5310,24 @@ theorem alignedRangeExact {α : Type} (decode : List UInt8 → List α)
     simp only [List.flatMap_cons, bufferedPayloadExact, List.filter_append] at ih ⊢
     rw [ih]
 
+def paddedLink (stop addr unit limit : Nat) : Prop :=
+  addr = stop ∨ (addr ≤ limit ∧
+    addr = stop + (if stop % unit = 0 then 0 else unit - stop % unit))
+
+theorem paddedLinkBound (stop addr unit limit : Nat) (u : 0 < unit)
+    (h : paddedLink stop addr unit limit) :
+    stop ≤ addr ∧ addr - stop < unit ∧ (addr ≠ stop → addr ≤ limit) := by
+  have rem := Nat.mod_lt stop u
+  rcases h with rfl | ⟨bound, eq⟩
+  · omega
+  · split at eq <;> omega
+
+theorem paddedScanExact {α : Type} (decode : List UInt8 → List α)
+    (keep : α → Bool) (trace : List BatchRead) (refill : BatchRead → Bool)
+    (window : Nat) :
+    trace.flatMap (fun r => (decode (bufferedPayload r.payload.length
+      (if refill r then window else r.first) (r.payload ++ r.tail))).filter keep) =
+    (trace.flatMap (fun r => decode r.payload)).filter keep :=
+  alignedRangeExact decode keep trace (fun r => if refill r then window else r.first)
+
 end PersistCollections.BPlusTree.Cow.Sessions

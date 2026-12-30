@@ -412,7 +412,12 @@ fn main() -> Result<()> {
                 let mut windows = env::var("RANGE_WINDOW")
                     .ok()
                     .map(|n| -> Result<_> {
-                        Ok(persist_collections::ScanBuffers::dual(n.parse()?, 0)?)
+                        let boundary = env::var("RANGE_BOUNDARY")
+                            .ok()
+                            .map(|b| b.parse())
+                            .transpose()?;
+                        Ok(persist_collections::ScanBuffers::dual(n.parse()?, 0)?
+                            .with_leaf_boundary(boundary))
                     })
                     .transpose()?;
                 let borrowed = args[1].contains("borrow");
