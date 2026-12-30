@@ -4709,3 +4709,21 @@ theorem historyTraceRange (cycle offset word : Nat) (hc : 0 < cycle)
     exact Nat.mul_lt_mul_of_pos_right hw (by omega)
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- A nonempty seed makes historical, current and absent probes disjoint
+    from the first cycle onward. The absent range stays in the body domain. -/
+theorem seededTraceRange (base cycle offset word : Nat) (hb : 144 ≤ base)
+    (cap : base ≤ 2^32 - 864) (hc : cycle < 6) (ho : offset < 144)
+    (hw : word < 2^64) :
+    let hi := base + cycle * 144
+    (cycle - 1) * 72 + offset < hi ∧
+    word * hi / 2^64 < hi ∧
+    hi + offset < base + 864 ∧ base + 864 + offset < 2^40 := by
+  intro hi
+  refine ⟨by omega, ?_, by omega, by omega⟩
+  rw [Nat.div_lt_iff_lt_mul (by decide), Nat.mul_comm hi]
+  exact Nat.mul_lt_mul_of_pos_right hw (by omega)
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

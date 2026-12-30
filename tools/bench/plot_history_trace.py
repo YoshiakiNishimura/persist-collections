@@ -1,13 +1,16 @@
 """Compare checkpoint cycles after historical keys exceed the FIFO budget."""
 import csv
+import sys
 import gzip
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
 base = Path(__file__).parent / 'measurements'
+branch = '--branch' in sys.argv
+run = 468 if branch else 467
 data = defaultdict(list)
-with gzip.open(base/'cycles467.csv.gz', 'rt') as src:
+with gzip.open(base/f'cycles{run}.csv.gz', 'rt') as src:
     for r in csv.DictReader(src):
         a = data[int(r['trial']), int(r['cycle']), r['engine'], r['operation']]
         assert int(r['index']) == len(a)
@@ -19,8 +22,9 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-fa
 bars = []
 for mode, name in enumerate(['Shifting window', 'Uniform history']):
     runs = [r for r in range(12) if (r+r//2)%2 == mode]
-    for i, engine in enumerate(['sqlite', 'fifo', 'clock']):
+    for i, engine in enumerate(['sqlite', 'fifo', 'branch' if branch else 'clock']):
         rates, reads, old = [], [], []
+        breakdown = defaultdict(int)
         for r in runs:
             write = query = 0
             for c in range(6):
@@ -35,12 +39,14 @@ for mode, name in enumerate(['Shifting window', 'Uniform history']):
                         write += sum(times)
                     else:
                         query += sum(times)
+                        breakdown[op] += sum(times)
             rates.append(288e9/write)
             reads.append(query/2e6)
         old.sort()
         p99 = old[(99*len(old)-1)//100]/1000
         print(name, engine, round(median(rates)), round(median(old)/1000,3), p99,
               *(round(v,3) for v in (min(reads),median(reads),max(reads))))
+        print("mean ms per cycle", {op:round(n/12e6,3) for op,n in breakdown.items()})
         bars.append((mode,name,i,p99))
 peak = max(b[-1] for b in bars)
 for mode,name,i,p99 in bars:
@@ -48,7 +54,7 @@ for mode,name,i,p99 in bars:
     if not i:
         svg.append(f'<text x="20" y="{y-30}" font-weight="bold">{name}</text>')
     color = ['#536578','#a85b28','#007567'][i]
-    label = ['SQLite','PC FIFO','PC second chance'][i]
+    label = ['SQLite','PC FIFO','PC branch only' if branch else 'PC second chance'][i]
     w = p99*535/peak
     svg.append(f'<text x="20" y="{y}">{label}</text><rect x="182" y="{y-16}" width="{w}" height="20" fill="{color}"/><text x="{192+w}" y="{y}">{p99:.2f}</text>')
-(base/'cycles467.svg').write_text('\n'.join(svg+['</svg>\n']))
+(base/f'cycles{run}.svg').write_text('\n'.join(svg+['</svg>\n']))

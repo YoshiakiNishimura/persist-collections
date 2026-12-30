@@ -235,9 +235,19 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = Vec::new();
     let compare = std::env::var_os("PC_COMPARE_CACHE").is_some();
     let clock = std::env::var_os("PC_SECOND_CHANCE").is_some();
+    let branch = std::env::var("PC_BRANCH_KIB")
+        .ok()
+        .map(|v| v.parse::<usize>())
+        .transpose()?;
+    let base = std::env::var("PC_BASE_ITEMS")
+        .ok()
+        .map(|v| v.parse::<u64>())
+        .transpose()?
+        .unwrap_or(0);
+    assert!(base <= u32::MAX as u64 - 864);
     let drift = std::env::var_os("PC_SHIFT_HISTORY").is_some();
     if drift {
-        assert!(clock);
+        assert!(clock || branch.is_some());
     }
     let mut stats = Vec::new();
     let prewarm = std::env::var("PC_WARM_KEYS")
@@ -282,7 +292,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 v
             );
         }
-        let db = Redo::open(&root, 1)?;
+        let mut db = Redo::open(&root, 1)?;
         let other = dir.path().join("cached");
         let mut cached = if compare {
             std::fs::create_dir(&other)?;
@@ -290,6 +300,16 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         };
+        if base > 0 {
+            let mut seed: Vec<_> = (0..base).flat_map(item).collect();
+            seed.sort();
+            db.load_sorted(seed.clone())?;
+            if let Some(t) = &mut cached {
+                t.load_sorted(seed.clone())?;
+            }
+            insert(&mut c, seed)?;
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+        }
         let budget = 2000 * 1024;
         let policy = CachePolicy::All {
             bytes: budget,
@@ -312,10 +332,24 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             CachePolicy::Disabled
         };
-        let mut w = registration::Store::new(db, prior_policy, retain);
-        let mut fifo = if clock {
+        let mut w = if let Some(kib) = branch {
+            assert!(!clock && compare && retain > 0 && kib >= 4 && kib < 2000);
+            registration::Store::new(
+                db,
+                CachePolicy::Branches {
+                    pages: kib / 4,
+                    bytes: kib * 1024,
+                },
+                2000 - kib,
+            )
+        } else {
+            registration::Store::new(db, prior_policy, retain)
+        };
+        let mut fifo = if clock || branch.is_some() {
             assert!(retain > 0);
-            w.second_chance();
+            if clock {
+                w.second_chance();
+            }
             Some(registration::Store::new(
                 cached.take().unwrap(),
                 prior_policy,
@@ -339,7 +373,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             }
             let order = &arms;
             for i in 0..144 {
-                let expected = item(cycle * 144 + i);
+                let expected = item(base + cycle * 144 + i);
                 for &e in order {
                     let rows = expected.clone();
                     let now = Instant::now();
@@ -407,7 +441,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 let offset = i * 73 % 144;
                 let old = if random {
                     rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    ((rng as u128 * (cycle.max(1) * 144) as u128) >> 64) as u64
+                    ((rng as u128 * ((base + cycle * 144).max(144)) as u128) >> 64) as u64
                 } else if drift {
                     cycle.saturating_sub(1) * 72 + offset
                 } else {
@@ -415,8 +449,8 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 for (op, k) in [
                     ("old", old),
-                    ("recent", cycle * 144 + offset),
-                    ("missing", 864 + offset),
+                    ("recent", base + cycle * 144 + offset),
+                    ("missing", base + 864 + offset),
                 ] {
                     let expected = (op != "missing").then(|| item(k).remove(0).1);
                     for &e in order {
@@ -452,7 +486,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         drop(cached);
         drop(w);
         drop(c);
-        let mut expected: Vec<_> = (0..864).flat_map(item).collect();
+        let mut expected: Vec<_> = (0..base + 864).flat_map(item).collect();
         expected.sort();
         if compare {
             let t = Redo::open(&other, 1)?;
@@ -487,7 +521,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        let label = if clock {
+        let label = if branch.is_some() {
+            match e {
+                "redo" => "branch",
+                "cached" => "fifo",
+                _ => e,
+            }
+        } else if clock {
             match e {
                 "redo" => "clock",
                 "cached" => "fifo",
