@@ -17,8 +17,34 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn row(i: u64) -> Row {
     (i.to_be_bytes(), i.to_le_bytes().repeat(128))
 }
-fn pairs(mut seed: u32, mut query: impl FnMut(Key, Option<Key>) -> Result<Vec<Row>>) -> Result<()> {
+fn pairs(
+    open: Instant,
+    mut seed: u32,
+    mut query: impl FnMut(Key, Option<Key>) -> Result<Vec<Row>>,
+) -> Result<()> {
+    let setup = open.elapsed().as_nanos();
     let count = row_count();
+    if env::var_os("STARTUP_POINTS").is_some() {
+        let mut seen = std::collections::HashSet::new();
+        let mut times = Vec::new();
+        while times.len() < 1024 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let id = (u64::from(seed) * count) >> 32;
+            if !seen.insert(id) {
+                continue;
+            }
+            let k = id.to_be_bytes();
+            let t = Instant::now();
+            let out = query(k, None)?;
+            times.push((id, t.elapsed().as_nanos()));
+            assert_eq!(out, [row(id)]);
+        }
+        println!("open,{setup}");
+        for (id, t) in times {
+            println!("{id},{t}");
+        }
+        return Ok(());
+    }
     let mut samples = Vec::with_capacity(8192);
     for _ in 0..2 {
         samples.clear();
@@ -66,6 +92,7 @@ fn main() -> Result<()> {
     let path = dir.join("db");
     let seed = args[3].parse::<u32>()?;
     let budget = args[4].parse::<usize>()? << 20;
+    let open = Instant::now();
     let input = (0..row_count()).map(row);
     match args[1].as_str() {
         "pc"
@@ -140,7 +167,7 @@ fn main() -> Result<()> {
                     println!("index,{elapsed},{}", index.reserved_bytes());
                     let mid = if profile { counters()? } else { [0; 3] };
                     let query_start = Instant::now();
-                    pairs(seed, |k, end| match end {
+                    pairs(open, seed, |k, end| match end {
                         None => Ok(vec![(k, index.get(&k)?.unwrap().to_vec())]),
                         Some(last) => {
                             let mut rows = Vec::with_capacity(WIDTH as usize);
@@ -171,7 +198,7 @@ fn main() -> Result<()> {
                         .ok_or("index budget exceeded")?;
                     let elapsed = start.elapsed().as_nanos();
                     println!("index,{elapsed},{}", index.reserved_bytes());
-                    return pairs(seed, |k, end| match end {
+                    return pairs(open, seed, |k, end| match end {
                         None => Ok(vec![(k, index.get(&k).unwrap().to_vec())]),
                         Some(last) => Ok(index
                             .range(&k, &last)
@@ -187,7 +214,7 @@ fn main() -> Result<()> {
                     libc::sysconf(libc::_SC_PAGESIZE)
                 })?)
                 .unwrap();
-                pairs(seed, |k, end| match end {
+                pairs(open, seed, |k, end| match end {
                     None => Ok(vec![(
                         k,
                         (if point {
@@ -228,7 +255,7 @@ fn main() -> Result<()> {
                 let mut get = tx.prepare("SELECT v FROM kv WHERE k=?")?;
                 let mut scan =
                     tx.prepare("SELECT k,v FROM kv WHERE k BETWEEN ? AND ? ORDER BY k")?;
-                pairs(seed, |k, end| {
+                pairs(open, seed, |k, end| {
                     let Some(last) = end else {
                         return Ok(vec![(k, get.query_row([k.as_slice()], |r| r.get(0))?)]);
                     };
@@ -259,7 +286,7 @@ fn main() -> Result<()> {
                 let db = builder.open(path)?;
                 let tx = db.begin_read()?;
                 let t = tx.open_table(TABLE)?;
-                pairs(seed, |k, end| {
+                pairs(open, seed, |k, end| {
                     let Some(last) = end else {
                         return Ok(vec![(k, t.get(k.as_slice())?.unwrap().value().to_vec())]);
                     };

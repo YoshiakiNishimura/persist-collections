@@ -1,5 +1,6 @@
 // Linux, C++17. Same keys, values, and query order as examples/mixed_reads.rs.
 #include <cstring>
+#include <unordered_set>
 #include <rocksdb/db.h>
 #include <rocksdb/cache.h>
 #include <rocksdb/table.h>
@@ -28,7 +29,25 @@ string value(uint64_t i){
     for(int j=0;j<1024;j+=8) memcpy(out.data()+j,&v,8);
     return out;
 }
-template<class Query> void pairs(uint32_t seed, Query query){
+template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query query){
+    auto setup=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-open).count();
+    if(getenv("STARTUP_POINTS")){
+        unordered_set<uint64_t> seen;
+        vector<pair<uint64_t,uint64_t>> times;
+        while(times.size()<1024){
+            seed=seed*1664525u+1013904223u;
+            auto id=(uint64_t(seed)*count_rows)>>32;
+            if(!seen.insert(id).second)continue;
+            auto k=key(id);
+            auto t=Clock::now();
+            auto out=query(k,k,1);
+            times.emplace_back(id,chrono::duration_cast<chrono::nanoseconds>(Clock::now()-t).count());
+            if(out!=Rows{{k,value(id)}})throw runtime_error("bad point");
+        }
+        cout<<"open,"<<setup<<'\n';
+        for(auto [id,t]:times)cout<<id<<','<<t<<'\n';
+        return;
+    }
     vector<array<uint64_t,3>> samples;
     samples.reserve(8192);
     for(int pass=0;pass<2;pass++){
@@ -53,6 +72,7 @@ int main(int argc,char** argv){
     if(argc!=5)return 1;
     uint32_t seed=stoul(argv[3]);
     size_t budget=stoul(argv[4])<<20;
+    auto open=Clock::now();
     if(string(argv[1])=="lmdb"){
         MDB_env* env;
         check(mdb_env_create(&env));
@@ -72,7 +92,7 @@ int main(int argc,char** argv){
         }else{
             MDB_cursor* cur;
             check(mdb_cursor_open(tx,db,&cur));
-            pairs(seed,[&](const string& lo,const string& hi,uint64_t n){
+            pairs(open,seed,[&](const string& lo,const string& hi,uint64_t n){
                 Rows out;out.reserve(n);
                 auto k=bytes(lo),end=bytes(hi);
                 MDB_val v;
@@ -115,7 +135,7 @@ int main(int argc,char** argv){
             rocksdb::ReadOptions r;
             r.snapshot=db->GetSnapshot();
             unique_ptr<rocksdb::Iterator> it(db->NewIterator(r));
-            pairs(seed,[&](const string& lo,const string& hi,uint64_t n){
+            pairs(open,seed,[&](const string& lo,const string& hi,uint64_t n){
                 Rows out;out.reserve(n);
                 if(n==1){
                     string v;check(db->Get(r,lo,&v));out.emplace_back(lo,move(v));
