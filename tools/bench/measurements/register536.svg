@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="450" font-family="sans-serif" fill="#173753">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="28">Median requests/s by pass · each column scaled independently · 6 runs</text>
+<text x="100" y="65">Replay 1</text>
+<text x="15" y="105">Normal</text>
+<text x="100" y="105">10,014</text><rect x="100" y="110" width="100.0" height="9" fill="#3970ac"/>
+<text x="15" y="151">Random</text>
+<text x="100" y="151">9,349</text><rect x="100" y="156" width="93.36192502088687" height="9" fill="#3970ac"/>
+<text x="15" y="197">Mapped</text>
+<text x="100" y="197">9,392</text><rect x="100" y="202" width="93.79151442503765" height="9" fill="#00846b"/>
+<text x="224" y="65">Replay 2</text>
+<text x="224" y="105">693,484</text><rect x="224" y="110" width="57.80289486913861" height="9" fill="#3970ac"/>
+<text x="224" y="151">726,107</text><rect x="224" y="156" width="60.52204627012944" height="9" fill="#3970ac"/>
+<text x="224" y="197">1,199,740</text><rect x="224" y="202" width="100.0" height="9" fill="#00846b"/>
+<text x="348" y="65">Replay 3</text>
+<text x="348" y="105">740,227</text><rect x="348" y="110" width="53.05309278731648" height="9" fill="#3970ac"/>
+<text x="348" y="151">848,307</text><rect x="348" y="156" width="60.79931319118718" height="9" fill="#3970ac"/>
+<text x="348" y="197">1,395,258</text><rect x="348" y="202" width="99.99999999999999" height="9" fill="#00846b"/>
+<text x="472" y="65">Fresh 1</text>
+<text x="472" y="105">15,063</text><rect x="472" y="110" width="100.00000000000001" height="9" fill="#3970ac"/>
+<text x="472" y="151">13,775</text><rect x="472" y="156" width="91.44562278861315" height="9" fill="#3970ac"/>
+<text x="472" y="197">14,219</text><rect x="472" y="202" width="94.39613526764735" height="9" fill="#00846b"/>
+<text x="596" y="65">Fresh 2</text>
+<text x="596" y="105">13,981</text><rect x="596" y="110" width="82.71146466752467" height="9" fill="#3970ac"/>
+<text x="596" y="151">16,904</text><rect x="596" y="156" width="100.0" height="9" fill="#3970ac"/>
+<text x="596" y="197">11,876</text><rect x="596" y="202" width="70.25673227749704" height="9" fill="#00846b"/>
+<text x="720" y="65">Fresh 3</text>
+<text x="720" y="105">15,178</text><rect x="720" y="110" width="96.84076927928335" height="9" fill="#3970ac"/>
+<text x="720" y="151">15,673</text><rect x="720" y="156" width="100.0" height="9" fill="#3970ac"/>
+<text x="720" y="197">13,446</text><rect x="720" y="202" width="85.78615773113472" height="9" fill="#00846b"/>
+<text x="100" y="263">Fresh 1</text>
+<text x="15" y="303">Normal</text>
+<text x="100" y="303">14,737</text><rect x="100" y="308" width="100.0" height="9" fill="#3970ac"/>
+<text x="15" y="349">Random</text>
+<text x="100" y="349">10,623</text><rect x="100" y="354" width="72.08618470620135" height="9" fill="#3970ac"/>
+<text x="15" y="395">Mapped</text>
+<text x="100" y="395">11,230</text><rect x="100" y="400" width="76.20409776942968" height="9" fill="#00846b"/>
+<text x="224" y="263">Fresh 2</text>
+<text x="224" y="303">18,393</text><rect x="224" y="308" width="100.0" height="9" fill="#3970ac"/>
+<text x="224" y="349">15,638</text><rect x="224" y="354" width="85.01937266480542" height="9" fill="#3970ac"/>
+<text x="224" y="395">15,151</text><rect x="224" y="400" width="82.37102173862685" height="9" fill="#00846b"/>
+<text x="348" y="263">Fresh 3</text>
+<text x="348" y="303">18,696</text><rect x="348" y="308" width="100.0" height="9" fill="#3970ac"/>
+<text x="348" y="349">18,005</text><rect x="348" y="354" width="96.3044051860583" height="9" fill="#3970ac"/>
+<text x="348" y="395">15,267</text><rect x="348" y="400" width="81.65574685505885" height="9" fill="#00846b"/>
+<text x="472" y="263">Replay 1</text>
+<text x="472" y="303">19,410</text><rect x="472" y="308" width="100.0" height="9" fill="#3970ac"/>
+<text x="472" y="349">18,411</text><rect x="472" y="354" width="94.85429301541662" height="9" fill="#3970ac"/>
+<text x="472" y="395">16,432</text><rect x="472" y="400" width="84.65877234183294" height="9" fill="#00846b"/>
+<text x="596" y="263">Replay 2</text>
+<text x="596" y="303">26,682</text><rect x="596" y="308" width="4.137960559868909" height="9" fill="#3970ac"/>
+<text x="596" y="349">644,799</text><rect x="596" y="354" width="100.0" height="9" fill="#3970ac"/>
+<text x="596" y="395">107,717</text><rect x="596" y="400" width="16.7055712047184" height="9" fill="#00846b"/>
+<text x="720" y="263">Replay 3</text>
+<text x="720" y="303">111,353</text><rect x="720" y="308" width="15.443062594926042" height="9" fill="#3970ac"/>
+<text x="720" y="349">721,052</text><rect x="720" y="354" width="100.0" height="9" fill="#3970ac"/>
+<text x="720" y="395">579,554</text><rect x="720" y="400" width="80.37620885415362" height="9" fill="#00846b"/>
+</svg>
