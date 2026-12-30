@@ -6203,3 +6203,39 @@ for mode in rotate prepared; do
   python3 plot_rotations.py "measurements/${mode}431"
 done
 ~~~
+
+### 432. 予備ログを切替のたびに同じ範囲まで準備する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/c235a13) · [全操作](measurements/repeat432.csv) · [切替前後のプロセス終了](measurements/exit432.csv)
+
+![一括更新中央値の推移](measurements/repeat432-rotations.svg)
+![5製品比較](measurements/repeat432.svg)
+
+431節で第3区間から再発した遅延に対し、PipelinedRedo::repeat_fixed_preparation で以降の自動切替でも準備範囲を指定できるようにした。Claudeと検討し、入力を検証してからゼロ化したバッファを共有する。最初の予備ログはstart_preparationで開始。単発の明示指定を優先する。旧ログの反映・削除・ディレクトリ同期後に次を作る順序、同時2本の上限と各バッチの同期を維持。既定は変更しない。
+
+431節と同じ条件で再測定。repeatは毎回論理1 MiB分を全域準備。WSL ext4、CPU 3、release。1試行136バッチで1,088値を同期更新し9,792値を検索、12組。準備と終了を含む。全72試行で検索ごとの内容と再開後全件が一致した。
+
+|方式|混合値/s 中央値 [範囲]|検索p99 µs|同期更新 p50/p99 µs|
+|---|---:|---:|---:|
+|prepared|65843 [50793–72122]|1.73|1126/2831|
+|repeat|95742 [56367–107583]|1.68|597/2863|
+|LMDB|71415 [54101–86825]|2.03|1014/2361|
+|redb|86356 [74464–93160]|3.24|798/2473|
+|RocksDB|56921 [35467–70596]|6.73|1256/3784|
+|SQLite|21511 [19853–23269]|42.31|2929/6091|
+
+対preparedで11/12組改善。初回区間を除いた通常バッチ中央値は1,181→595 µs。切替バッチは1,921→2,033 µs、更新p99もわずかに増えた。短い試行や異なる媒体で同様の利得は保証できない。
+
+別試行で各切替の直前・直後・次の確定後に終了し24/24回で復旧画像が一致した。再開中央値24.60→25.61 ms。12試行の出力ブロック合計298,360→371,920（約25%増）。初期投入込みで終了時点までのプロセス会計。物理SSDの書込量や電源断耐性は未測定。
+
+Lean repeatedSpareReplayで各準備が任意の接頭辞で中断された空き領域に完全なログが置かれた場合の反復再生を証明。世代の公開順と確定済みバイト保持は前提。Rustで8回の投入、予備ログのゼロ内容、不正設定の拒否と再開を検査。ライブラリ312件と関連統合テスト、Clippy通過。既存Aeneas対象の再抽出一致。新設定自体は抽出対象外。
+
+427節のビルド後に実行する。
+
+~~~sh
+bin="$CARGO_TARGET_DIR/release/examples"
+taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" measurements/repeat432.csv repeat
+taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit432.csv
+python3 plot_mixed_atomic.py measurements/repeat432
+python3 plot_rotations.py measurements/repeat432
+~~~
