@@ -3,10 +3,11 @@ import csv, sys
 from pathlib import Path
 from statistics import median, quantiles
 
+schemas = sys.argv[1:]==["497"]
 leaf = sys.argv[1:]==['493']
 optimized = sys.argv[1:]==['496']
 n = 8 if optimized else 6
-name = 'register496' if optimized else 'register493' if leaf else 'register492'
+name = 'register497' if schemas else 'register496' if optimized else 'register493' if leaf else 'register492'
 base = Path(__file__).parent/'measurements'
 with (base/(name+'.csv')).open() as f:
     rows = list(csv.DictReader(f))
@@ -21,6 +22,11 @@ if optimized:
     plans = {'pc':'PC · original','point_branch':'PC · positioned',
              'mapped_point_branch':'PC · mmap','sqlite':'SQLite',
              'lmdb':'LMDB','lmdb_random':'LMDB · random','redb':'redb','rocksdb':'RocksDB'}
+if schemas:
+    assert all(r['resident']=='0' for r in rows)
+    plans = {'pc':'PC · original','point_branch':'PC · positioned',
+             'sql_without_1':'No rowid · 4 KiB','sql_without_2':'No rowid · 8 KiB',
+             'sql_rowid_1':'Rowid · 4 KiB','sql_rowid_2':'Rowid · 8 KiB'}
 if leaf:
     with (base/'register492.csv').open() as f:
         previous = {r['trial']:r['trace_sha256'] for r in csv.DictReader(f)}
@@ -39,6 +45,8 @@ if leaf:
 if optimized:
     svg[0] = svg[0].replace('408','502')
     svg[-1] = svg[-1].replace('12 processes','16 processes')
+if schemas:
+    svg[-2] = svg[-2].replace('Startup + random point reads','SQLite layout vs PC · cold reads')
 data = []
 for i,(plan,label) in enumerate(plans.items()):
     sample = [r for r in rows if r['engine']==plan]
@@ -51,7 +59,7 @@ for i,(plan,label) in enumerate(plans.items()):
     print(plan,round(median(col('open_ns'))/1e6,3),*[round(n,3) for n in data[-1]],
           [round(n,2) for n in quantiles(times[-1],method='inclusive')],
           round(2*n*1024e9/sum(col('sum1024_ns'))),median(col('input_blocks'))/2048,median(col('major')))
-    if optimized:
+    if optimized or schemas:
         print('  us p50/p99/p99.9, file/RSS MiB',
               [round(median(col(k))/1000,1) for k in ['p50_ns','p99_ns','p999_ns']],
               round(median(col('file_bytes'))/2**20,2),round(median(col('rss_kib'))/1024,2))

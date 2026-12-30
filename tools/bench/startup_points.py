@@ -8,19 +8,23 @@ from arena_residency import resident
 from pathlib import Path
 import resource
 import subprocess
+import sqlite3
 import sys
 import tempfile
 
 rust, native, dest, *opts = sys.argv[1:]
-assert opts in ([],["--optimized"])
+assert opts in ([],["--optimized"],["--sqlite"])
+schemas = opts==["--sqlite"]
 optimized = bool(opts)
 plans = ['pc','sqlite','lmdb','redb','rocksdb','mapped_point_branch']
 if optimized:
     plans[5:] = ['point_branch','mapped_point_branch','lmdb_random']
+if schemas:
+    plans = ['point_branch','sql_without_1','sql_rowid_1','sql_without_2','sql_rowid_2','pc']
 n = len(plans)
 env = dict(os.environ, MIXED_LARGE='1', STARTUP_POINTS='1')
 
-for k in ('MIXED_LEAF_BYTES','MIXED_PADDING','MIXED_PREDICT','MIXED_AUDIT','MIXED_RANDOM_IO','STARTUP_NORDAHEAD'):
+for k in ('MIXED_LEAF_BYTES','MIXED_PADDING','MIXED_PREDICT','MIXED_AUDIT','MIXED_RANDOM_IO','STARTUP_NORDAHEAD','STARTUP_SQL_PAGE','STARTUP_ROWID'):
     env.pop(k,None)
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w = csv.writer(f,lineterminator='\n')
@@ -29,6 +33,12 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
     def run(engine, seed):
         settings = env.copy()
         store = 'pc' if engine.startswith('mapped') else engine
+        if engine.startswith('sql_'):
+            _,layout,units = engine.split('_')
+            settings['STARTUP_SQL_PAGE'] = str(int(units)*mmap.PAGESIZE)
+            if layout=='rowid':
+                settings['STARTUP_ROWID']='1'
+            engine='sqlite'
         if optimized and engine.endswith('branch'):
             store = 'predict'
             settings.update(MIXED_LEAF_BYTES=str(mmap.PAGESIZE),MIXED_PREDICT='1',
@@ -68,6 +78,28 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
     for engine in plans[:6 if optimized else 5]:
         print('load',engine,flush=True)
         run(engine,0)
+    if schemas:
+        with open(dest+'.layout','x') as out:
+            stats = csv.writer(out,lineterminator='\n')
+            stats.writerow(['engine','page_size','freelist','object','type','pages','payload','unused'])
+            for variant in plans:
+                if not variant.startswith('sql_'):
+                    continue
+                path = Path(root)/variant/'db'
+                db = sqlite3.connect(path.as_uri()+'?mode=ro&immutable=1',uri=True)
+                try:
+                    page = db.execute('PRAGMA page_size').fetchone()[0]
+                    free = db.execute('PRAGMA freelist_count').fetchone()[0]
+                    assert page==int(variant[-1])*mmap.PAGESIZE
+                    count = 0
+                    for i,(key,value) in enumerate(db.execute('SELECT k,v FROM kv ORDER BY k')):
+                        assert key==i.to_bytes(8,'big') and value==i.to_bytes(8,'little')*128
+                        count += 1
+                    assert count==262144
+                    for row in db.execute('SELECT name,pagetype,count(*),sum(payload),sum(unused) FROM dbstat GROUP BY name,pagetype'):
+                        stats.writerow([variant,page,free,*row])
+                finally:
+                    db.close()
     for trial in range(2*n):
         i = trial%n
         order = plans[i:]+plans[:i]

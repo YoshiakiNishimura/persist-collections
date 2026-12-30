@@ -293,12 +293,22 @@ fn main() -> Result<()> {
         }
         "sqlite" => {
             let mut db = Connection::open(path)?;
+            if let Ok(page) = env::var("STARTUP_SQL_PAGE") {
+                let bytes = page.parse::<u32>()?;
+                if seed == 0 {
+                    db.pragma_update(None, "page_size", bytes)?;
+                }
+                let actual: u32 = db.pragma_query_value(None, "page_size", |r| r.get(0))?;
+                assert_eq!(bytes, actual);
+            }
             db.execute_batch(&format!("PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA mmap_size=0;PRAGMA cache_size=-{};",budget/1024))?;
             let tx = db.transaction()?;
             if seed == 0 {
-                tx.execute_batch(
-                    "CREATE TABLE kv(k BLOB PRIMARY KEY,v BLOB NOT NULL) WITHOUT ROWID;",
-                )?;
+                tx.execute_batch(if env::var_os("STARTUP_ROWID").is_some() {
+                    "CREATE TABLE kv(k BLOB NOT NULL PRIMARY KEY,v BLOB NOT NULL);"
+                } else {
+                    "CREATE TABLE kv(k BLOB PRIMARY KEY,v BLOB NOT NULL) WITHOUT ROWID;"
+                })?;
                 {
                     let mut ins = tx.prepare("INSERT INTO kv VALUES(?,?)")?;
                     for (k, v) in input {
@@ -306,6 +316,9 @@ fn main() -> Result<()> {
                     }
                 }
                 tx.commit()?;
+                if env::var_os("STARTUP_SQL_PAGE").is_some() {
+                    db.execute_batch("VACUUM;PRAGMA wal_checkpoint(TRUNCATE);")?;
+                }
             } else {
                 let mut get = tx.prepare("SELECT v FROM kv WHERE k=?")?;
                 let mut scan =
