@@ -1,0 +1,16 @@
+file,call,calls,bytes
+parent,fsync,12,0
+sql,fsync,12,0
+sql,pwrite64,330,1351680
+sql-journal,fsync,12,0
+sql-journal,pwrite64,12,3144
+sql-shm,pwrite64,96,96
+sql-wal,fsync,882,0
+sql-wal,pwrite64,8130,16735632
+tree,fsync,18,0
+tree/anchor,fsync,858,0
+tree/anchor,write,858,54912
+tree/pages.0,fsync,864,0
+tree/pages.0,write,42288,11265228
+tree/stage-anchor,fsync,12,0
+tree/stage-anchor,write,12,1536
