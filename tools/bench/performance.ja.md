@@ -6138,3 +6138,36 @@ done
 python3 plot_mixed_atomic.py measurements/fit429
 python3 plot_probe_tail.py measurements/fit429 measurements/diag429.csv.detail.csv
 ~~~
+
+### 430. 現行ルートから到達できるページだけを計上して事前に読み込む
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/6f5c237) · [初期投入直後](measurements/live430.csv) · [計上額](measurements/live430.csv.charges.csv) · [更新後](measurements/aged430.csv) · [更新後の計上額](measurements/aged430.csv.charges.csv)
+
+![初期投入直後](measurements/live430.svg)
+![6回の更新後](measurements/aged430.svg)
+
+PipelinedRedo::try_warm_live_base(pages, bytes) は固定した本体のルートから子をたどり、キー一覧なしで各ページを一度だけ登録する。収まればページ数と符号化後の合計を返し、超過時は旧キャッシュを維持してNoneを返す。未反映の値は引き続き優先する。先行版の反映中は拒否。新旧プールと走査用領域の一時的な共存に注意。Claudeと検討した世代ごとのカウンタ永続化は未実装で、今回の会計には走査が必要。
+
+429節と同じWSL ext4、CPU 3、release、各12組。fitは全キーを指定、liveは到達可能ページを直接走査。両方式とも上限は256ページ・本体末尾。更新後は同一値で先頭6キーを順に上書きし、毎回反映してから計時。初期状態は17ページ1,049,729 B。更新後はファイル末尾1,443,909 Bに対し有効17ページ1,049,731 Bだった。差394,178 Bにはヘッダーも含む。両方式で計上額が一致し、実メモリ削減を示す数値ではない。
+
+|条件|混合値/s 中央値 [範囲]|事前準備中央値 µs|検索p99 µs|8値更新p99 µs|
+|---|---:|---:|---:|---:|
+|初期 fit|83473 [68255–94842]|542|1.31|3752|
+|初期 live|81689 [77436–96170]|620|1.27|4070|
+|初期 LMDB|69202 [63533–74064]|対象外|2.14|2990|
+|初期 redb|75558 [61953–97286]|対象外|3.26|2773|
+|初期 RocksDB|57486 [43920–66735]|対象外|5.77|2573|
+|初期 SQLite|21670 [20489–27070]|対象外|43.24|4213|
+|更新後 fit|76732 [51823–88991]|779|1.48|4138|
+|更新後 live|77587 [71298–94388]|616|1.49|4087|
+
+liveの混合速度は初期5/12組、更新後6/12組で改善。速度の優位は確認できない。全96試行で各検索と再開結果を照合。Lean fillLiveExactで容量内の検証済みフレーム列が追い出しなしに格納されることを証明。列挙とサイズ取得は前提。Rustで反映4回、上限ちょうどと1ページ・1 B不足、旧プール保持、全件ヒットを検査。関連テストとClippy通過。既存Aeneas対象は再抽出一致。追加したRust走査は未抽出。
+
+427節のビルド後に実行する。
+
+~~~sh
+for mode in live aged; do
+  taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" "measurements/${mode}430.csv" "$mode"
+  python3 plot_mixed_atomic.py "measurements/${mode}430"
+done
+~~~
