@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="315" font-family="sans-serif" fill="#16324c">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="28" font-size="19">8192 lookups · median elapsed ms including preparation · 12 trials per bar</text>
+<text x="20" y="65">cold</text>
+<text x="20" y="95">direct</text><rect x="100" y="79" width="120.13036113333334" height="20" fill="#50769b"/><text x="228.13036113333334" y="95">1802</text>
+<text x="20" y="138">ahead</text><rect x="100" y="122" width="87.3027855" height="20" fill="#50769b"/><text x="195.3027855" y="138">1310</text>
+<text x="20" y="181">merged</text><rect x="100" y="165" width="75.1912952" height="20" fill="#50769b"/><text x="183.1912952" y="181">1128</text>
+<text x="20" y="224">adaptive</text><rect x="100" y="208" width="73.746578" height="20" fill="#50769b"/><text x="181.746578" y="224">1106</text>
+<text x="20" y="267">planned</text><rect x="100" y="251" width="77.36625430000001" height="20" fill="#037b72"/><text x="185.3662543" y="267">1160</text>
+<text x="420" y="65">forward</text>
+<text x="420" y="95">direct</text><rect x="500" y="79" width="31.9240899" height="20" fill="#50769b"/><text x="539.9240899" y="95">479</text>
+<text x="420" y="138">ahead</text><rect x="500" y="122" width="24.746765" height="20" fill="#50769b"/><text x="532.746765" y="138">371</text>
+<text x="420" y="181">merged</text><rect x="500" y="165" width="20.272797566666668" height="20" fill="#50769b"/><text x="528.2727975666667" y="181">304</text>
+<text x="420" y="224">adaptive</text><rect x="500" y="208" width="22.04143536666667" height="20" fill="#50769b"/><text x="530.0414353666666" y="224">331</text>
+<text x="420" y="267">planned</text><rect x="500" y="251" width="19.320724" height="20" fill="#037b72"/><text x="527.320724" y="267">290</text>
+</svg>
