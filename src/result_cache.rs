@@ -328,6 +328,19 @@ impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate:
         self.get_binary_with_admission(key, unit, |_, _| true)
     }
 
+    /// Use [ReadSession::get_binary_streaming] on misses in the pinned snapshot.
+    pub fn get_binary_streaming(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        self.fetch(
+            key,
+            |session| session.get_binary_streaming(key, unit),
+            |_, _| true,
+        )
+    }
+
     /// Same admission contract as [Self::get_with_admission]. The predicate
     /// receives the payload length, with None for absence and Some(0) for
     /// an empty value. It cannot supply a replacement value.

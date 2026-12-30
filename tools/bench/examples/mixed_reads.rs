@@ -552,6 +552,7 @@ fn main() -> Result<()> {
                             "always" => (fifo, fifo),
                             _ => return Err("invalid phase hint".into()),
                         };
+                        let streaming = env::var_os("RANGE_STREAM_LEAF").is_some();
                         reader.switch(initial);
                         let mut requests = 0;
                         return pairs(open, seed, |k, end| {
@@ -560,8 +561,12 @@ fn main() -> Result<()> {
                                 reader.switch(next);
                             }
                             requests += 1;
-                            let value =
-                                reader.get_binary(&k, unit)?.ok_or("missing fixture key")?;
+                            let value = if streaming {
+                                reader.get_binary_streaming(&k, unit)?
+                            } else {
+                                reader.get_binary(&k, unit)?
+                            }
+                            .ok_or("missing fixture key")?;
                             Ok(vec![(k, value.0)])
                         });
                     }

@@ -5613,3 +5613,66 @@ theorem adaptiveReadsExact (source load : K → Option V) (same : ∀ k, load k 
       · exact updateExact source load same c ok _
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.StreamLeaf
+
+variable {V : Type}
+
+/-- The decoder supplies key/value pairs. A missing outer option is corruption. -/
+def scan (q : Nat) (valid : Nat → Bool) (hit : Option V) :
+    List (Nat × V) → Option (Option V)
+  | [] => some hit
+  | (k,v) :: xs =>
+    if valid k then scan q (fun j => decide (k < j)) (if k = q then some v else hit) xs
+    else none
+
+def ordered (valid : Nat → Bool) : List (Nat × V) → Bool
+  | [] => true
+  | (k,_) :: xs => valid k && ordered (fun j => decide (k < j)) xs
+
+def lookup (q : Nat) : List (Nat × V) → Option V
+  | [] => none
+  | (k,v) :: xs => if k = q then some v else lookup q xs
+
+theorem scanExact (q : Nat) (xs : List (Nat × V)) (valid : Nat → Bool)
+    (hit : Option V) (past : hit ≠ none → ∀ j, valid j = true → q < j) :
+    scan q valid hit xs =
+      if ordered valid xs then some (hit.or (lookup q xs)) else none := by
+  induction xs generalizing valid hit with
+  | nil => cases hit <;> rfl
+  | cons r xs ih =>
+    obtain ⟨k,v⟩ := r
+    by_cases h : valid k = true
+    · have next : (if k = q then some v else hit) ≠ none →
+          ∀ j, decide (k < j) = true → q < j := by
+        intro ne j hj
+        simp at hj
+        split at ne
+        · omega
+        · have := past ne k h
+          omega
+      simp only [scan, h, ite_true, ordered, Bool.true_and, lookup]
+      rw [ih _ _ next]
+      by_cases eq : k = q
+      · cases hit with
+        | none => simp [eq]
+        | some w => have := past (by simp) k h; omega
+      · simp [eq]
+    · simp [scan, ordered, h]
+
+theorem leafExact (q first : Nat) (xs : List (Nat × V)) :
+    scan q (fun k => decide (k = first)) none xs =
+      if ordered (fun k => decide (k = first)) xs then some (lookup q xs) else none := by
+  rw [scanExact _ _ _ _ (by simp)]
+  rfl
+
+/-- The frame layer checks count, successful complete decoding and no trailing data. -/
+theorem checkedExact (q first limit : Nat) (xs : List (Nat × V)) (complete : Bool) :
+    (if complete && decide (0 < xs.length ∧ xs.length ≤ limit)
+     then scan q (fun k => decide (k = first)) none xs else none) =
+    if complete && decide (0 < xs.length ∧ xs.length ≤ limit) &&
+        ordered (fun k => decide (k = first)) xs then some (lookup q xs) else none := by
+  rw [leafExact]
+  cases complete <;> simp <;> split <;> simp_all <;> omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.StreamLeaf

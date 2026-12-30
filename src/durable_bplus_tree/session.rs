@@ -2157,6 +2157,87 @@ mod binary_index;
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
 pub use binary_index::{IndexAccess, MappedBinaryIndex, MappedLeafIndex};
 
+// The canonical Postcard Leaf tag has already been consumed. Keep the
+// candidate borrowed until the last key and the end of input are checked.
+#[cfg(feature = "postcard")]
+fn scan_leaf<'a, K: Ord + DeserializeOwned>(
+    bytes: &'a [u8],
+    first: &K,
+    key: &K,
+) -> io::Result<Option<&'a [u8]>> {
+    let bad = || invalid("invalid B+ tree page");
+    let (len, mut rest) = postcard::take_from_bytes::<usize>(bytes).map_err(|_| bad())?;
+    if !(1..=FANOUT).contains(&len) {
+        return Err(bad());
+    }
+    let mut previous = None;
+    let mut found = None;
+    for _ in 0..len {
+        let ((k, v), tail) = postcard::take_from_bytes::<(K, &[u8])>(rest).map_err(|_| bad())?;
+        if previous
+            .as_ref()
+            .map_or_else(|| &k != first, |prev| prev >= &k)
+        {
+            return Err(bad());
+        }
+        if &k == key {
+            found = Some(v);
+        }
+        previous = Some(k);
+        rest = tail;
+    }
+    if !rest.is_empty() {
+        return Err(bad());
+    }
+    Ok(found)
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn streamed_leaf_matches_validated_postcard_including_bad_suffixes() {
+    fn compare(bytes: &[u8], first: u64, key: u64) {
+        let link = Link { first, address: 0 };
+        let baseline = crate::Postcard::body::<Page<u64, &[u8]>>(bytes)
+            .and_then(|page| PageReader::<crate::Postcard>::validate_page(&link, page))
+            .map(|page| match page {
+                Page::Leaf(rows) => rows
+                    .binary_search_by_key(&key, |r| r.0)
+                    .ok()
+                    .map(|i| rows[i].1),
+                _ => unreachable!(),
+            });
+        assert_eq!(
+            baseline.map_err(|e| e.kind()),
+            scan_leaf(&bytes[1..], &first, &key).map_err(|e| e.kind())
+        );
+    }
+    for n in 0..=FANOUT + 1 {
+        let rows = (0..n)
+            .map(|i| (128 + 2 * i as u64, vec![i as u8; i * 13]))
+            .collect();
+        let mut bytes = postcard::to_stdvec(&Page::Leaf(rows)).unwrap();
+        assert_eq!(bytes[0], 0);
+        for key in 127..=129 + 2 * n as u64 {
+            compare(&bytes, 128, key);
+        }
+        compare(&bytes, 129, 128);
+        for end in 1..bytes.len() {
+            compare(&bytes[..end], 128, 128);
+        }
+        bytes.push(0);
+        compare(&bytes, 128, 128);
+    }
+    for last in [1u64, 2, 3] {
+        let bytes = postcard::to_stdvec(&Page::Leaf(vec![
+            (1, vec![1u8]),
+            (3, vec![]),
+            (last, vec![2]),
+        ]))
+        .unwrap();
+        compare(&bytes, 1, 1);
+    }
+}
+
 #[cfg(feature = "postcard")]
 impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
     /// One result per input, including duplicates and misses. Errors from
@@ -2356,7 +2437,7 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         unit: std::num::NonZeroU64,
         observe: impl Fn(u64),
     ) -> io::Result<Option<crate::BinaryValue>> {
-        self.binary_observed_span(key, unit, |addr, _| observe(addr))
+        self.binary_observed_span::<false>(key, unit, |addr, _| observe(addr))
     }
 
     /// Same lookup as get_binary. Observe the validated leaf record byte
@@ -2369,14 +2450,25 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         unit: std::num::NonZeroU64,
         observe: impl Fn(std::ops::Range<u64>),
     ) -> io::Result<Option<crate::BinaryValue>> {
-        self.binary_observed_span(key, unit, |addr, size| {
+        self.binary_observed_span::<false>(key, unit, |addr, size| {
             if let Some(n) = size {
                 observe(addr..addr + n);
             }
         })
     }
 
-    fn binary_observed_span(
+    /// Scan canonical Postcard leaves without materializing a row vector.
+    /// Validates the full leaf even on a hit. All-page caches, branches
+    /// and noncanonical tags retain the ordinary decoder.
+    pub fn get_binary_streaming(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        self.binary_observed_span::<true>(key, unit, |_, _| {})
+    }
+
+    fn binary_observed_span<const STREAM: bool>(
         &mut self,
         key: &K,
         unit: std::num::NonZeroU64,
@@ -2418,6 +2510,11 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
             |link, mut bytes| {
                 let size = (size_of::<u32>() + bytes.len()) as u64;
                 crate::Postcard::read_header(&mut bytes)?;
+                if STREAM && let Some(body) = bytes.strip_prefix(&[0]) {
+                    let hit = scan_leaf(body, &link.first, key)?;
+                    observe(link.address, Some(size));
+                    return Ok(Route::Value(hit.map(|v| crate::BinaryValue(v.to_vec()))));
+                }
                 let page: Page<K, &[u8]> = crate::Postcard::body(bytes)?;
                 match PageReader::<crate::Postcard>::validate_page(link, page)? {
                     Page::Branch(children) => Ok(Route::Next(Page::Branch(children))),
