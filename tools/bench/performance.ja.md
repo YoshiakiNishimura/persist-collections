@@ -5957,3 +5957,26 @@ LeanのhintedCheckpointExactとhintedRecoveryで任意の反映判断列に対�
 ~~~sh
 taskset -c 3 python3 checkpoint_reopen.py "${CARGO_TARGET_DIR:-target}/release/examples/forecast" measurements/reopen423.csv
 ~~~
+
+### 424. 固定長ログの復旧時にゼロ埋めをまとめて検査
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3dfffcc) · [生データ](measurements/reopen424.csv)
+
+![復旧時間の中央値](measurements/reopen424.svg)
+
+WSL ext4、CPU 3、release。第423節の終了画像を旧版129d1f6で生成し、同一画像を各版専用に複製してから交互順に再開。各方針12組、計1808件ずつ確定。全48回で1 MiBの読み戻しが期待値と一致した。
+
+|反映方針|旧 open ms 中央値 [範囲]|新 open ms 中央値 [範囲]|ペア倍率中央値|短縮|
+|---|---:|---:|---:|---:|
+|full|12.40 [10.16–16.94]|10.54 [9.16–19.93]|1.17倍|9/12|
+|coalesce|12.23 [10.62–19.49]|10.91 [9.68–16.78]|1.11倍|9/12|
+
+複製直後のキャッシュが温まった状態でopenだけを測定。電源断や低温時の測定ではなく、前節との直接比較はできない。fullの最長時間は増えた。同期と保存形式は従来通り。Claudeと境界条件を検討し、奇数桁を次の読み込みに引き継ぎ、ゼロ以後も末尾まで検査。確定済みの接頭辞が保たれる前提は残る。
+
+LeanのpaddingOrExactとpaddingBlocksExactで各ブロックのOR検査と全バイトのゼロ判定の同値性を証明。全切断位置、短い読み込み、割り込み、後続の不正値とI/OエラーをRustで検査。Clippy、ライブラリと関連統合テスト通過。既存Aeneas対象の再抽出一致を確認。今回のRust読み取りループ自体は抽出対象外。
+
+両版のforecastを別名で保存し、新版のスクリプトで実行する。
+
+~~~sh
+taskset -c 3 python3 checkpoint_reopen.py "$TMPDIR/old424" measurements/reopen424.csv "$TMPDIR/new424"
+~~~
