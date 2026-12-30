@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="735" height="345" font-family="sans-serif">
+<rect width="100%" height="100%" fill="white"/>
+<text x="15" y="26">4 KiB synchronous puts/s · median and min–max over 12 trials</text>
+<text x="15" y="70">dense</text><path d="M488.6428719649901 65H620.0" stroke="#096a60" stroke-width="4"/><circle cx="563.989124988937" cy="65" r="7" fill="#096a60"/><text x="645" y="70">1641</text>
+<text x="15" y="118">redo</text><path d="M297.3097506069214 113H356.59423754477666" stroke="#096a60" stroke-width="4"/><circle cx="335.12948530801316" cy="113" r="7" fill="#096a60"/><text x="645" y="118">814</text>
+<text x="15" y="166">sqlite</text><path d="M175.440076847571 161H208.417032276518" stroke="#425884" stroke-width="4"/><circle cx="193.52742165669878" cy="161" r="7" fill="#425884"/><text x="645" y="166">302</text>
+<text x="15" y="214">redb</text><path d="M448.3448223696702 209H567.7775272841341" stroke="#425884" stroke-width="4"/><circle cx="506.27201444017845" cy="209" r="7" fill="#425884"/><text x="645" y="214">1432</text>
+<text x="15" y="262">rocksdb</text><path d="M264.840678057146 257H371.47103293227525" stroke="#425884" stroke-width="4"/><circle cx="335.87047077701624" cy="257" r="7" fill="#425884"/><text x="645" y="262">816</text>
+<text x="15" y="310">lmdb</text><path d="M354.750147803921 305H422.88058047445855" stroke="#425884" stroke-width="4"/><circle cx="379.9276628593604" cy="305" r="7" fill="#425884"/><text x="645" y="310">975</text>
+</svg>
