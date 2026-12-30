@@ -18,7 +18,9 @@ using namespace std::chrono;
 int main(int argc, char **argv) {
     if (argc < 5) return 2;
     auto start = Clock::now();
-    const bool rotate = std::string(argv[2]) == "rotate";
+    const std::string mode(argv[2]);
+    const bool rotate = mode == "rotate" || mode == "prefix";
+    if (!rotate && mode != "forward" && mode != "cold") return 2;
     const size_t page = sysconf(_SC_PAGESIZE);
     const size_t width = 32 * page;
     std::vector<char> buf(width);
@@ -55,9 +57,9 @@ int main(int argc, char **argv) {
             base = next;
         }
     };
-    read_segment(pivot,total);
+    if (mode != "cold" && mode != "prefix") read_segment(pivot,total);
     read_segment(0,pivot);
-    if (touched != total) return 3;
+    if (touched != (mode == "cold" ? 0 : mode == "prefix" ? pivot : total)) return 3;
     auto warm = Clock::now();
     size_t missing = 0, low_missing = 0, pages = 0;
     Bytes offset = 0;

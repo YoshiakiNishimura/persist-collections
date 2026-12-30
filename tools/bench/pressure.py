@@ -33,7 +33,8 @@ sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
 packing = placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
-orders = sys.argv[7:8]==["--orders"] and len(sys.argv)==9
+coverage = sys.argv[7:8]==["--coverage"] and len(sys.argv)==9
+orders = coverage or sys.argv[7:8]==["--orders"] and len(sys.argv)==9
 advice = orders or crossed or sys.argv[7:]==["--advice"]
 sweep = advice or packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
@@ -261,7 +262,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if orders: second ^= 0x400
+        if orders: second ^= 0x449 if coverage else 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
@@ -269,8 +270,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         summary = [second, len(first_keys), len(second_keys), len(first_keys & second_keys)]
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
         if orders:
-            trial = [(*arm, mode) for arm in trial for mode in
-                     (("forward","rotate") if i%2==0 else ("rotate","forward"))]
+            modes = ("forward","rotate") if i%2==0 else ("rotate","forward")
+            if coverage:
+                from itertools import permutations
+                modes = list(permutations(("cold", "prefix", "forward")))[i]
+            trial = [(*arm, mode) for arm in trial for mode in modes]
         if bounded:
             from itertools import permutations
             order = list(permutations((0,1,2)))[i]
@@ -322,7 +326,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
             if orders:
                 touched, *metrics = map(int, lines.pop(4).split(","))
-                if touched != size or len(metrics)!=7 or metrics[1]!=pages:
+                expected_bytes = {"cold": 0, "prefix": metrics[0]}.get(variant[1], size)
+                if touched != expected_bytes or len(metrics)!=7 or metrics[1]!=pages:
                     raise RuntimeError((size, touched, pages, metrics))
             if startup:
                 read_size, read_time = (map(int,lines.pop(0).split(",")) if prefix and variant[1] else (0,0))
@@ -343,7 +348,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             if warm:
                 if not sweep and (int(lines[4]) or int(lines[3]) >= limit):
                     raise RuntimeError("insufficient headroom for full-file warmup")
-                details += [size]
+                details += [touched if orders else size]
             if orders: details += [variant[1], *metrics]
             if sampled: details += sample_info
             if len(lines) != 7 or lines[5] != "0":
