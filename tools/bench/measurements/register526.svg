@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="410" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="24" y="36" font-size="20">301 cold-start lookups · median elapsed ms and pread64 calls</text>
+<text x="164" y="80">Open + queries (ms)</text><text x="545" y="80">Calls during queries</text>
+<text x="15" y="128">Normal</text>
+<rect x="164" y="112" width="209.07339929987458" height="19" fill="#00846b"/><text x="379.0733992998746" y="128">60.2</text>
+<rect x="545" y="112" width="235.0" height="19" fill="#3970ac"/><text x="786.0" y="128">736.0</text>
+<text x="15" y="186">Normal + warm</text>
+<rect x="164" y="170" width="190.63806001119065" height="19" fill="#00846b"/><text x="360.63806001119065" y="186">54.8</text>
+<rect x="545" y="170" width="235.0" height="19" fill="#3970ac"/><text x="786.0" y="186">736.0</text>
+<text x="15" y="244">Normal + retain</text>
+<rect x="164" y="228" width="179.29002119808493" height="19" fill="#00846b"/><text x="349.2900211980849" y="244">51.6</text>
+<rect x="545" y="228" width="96.10733695652173" height="19" fill="#3970ac"/><text x="647.1073369565217" y="244">301.0</text>
+<text x="15" y="302">Random + retain</text>
+<rect x="164" y="286" width="183.14965923226382" height="19" fill="#00846b"/><text x="353.14965923226384" y="302">52.7</text>
+<rect x="545" y="286" width="96.10733695652173" height="19" fill="#3970ac"/><text x="647.1073369565217" y="302">301.0</text>
+<text x="15" y="360">RocksDB</text>
+<rect x="164" y="344" width="235.0" height="19" fill="#00846b"/><text x="405.0" y="360">67.6</text>
+<rect x="545" y="344" width="96.10733695652173" height="19" fill="#3970ac"/><text x="647.1073369565217" y="360">301.0</text>
+</svg>
