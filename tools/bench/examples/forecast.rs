@@ -54,10 +54,20 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let mut probes = probes::Probes::load()?;
+    db.load_sorted(
+        buf[..total]
+            .chunks_exact(size)
+            .enumerate()
+            .map(|(i, b)| (i as u64, BinaryValue(b.to_vec()))),
+    )?;
+    let extent = usize::try_from(db.lookup_base_extent()).unwrap();
+    let fit = std::env::var_os("PC_MIX_EXTENT").is_some();
+    let diag = std::env::var_os("PC_MIX_DIAG");
+    let mut samples = Vec::new();
     let policy = if std::env::var_os("PC_MIX_CACHE").is_some() {
         CachePolicy::All {
             pages: total / size,
-            bytes: total,
+            bytes: if fit { extent } else { total },
         }
     } else {
         CachePolicy::Disabled
@@ -65,12 +75,6 @@ fn main() -> io::Result<()> {
     if std::env::var_os("PC_MIX_TRACE").is_some() {
         db = db.with_frozen_cache(policy).with_cache_handoff();
     }
-    db.load_sorted(
-        buf[..total]
-            .chunks_exact(size)
-            .enumerate()
-            .map(|(i, b)| (i as u64, BinaryValue(b.to_vec()))),
-    )?;
     let mut warm_ns = 0;
     if std::env::var_os("PC_MIX_WARM").is_some() {
         let t = Instant::now();
@@ -164,9 +168,29 @@ fn main() -> io::Result<()> {
                 db.put_atomic(batch)?;
             }
             times.push(t.elapsed().as_nanos());
-            probes.verify(size, |k| -> io::Result<_> {
-                Ok(db.lookup_reused(policy)?(&k)?.unwrap().0)
-            })?;
+            if diag.is_some() {
+                let mut prev = db.lookup_stats().unwrap_or_default();
+                probes.verify_timed(size, |k| -> io::Result<_> {
+                    let start = Instant::now();
+                    let value = db.lookup_reused(policy)?(&k)?.unwrap().0;
+                    let ns = start.elapsed().as_nanos();
+                    let stats = db.lookup_stats().unwrap_or_default();
+                    samples.push((
+                        k,
+                        stats.hits - prev.hits,
+                        stats.misses - prev.misses,
+                        stats.evictions - prev.evictions,
+                        stats.bytes,
+                        stats.pages,
+                    ));
+                    prev = stats;
+                    Ok((value, ns))
+                })?;
+            } else {
+                probes.verify(size, |k| -> io::Result<_> {
+                    Ok(db.lookup_reused(policy)?(&k)?.unwrap().0)
+                })?;
+            }
             done += 1;
             if done == stop {
                 std::process::exit(73)
@@ -200,6 +224,13 @@ fn main() -> io::Result<()> {
             db.checkpoint_observed(&mut forecast)?
         };
         stats.push((hint, actual, prime, t.elapsed().as_nanos(), times));
+    }
+    if let Some(path) = diag {
+        let mut out = io::BufWriter::new(std::fs::File::create(path)?);
+        for (k, h, m, e, b, p) in samples {
+            writeln!(out, "{k},{h},{m},{e},{b},{p},{extent}")?;
+        }
+        out.flush()?;
     }
     probes.report();
     assert!(rows.next().is_none() && rows.remainder().is_empty());

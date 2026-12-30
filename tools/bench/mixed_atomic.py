@@ -12,6 +12,14 @@ plans=["reuse","cached","redb","sqlite","rocksdb","lmdb"]
 warm = sys.argv[4:] == ["warm"]
 if warm:
     plans[0]="warm"
+diag=sys.argv[4:]==["diag"]
+if diag:
+    plans=["cached","warm","fit","cached_full"]
+    detail=open(dest+".detail.csv","w")
+    record=csv.writer(detail,lineterminator="\n")
+    record.writerow("seed,plan,batch,ns,key,hits,misses,evictions,bytes,pages,extent".split(","))
+elif sys.argv[4:]==["fit"]:
+    plans[:2]=["warm","fit"]
 size,width,total=4096,8,1<<20
 with open(dest,"w") as f:
     out=csv.writer(f,lineterminator="\n")
@@ -39,17 +47,22 @@ with open(dest,"w") as f:
             path=Path(root)/"trace"
             path.write_bytes(trace)
             order=[0,1,5,2,4,3]
+            if diag: order=[0,1,3,2]
             for pos,i in enumerate(order if seed<6 else reversed(order)):
-                plan=plans[(seed+i)%6]
+                plan=plans[(seed+i)%len(plans)]
                 d=Path(root)/plan
                 d.mkdir()
                 env={k:v for k,v in os.environ.items() if not k.startswith("PC_MIX_")}
                 env.update(PC_MIX_TRACE=str(path),PC_MIX_COUNT="72")
-                if plan=="warm":
+                if diag:
+                    env["PC_MIX_DIAG"]=str(Path(root)/"stats")
+                if plan in ("fit","cached_full"):
+                    env["PC_MIX_EXTENT"]="1"
+                if plan in ("warm","fit"):
                     env["PC_MIX_WARM"]="1"
-                if plan in ("cached","warm"):
+                if plan in ("cached","warm","fit","cached_full"):
                     env["PC_MIX_CACHE"]="1"
-                pc=plan in ("reuse","cached","warm")
+                pc=plan in ("reuse","cached","warm","fit","cached_full")
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,"34","0","8"]
                 else:
@@ -61,8 +74,14 @@ with open(dest,"w") as f:
                 reads=list(map(int,p.stderr.split()))
                 if len(reads)!=34*72 or len(p.stdout.splitlines())!=34:
                     raise RuntimeError("length")
+                if diag:
+                    with open(env["PC_MIX_DIAG"]) as stats:
+                        for j,(ns,values) in enumerate(zip(reads,csv.reader(stats),strict=True)):
+                            record.writerow([seed,plan,j//72,ns,*values])
                 for b,line in enumerate(p.stdout.splitlines()):
                     prime,close,ns=map(int,line.split(b",")[2:]) if pc else (0,0,int(line))
                     out.writerow([seed,pos,plan,b,ns,prime if b==0 else 0,close if b==33 else 0,
                                   *reads[b*72:(b+1)*72]])
                 f.flush()
+
+if diag: detail.close()

@@ -27,12 +27,22 @@ impl Probes {
         size: usize,
         mut read: impl FnMut(u64) -> Result<Vec<u8>, E>,
     ) -> Result<(), E> {
+        self.verify_timed(size, |key| {
+            let start = Instant::now();
+            let value = read(key)?;
+            Ok((value, start.elapsed().as_nanos()))
+        })
+    }
+    pub fn verify_timed<E>(
+        &mut self,
+        size: usize,
+        mut read: impl FnMut(u64) -> Result<(Vec<u8>, u128), E>,
+    ) -> Result<(), E> {
         for _ in 0..self.count {
             let row = &self.data[self.cursor..self.cursor + 8 + size];
             let key = u64::from_le_bytes(row[..8].try_into().unwrap());
-            let start = Instant::now();
-            let value = read(key)?;
-            self.times.push(start.elapsed().as_nanos());
+            let (value, ns) = read(key)?;
+            self.times.push(ns);
             assert_eq!(value, &row[8..]);
             self.cursor += 8 + size;
         }

@@ -1467,6 +1467,23 @@ impl<
         self.active.lookup_reused(policy)?(key)
     }
 
+    /// Encoded extent of the owner's current base, excluding redo and
+    /// including obsolete pages. A sizing hint, not a resident memory bound.
+    /// During publication this is the pre-publication base.
+    pub fn lookup_base_extent(&self) -> u64 {
+        self.active.tree.state.end
+    }
+
+    /// Counters of the base consulted by lookup_reused, including the
+    /// frozen pin during publication. Compare deltas only within one
+    /// session, with no intervening cache policy change or rotation.
+    pub fn lookup_stats(&self) -> Option<CacheStats> {
+        match &self.frozen {
+            Some((_, view, _)) => Some(view.stats()),
+            None => self.retained_stats(),
+        }
+    }
+
     /// Replace the retained base cache with paths for caller-selected keys.
     /// Reads only the committed base, never seeds values from uncommitted
     /// inputs. Pending writes still take precedence. Refuses a frozen base.
@@ -2214,11 +2231,16 @@ fn warmed_paths_respect_pending_and_frozen() -> io::Result<()> {
     db.warm_lookup_paths(policy, [0])?;
     db.load_sorted([(1, 10), (3, 30)])?;
     db.put(1, 11)?;
-    db.warm_lookup_paths(policy, 0..5)?;
+    let initial = db.warm_lookup_paths(policy, 0..5)?;
+    assert!(initial.bytes as u64 <= db.lookup_base_extent());
+    assert_eq!(db.lookup_stats(), Some(initial));
     assert_eq!(db.lookup_reused(policy)?(&1)?, Some(11));
     assert_eq!(db.lookup_reused(policy)?(&2)?, None);
     assert!(db.start_checkpoint()?);
     assert!(db.warm_lookup_paths(policy, [1]).is_err());
+    let frozen = db.lookup_stats().unwrap();
+    assert_eq!(db.lookup_reused(policy)?(&1)?, Some(11));
+    assert_eq!(db.lookup_stats(), Some(frozen));
     db.put(1, 12)?;
     assert_eq!(db.lookup_reused(policy)?(&1)?, Some(12));
     db.checkpoint()?;

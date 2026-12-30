@@ -3876,3 +3876,12 @@ theorem warmedPathsExact (file : PageFile) (lim : Limit) (paths : List (List Acc
   rw [cachedFile_eq, cachedFile_eq]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem lookupBudgetsEqual (file : PageFile) (payload extent : Limit)
+    (paths queries : List Access) :
+    cachedFile file payload queries = cachedFile file extent (paths ++ queries) := by
+  rw [cachedFile_eq, cachedFile_eq]
+
+end PersistCollections.BPlusTree.Cow.Sessions
