@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="570" font-family="sans-serif" fill="#18344a">
+<rect width="100%" height="100%" fill="white"/>
+<text x="15" y="30">Median end-to-end ms · prior to current hot region · lower is better</text>
+<text x="15" y="69">low / forward</text><rect x="245" y="52" width="313.26418169716885" height="21" fill="#65788a"/><text x="568.2641816971689" y="69">494.6</text>
+<text x="15" y="107">low / rotate</text><rect x="245" y="90" width="126.26245394111085" height="21" fill="#3465b3"/><text x="381.26245394111083" y="107">199.4</text>
+<text x="15" y="145">low / auto</text><rect x="245" y="128" width="124.32546861463688" height="21" fill="#007660"/><text x="379.32546861463686" y="145">196.3</text>
+<text x="15" y="194">high / forward</text><rect x="245" y="177" width="115.16404339907457" height="21" fill="#65788a"/><text x="370.16404339907456" y="194">181.8</text>
+<text x="15" y="232">high / rotate</text><rect x="245" y="215" width="123.18798966492021" height="21" fill="#3465b3"/><text x="378.1879896649202" y="232">194.5</text>
+<text x="15" y="270">high / auto</text><rect x="245" y="253" width="111.71728987950796" height="21" fill="#007660"/><text x="366.717289879508" y="270">176.4</text>
+<text x="15" y="319">low → high / forward</text><rect x="245" y="302" width="117.60185704078432" height="21" fill="#65788a"/><text x="372.60185704078435" y="319">185.7</text>
+<text x="15" y="357">low → high / rotate</text><rect x="245" y="340" width="106.15397159475121" height="21" fill="#3465b3"/><text x="361.1539715947512" y="357">167.6</text>
+<text x="15" y="395">low → high / auto</text><rect x="245" y="378" width="110.02264772997944" height="21" fill="#007660"/><text x="365.02264772997944" y="395">173.7</text>
+<text x="15" y="444">high → low / forward</text><rect x="245" y="427" width="351.06530947769033" height="21" fill="#65788a"/><text x="606.0653094776903" y="444">554.3</text>
+<text x="15" y="482">high → low / rotate</text><rect x="245" y="465" width="124.83439720313973" height="21" fill="#3465b3"/><text x="379.8343972031397" y="482">197.1</text>
+<text x="15" y="520">high → low / auto</text><rect x="245" y="503" width="392.99514043057474" height="21" fill="#007660"/><text x="647.9951404305748" y="520">620.5</text>
+</svg>
