@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="650" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="20" y="32" font-size="20">Durable increments/s · CPUs / writers / keys · median of 10 runs</text>
+<text x="18" y="82">2,3 / 4 / hot</text>
+<text x="160" y="70">During</text><rect x="237" y="55" width="243.71093911116202" height="18" fill="#3970ac"/><text x="494.710939111162" y="70">2,154</text>
+<text x="160" y="96">Before</text><rect x="237" y="81" width="152.94403780579765" height="18" fill="#00846b"/><text x="403.9440378057976" y="96">1,352</text>
+<text x="18" y="155">2,3 / 4 / split</text>
+<text x="160" y="143">During</text><rect x="237" y="128" width="247.0639209110345" height="18" fill="#3970ac"/><text x="498.06392091103453" y="143">2,184</text>
+<text x="160" y="169">Before</text><rect x="237" y="154" width="152.77087608959445" height="18" fill="#00846b"/><text x="403.7708760895945" y="169">1,350</text>
+<text x="18" y="228">2,3 / 8 / hot</text>
+<text x="160" y="216">During</text><rect x="237" y="201" width="417.41611410725596" height="18" fill="#3970ac"/><text x="668.4161141072559" y="216">3,689</text>
+<text x="160" y="242">Before</text><rect x="237" y="227" width="378.3060148926581" height="18" fill="#00846b"/><text x="629.3060148926581" y="242">3,343</text>
+<text x="18" y="301">2,3 / 8 / split</text>
+<text x="160" y="289">During</text><rect x="237" y="274" width="470.0" height="18" fill="#3970ac"/><text x="721.0" y="289">4,154</text>
+<text x="160" y="315">Before</text><rect x="237" y="300" width="380.82028525908873" height="18" fill="#00846b"/><text x="631.8202852590887" y="315">3,366</text>
+<text x="18" y="374">2,4 / 4 / hot</text>
+<text x="160" y="362">During</text><rect x="237" y="347" width="234.86849312799689" height="18" fill="#3970ac"/><text x="485.8684931279969" y="362">2,076</text>
+<text x="160" y="388">Before</text><rect x="237" y="373" width="161.65635890263113" height="18" fill="#00846b"/><text x="412.65635890263115" y="388">1,429</text>
+<text x="18" y="447">2,4 / 4 / split</text>
+<text x="160" y="435">During</text><rect x="237" y="420" width="249.19510679716853" height="18" fill="#3970ac"/><text x="500.19510679716853" y="435">2,202</text>
+<text x="160" y="461">Before</text><rect x="237" y="446" width="159.57908580637252" height="18" fill="#00846b"/><text x="410.5790858063725" y="461">1,410</text>
+<text x="18" y="520">2,4 / 8 / hot</text>
+<text x="160" y="508">During</text><rect x="237" y="493" width="426.6590326517639" height="18" fill="#3970ac"/><text x="677.6590326517639" y="508">3,771</text>
+<text x="160" y="534">Before</text><rect x="237" y="519" width="345.5094987519795" height="18" fill="#00846b"/><text x="596.5094987519794" y="534">3,054</text>
+<text x="18" y="593">2,4 / 8 / split</text>
+<text x="160" y="581">During</text><rect x="237" y="566" width="420.23890830056456" height="18" fill="#3970ac"/><text x="671.2389083005646" y="581">3,714</text>
+<text x="160" y="607">Before</text><rect x="237" y="592" width="401.81769154111254" height="18" fill="#00846b"/><text x="652.8176915411125" y="607">3,551</text>
+</svg>
