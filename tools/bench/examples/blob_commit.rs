@@ -117,14 +117,16 @@ fn main() -> io::Result<()> {
         }
         return Ok(());
     }
-    assert!((buf.len() - total).is_multiple_of(8 + size));
+    let width: usize = args.get(7).map_or(1, |v| v.parse().unwrap());
+    let patch = size.checked_mul(width).unwrap();
+    assert!(width > 0 && patch <= total && (buf.len() - total).is_multiple_of(8 + patch));
     db.seed(&buf[..total], size)?;
     let mut times = Vec::new();
     let before = counters()?;
     let period: usize = args.get(6).map_or(usize::MAX, |s| s.parse().unwrap());
     let mut prime = 0;
     let mut drain = 0;
-    let mut updates = buf[total..].chunks_exact(8 + size).peekable();
+    let mut updates = buf[total..].chunks_exact(8 + patch).peekable();
     while let Some(row) = updates.next() {
         if times.len().is_multiple_of(period) && matches!(args[1].as_str(), "dense" | "prefix") {
             let Storage::Pipeline(tree) = &mut db else {
@@ -142,7 +144,19 @@ fn main() -> io::Result<()> {
         }
         let key = u64::from_le_bytes(row[..8].try_into().unwrap());
         let t = Instant::now();
-        db.put(key, &row[8..])?;
+        if width == 1 {
+            db.put(key, &row[8..])?;
+        } else {
+            let Storage::Pipeline(tree) = &mut db else {
+                panic!("group benchmark requires pipeline")
+            };
+            let group = row[8..]
+                .chunks_exact(size)
+                .enumerate()
+                .map(|(i, bytes)| (key + i as u64, BinaryValue(bytes.to_vec())))
+                .collect();
+            tree.put_group(group)?;
+        }
         times.push(t.elapsed().as_nanos());
         if stop == times.len() {
             std::process::exit(73);

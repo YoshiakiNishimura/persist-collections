@@ -93,7 +93,12 @@ fn main() -> Result<()> {
     let size: usize = args[3].parse()?;
     let total: usize = args[4].parse()?;
     let patch: usize = args[5].parse()?;
-    assert!(total.is_multiple_of(size) && size.is_multiple_of(patch));
+    assert!(
+        size > 0
+            && patch > 0
+            && total.is_multiple_of(size)
+            && (size.is_multiple_of(patch) || patch.is_multiple_of(size))
+    );
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input)?;
     if input.is_empty() {
@@ -111,9 +116,9 @@ fn main() -> Result<()> {
         let pos = u64::from_le_bytes(update[..8].try_into()?) as usize;
         let k = (pos / size) as u64;
         let offset = pos % size;
-        assert!(pos < total && pos.is_multiple_of(patch));
+        assert!(pos < total && patch <= total - pos && pos.is_multiple_of(patch));
         let t = Instant::now();
-        if size == patch {
+        if size <= patch {
             db.write(k, &update[8..], size)?;
         } else {
             let mut buf = db.read(k)?;

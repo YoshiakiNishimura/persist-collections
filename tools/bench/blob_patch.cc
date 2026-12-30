@@ -71,7 +71,7 @@ struct Lmdb {
 };
 template<class Store> int run(char** argv){
     U size=stoull(argv[3]),total=stoull(argv[4]),patch=stoull(argv[5]);
-    if(!size||!total||!patch||total%size||size%patch)return 2;
+    if(!size||!total||!patch||total%size||(size%patch && patch%size))return 2;
     string input((istreambuf_iterator<char>(cin)),{});
     Store db(argv[2],!input.empty());
     if(input.empty()){
@@ -85,11 +85,11 @@ template<class Store> int run(char** argv){
         U pos;
         memcpy(&pos,input.data()+i,8);
         pos=le64toh(pos);
-        if(pos>=total||pos%patch)return 4;
+        if(pos>=total||pos%patch||patch>total-pos)return 4;
         U k=pos/size;
         const char* src=input.data()+i+8;
         auto t=steady_clock::now();
-        if(size==patch)db.write(k,src,patch,size);
+        if(size<=patch)db.write(k,src,patch,size);
         else{
             auto v=db.read(k);
             if(v.size()!=size)return 5;
