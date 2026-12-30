@@ -690,3 +690,26 @@ cargo build --locked --release --example cold
 python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" online.csv 3 256 --online 8388608
 python3 -B plot_leaf_heat.py online.csv online.svg --online
 ```
+
+### Synchronous patches to a binary object
+
+Linux release build, native TMPDIR and LMDB/RocksDB development files as
+above. Use an available CPU. The runner creates a fresh directory for
+each arm. Do not pass an existing database to the adapters.
+
+```sh
+cargo build --locked --release --example blob_patch
+g++ -std=c++20 -O3 -Wall -Wextra -Werror blob_patch.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/blob"
+taskset -c 3 python3 -B blob_patch.py "${CARGO_TARGET_DIR:-target}/release/examples/blob_patch" "$TMPDIR/blob" blob.csv
+python3 -B plot_blob_patch.py blob.csv blob.svg
+```
+
+The object is one 1 MiB value or 256 independent 4 KiB values. Each
+patch replaces one aligned chunk. Whole-value mode reads the current
+value and replaces the selected slice before writing. Only one writer
+exists. The read and write are separate operations, unsuitable for
+concurrent read-modify-write. No native partial BLOB APIs are used.
+Each synchronous update is timed separately, excluding load, teardown
+and full byte verification in a new process. Output blocks are Linux
+ru_oublock deltas over the writer lifetime including load and close,
+repeated on each row. They do not measure SSD writes.
