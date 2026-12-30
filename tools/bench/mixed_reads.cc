@@ -25,8 +25,9 @@ string key(uint64_t i){
 }
 string value(uint64_t i){
     auto v=htole64(i);
-    string out(1024,0);
-    for(int j=0;j<1024;j+=8) memcpy(out.data()+j,&v,8);
+    static const bool skew=getenv("RANGE_SKEW")!=nullptr;
+    string out(skew?(i<count_rows/2?512:1536):1024,0);
+    for(size_t j=0;j<out.size();j+=8) memcpy(out.data()+j,&v,8);
     return out;
 }
 template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query query){
@@ -50,16 +51,20 @@ template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query que
     }
     vector<array<uint64_t,3>> samples;
     if(getenv("COLD_RANGES")){
-        for(int j=0;j<129;j++){
+        const bool variable=getenv("RANGE_VARIABLE")!=nullptr;
+        const uint64_t slot=variable?128:width;
+        const uint64_t sizes[]={8,32,128};
+        for(int j=0;j<(variable?130:129);j++){
+            const auto n=variable?sizes[j%3]:width;
             seed=seed*1664525u+1013904223u;
-            auto first=(uint64_t(seed)%(count_rows/width))*width;
-            auto lo=key(first),hi=key(first+width-1);
+            auto first=(uint64_t(seed)%(count_rows/slot))*slot;
+            auto lo=key(first),hi=key(first+n-1);
             auto t=Clock::now();
-            auto rows=query(lo,hi,width);
+            auto rows=query(lo,hi,n);
             auto ns=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-t).count();
-            samples.push_back({width,first,uint64_t(ns)});
-            if(rows.size()!=width)throw runtime_error("range count");
-            for(size_t k=0;k<width;k++)if(rows[k]!=make_pair(key(first+k),value(first+k)))throw runtime_error("bad row");
+            samples.push_back({n,first,uint64_t(ns)});
+            if(rows.size()!=n)throw runtime_error("range count");
+            for(size_t k=0;k<n;k++)if(rows[k]!=make_pair(key(first+k),value(first+k)))throw runtime_error("bad row");
         }
         for(auto [n,k,t]:samples)cout<<n<<','<<k<<','<<t<<'\n';
         return;

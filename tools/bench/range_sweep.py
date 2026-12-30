@@ -12,8 +12,9 @@ import sys
 import tempfile
 
 rust,native,dest,*opts=sys.argv[1:]
-assert opts in ([],["--cold"],["--padding"],["--early"],["--variable"],["--learn"])
-learn=opts==['--learn']
+assert opts in ([],["--cold"],["--padding"],["--early"],["--variable"],["--learn"],["--five"])
+five=opts==['--five']
+learn=five or opts==['--learn']
 variable=learn or opts==['--variable']
 padding=opts==["--padding"]
 cold=bool(opts)
@@ -29,6 +30,8 @@ if variable:
     plans=['buffer','sqlite','new32','new48','new160','auto','low','high']
 if learn:
     plans=['buffer','sqlite','new48','new160','auto','low','global','regional']
+if five:
+    plans=['buffer','sqlite','global','redb','regional','lmdb','half','rocksdb','double','lmdb_random']
 env={k:v for k,v in os.environ.items() if not k.startswith(('MIXED_', 'STARTUP_', 'WARM_', 'PAIRED_', 'RANGE_'))}
 env.update(MIXED_LARGE='1',RANGE_SWEEP='1')
 env.pop('COLD_RANGES',None)
@@ -42,6 +45,12 @@ with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as ou
     def run(plan,seed):
         trace_plan=plan
         local=env.copy()
+        if plan in ('half','double'):
+            local['RANGE_SHIFT']='-1' if plan=='half' else '1'
+            plan='regional'
+        if plan=='lmdb_random':
+            local['STARTUP_NORDAHEAD']='1'
+            plan='lmdb'
         if plan in ('global','regional'):
             local['RANGE_LEARN']='1' if plan=='global' else '2'
             plan='auto'

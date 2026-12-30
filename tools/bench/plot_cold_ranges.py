@@ -4,12 +4,15 @@ from pathlib import Path
 from statistics import median,quantiles
 
 base=Path(__file__).parent/'measurements'
-learn=sys.argv[1:]==['508']
+five=sys.argv[1:]==['509']
+learn=five or sys.argv[1:]==['508']
 variable=learn or sys.argv[1:]==['507']
 early=variable or sys.argv[1:]==['506']
 padding=early or sys.argv[1:]==['505']
 name='register508' if learn else 'register507' if variable else 'register506' if early else 'register505' if padding else 'register504'
-n=8 if padding else 9
+if five:
+    name='register509'
+n=10 if five else 8 if padding else 9
 with (base/(name+'.csv')).open() as f:
     rows=list(csv.DictReader(f))
 with (base/(name+'-calls.csv')).open() as f:
@@ -39,6 +42,11 @@ if variable:
 if learn:
     plans=['buffer','sqlite','new48','new160','auto','low','global','regional']
     labels=['PC · buffer','SQLite','48 KiB','160 KiB','Plan · 7 rows','Plan · 3 rows','Global','Regional']
+if five:
+    plans=['buffer','global','regional','half','double','sqlite','redb','lmdb','lmdb_random','rocksdb']
+    labels=['PC · buffer','PC · global','PC · regional','PC · half','PC · double','SQLite','redb','LMDB','LMDB · random','RocksDB']
+    svg[0]=svg[0].replace('570','620')
+    svg[3]=svg[3].replace('16 trial','20 trial')
 scans=129 if variable else 128
 data=[]
 for i,label in enumerate(labels):
@@ -48,6 +56,9 @@ for i,label in enumerate(labels):
     def col(k):
         return [int(r[k]) for r in sample]
     q=quantiles([t/(scans*1000) for t in col('total_ns')],method='inclusive')
+    if five:
+        order=sorted(t/(scans*1000) for t in col('total_ns'))
+        print('median interval',round(order[5]),round(order[14]),end=' ')
     data.append([q[1],median(col('input_blocks'))/2048])
     print(plan,[round(x) for x in q],round(2*n*scans*1e9/sum(col('total_ns'))),
           *[round(median(col(k))/1000) for k in ('p50_ns','p95_ns','p99_ns')],
@@ -63,6 +74,8 @@ for j,label in enumerate(['µs per range','Input MiB per process']):
         color='#008576' if (plans[i].startswith('new' if early else 'pad') if padding else i<2) else '#527ba0'
         if variable:
             color='#008576' if i>=(6 if learn else 5) else '#527ba0'
+        if five:
+            color='#008576' if i<5 else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="24" fill="{color}"/>')
         svg.append(f'<text x="{x+w+6}" y="{y+18}">{row[j]:.1f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

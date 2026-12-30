@@ -452,6 +452,11 @@ fn main() -> Result<()> {
                 } else {
                     Vec::new()
                 };
+                #[cfg(unix)]
+                let shift: i8 = env::var("RANGE_SHIFT")
+                    .unwrap_or_default()
+                    .parse()
+                    .unwrap_or(0);
                 let borrowed = args[1].contains("borrow");
                 let point = borrowed || args[1].contains("point");
                 // SAFETY: sysconf reads a system constant, no pointer arguments.
@@ -516,10 +521,17 @@ fn main() -> Result<()> {
                             let mut rows = Vec::new();
                             let start = u64::from_be_bytes(k);
                             let index = usize::from(learned.len() > 1 && start >= 131072);
+                            let estimate = u64::from_be_bytes(last) - start + 1;
+                            let estimate = match shift {
+                                -1 => estimate.div_ceil(2),
+                                0 => estimate,
+                                1 => estimate.saturating_mul(2),
+                                _ => return Err("bad shift".into()),
+                            };
                             view.try_visit_range_planned(
                                 &k,
                                 &last,
-                                (u64::from_be_bytes(last) - start + 1).try_into()?,
+                                estimate.try_into()?,
                                 buffers,
                                 &mut learned[index],
                                 |key, v| {
