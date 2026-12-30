@@ -492,3 +492,56 @@ fn observed_heat_stays_bound_to_the_published_file() -> io::Result<()> {
     assert_eq!(h.counts(), [0, 0]);
     Ok(())
 }
+
+#[test]
+fn admission_is_only_consulted_after_a_miss() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, [(1, BinaryValue(vec![])), (2, BinaryValue(vec![1, 2]))])?;
+    let group = Group::new(db.read_session(CachePolicy::Disabled)?, 1);
+    let mut reader = group.reader(Shared(Fifo), 1);
+    let unit = std::num::NonZeroU64::MIN;
+    for _ in 0..2 {
+        assert_eq!(
+            reader.get_binary_with_admission(&2, unit, |k, len| {
+                assert_eq!((*k, len), (2, Some(2)));
+                false
+            })?,
+            Some(BinaryValue(vec![1, 2]))
+        );
+    }
+    assert_eq!(reader.sample().misses, 2);
+    assert_eq!(
+        reader.get_binary_with_admission(&1, unit, |_, len| {
+            assert_eq!(len, Some(0));
+            true
+        })?,
+        Some(BinaryValue(vec![]))
+    );
+    assert_eq!(
+        reader.get_with_admission(&1, |_, _| panic!())?,
+        Some(BinaryValue(vec![]))
+    );
+    assert_eq!(
+        reader.get_binary_with_admission(&3, unit, |_, len| {
+            assert_eq!(len, None);
+            false
+        })?,
+        None
+    );
+    assert_eq!(reader.sample().evictions, 0);
+    let mut other = group.reader(Shared(Lru), 0);
+    assert_eq!(
+        other.get_with_admission(&1, |_, _| panic!())?,
+        Some(BinaryValue(vec![]))
+    );
+    assert_eq!(other.get(&3)?, None);
+    assert_eq!(reader.get_with_admission(&3, |_, _| panic!())?, None);
+    reader.switch(Bypass);
+    assert_eq!(
+        reader.get_with_admission(&2, |_, _| panic!())?,
+        Some(BinaryValue(vec![1, 2]))
+    );
+    Ok(())
+}

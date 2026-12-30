@@ -1,4 +1,4 @@
-"""Three identical, verified point passes per fresh, swap-free memory cgroup."""
+"""Three verified point passes per fresh, swap-free memory cgroup."""
 import csv
 import hashlib
 import mmap
@@ -12,7 +12,8 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
-independent=options==["--independent"]
+admission=options in (['--second'],['--replay-second'])
+independent=options in (['--independent'],['--second'])
 layout=independent or options==["--layout"]
 limit=64*2**20
 unit=2*mmap.PAGESIZE
@@ -20,6 +21,8 @@ count=12288
 plans=['plain','rocksdb','warm','sqlite','retain','redb','lmdb']
 if layout:
     plans=['plain','rocksdb','small','sqlite','fifo','smallfifo','lmdb_random']
+if admission:
+    plans=['small','smallfifo','smallsecond']
 wrapper="""
 set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
@@ -34,7 +37,7 @@ awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
 
 
 def command(plan,seed):
-    pc=plan in ('plain','warm','retain','small','fifo','smallfifo')
+    pc=plan=='smallsecond' or plan in ('plain','warm','retain','small','fifo','smallfifo')
     engine='borrow_branch' if pc else plan.removesuffix('_random')
     exe=native if engine in ('lmdb','rocksdb') else rust
     env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
@@ -47,7 +50,9 @@ def command(plan,seed):
         if plan.startswith('small'):
             env.update(MIXED_LEAF_BYTES=mmap.PAGESIZE)
             env.pop('STARTUP_SCRATCH')
-        if plan.endswith('fifo'):
+        if plan=='smallsecond':
+            env['RANGE_SECOND']=1
+        if plan.endswith('fifo') or plan=='smallsecond':
             env['RANGE_FIFO']=count
         if plan=='warm':
             env['STARTUP_TAIL']=1
@@ -65,19 +70,23 @@ def command(plan,seed):
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') as f:
     root=Path(d)
     trace=root/'keys'
-    for p in ('plain','sqlite','small' if layout else 'redb','lmdb','rocksdb'):
+    for p in (['small'] if admission else ['plain','sqlite','small' if layout else 'redb','lmdb','rocksdb']):
         subprocess.run(command(p,0)[1],check=True,timeout=180)
     w=csv.writer(f,lineterminator='\n')
     w.writerow('seed,position,plan,pass,unique,digest,setup_ns,peak,max_events,oom_kill,major,io_bytes,total_ns,p50_ns,p99_ns'.split(','))
     population=range(262144)
     weights=[(i+1)**(-0.7) for i in population]
-    for i in range(len(plans)):
+    for i in range(6 if admission else len(plans)):
         seed=528+i
         rng=random.Random(seed)
         ids=rng.choices(population,weights,k=count*(3 if independent else 1))
         trace.write_text(''.join(f'{v}\n' for v in ids))
         digest=hashlib.sha256(trace.read_bytes()).hexdigest()
-        for pos,p in enumerate(plans[i:]+plans[:i]):
+        offset=i%len(plans)
+        order=plans[offset:]+plans[:offset]
+        if i>=len(plans):
+            order.reverse()
+        for pos,p in enumerate(order):
             path,cmd=command(p,seed)
             for _ in range(20):
                 if not evict(path)[-1]:

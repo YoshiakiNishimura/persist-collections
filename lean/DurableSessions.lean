@@ -5548,3 +5548,36 @@ theorem retainedTailBound (committed : List UInt8) (budget : Nat) :
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+variable {K V : Type} [DecidableEq K]
+
+/-- A rejected miss leaves existing entries untouched. Decisions may vary per request. -/
+def admittedReads (load : K → Option V) (c : Entries K V) :
+    List (Request K × (K → Option V → Bool)) → List (Option V)
+  | [] => []
+  | (r, accept) :: rs =>
+    let v := probe load c r
+    let next := if !r.bypass && (c r.key).isNone && !(accept r.key v)
+                then c else update load c r
+    v :: admittedReads load next rs
+
+theorem admittedReadsExact (source load : K → Option V) (same : ∀ k, load k = source k)
+    (c : Entries K V) (ok : exactFor source c)
+    (rs : List (Request K × (K → Option V → Bool))) :
+    admittedReads load c rs = rs.map (fun p => source p.1.key) := by
+  induction rs generalizing c with
+  | nil => rfl
+  | cons p rs ih =>
+    obtain ⟨r, accept⟩ := p
+    rw [admittedReads, List.map_cons]
+    rw [List.cons.injEq]
+    constructor
+    · exact probeExact source load same c ok r
+    · apply ih
+      split
+      · exact ok
+      · exact updateExact source load same c ok r
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

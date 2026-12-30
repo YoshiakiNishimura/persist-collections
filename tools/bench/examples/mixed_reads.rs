@@ -524,10 +524,20 @@ fn main() -> Result<()> {
                 if let Ok(limit) = env::var("RANGE_FIFO") {
                     use persist_collections::result_cache::{Group, Plan, Replacement};
                     let group = Group::new(view, 0);
-                    let mut reader = group.reader(Plan::Local(Replacement::Fifo), limit.parse()?);
+                    let limit = limit.parse::<usize>()?;
+                    let mut reader = group.reader(Plan::Local(Replacement::Fifo), limit);
+                    let mut marks = env::var_os("RANGE_SECOND").map(|_| vec![None; limit]);
                     return pairs(open, seed, |k, end| {
                         assert!(end.is_none());
-                        let value = reader.get_binary(&k, unit)?.ok_or("missing fixture key")?;
+                        let value = if let Some(tags) = &mut marks {
+                            reader.get_binary_with_admission(&k, unit, |key, _| {
+                                let slot = (u64::from_be_bytes(*key) % tags.len() as u64) as usize;
+                                tags[slot].replace(*key) == Some(*key)
+                            })?
+                        } else {
+                            reader.get_binary(&k, unit)?
+                        }
+                        .ok_or("missing fixture key")?;
                         Ok(vec![(k, value.0)])
                     });
                 }

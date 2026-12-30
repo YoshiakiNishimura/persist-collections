@@ -269,7 +269,19 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         }
     }
     pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
-        self.fetch(key, |session| session.get(key))
+        self.get_with_admission(key, |_, _| true)
+    }
+
+    /// Read the pinned value regardless of the admission decision. Only a
+    /// successful cache miss invokes the predicate, outside all cache locks.
+    /// Returning false skips insertion, including for a verified absence.
+    /// Existing shared entries remain visible. Hits and bypasses never call it.
+    pub fn get_with_admission(
+        &mut self,
+        key: &K,
+        admit: impl FnOnce(&K, Option<&V>) -> bool,
+    ) -> io::Result<Option<V>> {
+        self.fetch(key, |session| session.get(key), admit)
     }
 
     // The loader is private: only equivalent decoders of this pinned key
@@ -278,6 +290,7 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         &mut self,
         key: &K,
         load: impl FnOnce(&mut ReadSession<K, V, F>) -> io::Result<Option<V>>,
+        admit: impl FnOnce(&K, Option<&V>) -> bool,
     ) -> io::Result<Option<V>> {
         let cache = self.plan() != Plan::Bypass;
         if cache {
@@ -295,7 +308,7 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 .map_err(|_| io::Error::other("snapshot poisoned"))?;
             load(&mut source)?
         };
-        if cache && self.with_store(|s, _| s.admit(key, &value))? {
+        if cache && admit(key, value.as_ref()) && self.with_store(|s, _| s.admit(key, &value))? {
             self.sample.evictions = self.sample.evictions.saturating_add(1);
         }
         Ok(value)
@@ -312,7 +325,23 @@ impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate:
         key: &K,
         unit: std::num::NonZeroU64,
     ) -> io::Result<Option<crate::BinaryValue>> {
-        self.fetch(key, |session| session.get_binary(key, unit))
+        self.get_binary_with_admission(key, unit, |_, _| true)
+    }
+
+    /// Same admission contract as [Self::get_with_admission]. The predicate
+    /// receives the payload length, with None for absence and Some(0) for
+    /// an empty value. It cannot supply a replacement value.
+    pub fn get_binary_with_admission(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+        admit: impl FnOnce(&K, Option<usize>) -> bool,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        self.fetch(
+            key,
+            |session| session.get_binary(key, unit),
+            |k, value| admit(k, value.map(|v| v.0.len())),
+        )
     }
 }
 
