@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="555">
+<rect width="100%" height="100%" fill="white"/>
+<text x="14" y="24">Preparation + reopen + 8,192 verified point reads + exit (median ms, 12 trials)</text>
+<rect x="160" y="40" width="14" height="14" fill="#53657e"/><text x="180" y="53">cold</text>
+<text x="12" y="114">dense</text>
+<rect x="150" y="72" width="575.0" height="17" fill="#53657e"/><text x="733.0" y="85">1781.9</text>
+<text x="12" y="210">lmdb-random</text>
+<rect x="150" y="168" width="411.1517647435882" height="17" fill="#53657e"/><text x="569.1517647435883" y="181">1274.2</text>
+<text x="12" y="306">redb</text>
+<rect x="150" y="264" width="475.00250454061074" height="17" fill="#53657e"/><text x="633.0025045406107" y="277">1472.0</text>
+<text x="12" y="402">sqlite</text>
+<rect x="150" y="360" width="402.1361713781044" height="17" fill="#53657e"/><text x="560.1361713781043" y="373">1246.2</text>
+<text x="12" y="498">rocksdb</text>
+<rect x="150" y="456" width="474.25243940737454" height="17" fill="#53657e"/><text x="632.2524394073746" y="469">1469.7</text>
+<rect x="360" y="40" width="14" height="14" fill="#ae5814"/><text x="380" y="53">prefix</text>
+<rect x="150" y="98" width="346.98296781851224" height="17" fill="#ae5814"/><text x="504.98296781851224" y="111">1075.3</text>
+<rect x="150" y="194" width="232.0503722554862" height="17" fill="#ae5814"/><text x="390.0503722554862" y="207">719.1</text>
+<rect x="150" y="290" width="300.17212464835035" height="17" fill="#ae5814"/><text x="458.17212464835035" y="303">930.2</text>
+<rect x="150" y="386" width="210.0371202393765" height="17" fill="#ae5814"/><text x="368.03712023937646" y="399">650.9</text>
+<rect x="150" y="482" width="283.6573497847608" height="17" fill="#ae5814"/><text x="441.6573497847608" y="495">879.1</text>
+<rect x="560" y="40" width="14" height="14" fill="#027467"/><text x="580" y="53">forward</text>
+<rect x="150" y="124" width="128.40469638220156" height="17" fill="#027467"/><text x="286.40469638220156" y="137">397.9</text>
+<rect x="150" y="220" width="305.9523662848706" height="17" fill="#027467"/><text x="463.9523662848706" y="233">948.1</text>
+<rect x="150" y="316" width="497.56498005224114" height="17" fill="#027467"/><text x="655.5649800522411" y="329">1541.9</text>
+<rect x="150" y="412" width="306.41271353348776" height="17" fill="#027467"/><text x="464.41271353348776" y="425">949.6</text>
+<rect x="150" y="508" width="196.00406500162129" height="17" fill="#027467"/><text x="354.00406500162126" y="521">607.4</text>
+</svg>
