@@ -1000,8 +1000,8 @@ pub use history::{
 mod redo;
 #[cfg(target_os = "linux")]
 pub use redo::{
-    PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession, RedoRecovery, RedoSync,
-    RedoTree, SharedRedoReadSession,
+    EncodedRedo, PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession,
+    RedoRecovery, RedoSync, RedoTree, SharedRedoReadSession,
 };
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
 pub use session::{IndexAccess, MappedBinaryIndex, MappedLeafIndex};

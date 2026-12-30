@@ -59,7 +59,7 @@ pub use durable_bplus_tree::BinaryBatch;
 pub use durable_bplus_tree::FrozenPrefault;
 #[cfg(target_os = "linux")]
 pub use durable_bplus_tree::{
-    AccessPattern, PipelinedRedo, PrefixPlan, RedoLayerCache, RedoLayout, RedoLimits,
+    AccessPattern, EncodedRedo, PipelinedRedo, PrefixPlan, RedoLayerCache, RedoLayout, RedoLimits,
     RedoReadSession, RedoRecovery, RedoSync, RedoTree, RedoUpdateInbox, RedoUpdates,
     SharedRedoReadSession,
 };

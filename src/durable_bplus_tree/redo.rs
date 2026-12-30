@@ -2,6 +2,13 @@
 use super::*;
 use std::{collections::BTreeMap, sync::Arc};
 
+/// Single-use typed redo body. No log offset, checksum or commit decision.
+pub struct EncodedRedo<K, V, F> {
+    rows: Vec<(K, V)>,
+    bytes: Vec<u8>,
+    format: std::marker::PhantomData<F>,
+}
+
 type RetainedBase<K, V, F> = Box<(CachePolicy, ReadSession<K, V, F>)>;
 
 #[derive(Clone)]
@@ -579,9 +586,57 @@ impl<
         self.append_group(rows, &bytes)
     }
 
-    // PCR2 payload: little-endian u32 count and length-prefixed codec
-    // tuples. Each tuple uses its normal standalone representation.
+    /// Encode a nonempty PCR2 group without reading or locking a writer.
+    /// The owner must keep serialized keys and values stable (including any
+    /// shared interior state) until publication. This performs no I/O and
+    /// grants no durability. Use bounded queues to limit speculative memory.
+    pub fn encode_atomic(
+        rows: Vec<(K, V)>,
+        limits: RedoLimits,
+    ) -> io::Result<EncodedRedo<K, V, F>> {
+        if rows.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty redo group",
+            ));
+        }
+        let (bytes, _) = Self::atomic_body(&rows, limits)?;
+        Ok(EncodedRedo {
+            rows,
+            bytes,
+            format: std::marker::PhantomData,
+        })
+    }
+
+    /// Recheck the live budget and pending keys, then seal at the current
+    /// append position. Has the same synchronization contract as put_atomic.
+    pub fn put_encoded(&mut self, group: EncodedRedo<K, V, F>) -> io::Result<()> {
+        self.ready()?;
+        let EncodedRedo { rows, bytes, .. } = group;
+        let distinct: std::collections::BTreeSet<_> = rows.iter().map(|(k, _)| k).collect();
+        if distinct.len() > self.limits.keys || bytes.len() as u64 + 4 > self.limits.bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "atomic group exceeds redo limits",
+            ));
+        }
+        let (rotate, bytes) = self.finish_atomic(bytes, distinct)?;
+        if rotate {
+            self.checkpoint()?;
+        }
+        self.append_group(rows, &bytes)
+    }
+
     fn prepare_atomic(&self, rows: &[(K, V)]) -> io::Result<(bool, Vec<u8>)> {
+        let (bytes, distinct) = Self::atomic_body(rows, self.limits)?;
+        self.finish_atomic(bytes, distinct)
+    }
+
+    // PCR2 count and length-prefixed tuples have no dependency on log position.
+    fn atomic_body(
+        rows: &[(K, V)],
+        limits: RedoLimits,
+    ) -> io::Result<(Vec<u8>, std::collections::BTreeSet<&K>)> {
         let too_large = || {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -596,19 +651,26 @@ impl<
         let mut distinct = std::collections::BTreeSet::new();
         for (k, v) in rows {
             distinct.insert(k);
-            if distinct.len() > self.limits.keys {
+            if distinct.len() > limits.keys {
                 return Err(too_large());
             }
             let at = bytes.len();
             bytes.extend_from_slice(&[0; 4]);
             F::encode(&mut bytes, &(k, v))?;
-            if bytes.len() - HEADER > MAX_RECORD_BYTES || bytes.len() as u64 + 4 > self.limits.bytes
-            {
+            if bytes.len() - HEADER > MAX_RECORD_BYTES || bytes.len() as u64 + 4 > limits.bytes {
                 return Err(too_large());
             }
             let len = (bytes.len() - at - 4) as u32;
             bytes[at..at + 4].copy_from_slice(&len.to_le_bytes());
         }
+        Ok((bytes, distinct))
+    }
+
+    fn finish_atomic(
+        &self,
+        mut bytes: Vec<u8>,
+        distinct: std::collections::BTreeSet<&K>,
+    ) -> io::Result<(bool, Vec<u8>)> {
         let new_keys = distinct
             .into_iter()
             .filter(|k| !self.pending.contains_key(*k))
@@ -2986,4 +3048,31 @@ fn overlap_requires_both_results() {
         }
     }
     assert!(join_recovery(|| panic!("worker"), || Ok(())).is_err());
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn preencoded_atomic_rotation_and_bounds() -> io::Result<()> {
+    type Db = RedoTree<u64, u64, crate::Postcard>;
+    let dir = tempfile::tempdir()?;
+    let limits = RedoLimits {
+        keys: 1,
+        bytes: 512,
+    };
+    let open = || Db::open_bounded(dir.path(), 11, limits);
+    let mut db = open()?;
+    assert!(Db::encode_atomic(vec![], limits).is_err());
+    let second = Db::encode_atomic(vec![(1, 20)], limits)?;
+    let third = Db::encode_atomic(vec![(2, 30)], limits)?;
+    let over = Db::encode_atomic(vec![(1, 0), (2, 0)], RedoLimits { keys: 2, ..limits })?;
+    db.put_atomic(vec![(1, 10)])?;
+    db.put_encoded(second)?;
+    assert!(db.put_encoded(over).is_err());
+    db.put_encoded(third)?;
+    drop(db);
+    let db = open()?;
+    let mut get = db.lookup(CachePolicy::Disabled)?;
+    assert_eq!(get(&1)?, Some(20));
+    assert_eq!(get(&2)?, Some(30));
+    Ok(())
 }
