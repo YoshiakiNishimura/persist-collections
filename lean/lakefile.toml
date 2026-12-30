@@ -11,6 +11,7 @@ roots = [
   "CowRecovery",
   "CowHistory",
   "DurableSessions",
+  "ValueRepresentation",
   "CowReclaim",
   "CowReuse",
   "CowCompact",

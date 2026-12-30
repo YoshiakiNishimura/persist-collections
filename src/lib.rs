@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+pub mod representation;
+pub use representation::{ContentAddressed, Direct, External, Internal, ValueRepresentation};
 mod binary_value;
 pub use binary_value::BinaryValue;
 
