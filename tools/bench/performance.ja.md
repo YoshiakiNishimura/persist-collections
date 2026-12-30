@@ -6408,3 +6408,34 @@ for n in 4 8; do
 done
 for stem in mvcc437 ordered437-4 ordered437-8; do python3 plot_mvcc_compare.py "measurements/$stem"; done
 ~~~
+
+### 438. 読み取り範囲と更新キーから実行前に方式を選ぶ
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/7381ec2) · [生データ](measurements/mvcc438.csv) · [速度範囲・遅延・選択時間](measurements/mvcc438-summary.csv)
+
+![範囲別の自動選択](measurements/mvcc438.svg)
+
+Claudeと検討し、admission::RangeAccess::new(low, high, write) で閉区間とその中の更新キーを宣言する。RangePlan::choose は全員の宣言を比較し、書き込み同士または読み書きが一組でも競合すればOrdered、それ以外はGroupedMvccを返す。読み取り同士の重なりは許容する。追加割り当てなし、最悪時の比較数は n(n−1)/2。混在時の連結成分分割は未実装。
+
+ライブラリは方式を提案し、比較用のauto-rangeが実際に対応する実行器へ振り分ける。同じ決定的な範囲操作を両方式で実行できる場合に限る。宣言は検証の代わりにはならない。一般のトランザクションや実行途中の移行は対象外。
+
+437節の条件で自ライブラリの3構成を各6反復。全108試行で応答列、初期版と再開後の値を検査した。速度は宣言構築・選択を含む中央値（件/s）。自動選択の時間中央値は条件ごとに0.45–2.93 µsで、256操作につき一度だけ発生する。
+
+|並行数・範囲|待機付きMVCC|順序付き|自動 [最小–最大]|自動 p99 ms|
+|---|---:|---:|---:|---:|
+|2 独立|1153|1168|1092 [258–1385]|6.04|
+|2 共有|541|1076|1112 [242–1234]|6.68|
+|4 独立|2178|2328|2298 [2242–2516]|2.60|
+|4 共有|579|2394|2365 [1952–2787]|2.76|
+|8 独立|3958|4494|4379 [2710–4609]|3.82|
+|8 共有|581|5007|4346 [2208–5457]|3.12|
+
+共有範囲では順序付きの効果が大きい。独立範囲では前節と異なり固定の順序付きが中央値で優勢だった。全方式で試行間のばらつきがあり、競合の有無だけでは常に最速の方式を選べない。
+
+Lean independentPlan で非競合の全ペア条件と選択の一致を証明した。rangeProgramSerial と selectedRangeSerial で両方式が同じ受理順なら同じ直列実行の最終状態になることを示した。MVCC側には確定時の検証済み履歴が必要。実行順の異なる個別応答の一致までは保証しない。Rustで端点、重複キー、不正な宣言と既存の待機処理を検査。関連テスト、Clippy、既存Aeneas対象の再抽出一致を確認。追加したRustの選択関数は未抽出。
+
+~~~sh
+cargo build --release --locked --example contend
+taskset -c 2-5 python3 mvcc_auto.py "$CARGO_TARGET_DIR/release/examples/contend" measurements/mvcc438.csv
+python3 plot_mvcc_auto.py measurements/mvcc438
+~~~

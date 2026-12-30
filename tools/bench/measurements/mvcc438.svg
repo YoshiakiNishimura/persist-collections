@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="710" height="660"><rect width="100%" height="100%" fill="white"/><text x="12" y="24">Durable range transactions/s · median of six runs · includes planning</text>
+<text x="12" y="58">2 / partition / history</text><rect x="215" y="42" width="90.99988801210978" height="22" fill="#506585"/><text x="315.99988801210975" y="58">1153</text>
+<text x="12" y="88">2 / partition / ordered-range</text><rect x="215" y="72" width="92.1747167844934" height="22" fill="#ad6524"/><text x="317.1747167844934" y="88">1168</text>
+<text x="12" y="118">2 / partition / auto-range</text><rect x="215" y="102" width="86.15739357769885" height="22" fill="#00826a"/><text x="311.1573935776988" y="118">1092</text>
+<text x="12" y="161">2 / shared / history</text><rect x="215" y="145" width="42.6798729294487" height="22" fill="#506585"/><text x="267.6798729294487" y="161">541</text>
+<text x="12" y="191">2 / shared / ordered-range</text><rect x="215" y="175" width="84.87756961959934" height="22" fill="#ad6524"/><text x="309.87756961959934" y="191">1076</text>
+<text x="12" y="221">2 / shared / auto-range</text><rect x="215" y="205" width="87.69858964965994" height="22" fill="#00826a"/><text x="312.69858964965994" y="221">1112</text>
+<text x="12" y="264">4 / partition / history</text><rect x="215" y="248" width="171.84436375392394" height="22" fill="#506585"/><text x="396.844363753924" y="264">2178</text>
+<text x="12" y="294">4 / partition / ordered-range</text><rect x="215" y="278" width="183.63836479627898" height="22" fill="#ad6524"/><text x="408.638364796279" y="294">2328</text>
+<text x="12" y="324">4 / partition / auto-range</text><rect x="215" y="308" width="181.31604074868093" height="22" fill="#00826a"/><text x="406.31604074868096" y="324">2298</text>
+<text x="12" y="367">4 / shared / history</text><rect x="215" y="351" width="45.6712028623536" height="22" fill="#506585"/><text x="270.6712028623536" y="367">579</text>
+<text x="12" y="397">4 / shared / ordered-range</text><rect x="215" y="381" width="188.840933087007" height="22" fill="#ad6524"/><text x="413.840933087007" y="397">2394</text>
+<text x="12" y="427">4 / shared / auto-range</text><rect x="215" y="411" width="186.5608591374731" height="22" fill="#00826a"/><text x="411.56085913747313" y="427">2365</text>
+<text x="12" y="470">8 / partition / history</text><rect x="215" y="454" width="312.28254592143963" height="22" fill="#506585"/><text x="537.2825459214396" y="470">3958</text>
+<text x="12" y="500">8 / partition / ordered-range</text><rect x="215" y="484" width="354.513455693893" height="22" fill="#ad6524"/><text x="579.513455693893" y="500">4494</text>
+<text x="12" y="530">8 / partition / auto-range</text><rect x="215" y="514" width="345.4612961373677" height="22" fill="#00826a"/><text x="570.4612961373678" y="530">4379</text>
+<text x="12" y="573">8 / shared / history</text><rect x="215" y="557" width="45.85417538860635" height="22" fill="#506585"/><text x="270.85417538860634" y="573">581</text>
+<text x="12" y="603">8 / shared / ordered-range</text><rect x="215" y="587" width="395.0" height="22" fill="#ad6524"/><text x="620.0" y="603">5007</text>
+<text x="12" y="633">8 / shared / auto-range</text><rect x="215" y="617" width="342.8547241176846" height="22" fill="#00826a"/><text x="567.8547241176846" y="633">4346</text>
+</svg>
