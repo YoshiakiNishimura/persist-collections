@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="190">
+<rect width="100%" height="100%" fill="white"/>
+<text x="110" y="26">Updates/s including drain</text>
+<text x="422" y="26">Arena bytes after drain</text>
+<text x="14" y="62">sidecar</text>
+<rect x="110" y="45" width="101.60498580823028" height="22" fill="#086977"/><text x="220.60498580823028" y="62">41.0932</text>
+<rect x="422" y="45" width="144.3331076506432" height="22" fill="#994416"/><text x="575.3331076506432" y="62">20400</text>
+<text x="14" y="111">alternate</text>
+<rect x="110" y="94" width="135.63166890320062" height="22" fill="#086977"/><text x="254.63166890320062" y="111">54.8549</text>
+<rect x="422" y="94" width="176.70192958700068" height="22" fill="#994416"/><text x="607.7019295870007" y="111">24975</text>
+<text x="14" y="160">inline</text>
+<rect x="110" y="143" width="209.00000000000003" height="22" fill="#086977"/><text x="328.0" y="160">84.528</text>
+<rect x="422" y="143" width="209.0" height="22" fill="#994416"/><text x="640.0" y="160">29540</text>
+</svg>
