@@ -43,3 +43,7 @@ test = true
 [[example]]
 name = "concurrency_contract"
 required-features = ["postcard"]
+
+[[example]]
+name = "mixed_contracts"
+required-features = ["postcard"]

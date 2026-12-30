@@ -13,10 +13,12 @@ use crate::{CachePolicy, ConcurrencyControl, DurableBPlusTree as Tree, MapChange
 use serde::{Serialize, de::DeserializeOwned};
 use std::{io, sync::Mutex};
 
-/// Apply a pure, single-key operation. None removes the key. Success returns
+/// Single-key operations on a durable handle. None from an update removes the key. Update success returns
 /// the published generation. Never retry ambiguous I/O failures automatically.
 /// Do not capture another database read or re-enter a held lock from the rule.
 pub trait ConcurrencyContract<K, V> {
+    /// One committed observation. MVCC captures a fresh snapshot per call.
+    fn read(&mut self, key: &K) -> io::Result<Option<V>>;
     fn update(&mut self, key: K, rule: impl FnOnce(Option<V>) -> Option<V>) -> io::Result<u64>;
 }
 
@@ -56,6 +58,9 @@ where
     F: SnapshotFormat,
 {
     #[inline]
+    fn read(&mut self, key: &K) -> io::Result<Option<V>> {
+        self.0.get(key)
+    }
     fn update(&mut self, key: K, rule: impl FnOnce(Option<V>) -> Option<V>) -> io::Result<u64> {
         let generation = self.0.generation();
         let change = match rule(self.0.get(&key)?) {
@@ -73,6 +78,9 @@ where
     F: SnapshotFormat,
 {
     #[inline]
+    fn read(&mut self, key: &K) -> io::Result<Option<V>> {
+        self.0.get(key)
+    }
     fn update(&mut self, key: K, rule: impl FnOnce(Option<V>) -> Option<V>) -> io::Result<u64> {
         ExternalExclusive::new(&mut self.0).update(key, rule)
     }
@@ -84,6 +92,12 @@ where
     V: Serialize + DeserializeOwned,
     F: SnapshotFormat,
 {
+    fn read(&mut self, key: &K) -> io::Result<Option<V>> {
+        self.0
+            .lock()
+            .map_err(|_| io::Error::other("poisoned tree; reopen before use"))?
+            .get(key)
+    }
     fn update(&mut self, key: K, rule: impl FnOnce(Option<V>) -> Option<V>) -> io::Result<u64> {
         let mut guard = self
             .0
@@ -99,6 +113,14 @@ where
     V: Clone + Eq + Serialize + DeserializeOwned,
     F: SnapshotFormat,
 {
+    fn read(&mut self, key: &K) -> io::Result<Option<V>> {
+        let mut tx = self
+            .0
+            .begin_latest_transaction(ConcurrencyControl::Generation, CachePolicy::Disabled)?;
+        let value = tx.get(key)?;
+        tx.rollback();
+        Ok(value)
+    }
     fn update(&mut self, key: K, rule: impl FnOnce(Option<V>) -> Option<V>) -> io::Result<u64> {
         let mut tx = self
             .0

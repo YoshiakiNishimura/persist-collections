@@ -4,6 +4,7 @@ use std::{io, mem::size_of, sync::Mutex};
 type Tree = DurableBPlusTree<u64, u64, Postcard>;
 
 fn exercise(c: &mut impl ConcurrencyContract<u64, u64>) -> io::Result<()> {
+    assert_eq!(c.read(&9)?, None);
     c.update(9, |v| {
         assert_eq!(v, None);
         Some(2)
@@ -13,6 +14,7 @@ fn exercise(c: &mut impl ConcurrencyContract<u64, u64>) -> io::Result<()> {
         assert_eq!(v, Some(3));
         None
     })?;
+    assert_eq!(c.read(&9)?, None);
     c.update(7, |v| Some(v.unwrap_or(0) + 1))?;
     Ok(())
 }
@@ -70,6 +72,7 @@ fn mvcc_accepts_disjoint_but_rejects_same_key() -> io::Result<()> {
         b.update(2, |_| Some(7)).unwrap();
         Some(9)
     })?;
+    assert_eq!(a.read(&2)?, Some(7));
     let error = a
         .update(1, |v| {
             b.update(1, |_| None).unwrap();
