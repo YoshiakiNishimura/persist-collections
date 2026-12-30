@@ -5526,3 +5526,31 @@ cargo build --release --locked --example blob_commit
 taskset -c 3 python3 blob_commit.py "${CARGO_TARGET_DIR:-target}/release/examples/blob_commit" measurements/blob405.csv
 python3 plot_blob_commit.py
 ~~~
+
+### 406. 同期4 KiB置換の5エンジン再比較と同期時間の切り分け
+
+[測定コード](https://github.com/YoshiakiNishimura/persist-collections/commit/1f218ee)・[全試行](measurements/blob406.csv)・[別試行のシステムコール](measurements/trace406.csv)。
+Claudeとの検討を受け、405節と同じ1 MiB・96キー置換の入力12組で方式の実行位置を均等にした。WSL ext4、release、CPU 3、単一クライアント。毎回新規DBに初期投入後、1件ごとに確定を待ち、計6,912件。全72試行で別プロセスから全バイト照合。pcはPostcard BinaryValue、SQLiteはDELETE/FULL、redbはImmediate、RocksDBは非圧縮sync、LMDBは既定同期。
+
+|方式|件/s [最小–最大]|p50 / p95 / 最大 µs|最大RSS MiB|出力ブロック|redoの相対速度 / 勝数|
+|---|---:|---:|---:|---:|---:|
+|pc COW|376 [233–405]|2504 / 4039 / 6633|4.02|15928|2.16 / 12|
+|pc redo|769 [626–963]|1153 / 1652 / 2173|4.39|5672|基準|
+|SQLite|332 [270–359]|2864 / 3980 / 5199|7.30|8528|2.27 / 12|
+|redb|1339 [1041–1624]|689 / 1363 / 2100|7.54|11144|0.60 / 0|
+|RocksDB|769 [450–981]|1083 / 1748 / 2557|19.06|3728|0.99 / 6|
+|LMDB|963 [858–1104]|950 / 1560 / 2441|15.60|78392|0.81 / 0|
+
+![同期置換の中央値と範囲](measurements/blob406.svg)
+
+試行統計の中央値。倍率は同じ入力ごとの比の中央値。件/sはput時間の合計にpc redoのみ末尾checkpoint（中央値5.26 ms）を加算。遅延はputのみ。RSS・出力ブロックはGNU timeで初期投入・終了を含めて測定。CSVでは試行単位の値を各行に反復。メモリ上限なし、各エンジンのキャッシュ設定は既定。内部の保守処理、同期保証の細部、言語境界は異なる。電源断・長期定常負荷は対象外。
+
+redbとの差を調べるため、別途seed 404で初期投入のみと96件追加を各1回straceで比較し、全4試行を再読照合した。fdatasyncは双方96回増加。累積経過時間の差はredo 120.9 ms、redb 57.2 ms。redoではfsyncも3回増えた。同期回数だけでなく同期1回の待ち時間に差がある。追記によるファイル伸長の影響は仮説であり、追跡負荷と試行間変動もあるため因果関係は未確定。
+
+再現は404・405節の両RustアダプターとC++アダプターをビルドし、tools/benchで以下を実行する。診断にはstraceを使う。今回の追加は測定のみ。405節とライブラリ・証明対象は同一。
+
+~~~sh
+taskset -c 3 python3 blob_sync.py "${CARGO_TARGET_DIR:-target}/release/examples" "$TMPDIR/blob" measurements/blob406.csv
+python3 plot_blob_sync.py
+taskset -c 3 python3 blob_trace.py "${CARGO_TARGET_DIR:-target}/release/examples" measurements/trace406.csv
+~~~

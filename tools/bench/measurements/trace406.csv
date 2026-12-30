@@ -1,0 +1,14 @@
+engine,puts,syscall,calls,elapsed_us
+redo,0,fsync,8,10080
+redo,0,write,38,329
+redo,96,fdatasync,96,120867
+redo,96,fsync,11,44686
+redo,96,ftruncate,1,56
+redo,96,write,267,2552
+redb,0,fdatasync,13,15413
+redb,0,ftruncate,6,42
+redb,0,pwrite64,274,1821
+redb,96,fdatasync,109,72608
+redb,96,ftruncate,6,44
+redb,96,pwrite64,1041,4315
+redb,96,write,96,193
