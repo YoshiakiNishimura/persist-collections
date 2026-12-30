@@ -4,10 +4,11 @@ from pathlib import Path
 from statistics import median,quantiles
 
 base=Path(__file__).parent/'measurements'
-variable=sys.argv[1:]==['507']
+learn=sys.argv[1:]==['508']
+variable=learn or sys.argv[1:]==['507']
 early=variable or sys.argv[1:]==['506']
 padding=early or sys.argv[1:]==['505']
-name='register507' if variable else 'register506' if early else 'register505' if padding else 'register504'
+name='register508' if learn else 'register507' if variable else 'register506' if early else 'register505' if padding else 'register504'
 n=8 if padding else 9
 with (base/(name+'.csv')).open() as f:
     rows=list(csv.DictReader(f))
@@ -35,6 +36,9 @@ if variable:
     labels=['PC · buffer','SQLite','32 KiB','48 KiB','160 KiB','Plan · 7 rows','Plan · 3 rows','Plan · 14 rows']
     svg[2]=svg[2].replace('32-row','8, 32 and 128-row')
     svg[3]=svg[3].replace('128 scans','129 scans')
+if learn:
+    plans=['buffer','sqlite','new48','new160','auto','low','global','regional']
+    labels=['PC · buffer','SQLite','48 KiB','160 KiB','Plan · 7 rows','Plan · 3 rows','Global','Regional']
 scans=129 if variable else 128
 data=[]
 for i,label in enumerate(labels):
@@ -58,7 +62,7 @@ for j,label in enumerate(['µs per range','Input MiB per process']):
         y=129+i*48
         color='#008576' if (plans[i].startswith('new' if early else 'pad') if padding else i<2) else '#527ba0'
         if variable:
-            color='#008576' if i>=5 else '#527ba0'
+            color='#008576' if i>=(6 if learn else 5) else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="24" fill="{color}"/>')
         svg.append(f'<text x="{x+w+6}" y="{y+18}">{row[j]:.1f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

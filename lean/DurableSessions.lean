@@ -5365,4 +5365,33 @@ theorem plannedWindowExact {α : Type} (decode : List UInt8 → List α)
     (trace.flatMap (fun r => decode r.payload)).filter keep :=
   alignedRangeExact decode keep trace (fun _ => plannedWindow rows density unit budget)
 
+/-- Delay crediting the last leaf until its successor arrives. The first
+    leaf is already excluded when entering this loop. -/
+def delayedCount (prev : Nat) : List Nat → Nat
+  | [] => 0
+  | n :: ns => prev + delayedCount n ns
+
+def interiorRows : List Nat → Nat
+  | _ :: second :: more => delayedCount second more
+  | _ => 0
+
+theorem interiorRowsExact (first last : Nat) (middle : List Nat) :
+    interiorRows (first :: (middle ++ [last])) = middle.sum := by
+  induction middle generalizing first with
+  | nil => rfl
+  | cons x xs ih =>
+    cases xs with
+    | nil => simp [interiorRows, delayedCount]
+    | cons y ys =>
+      specialize ih x
+      simp only [List.cons_append, interiorRows] at ih
+      simp only [List.cons_append, interiorRows, delayedCount, List.sum_cons]
+      rw [ih, List.sum_cons]
+
+theorem learnedWindowBound (first last rows unit budget : Nat) (middle : List Nat) :
+    plannedWindow rows (interiorRows (first :: (middle ++ [last])) / middle.length)
+      unit budget ≤ budget := by
+  rw [interiorRowsExact]
+  exact plannedWindowBound _ _ _ _
+
 end PersistCollections.BPlusTree.Cow.Sessions

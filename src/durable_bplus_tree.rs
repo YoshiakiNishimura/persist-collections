@@ -1019,9 +1019,9 @@ pub use session::{AccessPattern, PrefixPlan};
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
     CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,
-    CowUpdateInbox, CowUpdates, IntervalSummary, PageEviction, RangeFold, ReadSession, ScanBuffers,
-    SecondTouchFilter, SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering, WarmPolicy,
-    WriteBatch,
+    CowUpdateInbox, CowUpdates, IntervalSummary, LeafDensity, PageEviction, RangeFold, ReadSession,
+    ScanBuffers, SecondTouchFilter, SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering,
+    WarmPolicy, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{

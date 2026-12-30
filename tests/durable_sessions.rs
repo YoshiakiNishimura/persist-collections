@@ -5688,6 +5688,32 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
         bytes: 8192,
     })?;
     let mut planned = persist_collections::ScanBuffers::dual(32768, 0)?;
+    let mut density =
+        persist_collections::LeafDensity::new(8192.try_into().unwrap(), 1.try_into().unwrap());
+    let version = cached.generation();
+    let mut observed = Vec::new();
+    cached.try_visit_range_planned(&1, &200, 0, &mut planned, &mut density, |k, v| {
+        observed.push((k, v));
+        Ok(())
+    })?;
+    assert_eq!(observed, reference.range_binary(&1, &200)?);
+    let predicted = density.predict(version);
+    assert!(predicted.get() > 1);
+    assert_eq!(density.predict(version + 1).get(), 1);
+    cached.try_visit_range_planned(&3, &3, 1, &mut planned, &mut density, |_, _| Ok(()))?;
+    assert_eq!(density.predict(version), predicted);
+    assert!(
+        cached
+            .try_visit_range_planned(&210, &511, 302, &mut planned, &mut density, |k, _| {
+                if k == 265 {
+                    Err(io::Error::other("stop"))
+                } else {
+                    Ok(())
+                }
+            })
+            .is_err()
+    );
+    assert_eq!(density.predict(version), predicted);
     for estimate in [0, 1, 32, usize::MAX, 7, 0] {
         planned.plan_range(estimate, 7.try_into().unwrap(), 8192.try_into().unwrap());
         let mut actual = Vec::new();

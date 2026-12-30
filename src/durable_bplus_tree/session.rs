@@ -370,6 +370,31 @@ fn positioned_buffer<R>(
     Ok((decode(payload)?, size + 4))
 }
 
+/// Reuse one estimate per tree and workload region. Only complete interior
+/// leaves from the last successful informative scan are sampled. A generation
+/// change discards the estimate; unrelated trees can share generation numbers.
+pub struct LeafDensity {
+    unit: std::num::NonZeroUsize,
+    prior: std::num::NonZeroUsize,
+    estimate: Option<(u64, std::num::NonZeroUsize)>,
+}
+
+impl LeafDensity {
+    pub fn new(unit: std::num::NonZeroUsize, prior: std::num::NonZeroUsize) -> Self {
+        Self {
+            unit,
+            prior,
+            estimate: None,
+        }
+    }
+
+    pub fn predict(&self, generation: u64) -> std::num::NonZeroUsize {
+        self.estimate
+            .filter(|e| e.0 == generation)
+            .map_or(self.prior, |e| e.1)
+    }
+}
+
 /// Caller-owned scratch space for repeated range visits. Capacities are
 /// fixed at construction. Only allocations are reused, never cached records.
 /// Previous bytes are not securely erased. Drop to release both buffers.
@@ -1476,7 +1501,7 @@ where
         buffers: &mut ScanBuffers<PREFETCH>,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.scan_buffers::<PREFETCH, false>(first, last, buffers, emit)
+        self.scan_buffers::<PREFETCH, false>(first, last, buffers, emit, |_| {})
     }
 
     /// Use the pinned session's branch cache for the descent to the first
@@ -1490,7 +1515,40 @@ where
         buffers: &mut ScanBuffers<PREFETCH>,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.scan_buffers::<PREFETCH, true>(first, last, buffers, emit)
+        self.scan_buffers::<PREFETCH, true>(first, last, buffers, emit, |_| {})
+    }
+
+    /// Plan a window using estimated result size, then observe decoded leaf
+    /// cardinalities during the same scan. Errors leave the estimate unchanged.
+    /// Returns planned bytes; estimates never limit the number of results.
+    pub fn try_visit_range_planned(
+        &mut self,
+        first: &K,
+        last: &K,
+        rows: usize,
+        buffers: &mut ScanBuffers,
+        density: &mut LeafDensity,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<usize> {
+        let version = self.generation();
+        let planned = buffers.plan_range(rows, density.predict(version), density.unit);
+        let mut seen = 0usize;
+        let mut prev = 0usize;
+        let mut total = 0u128;
+        self.scan_buffers::<false, true>(first, last, buffers, emit, |n| {
+            if seen >= 2 {
+                total += prev as u128;
+            }
+            seen += 1;
+            prev = n;
+        })?;
+        if seen > 2 {
+            density.estimate = std::num::NonZeroUsize::new((total / (seen - 2) as u128) as usize)
+                .map(|n| (version, n));
+        } else if density.estimate.is_some_and(|e| e.0 != version) {
+            density.estimate = None;
+        }
+        Ok(planned)
     }
 
     fn scan_buffers<const PREFETCH: bool, const CACHE: bool>(
@@ -1499,6 +1557,7 @@ where
         last: &K,
         buffers: &mut ScanBuffers<PREFETCH>,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
+        mut observe: impl FnMut(usize),
     ) -> io::Result<()> {
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
@@ -1517,7 +1576,11 @@ where
             visit_with(
                 &mut |link| {
                     if !descending {
-                        return primary.read(reader, link, secondary.as_mut());
+                        let page = primary.read(reader, link, secondary.as_mut())?;
+                        if let Page::Leaf(rows) = &page {
+                            observe(rows.len());
+                        }
+                        return Ok(page);
                     }
                     let address = link.address;
                     let pool = &mut self.pool;
@@ -1545,7 +1608,8 @@ where
                         Page::Branch(children) => {
                             pool.admit(address, Page::Branch(children.clone()), size)
                         }
-                        Page::Leaf(_) => {
+                        Page::Leaf(rows) => {
+                            observe(rows.len());
                             descending = false;
                             primary.next_leaf = address.checked_add(size as u64);
                         }

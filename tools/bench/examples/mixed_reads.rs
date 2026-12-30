@@ -15,6 +15,13 @@ type Key = [u8; 8];
 type Row = (Key, Vec<u8>);
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn row(i: u64) -> Row {
+    static SKEW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *SKEW.get_or_init(|| env::var_os("RANGE_SKEW").is_some()) {
+        return (
+            i.to_be_bytes(),
+            i.to_le_bytes().repeat(if i < 131072 { 64 } else { 192 }),
+        );
+    }
     (i.to_be_bytes(), i.to_le_bytes().repeat(128))
 }
 fn pairs(
@@ -434,6 +441,17 @@ fn main() -> Result<()> {
                     .ok()
                     .map(|v| v.parse())
                     .transpose()?;
+                #[cfg(unix)]
+                let mut learned = if let Ok(regions) = env::var("RANGE_LEARN") {
+                    let count: usize = regions.parse()?;
+                    (0..count)
+                        .map(|_| {
+                            persist_collections::LeafDensity::new(layout.unwrap(), density.unwrap())
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
                 let borrowed = args[1].contains("borrow");
                 let point = borrowed || args[1].contains("point");
                 // SAFETY: sysconf reads a system constant, no pointer arguments.
@@ -494,6 +512,23 @@ fn main() -> Result<()> {
                     #[cfg(unix)]
                     Some(last) if windows.is_some() => {
                         let buffers = windows.as_mut().unwrap();
+                        if !learned.is_empty() {
+                            let mut rows = Vec::new();
+                            let start = u64::from_be_bytes(k);
+                            let index = usize::from(learned.len() > 1 && start >= 131072);
+                            view.try_visit_range_planned(
+                                &k,
+                                &last,
+                                (u64::from_be_bytes(last) - start + 1).try_into()?,
+                                buffers,
+                                &mut learned[index],
+                                |key, v| {
+                                    rows.push((key, v.0));
+                                    Ok(())
+                                },
+                            )?;
+                            return Ok(rows);
+                        }
                         if let (Some(rows), Some(bytes)) = (density, layout) {
                             let count = u64::from_be_bytes(last) - u64::from_be_bytes(k) + 1;
                             buffers.plan_range(count.try_into()?, rows, bytes);
