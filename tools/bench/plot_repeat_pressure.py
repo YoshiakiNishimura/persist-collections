@@ -5,8 +5,9 @@ from pathlib import Path
 from statistics import median
 
 import sys
-layout=sys.argv[1:]==['529']
-base=Path('measurements/register529' if layout else 'measurements/register528')
+independent=sys.argv[1:]==['530']
+layout=independent or sys.argv[1:]==['529']
+base=Path('measurements/register530' if independent else 'measurements/register529' if layout else 'measurements/register528')
 runs=defaultdict(dict)
 keys={}
 with base.with_suffix('.csv').open() as f:
@@ -47,3 +48,26 @@ for i,(plan,label) in enumerate(plans):
     print(f'|{label}|{rates[0]:,.0f}|{rates[1]:,.0f}|{rate:,.0f} ({low:,.0f}–{high:,.0f})|{p50:.1f}|{latency}|{mb:.1f}|{events}|')
 svg.append('</svg>')
 base.with_suffix('.svg').write_text('\n'.join(svg)+'\n')
+
+if independent:
+    from collections import OrderedDict
+    import hashlib
+    import random
+    # Trace replay model only. Verify the exact measured key sequences.
+    weights=[(i+1)**(-0.7) for i in range(262144)]
+    counts=[[],[],[]]
+    for seed,digest in keys.items():
+        ids=random.Random(seed).choices(range(len(weights)),weights,k=3*12288)
+        assert hashlib.sha256(''.join(f'{v}\n' for v in ids).encode()).hexdigest()==digest
+        cache=OrderedDict()
+        for p in range(3):
+            hits=0
+            for k in ids[p*12288:(p+1)*12288]:
+                if k in cache:
+                    hits+=1
+                else:
+                    if len(cache)==12288:
+                        cache.popitem(last=False)
+                    cache[k]=None
+            counts[p].append(hits/12288)
+    print('modeled FIFO hits',list(map(median,counts)))

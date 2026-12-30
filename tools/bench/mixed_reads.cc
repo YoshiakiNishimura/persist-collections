@@ -39,8 +39,9 @@ template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query que
         for(uint64_t id; input>>id;) ids.push_back(id);
         if(!input.eof() || ids.empty()) throw runtime_error("invalid trace");
         vector<pair<uint64_t,uint64_t>> samples;
-        samples.reserve(3*ids.size());
-        for(int pass=0;pass<3;pass++) for(auto id:ids){
+        const int passes=getenv("RANGE_INDEPENDENT")?1:3;
+        samples.reserve(passes*ids.size());
+        for(int pass=0;pass<passes;pass++) for(auto id:ids){
             auto k=key(id);
             auto t=Clock::now();
             auto out=query(k,k,1);

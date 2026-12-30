@@ -37,8 +37,13 @@ fn pairs(
             .map(str::parse::<u64>)
             .collect::<std::result::Result<Vec<_>, _>>()?;
         assert!(!ids.is_empty());
-        let mut samples = Vec::with_capacity(3 * ids.len());
-        for _ in 0..3 {
+        let passes = if env::var_os("RANGE_INDEPENDENT").is_some() {
+            1
+        } else {
+            3
+        };
+        let mut samples = Vec::with_capacity(passes * ids.len());
+        for _ in 0..passes {
             for &id in &ids {
                 let key = id.to_be_bytes();
                 let t = Instant::now();

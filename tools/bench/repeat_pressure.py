@@ -12,7 +12,8 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
-layout=options==["--layout"]
+independent=options==["--independent"]
+layout=independent or options==["--layout"]
 limit=64*2**20
 unit=2*mmap.PAGESIZE
 count=12288
@@ -39,6 +40,8 @@ def command(plan,seed):
     env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
     if seed:
         env['RANGE_REPEAT']=trace
+        if independent:
+            env['RANGE_INDEPENDENT']=1
     if pc:
         env.update(MIXED_LEAF_BYTES=unit,MIXED_PADDING='full',MIXED_PREDICT=1,STARTUP_SCRATCH=unit)
         if plan.startswith('small'):
@@ -71,7 +74,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') a
     for i in range(len(plans)):
         seed=528+i
         rng=random.Random(seed)
-        ids=rng.choices(population,weights,k=count)
+        ids=rng.choices(population,weights,k=count*(3 if independent else 1))
         trace.write_text(''.join(f'{v}\n' for v in ids))
         digest=hashlib.sha256(trace.read_bytes()).hexdigest()
         for pos,p in enumerate(plans[i:]+plans[:i]):
@@ -91,8 +94,8 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') a
             assert counters[2]==0
             for j in range(3):
                 keys,ns=zip(*(map(int,l.split(',')) for l in lines[1+j*count:1+(j+1)*count]))
-                assert list(keys)==ids
+                assert list(keys)==(ids[j*count:(j+1)*count] if independent else ids)
                 ns=sorted(ns)
-                w.writerow([seed,pos,p,j+1,len(set(ids)),digest,setup,*counters,sum(ns),ns[count//2-1],ns[(99*count-1)//100]])
+                w.writerow([seed,pos,p,j+1,len(set(keys)),digest,setup,*counters,sum(ns),ns[count//2-1],ns[(99*count-1)//100]])
             f.flush()
             print(seed,p,flush=True)
