@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-family="sans-serif" fill="#18364b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="34" font-size="20">Historical lookup p99 (µs) · last two cycles · 1728 reads per bar</text>
+<text x="20" y="70" font-weight="bold">Shifting window</text>
+<text x="20" y="100">SQLite</text><rect x="182" y="84" width="311.7049212990636" height="20" fill="#536578"/><text x="503.7049212990636" y="100">14.62</text>
+<text x="20" y="132">PC positioned</text><rect x="182" y="116" width="172.6411635784021" height="20" fill="#a85b28"/><text x="364.6411635784021" y="132">8.10</text>
+<text x="20" y="164">PC mapped</text><rect x="182" y="148" width="154.52002390914527" height="20" fill="#007567"/><text x="346.52002390914527" y="164">7.25</text>
+<text x="20" y="219" font-weight="bold">Uniform history</text>
+<text x="20" y="249">SQLite</text><rect x="182" y="233" width="371.88842398884236" height="20" fill="#536578"/><text x="563.8884239888423" y="249">17.44</text>
+<text x="20" y="281">PC positioned</text><rect x="182" y="265" width="535.0" height="20" fill="#a85b28"/><text x="727.0" y="281">25.09</text>
+<text x="20" y="313">PC mapped</text><rect x="182" y="297" width="370.82247459653314" height="20" fill="#007567"/><text x="562.8224745965331" y="313">17.39</text>
+</svg>
