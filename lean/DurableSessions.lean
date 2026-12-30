@@ -5425,3 +5425,56 @@ theorem incrementReplies (encode : Nat → String) (f : Option String → Unit �
   exact h
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- Successful full-budget sweeps, no further releases during this interval.
+-- A lost signal costs at most the remaining countdown before draining starts.
+theorem missedReleaseDebt (limit batch ticks remaining debt : Nat) :
+    gatedDebt limit batch ticks remaining false debt =
+      debt - (ticks - remaining) * batch := by
+  induction remaining generalizing ticks with
+  | zero => simpa using gateDrains limit batch ticks 0 debt false (Or.inr rfl)
+  | succ r ih =>
+    cases ticks with
+    | zero => simp [gatedDebt]
+    | succ t => simpa [gatedDebt, gateNext] using ih t
+
+-- Each triple is (newly eligible files, ticks before the next release, signal).
+-- At each boundary the countdown may be any legal value, including after a reset.
+def releaseBounds (limit batch peak : Nat) :
+    Nat → List (Nat × Nat × Bool) → Prop
+  | d, [] => d = 0
+  | d, (files,ticks,wake)::rest =>
+    ∀ r ≤ limit, (∀ i, 0 < i → i ≤ ticks →
+      gatedDebt limit batch i r wake (d+files) ≤ peak) ∧
+      releaseBounds limit batch peak (gatedDebt limit batch ticks r wake (d+files)) rest
+
+theorem jitterReleaseBound (limit batch peak : Nat) (events : List (Nat × Nat × Bool))
+    (capacity : ∀ e ∈ events, e.1 ≤ (e.2.1 - (if e.2.2 then 0 else limit)) * batch)
+    (burst : ∀ e ∈ events, e.1 ≤ peak + (if e.2.2 then batch else 0)) :
+    releaseBounds limit batch peak 0 events := by
+  induction events with
+  | nil => rfl
+  | cons event rest ih =>
+    obtain ⟨files,ticks,wake⟩ := event
+    have cap := capacity _ List.mem_cons_self
+    have size := burst _ List.mem_cons_self
+    have tail := ih (fun e h => capacity e (List.mem_cons_of_mem _ h))
+      (fun e h => burst e (List.mem_cons_of_mem _ h))
+    rw [releaseBounds]
+    intro r hr
+    cases wake <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.sub_zero] at cap size
+    · simp only [missedReleaseDebt, Nat.zero_add]
+      have h := Nat.mul_le_mul_right batch (Nat.sub_le_sub_left hr ticks)
+      rw [Nat.sub_eq_zero_of_le (Nat.le_trans cap h)]
+      exact ⟨fun _ _ _ => by omega, tail⟩
+    · simp only [gateDrains _ _ _ _ _ true (Or.inl rfl), Nat.zero_add]
+      rw [Nat.sub_eq_zero_of_le cap]
+      refine ⟨?_, tail⟩
+      intro i hi _
+      have h := Nat.mul_le_mul_right batch hi
+      rw [Nat.one_mul] at h
+      omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
