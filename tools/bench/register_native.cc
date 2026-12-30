@@ -1,3 +1,4 @@
+#include <cstdlib>
 // Linux single-writer registration: two uniqueness probes, one durable batch.
 #include <rocksdb/db.h>
 #include <lmdb.h>
@@ -32,10 +33,10 @@ struct Rocks {
         check(st);
         return v;
     }
-    bool put(const Tx& rows){
-        if(get(rows[0].first)||get(rows[1].first)) return false;
+    bool put(const Tx* group,size_t n){
+        for(size_t j=0;j<n;j++) if(get(group[j][0].first)||get(group[j][1].first)) return false;
         rocksdb::WriteBatch b;
-        for(auto& [k,v]:rows) check(b.Put(k,v));
+        for(size_t j=0;j<n;j++) for(auto& [k,v]:group[j]) check(b.Put(k,v));
         rocksdb::WriteOptions opt;
         opt.sync=true;
         check(db->Write(opt,&b));
@@ -70,17 +71,17 @@ struct Lmdb {
         mdb_txn_abort(tx);
         return result;
     }
-    bool put(const Tx& rows){
+    bool put(const Tx* group,size_t n){
         MDB_txn* tx;
         check(mdb_txn_begin(env,nullptr,0,&tx));
-        for(size_t i=0;i<2;i++){
-            auto k=bytes(rows[i].first);
+        for(size_t j=0;j<n;j++) for(size_t i=0;i<2;i++){
+            auto k=bytes(group[j][i].first);
             MDB_val v;
             int rc=mdb_get(tx,table,&k,&v);
             if(!rc){mdb_txn_abort(tx);return false;}
             if(rc!=MDB_NOTFOUND) check(rc);
         }
-        for(auto& [key,value]:rows){
+        for(size_t j=0;j<n;j++) for(auto& [key,value]:group[j]){
             auto k=bytes(key),v=bytes(value);
             check(mdb_put(tx,table,&k,&v,0));
         }
@@ -95,20 +96,26 @@ template<class Store> void run(const char* path,const vector<Tx>& data,bool veri
         for(auto& tx:data) for(auto& [k,v]:tx) require(db.get(k)==v);
     }else{
         vector<pair<long long,long long>> times;
-        for(size_t i=0;i<data.size();i++){
+        auto env=getenv("REGISTER_WIDTH");
+        size_t n=env?stoul(env):1;
+        require(n && data.size()%n==0);
+        for(size_t g=0;g<data.size();g+=n){
             auto start=Clock::now();
-            require(db.put(data[i]));
+            require(db.put(&data[g],n));
             auto end=Clock::now();
-            auto& old=data[(i*7919+17)%(i+1)];
-            auto v=db.get(old[0].first);
-            auto stop=Clock::now();
-            require(v==old[0].second);
-            times.emplace_back(duration_cast<nanoseconds>(end-start).count(),
-                               duration_cast<nanoseconds>(stop-end).count());
+            long long reads=0;
+            for(size_t i=g;i<g+n;i++){
+                auto& old=data[(i*7919+17)%(i+1)];
+                auto begin=Clock::now();
+                auto v=db.get(old[0].first);
+                reads+=duration_cast<nanoseconds>(Clock::now()-begin).count();
+                require(v==old[0].second);
+            }
+            times.emplace_back(duration_cast<nanoseconds>(end-start).count(),reads);
         }
         auto bad=data.front();
         bad[0].first=string(8,'\xff');
-        require(!db.put(bad)&&!db.get(bad[0].first)&&!db.put(data.back()));
+        require(!db.put(&bad,1)&&!db.get(bad[0].first)&&!db.put(data.data(),1));
         for(auto [w,q]:times) cout<<w<<','<<q<<'\n';
     }
     db.close();

@@ -8,19 +8,22 @@ type Tx = [([u8; 8], Vec<u8>); 8];
 type Pc = RedoTree<[u8; 8], BinaryValue, Postcard>;
 const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("kv");
 trait Store {
-    fn put(&mut self, rows: &Tx) -> Result<bool>;
+    fn put(&mut self, rows: &[Tx]) -> Result<bool>;
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>>;
 }
 impl Store for Pc {
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
         Ok(self.lookup_reused(CachePolicy::Disabled)?(key)?.map(|x| x.0))
     }
-    fn put(&mut self, rows: &Tx) -> Result<bool> {
-        if self.get(&rows[0].0)?.is_some() || self.get(&rows[1].0)?.is_some() {
-            return Ok(false);
+    fn put(&mut self, rows: &[Tx]) -> Result<bool> {
+        for row in rows {
+            if self.get(&row[0].0)?.is_some() || self.get(&row[1].0)?.is_some() {
+                return Ok(false);
+            }
         }
         self.put_atomic(
             rows.iter()
+                .flatten()
                 .map(|(k, v)| (*k, BinaryValue(v.clone())))
                 .collect(),
         )?;
@@ -34,11 +37,11 @@ impl Store for Connection {
             .query_row([key.as_slice()], |r| r.get(0))
             .optional()?)
     }
-    fn put(&mut self, rows: &Tx) -> Result<bool> {
+    fn put(&mut self, rows: &[Tx]) -> Result<bool> {
         let tx = self.transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
             let mut query = tx.prepare_cached("SELECT v FROM kv WHERE k=?")?;
-            for (k, _) in &rows[..2] {
+            for (k, _) in rows.iter().flat_map(|r| &r[..2]) {
                 if query.exists([k.as_slice()])? {
                     return Ok(false);
                 }
@@ -46,7 +49,7 @@ impl Store for Connection {
         }
         {
             let mut ins = tx.prepare_cached("INSERT INTO kv VALUES(?,?)")?;
-            for (k, v) in rows {
+            for (k, v) in rows.iter().flatten() {
                 ins.execute((k.as_slice(), v.as_slice()))?;
             }
         }
@@ -60,17 +63,17 @@ impl Store for Database {
         let table = tx.open_table(TABLE)?;
         Ok(table.get(key.as_slice())?.map(|v| v.value().to_vec()))
     }
-    fn put(&mut self, rows: &Tx) -> Result<bool> {
+    fn put(&mut self, rows: &[Tx]) -> Result<bool> {
         let mut tx = self.begin_write()?;
         tx.set_durability(Durability::Immediate)?;
         {
             let mut table = tx.open_table(TABLE)?;
-            for (k, _) in &rows[..2] {
+            for (k, _) in rows.iter().flat_map(|r| &r[..2]) {
                 if table.get(k.as_slice())?.is_some() {
                     return Ok(false);
                 }
             }
-            for (k, v) in rows {
+            for (k, v) in rows.iter().flatten() {
                 table.insert(k.as_slice(), v.as_slice())?;
             }
         }
@@ -87,19 +90,32 @@ fn run(mut db: impl Store, data: &[Tx], verify: bool) -> Result<()> {
         }
     } else {
         let mut times = Vec::with_capacity(data.len());
-        for (i, tx) in data.iter().enumerate() {
+        let width = std::env::var("REGISTER_WIDTH")
+            .unwrap_or_else(|_| "1".into())
+            .parse::<usize>()?;
+        assert!(width > 0 && data.len().is_multiple_of(width));
+        // Generated IDs and posting keys are distinct within every group.
+        for (g, group) in data.chunks_exact(width).enumerate() {
             let start = Instant::now();
-            assert!(db.put(tx)?);
-            let end = Instant::now();
-            let old = &data[(i * 7919 + 17) % (i + 1)][0];
-            let got = db.get(&old.0)?;
-            let stop = Instant::now();
-            assert_eq!(got.as_ref(), Some(&old.1));
-            times.push(((end - start).as_nanos(), (stop - end).as_nanos()));
+            assert!(db.put(group)?);
+            let elapsed = start.elapsed().as_nanos();
+            let mut reads = 0;
+            for i in g * width..(g + 1) * width {
+                let old = &data[(i * 7919 + 17) % (i + 1)][0];
+                let start = Instant::now();
+                let got = db.get(&old.0)?;
+                reads += start.elapsed().as_nanos();
+                assert_eq!(got.as_ref(), Some(&old.1));
+            }
+            times.push((elapsed, reads));
         }
         let mut bad = data[0].clone();
         bad[0].0 = [255; 8];
-        assert!(!db.put(&bad)? && db.get(&bad[0].0)?.is_none() && !db.put(data.last().unwrap())?);
+        assert!(
+            !db.put(std::slice::from_ref(&bad))?
+                && db.get(&bad[0].0)?.is_none()
+                && !db.put(&data[..1])?
+        );
         for (w, q) in times {
             println!("{w},{q}");
         }

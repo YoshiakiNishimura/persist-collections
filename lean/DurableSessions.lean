@@ -4826,3 +4826,32 @@ theorem registeredProbe (s : Values) (i : Nat) (body : Nat → String)
   · simp [put, eq, prior k (by omega)]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Committing disjoint registrations together defers each probe until the
+    end of the group. Later writes must leave earlier body keys alone. -/
+theorem groupedProbe (s : Values) (i : Nat) (body : Nat → String)
+    (aux later : List Change) (prior : ∀ k < i, s k = some (body k))
+    (separate : ∀ k ∈ aux.map Prod.fst, i < k)
+    (future : ∀ k ∈ later.map Prod.fst, i < k) :
+    let k := (i * 7919 + 17) % (i + 1)
+    run s (((i, some (body i)) :: aux) ++ later) k = some (body k) := by
+  intro k
+  have h := registeredProbe s i body aux prior separate
+  have bound : k ≤ i := h.1
+  rw [show run s (((i, some (body i)) :: aux) ++ later) =
+      run (run s ((i, some (body i)) :: aux)) later from List.foldl_append]
+  rw [requestPreserved _ _ _ (fun hm => (Nat.not_lt_of_ge bound) (future k hm))]
+  exact h.2
+
+theorem groupRun (s : Values) (groups : List (List Change)) :
+    run s groups.flatten = groups.foldl run s := by
+  induction groups generalizing s with
+  | nil => rfl
+  | cons g gs ih =>
+    simp only [List.flatten_cons, List.foldl_cons]
+    rw [show run s (g ++ gs.flatten) = run (run s g) gs.flatten from List.foldl_append]
+    exact ih _
+
+end PersistCollections.BPlusTree.Cow.Sessions
