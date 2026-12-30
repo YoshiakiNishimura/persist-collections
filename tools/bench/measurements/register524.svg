@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="410" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="24" y="36" font-size="20">301 cold-start lookups · median elapsed ms and pread64 calls</text>
+<text x="164" y="80">Open + queries (ms)</text><text x="545" y="80">Calls during queries</text>
+<text x="15" y="128">PC 4 KiB</text>
+<rect x="164" y="112" width="234.51527276687725" height="19" fill="#00846b"/><text x="404.5152727668773" y="128">59.3</text>
+<rect x="545" y="112" width="235.0" height="19" fill="#3970ac"/><text x="786.0" y="128">836.0</text>
+<text x="15" y="186">PC 8 KiB</text>
+<rect x="164" y="170" width="214.5361645833987" height="19" fill="#00846b"/><text x="384.53616458339866" y="186">54.2</text>
+<rect x="545" y="170" width="206.88995215311004" height="19" fill="#3970ac"/><text x="757.88995215311" y="186">736.0</text>
+<text x="15" y="244">PC 16 KiB</text>
+<rect x="164" y="228" width="235.0" height="19" fill="#00846b"/><text x="405.0" y="244">59.4</text>
+<rect x="545" y="228" width="195.08373205741626" height="19" fill="#3970ac"/><text x="746.0837320574162" y="244">694.0</text>
+<text x="15" y="302">PC 8 KiB normal</text>
+<rect x="164" y="286" width="190.9259424018748" height="19" fill="#00846b"/><text x="360.9259424018748" y="302">48.3</text>
+<rect x="545" y="286" width="206.88995215311004" height="19" fill="#3970ac"/><text x="757.88995215311" y="302">736.0</text>
+<text x="15" y="360">RocksDB</text>
+<rect x="164" y="344" width="229.01314290511115" height="19" fill="#00846b"/><text x="399.0131429051112" y="360">57.9</text>
+<rect x="545" y="344" width="84.61124401913875" height="19" fill="#3970ac"/><text x="635.6112440191388" y="360">301.0</text>
+</svg>
