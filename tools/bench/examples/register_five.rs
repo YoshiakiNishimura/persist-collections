@@ -193,6 +193,24 @@ fn run(mut db: impl Store, data: &[Tx], verify: bool, start: Instant) -> Result<
             .unwrap_or_else(|_| "1".into())
             .parse::<usize>()?;
         assert!(width > 0 && data.len().is_multiple_of(width));
+        if std::env::var_os("REGISTER_FIFO").is_some() {
+            use std::io::Write;
+            // Trace has distinct IDs and posting keys. No point reads between commits.
+            let mut ends = Vec::with_capacity(data.len() / width);
+            let clock = Instant::now();
+            for group in data.chunks_exact(width) {
+                assert!(db.put(group)?);
+                ends.push(clock.elapsed().as_nanos());
+            }
+            for end in ends {
+                println!("{end}");
+            }
+            println!("ready");
+            std::io::stdout().flush()?;
+            loop {
+                std::thread::park();
+            }
+        }
         // Generated IDs and posting keys are distinct within every group.
         for (g, group) in data.chunks_exact(width).enumerate() {
             let start = Instant::now();

@@ -166,6 +166,18 @@ template<class Store> void run(const char* path,const vector<Tx>& data,bool veri
         auto env=getenv("REGISTER_WIDTH");
         size_t n=env?stoul(env):1;
         require(n && data.size()%n==0);
+        if(getenv("REGISTER_FIFO")){
+            vector<long long> ends;
+            ends.reserve(data.size()/n);
+            auto clock=Clock::now();
+            for(size_t g=0;g<data.size();g+=n){
+                require(db.put(&data[g],n));
+                ends.push_back(duration_cast<nanoseconds>(Clock::now()-clock).count());
+            }
+            for(auto end:ends) cout<<end<<'\n';
+            cout<<"ready"<<endl;
+            for(;;) pause();
+        }
         for(size_t g=0;g<data.size();g+=n){
             auto start=Clock::now();
             require(db.put(&data[g],n));
