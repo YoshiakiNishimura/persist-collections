@@ -199,6 +199,34 @@ pub trait SnapshotFormat {
     fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()>;
 }
 
+/// Coalesce small writes from a streaming encoder without changing its decoder.
+///
+/// With `Checked<BufferedFormat<Postcard>>`, buffering happens **before** the
+/// checksum calculation. This reduces per-token overhead for large snapshots.
+/// Use the plain format for small values that do not benefit from buffering.
+/// A failed drain is never retried on drop. No extra durability barrier is added.
+pub struct BufferedFormat<F>(PhantomData<fn() -> F>);
+
+impl<F: SnapshotFormat> SnapshotFormat for BufferedFormat<F> {
+    fn append_element<T: Serialize>(out: &mut Vec<u8>, value: &T) -> io::Result<bool> {
+        F::append_element(out, value)
+    }
+
+    fn decode_slice<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+        F::decode_slice(bytes)
+    }
+
+    fn decode<T: DeserializeOwned>(reader: impl Read) -> io::Result<T> {
+        F::decode(reader)
+    }
+
+    fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()> {
+        let mut buffer = byte_writer::Buffered::new(writer);
+        F::encode(&mut buffer, data)?;
+        buffer.drain_block()
+    }
+}
+
 #[cfg(feature = "checksum")]
 mod checksum;
 #[cfg(feature = "checksum")]

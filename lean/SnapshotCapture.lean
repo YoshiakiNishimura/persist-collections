@@ -49,3 +49,24 @@ theorem published (confirmed : Bool) (limit : Nat) (xs : List Chunk) (b : List U
     have e := exact limit xs [] (some []) (by simp) b (by simpa [result] using h)
     simpa using e
 end PersistCollections.SnapshotCapture
+
+namespace PersistCollections.SnapshotCapture
+
+/-- A buffer flush groups adjacent byte fragments without reordering them. -/
+theorem regroup (groups : List (List (List UInt8))) :
+    (groups.map List.flatten).flatten = groups.flatten.flatten := by
+  induction groups with
+  | nil => rfl
+  | cons g gs ih => simp [ih]
+
+/-- When a confirmed capture spans the grouped output, it also matches the
+    original ungrouped byte stream, independently of short write boundaries. -/
+theorem groupedPublished (groups : List (List (List UInt8))) (limit : Nat)
+    (xs : List Chunk) (b : List UInt8)
+    (drained : (xs.map payload).flatten = (groups.map List.flatten).flatten)
+    (h : result true limit xs = some b) :
+    b = groups.flatten.flatten ∧ b.length ≤ limit := by
+  have e := (published true limit xs b h).2
+  exact ⟨e.1.trans (drained.trans (regroup groups)), e.2⟩
+
+end PersistCollections.SnapshotCapture

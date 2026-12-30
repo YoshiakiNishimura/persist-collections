@@ -182,3 +182,25 @@ fn buffered_records_exclude_prior_frames() -> io::Result<()> {
     check::<crate::Postcard>()?;
     check::<Checked<crate::Json>>()
 }
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn coalesced_postcard_matches_streaming_and_stops_at_errors() -> io::Result<()> {
+    use crate::{BufferedFormat, Postcard};
+    type Grouped = Checked<BufferedFormat<Postcard>>;
+    for n in [0, 1, 8191, 8192, 8193, 65537] {
+        let data = vec![42u8; n];
+        let mut expected = Vec::new();
+        Checked::<Postcard>::encode(&mut expected, &data)?;
+        let mut actual = Vec::new();
+        Grouped::encode(&mut actual, &data)?;
+        assert_eq!(actual, expected);
+        assert_eq!(Grouped::decode::<Vec<u8>>(&expected[..])?, data);
+        for end in [HEADER.len() + 1, expected.len() - 1] {
+            let mut partial = vec![0; end];
+            assert!(Grouped::encode(&mut partial[..], &data).is_err());
+            assert_eq!(partial, expected[..end]);
+        }
+    }
+    Ok(())
+}

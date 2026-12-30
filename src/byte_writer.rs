@@ -92,7 +92,7 @@ impl<W: Write> Buffered<W> {
         }
     }
 
-    fn drain_block(&mut self) -> io::Result<()> {
+    pub(crate) fn drain_block(&mut self) -> io::Result<()> {
         if self.failed {
             return Err(io::Error::other("private write already failed"));
         }
