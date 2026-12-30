@@ -7182,3 +7182,25 @@ Claude と検討し、RedoTree に prepare_lookup を追加。任意の時点で
 登録と432参照は試行別中央値。乱数条件で mmap は旧キー144件の平均を482から414 µsに短縮したが、準備と解放の合計は位置指定より約83 µs長かった。試行間の幅も重なる。参照のまとまりが短い場合に常に mmap を選ぶ根拠はない。
 
 Lean の Retained.eagerGroup で任意の操作列を準備と解放で囲っても論理的な取得結果が一致することを確認。Rust で未反映値の優先、準備のやり直し、反映と明示解放を検査した。関連テストと既存 Aeneas カーネルの再抽出も成功。新 API と OS 自体は未抽出。
+
+## 473. 5エンジンで単件同期登録と直後の読み取りを比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/c4a28e0) · [生データ CSV.gz](measurements/register473.csv.gz) · [集計](plot_register_five.py)
+
+![同期登録のスループットと試行範囲](measurements/register473.svg)
+
+WSL Linux、i7-1355U、CPU 3 に固定、Linux 側 ext4、release、単一ライター。各回空の DB に512件、10回、各実行位置を2回ずつ使用。試行内は同一入力。1件につき本体1 KiB・要求ID・6索引の計8キーを一括確定。登録時間には本体と要求の重複確認を含む。毎回、確定済み本体を1件取得。全50回で衝突拒否と通常終了後の別プロセスからの全4096キーの値を照合。
+
+| エンジン | 登録件/秒（合算） | 試行最小–最大 | 登録 p50 / p99 µs | 読取 p50 / p99 µs | 起動〜終了 件/秒 |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 1,132 | 1,059–1,207 | 696 / 3,075 | 15.07 / 46.87 | 1,081 |
+| redb | 980 | 922–1,053 | 853 / 2,286 | 3.61 / 9.62 | 957 |
+| persist-collections | 943 | 852–1,045 | 984 / 2,179 | 0.95 / 2.54 | 935 |
+| RocksDB | 906 | 781–992 | 1,023 / 2,448 | 4.31 / 14.65 | 868 |
+| LMDB | 769 | 507–926 | 1,054 / 4,297 | 1.71 / 8.51 | 759 |
+
+登録合算は5120件÷登録時間合計。起動〜終了は入力・初期化・読取・衝突試験・出力・終了を含め、再起動照合は除外。CSV の process_ns は各試行・エンジンで一度だけ加算。分位点は切り上げ順位。SQLite WAL FULL、redb Immediate、PC RedoTree、RocksDB 同期 WAL（圧縮なし）、LMDB 既定同期。終了前の強制チェックポイントなし。PC の読取は未チェックポイントのメモリ上の更新が対象。参照順は (7919i+17) mod (i+1) で偏りがある。OS キャッシュ未制御。電源断・並行一意性・長期の書き戻し負担は対象外。
+
+PC の登録は SQLite の83%。読取中央値は最小だが、登録中央値が読取の約千倍で、まず確定回数の削減余地を測る。Lean registeredProbe は補助キー分離を前提に参照範囲と取得値を証明。既存 Aeneas カーネルの再抽出一致を確認。ベンチや外部 DB の実装は証明対象外。
+
+再現は tools/bench で cargo build --locked --release --example register_five、register_native.cc を C++17 -O3 で RocksDB・LMDB・pthread とリンクし、TMPDIR に Linux 側の計測先を設定して taskset -c 3 python3 register_five.py Rust実行ファイル C++実行ファイル 出力.csv 512 を実行。

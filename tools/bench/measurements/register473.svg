@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="345" viewBox="0 0 820 345">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Durable registrations / second · one writer</text>
+<text x="24" y="60" font-size="14">10 × 512 transactions per engine · bars = pooled rate · whiskers = trial min–max</text>
+<text x="24" y="105">SQLite</text>
+<rect x="190" y="87" width="459.57724029788375" height="26" fill="#94bce0"/>
+<path stroke="#172e42" d="M619.685710450786 94v12m0 -6h60.31428954921405m0 -6v12"/>
+<text x="710" y="105">1,132</text>
+<text x="24" y="155">redb</text>
+<rect x="190" y="137" width="397.81421611217996" height="26" fill="#94bce0"/>
+<path stroke="#172e42" d="M564.1475883886808 144v12m0 -6h53.4146690749877m0 -6v12"/>
+<text x="710" y="155">980</text>
+<text x="24" y="205">persist-collections</text>
+<rect x="190" y="187" width="382.9269311649408" height="26" fill="#00ae98"/>
+<path stroke="#172e42" d="M535.6787304905628 194v12m0 -6h78.35713610116643m0 -6v12"/>
+<text x="710" y="205">943</text>
+<text x="24" y="255">RocksDB</text>
+<rect x="190" y="237" width="367.63113276736385" height="26" fill="#94bce0"/>
+<path stroke="#172e42" d="M506.9327219504065 244v12m0 -6h85.78610999123978m0 -6v12"/>
+<text x="710" y="255">906</text>
+<text x="24" y="305">LMDB</text>
+<rect x="190" y="287" width="311.9479422227482" height="26" fill="#94bce0"/>
+<path stroke="#172e42" d="M395.658723622092 294v12m0 -6h170.03068335523724m0 -6v12"/>
+<text x="710" y="305">769</text>
+</g></svg>
