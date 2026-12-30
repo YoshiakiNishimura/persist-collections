@@ -433,3 +433,52 @@ fn known_payload_is_counted_once() -> io::Result<()> {
     assert!(estimate(3, Some((u64::MAX, 128))).is_err());
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn observed_heat_stays_bound_to_the_published_file() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let unit = 1.try_into().unwrap();
+    let dir = tempfile::tempdir()?;
+    let other = tempfile::tempdir()?;
+    let create = |path: &std::path::Path| -> io::Result<_> {
+        let mut t = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(path, 17)?;
+        t.load_sorted(0, (0..256).map(|k| (k, BinaryValue(vec![k as u8; 64]))))?;
+        Ok(t)
+    };
+    let mut tree = create(dir.path())?;
+    let mut v = tree.read_session(CachePolicy::Disabled)?;
+    let mut h = v.leaf_heat(2.try_into().unwrap())?;
+    for key in [0, 255] {
+        assert_eq!(
+            v.observe_binary(&key, unit, &mut h)?,
+            v.get_binary(&key, unit)?
+        );
+    }
+    assert_eq!(h.counts(), [1, 1]);
+    assert_eq!(v.observed_pivot(&h, unit, unit)?, 0);
+    v.observe_binary(&0, unit, &mut h)?;
+    assert_eq!(v.observed_pivot(&h, 4.try_into().unwrap(), unit)?, 0);
+    drop(v);
+    let same = tree.read_session(CachePolicy::Disabled)?;
+    assert_eq!(
+        same.observed_pivot(&h, unit, unit)?,
+        same.page_file_len() / 2
+    );
+    let mut foreign = create(other.path())?.read_session(CachePolicy::Disabled)?;
+    assert_eq!(foreign.observed_pivot(&h, unit, unit)?, 0);
+    foreign.observe_binary(&0, unit, &mut h)?;
+    assert_eq!(h.samples(), 3);
+    let mut tx = tree.begin_write();
+    tx.put(0, BinaryValue(vec![1]));
+    tx.commit()?;
+    assert_eq!(
+        tree.read_session(CachePolicy::Disabled)?
+            .observed_pivot(&h, unit, unit)?,
+        0
+    );
+    h.reset();
+    assert_eq!(h.samples(), 0);
+    assert_eq!(h.counts(), [0, 0]);
+    Ok(())
+}

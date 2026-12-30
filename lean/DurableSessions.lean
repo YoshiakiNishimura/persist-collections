@@ -3440,3 +3440,25 @@ theorem rotatedCoverage (capacity : Nat) (positive : 0 < capacity)
   rw [eq]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def observedCut (same : Bool) (samples minimum hits candidate : Nat) :=
+  if same ∧ minimum ≤ samples ∧ samples / 2 < hits then candidate else 0
+
+theorem staleForward (same : Bool) (samples minimum hits candidate : Nat)
+    (reject : same = false ∨ samples < minimum ∨ hits + hits ≤ samples) :
+    observedCut same samples minimum hits candidate = 0 := by
+  unfold observedCut
+  split
+  · rcases reject with h | h | h <;> first | omega | simp_all
+  · rfl
+
+theorem observedCoverage (capacity : Nat) (positive : 0 < capacity)
+    (same : Bool) (samples minimum hits candidate published : Nat) :
+    let cut := min (observedCut same samples minimum hits candidate) published
+    List.Perm (warmOffsets capacity positive cut (published - cut) ++
+      warmOffsets capacity positive 0 cut) (List.range' 0 published) :=
+  rotatedCoverage capacity positive _ published
+
+end PersistCollections.BPlusTree.Cow.Sessions

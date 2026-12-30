@@ -9,7 +9,8 @@ import sys
 import tempfile
 from private_cache import evict
 
-exe, output, cpu, cap = sys.argv[1:]
+exe, output, cpu, cap = sys.argv[1:5]
+learn = sys.argv[5:]==["--learn"]
 limit = int(cap) << 20
 page = os.sysconf("SC_PAGE_SIZE")
 rows = 1 << 18
@@ -39,27 +40,42 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output,"
     trace = Path(tmp)/"keys"
     settings.update(PC_WARM_SCRATCH=str(width), PC_BAND=str(band), PC_POINT_TRACE=str(trace))
     out = csv.writer(stream,lineterminator="\n")
-    out.writerow("round,hot,plan,cap,band,bytes,sha256,warm_ns,pages,missing,low_missing,high_missing,open_ns,open_io,count,read_ns,p99_ns,io_bytes,total_ns".split(","))
+    out.writerow("round,hot,plan,cap,band,bytes,sha256,warm_ns,pages,missing,low_missing,high_missing,open_ns,open_io,count,read_ns,p99_ns,io_bytes,total_ns".split(",") + (["training","predicted","sample_ns","prior_hash"] if learn else []))
     for seed in range(12):
         rng=random.Random(399+seed)
         hot=rows//10
         keys=[rng.randrange(hot) if rng.randrange(10) else rng.randrange(hot,rows)
               for _ in range(2*count)]
-        for side in ("low","high")[::1 if seed%2 else -1]:
-            trace.write_text(" ".join(str(k if side=="low" else rows-1-k) for k in keys))
+        scenarios = ("low","high","low-high","high-low") if learn else ("low","high")
+        for side in scenarios[::1 if seed%2 else -1]:
+            if learn:
+                prior = Path(tmp)/"prior"
+                prev = random.Random(10401+seed)
+                history = [prev.randrange(hot) if prev.randrange(10) else prev.randrange(hot,rows) for _ in range(128)]
+                prior.write_text(" ".join(str(k if side.startswith("low") else rows-1-k) for k in history))
+                settings["PC_HISTORY"] = str(prior)
+            trace.write_text(" ".join(str(k if side.endswith("low") else rows-1-k) for k in keys))
             digest=hashlib.sha256(trace.read_bytes()).hexdigest()
-            for mode in ("forward","rotate")[::1 if (seed//2)%2 else -1]:
+            modes = ("forward","rotate")[::1 if (seed//2)%2 else -1]
+            if learn:
+                from itertools import permutations
+                modes = list(permutations(("forward","rotate","auto")))[seed%6]
+            for mode in modes:
                 assert evict(db)[3]==0
-                settings["PC_ROTATE"]=str(band if mode=="rotate" else 0)
+                settings["PC_ROTATE"]="auto" if mode=="auto" else str(band if mode=="rotate" else 0)
                 cmd=["systemd-run","--user","--quiet","--pipe","--wait","-p",f"MemoryMax={limit}",
                      "-p","MemorySwapMax=0","taskset","-c",cpu,"bash","-c",wrapper,"probe",str(limit),
                      "/usr/bin/env",*[f"{k}={v}" for k,v in settings.items()],exe,"pc",db,"profile"]
                 lines=subprocess.check_output(cmd,text=True,timeout=120).splitlines()
+                extra = []
+                if learn:
+                    extra = lines.pop(0).split(",")+[hashlib.sha256(prior.read_bytes()).hexdigest()]
+                    assert int(extra[0])==128
                 warm,resident,opened,first,second,total,oom=lines
                 touched,ns=map(int,warm.split(","))
                 assert touched==length and int(total)>ns and oom=="0"
                 for line in (first,second):
                     read,_,p99,_,io=map(int,line.split(","))
                     out.writerow([seed,side,mode,limit,band,touched,digest,ns,*resident.split(","),
-                                  *opened.split(","),count,read,p99,io,total])
+                                  *opened.split(","),count,read,p99,io,total,*extra])
                 stream.flush()

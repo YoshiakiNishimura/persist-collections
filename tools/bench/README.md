@@ -650,3 +650,27 @@ python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   order.csv 256 4096 3 --orders "$TMPDIR/order"
 python3 -B plot_preload_order.py order.csv order.svg
 ```
+
+### Warm from a prior leaf histogram
+
+Use the same Linux build and private TMPDIR as the rotation test.
+
+```sh
+python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" heat.csv 3 256 --learn
+python3 -B plot_leaf_heat.py heat.csv heat.svg
+```
+
+For Unix Postcard binary reads, create a histogram with
+`let mut heat = reader.leaf_heat(bins)?;` and call
+`reader.observe_binary(&key, page_size, &mut heat)?` during an observation
+window. A new reader on the same physical version can then call
+`let pivot = next.observed_pivot(&heat, minimum, alignment)?;` followed by
+`next.warm_rotated(pivot, &mut scratch)?;`. All size arguments to the
+histogram and decision API are nonzero. The histogram retains a file
+handle until dropped. For a new observation session create a fresh
+histogram. Reset clears counts within the originating session.
+
+This experiment uses ten equal byte bins, 128 prior lookups and 128 KiB
+alignment. All arms perform the same training, including the two fixed
+controls. Evaluation uses separate draws. The prior can be stale even
+with the same physical file. No automatic warming occurs on open.

@@ -991,6 +991,8 @@ pub use session::AccessPattern;
 pub use session::BinaryBatch;
 #[cfg(all(target_os = "linux", feature = "mmap"))]
 pub use session::FrozenPrefault;
+#[cfg(unix)]
+pub use session::LeafHeat;
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
     CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,

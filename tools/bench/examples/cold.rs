@@ -233,7 +233,35 @@ fn main() -> Result<()> {
             if let Ok(width) = std::env::var("PC_WARM_SCRATCH") {
                 let started = Instant::now();
                 let mut scratch = vec![0; width.parse()?];
-                let rotate = std::env::var("PC_ROTATE").ok();
+                let mut rotate = std::env::var("PC_ROTATE").ok();
+                if let Ok(path) = std::env::var("PC_HISTORY") {
+                    let mut previous = tree.read_session(CachePolicy::Disabled)?;
+                    previous.advise_access(persist_collections::AccessPattern::Random)?;
+                    let unit = std::env::var("PC_PAGE_PREFIX")?.parse()?;
+                    let mut heat = previous.leaf_heat(10.try_into()?)?;
+                    for key in std::fs::read_to_string(path)?.split_whitespace() {
+                        let k: u64 = key.parse()?;
+                        assert_eq!(
+                            previous.observe_binary(&k, unit, &mut heat)?.unwrap().0,
+                            value(k)
+                        );
+                    }
+                    drop(previous);
+                    let predicted = view.observed_pivot(
+                        &heat,
+                        128.try_into()?,
+                        (scratch.len() as u64).try_into()?,
+                    )?;
+                    if rotate.as_deref() == Some("auto") {
+                        rotate = Some(predicted.to_string());
+                    }
+                    println!(
+                        "{},{},{}",
+                        heat.samples(),
+                        predicted,
+                        started.elapsed().as_nanos()
+                    );
+                }
                 let bytes = if let Some(pivot) = &rotate {
                     view.warm_rotated(pivot.parse()?, &mut scratch)?
                 } else if let Ok(costs) = std::env::var("PC_WARM_COSTS") {

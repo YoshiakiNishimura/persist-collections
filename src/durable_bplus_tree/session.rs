@@ -3019,3 +3019,113 @@ impl<K, V, F> ReadSession<K, V, F> {
         }
     }
 }
+
+/// Fixed-size physical leaf histogram for a single observation window.
+/// Retains a file handle (not the arena lock) to prevent inode reuse.
+/// Drop the profile after choosing a pivot to release unlinked storage.
+#[cfg(unix)]
+pub struct LeafHeat {
+    file: Option<std::sync::Arc<File>>,
+    version: (u64, u64, u64),
+    bins: Vec<u64>,
+    samples: u64,
+}
+
+#[cfg(unix)]
+impl LeafHeat {
+    pub fn samples(&self) -> u64 {
+        self.samples
+    }
+    pub fn counts(&self) -> &[u64] {
+        &self.bins
+    }
+    pub fn reset(&mut self) {
+        self.bins.fill(0);
+        self.samples = 0;
+    }
+}
+
+#[cfg(unix)]
+impl<K, V, F> ReadSession<K, V, F> {
+    /// Choose the histogram resolution and memory cost (eight bytes per bin).
+    pub fn leaf_heat(&self, bins: std::num::NonZeroUsize) -> io::Result<LeafHeat> {
+        let mut counts = Vec::new();
+        counts
+            .try_reserve_exact(bins.get())
+            .map_err(io::Error::other)?;
+        counts.resize(bins.get(), 0);
+        Ok(LeafHeat {
+            file: self.pages.as_ref().map(|r| r.file.clone()),
+            version: (
+                self.state.generation,
+                self.state.manifest,
+                self.page_file_len(),
+            ),
+            bins: counts,
+            samples: 0,
+        })
+    }
+
+    /// Choose the byte immediately after a strict majority bin. Forward
+    /// order wins without a majority, on stale physical identity, or
+    /// when the last bin is hot. Reopen of the same version is supported.
+    /// A page offset is a hint only. Round down to a caller-selected unit.
+    pub fn observed_pivot(
+        &self,
+        heat: &LeafHeat,
+        minimum: std::num::NonZeroU64,
+        unit: std::num::NonZeroU64,
+    ) -> io::Result<u64> {
+        use std::os::unix::fs::MetadataExt;
+        let end = self.page_file_len();
+        if heat.samples < minimum.get()
+            || heat.version != (self.state.generation, self.state.manifest, end)
+        {
+            return Ok(0);
+        }
+        let (Some(reader), Some(file)) = (&self.pages, &heat.file) else {
+            return Ok(0);
+        };
+        let a = reader.file.metadata()?;
+        let b = file.metadata()?;
+        if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+            return Ok(0);
+        }
+        let Some(i) = heat.bins.iter().position(|n| *n > heat.samples / 2) else {
+            return Ok(0);
+        };
+        if i + 1 == heat.bins.len() {
+            return Ok(0);
+        }
+        let cut = (u128::from(end) * (i + 1) as u128 / heat.bins.len() as u128) as u64;
+        Ok(cut - cut % unit)
+    }
+}
+
+#[cfg(all(unix, feature = "postcard"))]
+impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
+    /// Same lookup as get_binary. Only observations from the originating
+    /// session count. Misses reaching a validated leaf count as touches.
+    pub fn observe_binary(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+        heat: &mut LeafHeat,
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        let end = self.page_file_len();
+        let bound = matches!((&self.pages,&heat.file),(Some(r),Some(f)) if std::sync::Arc::ptr_eq(&r.file,f))
+            && heat.version == (self.state.generation, self.state.manifest, end);
+        let address = std::cell::Cell::new(None);
+        let result = self.binary_observed(key, unit, |offset| address.set(Some(offset)))?;
+        if let Some(offset) = address.get()
+            && bound
+            && offset < end
+            && heat.samples < u64::MAX
+        {
+            let i = (u128::from(offset) * heat.bins.len() as u128 / u128::from(end)) as usize;
+            heat.bins[i] += 1;
+            heat.samples += 1;
+        }
+        Ok(result)
+    }
+}
