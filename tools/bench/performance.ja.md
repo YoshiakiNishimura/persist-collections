@@ -8128,3 +8128,34 @@ WSL ext4、CPU 2–3、release。§511の合成登録を32件ウォームアッ�
 応答時間の分位点と平均確定幅は試行ごとの値の中央値。8スレッド・上限8件では同一入力の試行ごとにPCの登録速度を他製品で割った比の中央値がSQLite比2.10倍、LMDB比2.60倍、redb比2.13倍、RocksDB比2.00倍。各10回ともPCが上回った。一方でPC自体が1,555〜9,863件/秒と大きく変動した。§512と絶対値を比較して性能の経時変化は判定できない。初期化・復旧時間、長期運用、独立ライターの競合は対象外。Fixedの容量と復旧上の制約は§511参照。
 
 再現は§512に加え tools/bench で rustc --edition 2024 --crate-type staticlib -O queue_native.rs -o /tmp/libqueue513.a を実行。register_native.cc を -DREGISTER_THREADS -std=c++17 -O3 でコンパイルし、その静的ライブラリと LMDB、RocksDB、pthread、dl をリンク。register_clients.py の第2引数を measurements/register513.csv とし、第3引数にC++実行ファイルを追加。python3 plot_clients.py 513 で描画。Rust例のClippyとテスト用ビルドを確認（例の単体テスト0件）。計測器のみの変更でLean・Aeneasの再実行なし。
+
+## 514. 4ライターの同一キー競合と独立キー更新
+
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/a6df791) · [98試行](measurements/register514.csv) · [集計](plot_contention_pairs.py)
+
+![4ライターのカウンタ更新速度](measurements/register514.svg)
+
+§513の登録とは異なる負荷。WSL ext4、CPU 2–3、release。4スレッドが各64回、読み取った値に1を加えて同期確定する。split は各自のキー、hot は全員が同じキー。新規DBで両条件を連続実行し、先行条件を交互に変え、方式順を回転して各7回。全試行で最終値を照合した。強制終了試験は含まない。
+
+|方式|キー|更新/秒 中央値 (最小–最大)|再試行/256件|p50 ms|p99 ms|
+|---|---|---:|---:|---:|---:|
+|PC KeyRange|split|578 (130–654)|37|5.13|22.60|
+|PC KeyRange|hot|571 (129–610)|207|3.58|38.25|
+|PC History|split|253 (55–261)|18|14.53|60.04|
+|PC History|hot|246 (53–269)|219|9.17|82.32|
+|PC History + gate|split|250 (54–262)|14|14.90|58.48|
+|PC History + gate|hot|238 (54–248)|0|16.09|31.12|
+|SQLite WAL|split|608 (163–628)|0|1.20|105.96|
+|SQLite WAL|hot|607 (166–633)|0|1.25|81.51|
+|LMDB|split|987 (202–1173)|0|0.93|71.82|
+|LMDB|hot|1078 (195–1134)|0|0.89|80.50|
+|RocksDB|split|1852 (426–2481)|0|1.98|3.84|
+|RocksDB|hot|868 (189–943)|132|1.09|102.88|
+|redb|split|1491 (388–1962)|0|0.59|40.02|
+|redb|hot|1646 (362–1985)|0|0.54|42.55|
+
+再試行と遅延は試行中央値。失敗時の待機を含み、DB内部のロック待機は再試行数に含まない。SQLite WAL FULL、LMDB 標準、RocksDB 楽観的トランザクション・同期あり、redb Immediate。PC は COW の AnchorSync::Data、履歴は既定配置。gate は更新前に同じキーへの要求を順番に通す。
+
+PC History の hot は gate により再試行中央値が219回から0回、p99 が82.32 msから31.12 msに低下したが、更新速度は改善しなかった。別キーでも History は KeyRange の半分以下。競合以外の履歴保存コストを切り分ける必要がある。試行前後に別ファイルへ4 KiBずつ追記・fdatasync した16回の中央値は0.83〜6.60 ms。変動の大きい試行も除外していない。同じ回の hot/split 比の中央値は KeyRange 0.97、History 0.96、RocksDB 0.40。絶対値の差にはストレージの変動も含む。
+
+再現は tools/bench の contend 例を release でビルドし、contend.cc を C++20 -O3、LMDB、RocksDB、pthread でリンク。WSLネイティブ領域を TMPDIR に設定し taskset -c 2-3 python3 paired_contention.py Rust実行ファイル C++実行ファイル measurements/register514.csv、python3 plot_contention_pairs.py。Rust例のClippyとテスト用ビルド確認（単体テスト0件）。計測スクリプトのみ変更、Lean・Aeneasの再実行なし。
