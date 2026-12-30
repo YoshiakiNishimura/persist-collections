@@ -12,6 +12,8 @@ fn main() -> io::Result<()> {
     let plan = args[1].as_str();
     let counts: Vec<usize> = args[3].split(',').map(|n| n.parse().unwrap()).collect();
     let stop: usize = args[4].parse().unwrap();
+    let width: usize = args.get(5).map_or(1, |w| w.parse().unwrap());
+    assert!(matches!(width, 1 | 4 | 8));
     let size = 4096;
     let total = 1 << 20;
     let cap = total as u64;
@@ -68,7 +70,7 @@ fn main() -> io::Result<()> {
         .try_into()
         .unwrap(),
     );
-    let mut rows = buf[total..].chunks_exact(size + 8);
+    let mut rows = buf[total..].chunks_exact(width * size + 8);
     let mut stats = vec![];
     let mut done = 0;
     let epochs = counts.len();
@@ -106,7 +108,16 @@ fn main() -> io::Result<()> {
             let row = rows.next().unwrap();
             let k = u64::from_le_bytes(row[..8].try_into().unwrap());
             let t = Instant::now();
-            db.put(k, BinaryValue(row[8..].to_vec()))?;
+            if width == 1 {
+                db.put(k, BinaryValue(row[8..].to_vec()))?;
+            } else {
+                let batch = row[8..]
+                    .chunks_exact(size)
+                    .enumerate()
+                    .map(|(j, v)| (k + j as u64, BinaryValue(v.to_vec())))
+                    .collect();
+                db.put_atomic(batch)?;
+            }
             times.push(t.elapsed().as_nanos());
             done += 1;
             if done == stop {
