@@ -1029,6 +1029,45 @@ where
         Ok(rows)
     }
 
+    /// Inclusive range using the same decoded page pool as point reads.
+    /// Each visited page counts as a probe and may evict an earlier entry.
+    /// Use [Self::range] to avoid this for scans without locality.
+    pub fn range_cached(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        if first > last || self.state.root.is_none() {
+            return Ok(Vec::new());
+        }
+        if matches!(self.pool.policy, CachePolicy::Disabled) {
+            return self.range(first, last);
+        }
+        let mut rows = Vec::new();
+        let mut siblings = Vec::new();
+        let mut resume = None;
+        loop {
+            // Match the default point-read prefix. Only the immediate child
+            // may borrow the page: pending links must survive FIFO eviction.
+            self.descend::<512, _>(resume.as_ref(), usize::MAX, |_, page| match page {
+                Page::Branch(children) => {
+                    let start = child_index(children, first);
+                    let end = children.partition_point(|child| &child.first <= last);
+                    if start >= end {
+                        return Route::Value(());
+                    }
+                    siblings.extend(children[start + 1..end].iter().rev().cloned());
+                    Route::Next(&children[start])
+                }
+                Page::Leaf(entries) => {
+                    let start = entries.partition_point(|(k, _)| k < first);
+                    let end = entries.partition_point(|(k, _)| k <= last);
+                    rows.extend_from_slice(&entries[start..end]);
+                    Route::Value(())
+                }
+            })?;
+            let Some(next) = siblings.pop() else { break };
+            resume = Some(next);
+        }
+        Ok(rows)
+    }
+
     /// Scan with one 16 KiB read-ahead window for adjacent records.
     /// Intended for dense runs. Fragmented layouts may fetch unused bytes.
     /// The returned rows still occupy memory proportional to the result.

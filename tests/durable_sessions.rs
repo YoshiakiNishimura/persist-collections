@@ -5319,3 +5319,56 @@ fn replay_mixed_frame_sizes_discards_torn_tail_before_reappend() -> io::Result<(
     }
     Ok(())
 }
+
+#[test]
+fn decoded_ranges_survive_eviction_and_overlay_checkpoint() -> io::Result<()> {
+    use persist_collections::RedoTree;
+    let dir = tempfile::tempdir()?;
+    let mut db = RedoTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let all = CachePolicy::All {
+        pages: 512,
+        bytes: 1 << 20,
+    };
+    assert!(db.read_session(all)?.range_cached(&0, &100)?.is_empty());
+    db.load_sorted((1..8193).map(|i| (2 * i, i)))?;
+    db.put_atomic(vec![(0, 11), (512, 55), (513, 44), (20000, 5)])?;
+    let mut sessions = [
+        CachePolicy::Disabled,
+        CachePolicy::All {
+            pages: 1,
+            bytes: 1 << 20,
+        },
+        CachePolicy::Branches {
+            pages: 2,
+            bytes: 1 << 20,
+        },
+        all,
+    ]
+    .map(|policy| db.read_session(policy))
+    .into_iter()
+    .collect::<io::Result<Vec<_>>>()?;
+    db.checkpoint()?;
+    db.put_atomic(vec![(512, 99)])?;
+    for s in &mut sessions {
+        for (a, b) in [
+            (0, 0),
+            (1, 1),
+            (0, 20001),
+            (512, 512),
+            (500, 780),
+            (3, 2),
+            (20001, u64::MAX),
+            (0, 513),
+        ] {
+            let expected = s.range(&a, &b)?;
+            assert_eq!(s.range_cached(&a, &b)?, expected);
+            assert_eq!(s.get(&512)?, Some(55));
+            assert_eq!(s.range_cached(&a, &b)?, expected);
+        }
+    }
+    assert_eq!(
+        db.read_session(all)?.range_cached(&512, &513)?,
+        [(512, 99), (513, 44)]
+    );
+    Ok(())
+}

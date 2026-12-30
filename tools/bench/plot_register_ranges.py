@@ -7,13 +7,19 @@ from pathlib import Path
 from statistics import median
 
 base=Path(__file__).parent/'measurements'
-assert sys.argv[1:] in ([],['--drain'])
+assert sys.argv[1:] in ([],['--drain'],['--cache'])
 trials=30 if sys.argv[1:] else 10
-run='register480' if sys.argv[1:] else 'register479'
+cache=sys.argv[1:]==['--cache']
+run='register481' if cache else 'register480' if sys.argv[1:] else 'register479'
 with gzip.open(base/f'{run}.csv.gz','rt') as f:
     rows=list(csv.DictReader(f))
-assert len(rows)==5120*trials
+assert len(rows)==(6144 if cache else 5120)*trials
 engines=dict(pc='persist-collections',sqlite='SQLite',rocksdb='RocksDB',lmdb='LMDB',redb='redb')
+if cache:
+    engines.update(pc='PC bypass',cached='PC decoded')
+    for trial in range(trials):
+        trace=lambda e:[(r['sha256'],r['width'],r['start']) for r in rows if int(r['trial'])==trial and r['engine']==e]
+        assert trace('pc')==trace('cached')
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="940" height="570" viewBox="0 0 940 570">',
      '<rect width="100%" height="100%" fill="#f7fafc"/>',
      '<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Warm range scans · median microseconds per query</text>',
@@ -32,8 +38,8 @@ for j,width in enumerate([1,8,32,256]):
     scale=190/max(stats)[0]
     svg.append(f'<text x="{x}" y="{y}" font-weight="bold">{width} rows</text>')
     for i,(ms,name) in enumerate(sorted(stats)):
-        top=y+16+i*36
-        color='#00ae98' if name==engines['pc'] else '#88afd1'
+        top=y+16+i*(32 if cache else 36)
+        color='#00ae98' if name==engines['cached' if cache else 'pc'] else '#88afd1'
         svg.extend([f'<text x="{x}" y="{top+16}">{name}</text>',
                     f'<rect x="{x+154}" y="{top}" width="{ms*scale}" height="21" fill="{color}"/>',
                     f'<text x="{x+162+ms*scale}" y="{top+16}">{ms:.3f}</text>'])

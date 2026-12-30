@@ -4933,3 +4933,37 @@ theorem scannedKeys (b ds : List Change) (hb : Sorted b) (hd : Sorted ds)
   rw [(rangeMerge b ds hb hd).2]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+/-- Pushing the remaining intersecting children in reverse order keeps
+    their forward order ahead of all work from ancestor branches. -/
+theorem siblingStack {α : Type} (first : α) (rest stack : List α) :
+    first :: (stack ++ rest.reverse).reverse =
+      (first :: rest) ++ stack.reverse := by simp
+
+/-- The two partition boundaries of an ordered leaf delimit the same
+    rows as the inclusive scan, without copying the outer pieces. -/
+theorem cachedSlice (below inside above : List Change) (lo hi : Nat)
+    (left : ∀ x ∈ below, x.1 < lo)
+    (middle : ∀ x ∈ inside, lo ≤ x.1 ∧ x.1 ≤ hi)
+    (right : ∀ x ∈ above, hi < x.1) :
+    (below ++ inside ++ above).filter (fun x => decide (lo ≤ x.1 ∧ x.1 ≤ hi)) =
+      inside := by
+  let keep := fun x : Change => decide (lo ≤ x.1 ∧ x.1 ≤ hi)
+  have l : below.filter keep = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro x hx
+    simp [keep, Nat.not_le.mpr (left x hx)]
+  have r : above.filter keep = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro x hx
+    simp [keep, Nat.not_le.mpr (right x hx)]
+  have m : inside.filter keep = inside := by
+    apply List.filter_eq_self.mpr
+    intro x hx
+    exact decide_eq_true (middle x hx)
+  change (below ++ inside ++ above).filter keep = _
+  simp [List.filter_append, l, m, r]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay

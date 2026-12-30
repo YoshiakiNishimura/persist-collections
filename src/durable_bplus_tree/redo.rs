@@ -966,7 +966,24 @@ impl<
         if first > last {
             return Ok(Vec::new());
         }
-        let rows = self.base.range(first, last)?;
+        self.merge_range(first, last, false)
+    }
+
+    /// Inclusive range with decoded base-page admission. Pending values
+    /// still override the pinned base, including after a writer checkpoint.
+    pub fn range_cached(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        if first > last {
+            return Ok(Vec::new());
+        }
+        self.merge_range(first, last, true)
+    }
+
+    fn merge_range(&mut self, first: &K, last: &K, cached: bool) -> io::Result<Vec<(K, V)>> {
+        let rows = if cached {
+            self.base.range_cached(first, last)?
+        } else {
+            self.base.range(first, last)?
+        };
         Ok(super::session::merge_ordered(
             rows,
             self.pending.range(first..=last).map(|(k, v)| (k, Some(v))),

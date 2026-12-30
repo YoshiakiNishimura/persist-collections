@@ -48,13 +48,25 @@ impl Store for Pc {
         Ok(())
     }
     fn ranges(&mut self, data: &[Tx]) -> Result<()> {
-        let mut session = self.read_session(CachePolicy::Disabled)?;
+        let cached = std::env::var_os("REGISTER_CACHE").is_some();
+        let policy = if cached {
+            CachePolicy::All {
+                pages: data.len(),
+                bytes: data.len() * 2048,
+            }
+        } else {
+            CachePolicy::Disabled
+        };
+        let mut session = self.read_session(policy)?;
         scans(data, |lo, hi, _| {
-            Ok(session
-                .range(lo, hi)?
-                .into_iter()
-                .map(|(k, v)| (k, v.0))
-                .collect())
+            Ok((if cached {
+                session.range_cached(lo, hi)?
+            } else {
+                session.range(lo, hi)?
+            })
+            .into_iter()
+            .map(|(k, v)| (k, v.0))
+            .collect())
         })
     }
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
