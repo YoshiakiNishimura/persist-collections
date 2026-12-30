@@ -4548,3 +4548,32 @@ theorem registrationKeys (id other bucket otherBucket : Nat)
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.Postings
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+theorem requestPreserved (s : Values) (k : Nat) (xs : List Change)
+    (fresh : k ∉ xs.map Prod.fst) : run s xs k = s k := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at fresh
+    change run (put s x) xs k = s k
+    rw [ih _ fresh.2]
+    simp [put, fresh.1]
+
+/-- A complete frame installs its request marker. A torn prefix leaves
+    the previous marker unchanged. Posting keys must not alias the marker. -/
+theorem registrationMarker (s : Values) (body : Change) (k : Nat) (v : String)
+    (postings : List Change) (fresh : k ∉ postings.map Prod.fst)
+    (decode : List UInt8 → Option (List Change)) (frame : List UInt8)
+    (valid : decode frame = some (body :: (k, some v) :: postings)) (cut : Nat) :
+    (atomicRows decode frame.length (frame.take cut)).map (fun xs => run s xs k) =
+    some (if cut < frame.length then s k else some v) := by
+  rw [atomicFrameCut decode frame _ cut valid]
+  split
+  · rfl
+  · change some (run (put (put s body) (k, some v)) postings k) = _
+    rw [requestPreserved _ _ _ fresh]
+    simp [put]
+
+end PersistCollections.BPlusTree.Cow.Sessions
