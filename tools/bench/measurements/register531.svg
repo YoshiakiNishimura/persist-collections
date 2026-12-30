@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="240" font-family="sans-serif" fill="#173753">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="30">Pass 3 · median requests/s · 6 runs · independent scales</text>
+<text x="145" y="70">Independent</text>
+<text x="16" y="110">Bypass</text>
+<text x="16" y="158">FIFO</text>
+<text x="16" y="206">Second touch</text>
+<rect x="145" y="94" width="245.0" height="20" fill="#007768"/><text x="395.0" y="110">22,503</text>
+<rect x="145" y="142" width="206.2040632917395" height="20" fill="#007768"/><text x="356.2040632917395" y="158">18,940</text>
+<rect x="145" y="190" width="233.63940140997394" height="20" fill="#007768"/><text x="383.63940140997397" y="206">21,460</text>
+<text x="505" y="70">Exact replay</text>
+<rect x="505" y="94" width="37.02420754912522" height="20" fill="#007768"/><text x="547.0242075491252" y="110">764,990</text>
+<rect x="505" y="142" width="245.0" height="20" fill="#007768"/><text x="755.0" y="158">5,062,161</text>
+<rect x="505" y="190" width="56.598237621084245" height="20" fill="#007768"/><text x="566.5982376210842" y="206">1,169,426</text>
+</svg>
