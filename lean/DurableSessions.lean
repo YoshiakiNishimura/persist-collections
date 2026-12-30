@@ -3642,3 +3642,52 @@ theorem preparedPrefixHandoff (limit hint written pad : Nat)
   · exact (primePrefixReplay limit hint written fits cut next room).1
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.RedoFrames
+
+abbrev Bytes := List UInt8
+
+/-- The reference seals independent frames, then concatenates. -/
+def separate (pack : Nat → Bytes → Bytes) (offset : Nat) : List Bytes → Bytes
+  | [] => []
+  | p :: ps =>
+    let frame := pack offset p
+    frame ++ separate pack (offset + frame.length) ps
+
+/-- The contiguous layout records reserved lengths before choosing the
+    group base offset. Each step consumes exactly one payload slice. -/
+def contiguous (pack : Nat → Bytes → Bytes) (header trailer base used : Nat) :
+    List Nat → Bytes → Bytes
+  | [], _ => []
+  | n :: ns, raw =>
+    let len := header + n + trailer
+    pack (base + used) ((raw.drop header).take n) ++
+      contiguous pack header trailer base (used + len) ns (raw.drop len)
+
+def reserve (header trailer : Nat) (p : Bytes) : Bytes :=
+  List.replicate header 0 ++ p ++ List.replicate trailer 0
+
+theorem sameBytes (pack : Nat → Bytes → Bytes) (header trailer base used : Nat)
+    (size : ∀ off p, (pack off p).length = header + p.length + trailer)
+    (parts : List Bytes) :
+    contiguous pack header trailer base used (parts.map List.length)
+      (parts.flatMap (reserve header trailer)) = separate pack (base + used) parts := by
+  induction parts generalizing used with
+  | nil => rfl
+  | cons p ps ih =>
+    let rest := ps.flatMap (reserve header trailer)
+    have h : (reserve header trailer p).length = header + p.length + trailer := by
+      simp [reserve, Nat.add_assoc]
+    have drop : (reserve header trailer p ++ rest).drop (header + p.length + trailer) = rest := by
+      rw [← h, List.drop_left]
+    have take : ((reserve header trailer p ++ rest).drop header).take p.length = p := by
+      unfold reserve
+      rw [List.append_assoc, List.append_assoc]
+      have aux : ∀ xs : Bytes, (List.replicate header 0 ++ xs).drop header = xs := by
+        intro xs
+        simp
+      rw [aux, List.take_left]
+    simp only [List.map_cons, List.flatMap_cons, contiguous, separate]
+    rw [take, drop, ih, size, Nat.add_assoc base used]
+
+end PersistCollections.BPlusTree.Cow.Sessions.RedoFrames

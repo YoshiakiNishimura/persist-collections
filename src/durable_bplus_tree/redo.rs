@@ -365,6 +365,52 @@ impl<
     // rotation mechanisms start the successor at byte zero.
     fn prepare_group(&self, rows: &[(K, V)]) -> io::Result<(bool, Vec<u8>)> {
         let too_large = || io::Error::new(io::ErrorKind::InvalidInput, "group exceeds redo limits");
+        let mut ends = Vec::new();
+        let mut buffer = Vec::new();
+        let mut distinct = std::collections::BTreeSet::new();
+        for (k, v) in rows {
+            distinct.insert(k);
+            if distinct.len() > self.limits.keys {
+                return Err(too_large());
+            }
+            let begin = buffer.len();
+            let payload = begin.checked_add(HEADER).ok_or_else(too_large)?;
+            buffer.resize(payload, 0);
+            F::encode(&mut buffer, &(k, v))?;
+            if buffer.len() - payload > MAX_RECORD_BYTES {
+                return Err(invalid("oversized redo frame"));
+            }
+            let end = buffer.len().checked_add(4).ok_or_else(too_large)?;
+            if (end - begin) as u64 > self.limits.bytes {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "single put exceeds redo byte limit",
+                ));
+            }
+            if end as u64 > self.limits.bytes {
+                return Err(too_large());
+            }
+            buffer.resize(end, 0);
+            ends.push(end);
+        }
+        let new_keys = distinct
+            .into_iter()
+            .filter(|k| !self.pending.contains_key(*k))
+            .count();
+        let rotate = new_keys > self.limits.keys - self.pending.len()
+            || buffer.len() as u64 > self.limits.bytes - self.end;
+        let start = if rotate { 0 } else { self.end };
+        let mut begin = 0;
+        for end in ends {
+            self.seal_reserved(&mut buffer[begin..end], start + begin as u64);
+            begin = end;
+        }
+        Ok((rotate, buffer))
+    }
+
+    #[cfg(all(test, feature = "postcard"))]
+    fn prepare_group_reference(&self, rows: &[(K, V)]) -> io::Result<(bool, Vec<u8>)> {
+        let too_large = || io::Error::new(io::ErrorKind::InvalidInput, "group exceeds redo limits");
         let mut frames = Vec::new();
         let mut distinct = std::collections::BTreeSet::new();
         let mut bytes = 0usize;
@@ -413,6 +459,11 @@ impl<
         Ok(())
     }
     fn seal(&self, frame: &mut Vec<u8>, offset: u64) {
+        frame.extend_from_slice(&[0; 4]);
+        self.seal_reserved(frame, offset);
+    }
+    fn seal_reserved(&self, bytes: &mut [u8], offset: u64) {
+        let (frame, trailer) = bytes.split_at_mut(bytes.len() - 4);
         let n = frame.len() - HEADER;
         frame[..4].copy_from_slice(b"PCR1");
         frame[4..12].copy_from_slice(&self.tree.schema.to_le_bytes());
@@ -420,7 +471,7 @@ impl<
         frame[20..24].copy_from_slice(&(n as u32).to_le_bytes());
         let header_crc = crc32(&frame[..24]);
         frame[24..28].copy_from_slice(&header_crc.to_le_bytes());
-        frame.extend_from_slice(&crc32(&frame[HEADER..]).to_le_bytes());
+        trailer.copy_from_slice(&crc32(&frame[HEADER..]).to_le_bytes());
     }
     #[cfg(all(test, feature = "postcard"))]
     pub(super) fn replace_log_for_test(&mut self, file: File) -> File {
@@ -1672,5 +1723,71 @@ fn forecast_tracks_only_checkpointed_segment() -> io::Result<()> {
     let mut db = open()?;
     assert_eq!(db.lookup(CachePolicy::Disabled)?(&1)?, Some(20));
     assert_eq!(db.lookup(CachePolicy::Disabled)?(&2)?, Some(22));
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn group_encoding_matches_reference() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = RedoTree::<u64, crate::BinaryValue, crate::Postcard>::open(dir.path(), 1)?;
+    db.put(0, crate::BinaryValue(vec![11]))?;
+    for count in [1, 2, 8, 32] {
+        let rows: Vec<_> = (0..count)
+            .map(|i| (i % 5, crate::BinaryValue(vec![i as u8; i as usize * 23])))
+            .collect();
+        for keys in [1, 5, 6] {
+            for bytes in [db.end, db.end + 1, 256, 4096, 65536] {
+                db.limits = RedoLimits { keys, bytes };
+                match (db.prepare_group_reference(&rows), db.prepare_group(&rows)) {
+                    (Ok(x), Ok(y)) => assert_eq!(x, y),
+                    (Err(x), Err(y)) => {
+                        assert_eq!((x.kind(), x.to_string()), (y.kind(), y.to_string()))
+                    }
+                    _ => panic!("group acceptance mismatch"),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+#[ignore = "paired release measurement, no file I/O in timed loop"]
+fn group_encoding_cpu() -> io::Result<()> {
+    use std::{hint::black_box, time::Instant};
+    let dir = tempfile::tempdir()?;
+    let db = RedoTree::<u64, crate::BinaryValue, crate::Postcard>::open(dir.path(), 1)?;
+    for size in [16, 4096] {
+        for count in [4, 8, 64] {
+            let rows: Vec<_> = (0..count)
+                .map(|i| (i, crate::BinaryValue(vec![i as u8; size])))
+                .collect();
+            assert_eq!(db.prepare_group(&rows)?, db.prepare_group_reference(&rows)?);
+            let reps = if size == 16 {
+                65536 / count
+            } else {
+                8192 / count
+            };
+            for run in 0..13 {
+                for phase in 0..2 {
+                    let reference = (phase + run) % 2 == 0;
+                    let t = Instant::now();
+                    for _ in 0..reps {
+                        black_box(if reference {
+                            db.prepare_group_reference(black_box(&rows))?
+                        } else {
+                            db.prepare_group(black_box(&rows))?
+                        });
+                    }
+                    println!(
+                        "cpu,{size},{count},{run},{reference},{reps},{}",
+                        t.elapsed().as_nanos()
+                    );
+                }
+            }
+        }
+    }
     Ok(())
 }
