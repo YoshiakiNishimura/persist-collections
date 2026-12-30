@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="330" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="24" y="35" font-size="20">Single durable registrations/s · median and range of 10 runs</text>
+<text x="20" y="83">append</text><rect x="154" y="65" width="147.72562392406573" height="24" fill="#3575a1"/><path d="M191.74818781793397 77 H370.5867138381205" stroke="#112738" stroke-width="2"/><text x="710" y="83">630</text>
+<text x="20" y="136">fixed</text><rect x="154" y="118" width="228.45459178384337" height="24" fill="#3575a1"/><path d="M201.97917087409067 130 H433.02236230687555" stroke="#112738" stroke-width="2"/><text x="710" y="136">974</text>
+<text x="20" y="189">primed</text><rect x="154" y="171" width="422.1839663330214" height="24" fill="#3575a1"/><path d="M242.7783381209025 183 H684.0" stroke="#112738" stroke-width="2"/><text x="710" y="189">1,801</text>
+<text x="20" y="242">primed_sync</text><rect x="154" y="224" width="363.141906918973" height="24" fill="#3575a1"/><path d="M192.344702434177 236 H600.4910288534226" stroke="#112738" stroke-width="2"/><text x="710" y="242">1,549</text>
+<text x="20" y="295">sqlite</text><rect x="154" y="277" width="207.8412431367719" height="24" fill="#00846b"/><path d="M193.53428827488966 289 H466.7168093880728" stroke="#112738" stroke-width="2"/><text x="710" y="295">886</text>
+</svg>
