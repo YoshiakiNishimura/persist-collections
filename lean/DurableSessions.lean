@@ -4967,3 +4967,46 @@ theorem cachedSlice (below inside above : List Change) (lo hi : Nat)
   simp [List.filter_append, l, m, r]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+abbrev Marks := Nat → Option Address
+
+def touch (slot : Address → Nat) (marks : Marks) (addr : Address) : Bool × Marks :=
+  let seen := marks (slot addr) == some addr
+  (seen, fun i => if i = slot addr then (if seen then none else some addr) else marks i)
+
+theorem secondTouch (slot : Address → Nat) (marks : Marks) (addr : Address)
+    (fresh : marks (slot addr) ≠ some addr) :
+    let first := touch slot marks addr
+    let second := touch slot first.2 addr
+    first.1 = false ∧ second.1 = true ∧ second.2 (slot addr) = none := by
+  simp [touch, fresh]
+
+/-- The Boolean on an event selects filtered leaf admission. Hits and
+    unfiltered probes preserve the marks even on hash collisions. -/
+def filteredProbe (file : PageFile) (lim : Limit) (slot : Address → Nat)
+    (state : Pool × Marks) (event : Access × Bool) : Pool × Marks :=
+  let (p, marks) := state
+  let (a, filtered) := event
+  let decision := if filtered && !(p.any (fun f => f.addr == a.addr))
+    then touch slot marks a.addr else (true, marks)
+  (fetch file lim p {a with admit := a.admit && decision.1}, decision.2)
+
+theorem filteredSound (file : PageFile) (lim : Limit) (slot : Address → Nat)
+    (state : Pool × Marks) (valid : Good file lim state.1)
+    (events : List (Access × Bool)) :
+    Good file lim (events.foldl (filteredProbe file lim slot) state).1 := by
+  induction events generalizing state with
+  | nil => exact valid
+  | cons e es ih =>
+    apply ih
+    exact fetch_good valid _
+
+theorem filteredRead (file : PageFile) (lim : Limit) (slot : Address → Nat)
+    (marks : Marks) (events : List (Access × Bool)) (addr : Address) :
+    readAt file (events.foldl (filteredProbe file lim slot) ([], marks)).1 addr =
+      file[addr]?.join := by
+  exact hit_or_miss (filteredSound file lim slot ([], marks) (by simp [Good, used]) events) addr
+
+end PersistCollections.BPlusTree.Cow.Sessions

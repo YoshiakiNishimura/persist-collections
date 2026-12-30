@@ -41,11 +41,15 @@ fn main() -> io::Result<()> {
                             (point, draw(if point { n } else { span - WIDTH + 1 }))
                         })
                         .collect();
-                    let mut order = ["bypass", "shared"];
-                    if trial % 2 == 1 {
+                    let mut order = ["bypass", "shared", "second"];
+                    order.rotate_left(trial as usize % 3);
+                    if trial >= 3 {
                         order.reverse();
                     }
                     for (rank, policy) in order.into_iter().enumerate() {
+                        let mut filter = persist_collections::SecondTouchFilter::new(
+                            (BUDGET / KIB).try_into().unwrap(),
+                        );
                         let mut s = tree.read_session(CachePolicy::All {
                             pages: usize::MAX,
                             bytes: BUDGET,
@@ -64,6 +68,9 @@ fn main() -> io::Result<()> {
                                 let v = match policy {
                                     "bypass" => s.range(&k, &last)?,
                                     "shared" => s.range_cached(&k, &last)?,
+                                    "second" => {
+                                        s.range_with_admission(&k, &last, |a| filter.admit(a))?
+                                    }
                                     _ => unreachable!(),
                                 };
                                 elapsed = start.elapsed();

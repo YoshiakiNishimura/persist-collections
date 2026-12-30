@@ -5372,3 +5372,42 @@ fn decoded_ranges_survive_eviction_and_overlay_checkpoint() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn second_touch_only_controls_leaf_admission() -> io::Result<()> {
+    use persist_collections::SecondTouchFilter;
+    let mut marks = SecondTouchFilter::new(1.try_into().unwrap());
+    for k in [0, u64::MAX, 0] {
+        assert!(!marks.admit(k));
+    }
+    assert!(marks.admit(0));
+    assert!(!marks.admit(0));
+    marks.clear();
+    assert!(!marks.admit(0));
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    tree.load_sorted(0, (0..8192).map(|i| (i, i + 1)))?;
+    let mut s = tree.read_session(CachePolicy::All {
+        pages: 64,
+        bytes: 1 << 20,
+    })?;
+    let expected = s.range(&111, &111)?;
+    marks.clear();
+    let mut calls = 0;
+    for n in [1, 2, 2] {
+        let rows = s.range_with_admission(&111, &111, |addr| {
+            calls += 1;
+            marks.admit(addr)
+        })?;
+        assert_eq!(rows, expected);
+        assert_eq!(calls, n);
+    }
+    let prior = s.stats();
+    assert_eq!(s.get(&111)?, Some(112));
+    assert_eq!(s.stats().misses, prior.misses);
+    assert_eq!(
+        s.range_with_admission(&0, &8189, |_| false)?,
+        s.range(&0, &8189)?
+    );
+    Ok(())
+}

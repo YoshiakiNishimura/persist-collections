@@ -28,8 +28,9 @@ pub enum CachePolicy {
 }
 
 /// Counters for one read session. Each point lookup counts each page probe
-/// before reading or routing, including failed attempts. Root seeding, range
-/// scans and early returns before probing add no hits or misses.
+/// before reading or routing, including failed attempts. Decoded-cache
+/// ranges also count probes. Root seeding, bypass scans and early returns
+/// before probing add no hits or misses.
 /// Hits, misses and evictions saturate at
 /// `u64::MAX`. Pages and encoded bytes report current occupancy exactly.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
@@ -39,6 +40,38 @@ pub struct CacheStats {
     pub evictions: u64,
     pub pages: usize,
     pub bytes: usize,
+}
+
+/// Direct-mapped history of leaf misses, independent of page storage.
+/// Reuse within one pinned session. Clear when changing snapshots to avoid
+/// stale admission hints. Even a stale mark cannot supply a page or a row.
+pub struct SecondTouchFilter {
+    marks: Vec<Option<u64>>,
+}
+
+impl SecondTouchFilter {
+    /// Each slot remembers one full page offset. Collisions forget a mark.
+    pub fn new(slots: std::num::NonZeroUsize) -> Self {
+        Self {
+            marks: vec![None; slots.get()],
+        }
+    }
+
+    /// Consume a matching mark, or replace the slot on the first miss.
+    pub fn admit(&mut self, address: u64) -> bool {
+        // Fibonacci hashing, scaled to the caller's chosen number of slots.
+        let hash = address.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let slot = ((u128::from(hash) * self.marks.len() as u128) >> 64) as usize;
+        let mark = &mut self.marks[slot];
+        let seen = *mark == Some(address);
+        *mark = (!seen).then_some(address);
+        seen
+    }
+
+    /// Forget all previous touches without reallocating.
+    pub fn clear(&mut self) {
+        self.marks.fill(None);
+    }
 }
 
 type DirectSlot<K, V> = Option<(Page<K, V>, usize)>;
@@ -1033,6 +1066,18 @@ where
     /// Each visited page counts as a probe and may evict an earlier entry.
     /// Use [Self::range] to avoid this for scans without locality.
     pub fn range_cached(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        self.range_with_admission(first, last, |_| true)
+    }
+
+    /// Decide which decoded leaf misses may enter the shared point cache.
+    /// The predicate receives the pinned file offset after validation. It
+    /// cannot change the rows emitted. Branch admission follows the pool.
+    pub fn range_with_admission(
+        &mut self,
+        first: &K,
+        last: &K,
+        mut admit: impl FnMut(u64) -> bool,
+    ) -> io::Result<Vec<(K, V)>> {
         if first > last || self.state.root.is_none() {
             return Ok(Vec::new());
         }
@@ -1045,23 +1090,30 @@ where
         loop {
             // Match the default point-read prefix. Only the immediate child
             // may borrow the page: pending links must survive FIFO eviction.
-            self.descend::<512, _>(resume.as_ref(), usize::MAX, |_, page| match page {
-                Page::Branch(children) => {
-                    let start = child_index(children, first);
-                    let end = children.partition_point(|child| &child.first <= last);
-                    if start >= end {
-                        return Route::Value(());
+            self.descend_decoded::<512, _>(
+                resume.as_ref(),
+                usize::MAX,
+                None,
+                &mut admit,
+                |_, page| match page {
+                    Page::Branch(children) => {
+                        let start = child_index(children, first);
+                        let end = children.partition_point(|child| &child.first <= last);
+                        if start >= end {
+                            return Route::Value(());
+                        }
+                        siblings.extend(children[start + 1..end].iter().rev().cloned());
+                        Route::Next(&children[start])
                     }
-                    siblings.extend(children[start + 1..end].iter().rev().cloned());
-                    Route::Next(&children[start])
-                }
-                Page::Leaf(entries) => {
-                    let start = entries.partition_point(|(k, _)| k < first);
-                    let end = entries.partition_point(|(k, _)| k <= last);
-                    rows.extend_from_slice(&entries[start..end]);
-                    Route::Value(())
-                }
-            })?;
+                    Page::Leaf(entries) => {
+                        let start = entries.partition_point(|(k, _)| k < first);
+                        let end = entries.partition_point(|(k, _)| k <= last);
+                        rows.extend_from_slice(&entries[start..end]);
+                        Route::Value(())
+                    }
+                },
+                |link, bytes| PageReader::<F>::decode_page(link, bytes).map(Route::Next),
+            )?;
             let Some(next) = siblings.pop() else { break };
             resume = Some(next);
         }
@@ -1579,9 +1631,14 @@ where
         boundary: Option<std::num::NonZeroU64>,
         step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
     ) -> io::Result<R> {
-        self.descend_decoded::<N, R>(resume, levels, boundary, step, |link, bytes| {
-            PageReader::<F>::decode_page(link, bytes).map(Route::Next)
-        })
+        self.descend_decoded::<N, R>(
+            resume,
+            levels,
+            boundary,
+            |_| true,
+            step,
+            |link, bytes| PageReader::<F>::decode_page(link, bytes).map(Route::Next),
+        )
     }
 
     fn descend_decoded<const N: usize, R>(
@@ -1589,6 +1646,7 @@ where
         resume: Option<&Link<K>>,
         mut levels: usize,
         boundary: Option<std::num::NonZeroU64>,
+        mut admit_leaf: impl FnMut(u64) -> bool,
         mut step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
         decode: impl Fn(&Link<K>, &[u8]) -> io::Result<Route<Page<K, V>, R>>,
     ) -> io::Result<R> {
@@ -1630,7 +1688,7 @@ where
                     Route::Next(child) => Route::Next(child.clone()),
                     Route::Value(value) => Route::Value(value),
                 };
-                if eligible {
+                if eligible && (!matches!(page, Page::Leaf(_)) || admit_leaf(address)) {
                     self.pool.admit(address, page, size);
                 }
                 match step {
@@ -1922,6 +1980,7 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
             None,
             usize::MAX,
             Some(unit),
+            |_| true,
             |link, page| {
                 route(link, page);
                 route_validated(page, key)
