@@ -8159,3 +8159,28 @@ WSL ext4、CPU 2–3、release。§511の合成登録を32件ウォームアッ�
 PC History の hot は gate により再試行中央値が219回から0回、p99 が82.32 msから31.12 msに低下したが、更新速度は改善しなかった。別キーでも History は KeyRange の半分以下。競合以外の履歴保存コストを切り分ける必要がある。試行前後に別ファイルへ4 KiBずつ追記・fdatasync した16回の中央値は0.83〜6.60 ms。変動の大きい試行も除外していない。同じ回の hot/split 比の中央値は KeyRange 0.97、History 0.96、RocksDB 0.40。絶対値の差にはストレージの変動も含む。
 
 再現は tools/bench の contend 例を release でビルドし、contend.cc を C++20 -O3、LMDB、RocksDB、pthread でリンク。WSLネイティブ領域を TMPDIR に設定し taskset -c 2-3 python3 paired_contention.py Rust実行ファイル C++実行ファイル measurements/register514.csv、python3 plot_contention_pairs.py。Rust例のClippyとテスト用ビルド確認（単体テスト0件）。計測スクリプトのみ変更、Lean・Aeneasの再実行なし。
+
+## 515. MVCC の履歴配置とグループ確定を分けて測る
+
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c6e8e2e) · [64試行](measurements/register515.csv) · [同期呼び出し別計測](measurements/register515-calls.csv) · [集計](plot_contention_pairs.py)
+
+![4ライターで履歴配置とグループ確定を比較](measurements/register515.svg)
+
+§514のWSL ext4、CPU 2–3、release、4ライター各64回。VersionHistory と同一キーの受付制御を全条件に適用。External は履歴を別ファイルに保存、Inline はOSページサイズを上限に履歴を埋め込む。group は追加待ち時間ゼロで確定要求をまとめる。順番を回転し、同一キー（hot）と別キー（split）の実行順を交互に変えて各8回。再オープン後の全カウンタを確認した。強制終了は含まない。
+
+|方式|キー|更新/秒 中央値 (最小–最大)|再試行/256件|p50 ms|p99 ms|
+|---|---|---:|---:|---:|---:|
+|External|split|267 (239–284)|11.0|14.33|49.33|
+|External|hot|248 (187–270)|0.0|15.41|29.24|
+|Inline|split|599 (538–636)|19.5|5.94|21.97|
+|Inline|hot|570 (514–659)|0.0|6.69|10.92|
+|External + group|split|476 (338–627)|8.0|7.56|25.22|
+|External + group|hot|254 (235–261)|0.0|15.39|27.66|
+|Inline + group|split|981 (826–1191)|13.0|3.38|12.64|
+|Inline + group|hot|580 (557–642)|0.0|6.63|9.92|
+
+同じ回の External に対する速度比の中央値は Inline 単独で別キー2.32倍、同一キー2.31倍。Inline と group の併用は別キー3.77倍、同一キー2.36倍だった。試行前後の4 KiB追記・同期の中央値は0.90〜1.34 ms。
+
+独立した strace 計測（各1回）では、別キーの External は256世代で fsync 1,024回と fdatasync 256回、Inline は256世代で各256回、Inline + group は128世代で各128回。後者の同期呼び出しの合計は External の5分の1になった。同一キーでは受付制御により全条件256世代となり、グループ化の効果は小さい。呼び出し回数と物理デバイスへの書き込み回数は区別する。大きな履歴、長期運用、複数キーを跨ぐトランザクションは未評価。
+
+§514のRust実行ファイルを使い、taskset -c 2-3 python3 paired_history.py Rust実行ファイル measurements/register515.csv を実行。別計測は HISTORY_AUDIT=1 を付けて出力を register515-calls.csv に変更。python3 plot_contention_pairs.py 515 で再集計。計測スクリプトのみ変更し、§514と同じRust実行ファイルを使用。Lean・Aeneasの再実行なし。

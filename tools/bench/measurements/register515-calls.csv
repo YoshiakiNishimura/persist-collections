@@ -1,0 +1,9 @@
+plan,keys,groups,deltas,fsync,fdatasync
+external,hot,256,256,1024,256
+external,split,256,256,1024,256
+inline,hot,256,0,256,256
+inline,split,256,0,256,256
+external_group,hot,256,256,1024,256
+external_group,split,128,128,512,128
+inline_group,hot,256,0,256,256
+inline_group,split,128,0,128,128
