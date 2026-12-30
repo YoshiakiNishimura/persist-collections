@@ -1,4 +1,6 @@
 //! Single-client KV patch comparison. The caller owns a fresh directory.
+#[path = "support/probes.rs"]
+mod probes;
 use persist_collections::{BinaryValue, DurableBPlusTree, Postcard};
 use redb::{Database, Durability, ReadableDatabase, TableDefinition};
 use rusqlite::Connection;
@@ -111,6 +113,7 @@ fn main() -> Result<()> {
     }
     let mut db = Store::open(&args[1], path, true)?;
     db.write(0, &input[..total], size)?;
+    let mut probes = probes::Probes::load()?;
     let mut times = Vec::new();
     for update in input[total..].chunks_exact(8 + patch) {
         let pos = u64::from_le_bytes(update[..8].try_into()?) as usize;
@@ -126,7 +129,9 @@ fn main() -> Result<()> {
             db.write(k, &buf, size)?;
         }
         times.push(t.elapsed().as_nanos());
+        probes.verify(size, |k| db.read(k))?;
     }
+    probes.report();
     for ns in times {
         println!("{ns}");
     }

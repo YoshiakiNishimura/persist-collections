@@ -6,6 +6,8 @@
 #include <memory>
 #include <vector>
 #include <cstring>
+#include <fstream>
+#include <cstdlib>
 using namespace std;
 using namespace std::chrono;
 using U=uint64_t;
@@ -81,6 +83,15 @@ template<class Store> int run(char** argv){
     if(input.size()<total||(input.size()-total)%(8+patch))return 3;
     db.write(0,input.data(),total,size);
     vector<U> times;
+    vector<U> probes;
+    string trace;
+    U offset=0,count=0;
+    if(auto path=getenv("PC_MIX_TRACE")){
+        ifstream in(path,ios::binary);
+        if(!in||!getenv("PC_MIX_COUNT"))return 6;
+        trace.assign(istreambuf_iterator<char>(in),{});
+        count=stoull(getenv("PC_MIX_COUNT"));
+    }
     for(U i=total;i<input.size();i+=8+patch){
         U pos;
         memcpy(&pos,input.data()+i,8);
@@ -97,7 +108,18 @@ template<class Store> int run(char** argv){
             db.write(k,v.data(),size,size);
         }
         times.push_back(duration_cast<nanoseconds>(steady_clock::now()-t).count());
+        for(U j=0;j<count;j++){
+            if(trace.size()-offset<8+size)return 7;
+            U id; memcpy(&id,trace.data()+offset,8);
+            auto start=steady_clock::now();
+            auto value=db.read(le64toh(id));
+            probes.push_back(duration_cast<nanoseconds>(steady_clock::now()-start).count());
+            if(trace.compare(offset+8,size,value)!=0)return 8;
+            offset+=8+size;
+        }
     }
+    if(offset!=trace.size())return 9;
+    for(auto t:probes)cerr<<t<<"\n";
     for(auto t:times)cout<<t<<'\n';
     return 0;
 }

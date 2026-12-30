@@ -1,0 +1,63 @@
+"""One atomic batch then independent point probes checked against a byte image."""
+import csv
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+
+rust,native,dest=sys.argv[1:]
+plans=["reuse","cached","redb","sqlite","rocksdb","lmdb"]
+size,width,total=4096,8,1<<20
+with open(dest,"w") as f:
+    out=csv.writer(f,lineterminator="\n")
+    out.writerow(["seed","position","plan","batch","write_ns","prime_ns","close_ns"]+
+                 [f"read{i}_ns" for i in range(72)])
+    for seed in range(12):
+        rng=random.Random(421+seed)
+        image=bytearray(rng.randbytes(total))
+        pcdata=image.copy()
+        data=image.copy()
+        counts=[8,32,96]*2
+        rng.shuffle(counts)
+        probes=random.Random(seed+427)
+        trace=bytearray()
+        for count in counts:
+            for k in rng.sample(range(0,256,width),count//width):
+                value=rng.randbytes(size*width)
+                image[k*size:(k+width)*size]=value
+                pcdata.extend(k.to_bytes(8,"little")+value)
+                data.extend((k*size).to_bytes(8,"little")+value)
+                for _ in range(72):
+                    key=probes.randrange(total//size)
+                    trace.extend(key.to_bytes(8,"little")+image[key*size:(key+1)*size])
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as root:
+            path=Path(root)/"trace"
+            path.write_bytes(trace)
+            order=[0,1,5,2,4,3]
+            for pos,i in enumerate(order if seed<6 else reversed(order)):
+                plan=plans[(seed+i)%6]
+                d=Path(root)/plan
+                d.mkdir()
+                env={k:v for k,v in os.environ.items() if not k.startswith("PC_MIX_")}
+                env.update(PC_MIX_TRACE=str(path),PC_MIX_COUNT="72")
+                if plan=="cached":
+                    env["PC_MIX_CACHE"]="1"
+                pc=plan in ("reuse","cached")
+                if pc:
+                    cmd=[Path(rust)/"forecast","bounded",d,"34","0","8"]
+                else:
+                    exe=native if plan in ("rocksdb","lmdb") else Path(rust)/"blob_patch"
+                    cmd=[exe,plan,d,str(size),str(total),str(width*size)]
+                p=subprocess.run(cmd,input=pcdata if pc else data,env=env,capture_output=True,timeout=120,check=True)
+                if subprocess.check_output(cmd,input=b"")!=image:
+                    raise RuntimeError((seed,plan))
+                reads=list(map(int,p.stderr.split()))
+                if len(reads)!=34*72 or len(p.stdout.splitlines())!=34:
+                    raise RuntimeError("length")
+                for b,line in enumerate(p.stdout.splitlines()):
+                    prime,close,ns=map(int,line.split(b",")[2:]) if pc else (0,0,int(line))
+                    out.writerow([seed,pos,plan,b,ns,prime if b==0 else 0,close if b==33 else 0,
+                                  *reads[b*72:(b+1)*72]])
+                f.flush()

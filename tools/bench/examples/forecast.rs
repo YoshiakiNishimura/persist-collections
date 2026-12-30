@@ -1,4 +1,6 @@
 //! Repeated variable-size epochs. Feed the initial image and all patches via stdin.
+#[path = "support/probes.rs"]
+mod probes;
 use persist_collections::{
     BinaryValue, CachePolicy, PipelinedRedo, Postcard, RedoLayout, RedoLimits, RedoSync,
     adaptive::{ByteForecast, WindowPeak},
@@ -50,6 +52,18 @@ fn main() -> io::Result<()> {
             out.write_all(&value.0)?;
         }
         return Ok(());
+    }
+    let mut probes = probes::Probes::load()?;
+    let policy = if std::env::var_os("PC_MIX_CACHE").is_some() {
+        CachePolicy::All {
+            pages: total / size,
+            bytes: total,
+        }
+    } else {
+        CachePolicy::Disabled
+    };
+    if std::env::var_os("PC_MIX_TRACE").is_some() {
+        db = db.with_frozen_cache(policy).with_cache_handoff();
     }
     db.load_sorted(
         buf[..total]
@@ -144,6 +158,9 @@ fn main() -> io::Result<()> {
                 db.put_atomic(batch)?;
             }
             times.push(t.elapsed().as_nanos());
+            probes.verify(size, |k| -> io::Result<_> {
+                Ok(db.lookup_reused(policy)?(&k)?.unwrap().0)
+            })?;
             done += 1;
             if done == stop {
                 std::process::exit(73)
@@ -178,6 +195,7 @@ fn main() -> io::Result<()> {
         };
         stats.push((hint, actual, prime, t.elapsed().as_nanos(), times));
     }
+    probes.report();
     assert!(rows.next().is_none() && rows.remainder().is_empty());
     for (hint, actual, prime, ck, times) in stats {
         for ns in times {
