@@ -24,6 +24,41 @@ fn pairs(
 ) -> Result<()> {
     let setup = open.elapsed().as_nanos();
     let count = row_count();
+    #[cfg(target_os = "linux")]
+    if let Ok(percent) = env::var("WARM_SHUFFLE") {
+        let percent: usize = percent.parse()?;
+        assert!(percent <= 100);
+        let n = 32768usize;
+        let base = u64::from(seed.wrapping_mul(2654435761)) % (count - n as u64 + 1);
+        let mut keys: Vec<_> = (base..base + n as u64).collect();
+        // Shuffle only the selected slots, preserving the key multiset.
+        let slots: Vec<_> = (0..n)
+            .filter(|i| i * percent / 100 != (i + 1) * percent / 100)
+            .collect();
+        for i in (1..slots.len()).rev() {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let j = ((u64::from(seed) * (i + 1) as u64) >> 32) as usize;
+            keys.swap(slots[i], slots[j]);
+        }
+        for &id in &keys {
+            assert_eq!(query(id.to_be_bytes(), None)?, [row(id)]);
+        }
+        let mut times = Vec::with_capacity(n);
+        let before = counters()?;
+        for &id in &keys {
+            let key = id.to_be_bytes();
+            let t = Instant::now();
+            let out = query(key, None)?;
+            times.push(t.elapsed().as_nanos());
+            assert_eq!(out, [row(id)]);
+        }
+        let after = counters()?;
+        println!("warm,{},{}", after[0] - before[0], after[1] - before[1]);
+        for (k, t) in keys.into_iter().zip(times) {
+            println!("{k},{t}");
+        }
+        return Ok(());
+    }
     if env::var_os("STARTUP_POINTS").is_some() {
         let mut seen = std::collections::HashSet::new();
         let mut times = Vec::new();
