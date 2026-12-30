@@ -4639,3 +4639,29 @@ theorem sparseBound {α : Type} (xs : List α) (limit : Nat) :
     exact List.getElem_mem _
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- Positive body hits survive insert-only growth and a subsequent checkpoint.
+    A missing key is deliberately never retained across generations. -/
+theorem retainedInsert (s : Values) (c : Entries Nat String) (rows : List Change)
+    (ok : exactFor s c) (positive : ∀ k, c k ≠ some none)
+    (fresh : ∀ k, k ∈ rows.map Prod.fst → s k = none) :
+    exactFor (run s rows) c := by
+  intro k v hit
+  have absent : k ∉ rows.map Prod.fst := by
+    intro h
+    have eq := (ok k v hit).trans (fresh k h)
+    exact positive k (eq ▸ hit)
+  rw [requestPreserved _ _ _ absent]
+  exact ok k v hit
+
+theorem retainedCheckpoint (s : Values) (c : Entries Nat String) (rows : List Change)
+    (ok : exactFor s c) (positive : ∀ k, c k ≠ some none)
+    (fresh : ∀ k, k ∈ rows.map Prod.fst → s k = none)
+    (r : Request Nat) :
+    probe (run s (grouped rows)) c r = run s rows r.key := by
+  rw [grouped_eq]
+  exact probeExact _ _ (fun _ => rfl) c (retainedInsert s c rows ok positive fresh) r
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

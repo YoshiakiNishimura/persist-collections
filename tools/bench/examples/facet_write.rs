@@ -268,7 +268,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 v
             );
         }
-        let mut w = Redo::open(&root, 1)?;
+        let db = Redo::open(&root, 1)?;
         let other = dir.path().join("cached");
         let mut cached = if compare {
             std::fs::create_dir(&other)?;
@@ -281,11 +281,24 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             bytes: budget,
             pages: budget / 4096,
         };
-        let prior_policy = if prewarm.is_some() {
+        let retain = std::env::var("PC_RETAIN_KIB")
+            .ok()
+            .map(|v| v.parse::<usize>())
+            .transpose()?
+            .unwrap_or(0);
+        assert!(retain < 2000 && (retain == 0 || (compare && prewarm.is_none())));
+        let prior_policy = if retain > 0 {
+            let bytes = budget - retain * 1024;
+            CachePolicy::All {
+                bytes,
+                pages: bytes / 4096,
+            }
+        } else if prewarm.is_some() {
             policy
         } else {
             CachePolicy::Disabled
         };
+        let mut w = registration::Store::new(db, prior_policy, retain);
         let mut observed = Vec::with_capacity(288);
         for cycle in 0..6 {
             let mut arms = vec!["redo", "sqlite"];
@@ -306,7 +319,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     let rows = expected.clone();
                     let now = Instant::now();
                     if e == "redo" {
-                        record_with(&mut w, rows, prior_policy)?;
+                        w.register(rows)?;
                         if sparse {
                             observed.push(expected[0].0);
                         }
@@ -340,7 +353,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     observed.dedup();
                 }
                 if !observed.is_empty() {
-                    let mut get = w.lookup_reused(policy)?;
+                    let mut get = w.warm_reader()?;
                     let n = observed.len().min(limit);
                     for i in 0..n {
                         let k = &observed[if sparse { i * observed.len() / n } else { i }];
@@ -368,7 +381,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     for &e in order {
                         let now = Instant::now();
                         let value: Option<Vec<u8>> = if e == "redo" {
-                            w.lookup_reused(prior_policy)?(&k)?
+                            w.get(k)?
                         } else if e == "cached" {
                             cached.as_mut().unwrap().lookup_reused(policy)?(&k)?
                         } else {
@@ -428,12 +441,126 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        let label = if prewarm.is_some() && e == "redo" {
+        let label = if std::env::var_os("PC_RETAIN_KIB").is_some() && e == "redo" {
+            "retained"
+        } else if prewarm.is_some() && e == "redo" {
             "warm"
         } else {
             e
         };
         println!("{t},{label},{c},{o},{i},{n}");
     }
+    Ok(())
+}
+
+mod registration {
+    use super::*;
+    use std::collections::{BTreeMap, VecDeque};
+    // Only immutable 1 KiB bodies. Keys and request markers must be fresh.
+    pub(super) struct Store {
+        db: Redo,
+        policy: CachePolicy,
+        slots: usize,
+        order: VecDeque<u64>,
+        values: BTreeMap<u64, Vec<u8>>,
+        failed: bool,
+    }
+    impl Store {
+        pub(super) fn new(db: Redo, policy: CachePolicy, slots: usize) -> Self {
+            Self {
+                db,
+                policy,
+                slots,
+                order: VecDeque::new(),
+                values: BTreeMap::new(),
+                failed: false,
+            }
+        }
+        fn ready(&self) -> io::Result<()> {
+            if self.failed {
+                Err(io::Error::other("reopen after uncertain result"))
+            } else {
+                Ok(())
+            }
+        }
+        fn admit(&mut self, k: u64, v: &[u8]) {
+            if self.slots == 0 || v.len() != 1024 {
+                return;
+            }
+            if self.order.len() == self.slots {
+                self.values.remove(&self.order.pop_front().unwrap());
+            }
+            self.order.push_back(k);
+            assert!(self.values.insert(k, v.to_vec()).is_none());
+        }
+        fn invalidate(&mut self) {
+            self.failed = true;
+            self.order.clear();
+            self.values.clear();
+        }
+        pub(super) fn register(&mut self, rows: Vec<Row>) -> io::Result<()> {
+            self.ready()?;
+            let candidate = (self.slots > 0).then(|| rows[0].clone());
+            let result = record_with(&mut self.db, rows, self.policy);
+            if result.is_err() {
+                self.invalidate();
+            } else if let Some((k, v)) = candidate {
+                self.admit(k, &v);
+            }
+            result
+        }
+        pub(super) fn get(&mut self, k: u64) -> io::Result<Option<Vec<u8>>> {
+            self.ready()?;
+            if let Some(v) = self.values.get(&k) {
+                return Ok(Some(v.clone()));
+            }
+            let value = self.db.lookup_reused(self.policy)?(&k)?;
+            if let Some(v) = &value {
+                self.admit(k, v);
+            }
+            Ok(value)
+        }
+        pub(super) fn checkpoint(&mut self) -> io::Result<()> {
+            self.ready()?;
+            let result = self.db.checkpoint();
+            if result.is_err() {
+                self.invalidate();
+            }
+            result
+        }
+        pub(super) fn warm_reader(
+            &mut self,
+        ) -> io::Result<impl FnMut(&u64) -> io::Result<Option<Vec<u8>>> + '_> {
+            self.ready()?;
+            self.db.lookup_reused(self.policy)
+        }
+    }
+}
+
+#[test]
+fn retained_bodies_survive_eviction_but_not_failed_registration() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || Redo::open(dir.path(), 1);
+    let mut store = registration::Store::new(open()?, CachePolicy::Disabled, 2);
+    for id in 0..4 {
+        assert_eq!(store.get(id)?, None);
+        store.register(item(id))?;
+        store.checkpoint()?;
+        for k in 0..=id {
+            assert_eq!(store.get(k)?, Some(item(k).remove(0).1));
+        }
+    }
+    let mut bad = item(4);
+    bad[1].0 = REQUEST;
+    assert_eq!(
+        store.register(bad).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert!(store.get(3).is_err());
+    assert!(store.checkpoint().is_err());
+    drop(store);
+    let mut reopened = registration::Store::new(open()?, CachePolicy::Disabled, 2);
+    assert_eq!(reopened.get(3)?, Some(item(3).remove(0).1));
+    assert_eq!(reopened.get(4)?, None);
     Ok(())
 }
