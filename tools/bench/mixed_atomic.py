@@ -7,8 +7,11 @@ import subprocess
 import sys
 import tempfile
 
-rust,native,dest=sys.argv[1:]
+rust,native,dest=sys.argv[1:4]
 plans=["reuse","cached","redb","sqlite","rocksdb","lmdb"]
+warm = sys.argv[4:] == ["warm"]
+if warm:
+    plans[0]="warm"
 size,width,total=4096,8,1<<20
 with open(dest,"w") as f:
     out=csv.writer(f,lineterminator="\n")
@@ -42,9 +45,11 @@ with open(dest,"w") as f:
                 d.mkdir()
                 env={k:v for k,v in os.environ.items() if not k.startswith("PC_MIX_")}
                 env.update(PC_MIX_TRACE=str(path),PC_MIX_COUNT="72")
-                if plan=="cached":
+                if plan=="warm":
+                    env["PC_MIX_WARM"]="1"
+                if plan in ("cached","warm"):
                     env["PC_MIX_CACHE"]="1"
-                pc=plan in ("reuse","cached")
+                pc=plan in ("reuse","cached","warm")
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,"34","0","8"]
                 else:

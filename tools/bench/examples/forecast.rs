@@ -71,6 +71,12 @@ fn main() -> io::Result<()> {
             .enumerate()
             .map(|(i, b)| (i as u64, BinaryValue(b.to_vec()))),
     )?;
+    let mut warm_ns = 0;
+    if std::env::var_os("PC_MIX_WARM").is_some() {
+        let t = Instant::now();
+        db.warm_lookup_paths(policy, 0..(total / size) as u64)?;
+        warm_ns = t.elapsed().as_nanos();
+    }
     let mut scratch = vec![0; size];
     let mut peak = WindowPeak::<4>::new(
         cap,
@@ -142,7 +148,7 @@ fn main() -> io::Result<()> {
             "last" | "ewma" | "warm_avg" => db.prime_predicted(&forecast, &mut scratch)?,
             _ => panic!("unknown plan"),
         };
-        let prime = t.elapsed().as_nanos();
+        let prime = t.elapsed().as_nanos() + std::mem::take(&mut warm_ns);
         for _ in 0..count {
             let row = rows.next().unwrap();
             let k = u64::from_le_bytes(row[..8].try_into().unwrap());

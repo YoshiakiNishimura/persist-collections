@@ -1109,6 +1109,24 @@ where
         Ok(())
     }
 
+    /// Populate the pinned search path without materializing a value.
+    /// A missing key can still warm its candidate leaf. Normal cache
+    /// limits and evictions apply. No row existence is implied.
+    pub fn warm_path(&mut self, key: &K) -> io::Result<()> {
+        if self
+            .state
+            .root
+            .as_ref()
+            .is_none_or(|root| key < &root.first)
+        {
+            return Ok(());
+        }
+        self.descend::<512, _>(None, usize::MAX, |_, page| match page {
+            Page::Leaf(_) => Route::Value(()),
+            Page::Branch(children) => Route::Next(&children[child_index(children, key)]),
+        })
+    }
+
     /// Look up a key without reopening the file or crossing generations.
     pub fn get(&mut self, key: &K) -> io::Result<Option<V>> {
         self.get_with_cache_depth(key, usize::MAX)

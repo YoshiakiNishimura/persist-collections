@@ -1467,6 +1467,28 @@ impl<
         self.active.lookup_reused(policy)?(key)
     }
 
+    /// Replace the retained base cache with paths for caller-selected keys.
+    /// Reads only the committed base, never seeds values from uncommitted
+    /// inputs. Pending writes still take precedence. Refuses a frozen base.
+    /// Until success, the prior pool may coexist with the new one.
+    pub fn warm_lookup_paths(
+        &mut self,
+        policy: CachePolicy,
+        keys: impl IntoIterator<Item = K>,
+    ) -> io::Result<CacheStats> {
+        self.active.ready()?;
+        if self.frozen.is_some() {
+            return Err(invalid("checkpoint in flight"));
+        }
+        let mut view = self.active.tree.read_session(policy)?;
+        for key in keys {
+            view.warm_path(&key)?;
+        }
+        let stats = view.stats();
+        self.active.retained = Some(Box::new((policy, view)));
+        Ok(stats)
+    }
+
     /// Retain the owner's base session across lookup batches until a
     /// policy change, release, publication or rotation. While a frozen
     /// view exists, [Self::with_frozen_cache] controls that view instead.
@@ -2168,5 +2190,40 @@ fn bounded_close_replays_after_publication() -> io::Result<()> {
             assert_eq!(open()?.active.end, 0);
         }
     }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn warmed_paths_respect_pending_and_frozen() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+        dir.path(),
+        17,
+        RedoLimits {
+            keys: 4,
+            bytes: 512,
+        },
+        RedoSync::Data,
+        RedoLayout::Fixed,
+    )?;
+    let policy = CachePolicy::All {
+        pages: 8,
+        bytes: 4096,
+    };
+    db.warm_lookup_paths(policy, [0])?;
+    db.load_sorted([(1, 10), (3, 30)])?;
+    db.put(1, 11)?;
+    db.warm_lookup_paths(policy, 0..5)?;
+    assert_eq!(db.lookup_reused(policy)?(&1)?, Some(11));
+    assert_eq!(db.lookup_reused(policy)?(&2)?, None);
+    assert!(db.start_checkpoint()?);
+    assert!(db.warm_lookup_paths(policy, [1]).is_err());
+    db.put(1, 12)?;
+    assert_eq!(db.lookup_reused(policy)?(&1)?, Some(12));
+    db.checkpoint()?;
+    db.warm_lookup_paths(policy, [1, 3])?;
+    assert_eq!(db.lookup_reused(policy)?(&1)?, Some(12));
+    assert_eq!(db.lookup_reused(policy)?(&3)?, Some(30));
     Ok(())
 }

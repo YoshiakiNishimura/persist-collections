@@ -3864,3 +3864,15 @@ theorem boundedClose (s : Values) (sealed active later : List Change)
   · simp [h, grouped_eq, step, Nat.le_of_not_gt h]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Path warming may change the pool and its eviction history, while
+    resolution against the same immutable base remains observationally equal. -/
+theorem warmedPathsExact (file : PageFile) (lim : Limit) (paths : List (List Access))
+    (queries : List Access) {α : Type} (resolve : PageFile → α) :
+    resolve (cachedFile file lim (paths.flatten ++ queries)) =
+      resolve (cachedFile file lim queries) := by
+  rw [cachedFile_eq, cachedFile_eq]
+
+end PersistCollections.BPlusTree.Cow.Sessions
