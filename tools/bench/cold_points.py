@@ -11,17 +11,20 @@ import sys
 import tempfile
 import time
 
-rust,native,dest=sys.argv[1:]
+rust,native,dest,*options=sys.argv[1:]
+tail=options==["--tail"]
 base={k:v for k,v in os.environ.items() if not k.startswith(('MIXED_','STARTUP_','WARM_','PAIRED_','RANGE_'))}
 base.update(MIXED_LARGE='1',COLD_RANGES='1',RANGE_VARIABLE='1',RANGE_SKEW='1',
             RANGE_MIX='0',RANGE_PROFILE='1')
 plans=['pc1','rocksdb','pc2','pc4','pc2normal']
+if tail:
+    plans=['pc2','pc2normal','rocksdb','pc2tail','pc2tailnormal']
 with tempfile.TemporaryDirectory(dir=base['TMPDIR']) as root,open(dest,'x') as f:
     w=csv.writer(f,lineterminator='\n')
-    w.writerow('trial,pos,plan,audit,bytes,open_ns,blocks,reads,requested,aligned,io_ns,latencies_ns'.split(','))
+    w.writerow('trial,pos,plan,audit,bytes,open_ns,blocks,reads,requested,aligned,io_ns,latencies_ns'.split(',')+(['misses','hits','leaf_calls','branch_calls','branch_tail'] if tail else []))
     def run(plan,seed,audit=False):
         env=base.copy()
-        path=Path(root)/plan.removesuffix('normal')
+        path=Path(root)/plan.removesuffix('normal').removesuffix('tail')
         path.mkdir(exist_ok=True)
         if plan=='rocksdb':
             args=[native,'rocksdb']
@@ -32,6 +35,10 @@ with tempfile.TemporaryDirectory(dir=base['TMPDIR']) as root,open(dest,'x') as f
                 env.pop('STARTUP_SCRATCH')
             if not plan.endswith('normal'):
                 env['MIXED_RANDOM_IO']='1'
+            if 'tail' in plan:
+                env['STARTUP_TAIL']='1'
+            if tail and audit:
+                env['RANGE_SPANS']='1'
             args=[rust,'borrow_branch']
         args.extend([path,str(seed),'1'])
         if not seed:
@@ -70,10 +77,23 @@ with tempfile.TemporaryDirectory(dir=base['TMPDIR']) as root,open(dest,'x') as f
             perf=[len(matches),sum(int(n) for n,o,t in matches),
                   sum(int(o)%mmap.PAGESIZE==0 for n,o,t in matches),
                   round(sum(float(t) for n,o,t in matches)*1e9)]
-        w.writerow([i,pos,plan,int(audit),size,setup,blocks,*perf,' '.join(str(t) for _,_,t in rows)])
+        extra=[]
+        if tail:
+            extra=['']*5
+            if audit and plan!='rocksdb':
+                spans=[tuple(map(int,m)) for m in re.findall(r'SPAN,(\d+),(\d+)',result.stderr)]
+                assert len(spans)==len(keys)
+                misses,hits=map(int,re.search(r'CACHE,(\d+),(\d+)',result.stderr).groups())
+                offsets=[int(o) for _,o,_ in matches]
+                leaves=[o for o in offsets if any(a<=o<b for a,b in spans)]
+                assert set(a for a,b in spans)<=set(leaves)
+                branches=[o for o in offsets if o not in set(leaves)]
+                end=(path/'pages.0').stat().st_size
+                extra=[misses,hits,len(leaves),len(branches),sum(o>=end-2**20 for o in branches)]
+        w.writerow([i,pos,plan,int(audit),size,setup,blocks,*perf,' '.join(str(t) for _,_,t in rows),*extra])
         f.flush()
         return keys
-    for plan in plans[:-1]:
+    for plan in (['pc2','rocksdb'] if tail else plans[:-1]):
         run(plan,0)
     for trial in range(25):
         i=trial%20

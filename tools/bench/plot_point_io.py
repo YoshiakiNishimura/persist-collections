@@ -4,7 +4,9 @@ from collections import defaultdict
 from statistics import median
 from pathlib import Path
 
-base=Path('measurements/register524')
+import sys
+tail=sys.argv[1:]==['525']
+base=Path('measurements/register525' if tail else 'measurements/register524')
 runs=defaultdict(list)
 calls=defaultdict(list)
 with base.with_suffix('.csv').open() as f:
@@ -23,8 +25,10 @@ assert len(runs)==len(calls)==5
 svg=['<svg xmlns="http://www.w3.org/2000/svg" width="880" height="410" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>',
      '<text x="24" y="36" font-size="20">301 cold-start lookups · median elapsed ms and pread64 calls</text>',
      '<text x="164" y="80">Open + queries (ms)</text><text x="545" y="80">Calls during queries</text>']
-for i,(name,label) in enumerate([('pc1','PC 4 KiB'),('pc2','PC 8 KiB'),('pc4','PC 16 KiB'),
-                                ('pc2normal','PC 8 KiB normal'),('rocksdb','RocksDB')]):
+plans=[('pc2','Random'),('pc2tail','Random + tail'),('pc2normal','Normal'),
+       ('pc2tailnormal','Normal + tail'),('rocksdb','RocksDB')] if tail else [('pc1','PC 4 KiB'),('pc2','PC 8 KiB'),('pc4','PC 16 KiB'),
+                                ('pc2normal','PC 8 KiB normal'),('rocksdb','RocksDB')]
+for i,(name,label) in enumerate(plans):
     assert len(runs[name])==20 and len(calls[name])==5
     rate,p99,setup,total,blocks,size=map(median,zip(*runs[name]))
     reads,requested,aligned,io=map(median,zip(*calls[name]))

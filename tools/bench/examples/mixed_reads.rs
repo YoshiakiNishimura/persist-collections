@@ -526,10 +526,28 @@ fn main() -> Result<()> {
                     }
                     return Ok(());
                 }
+                #[cfg(unix)]
+                if env::var_os("STARTUP_TAIL").is_some() {
+                    use std::os::unix::fs::FileExt;
+                    // Private, immutable bulk-loaded fixture: leaves precede branch levels.
+                    let file = std::fs::File::open(dir.join("pages.0"))?;
+                    let end = file.metadata()?.len();
+                    let size = budget.min(usize::try_from(end)?);
+                    file.read_exact_at(&mut vec![0; size], end - size as u64)?;
+                }
+                let trace_leaves = env::var_os("RANGE_SPANS").is_some();
+                let mut spans = Vec::new();
+                let before = view.stats();
                 pairs(open, seed, |k, end| match end {
                     None => Ok(vec![(
                         k,
-                        (if point {
+                        (if trace_leaves {
+                            let span = std::cell::Cell::new(None);
+                            let value =
+                                view.get_binary_with_span(&k, unit, |r| span.set(Some(r)))?;
+                            spans.push(span.take().ok_or("no leaf address")?);
+                            value
+                        } else if point {
                             view.get_binary(&k, unit)?
                         } else {
                             view.get(&k)?
@@ -590,6 +608,17 @@ fn main() -> Result<()> {
                     .map(|(k, v)| (k, v.0))
                     .collect()),
                 })?;
+                if trace_leaves {
+                    let stats = view.stats();
+                    eprintln!(
+                        "CACHE,{},{}",
+                        stats.misses - before.misses,
+                        stats.hits - before.hits
+                    );
+                    for s in spans {
+                        eprintln!("SPAN,{},{}", s.start, s.end);
+                    }
+                }
             }
         }
         "sqlite" => {
