@@ -4616,3 +4616,26 @@ theorem observedWarmup {H : Type} (source : Values) (load : H → Values)
   simpa using List.drop_left (l₁ := warm.map (fun r => source r.1.key)) (l₂ := queries.map (fun r => source r.1.key))
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+theorem sparseIndex (i n size : Nat) (hi : i < n) (hn : n ≤ size) :
+    i * size / n < size := by
+  have hn0 : 0 < n := by omega
+  rw [Nat.div_lt_iff_lt_mul hn0, Nat.mul_comm size n]
+  exact Nat.mul_lt_mul_of_pos_right hi (by omega)
+
+def sparseKeys {α : Type} (xs : List α) (limit : Nat) : List α :=
+  let n := min limit xs.length
+  (List.finRange n).map fun i =>
+    xs[i.val * xs.length / n]'(sparseIndex i.val n xs.length i.isLt (Nat.min_le_right _ _))
+
+theorem sparseBound {α : Type} (xs : List α) (limit : Nat) :
+    (sparseKeys xs limit).length ≤ limit ∧ ∀ x ∈ sparseKeys xs limit, x ∈ xs := by
+  constructor
+  · simp [sparseKeys]; omega
+  · intro x hx
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+    exact List.getElem_mem _
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

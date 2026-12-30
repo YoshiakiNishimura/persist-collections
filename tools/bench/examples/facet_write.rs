@@ -239,6 +239,10 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .map(|x| x.parse::<usize>())
         .transpose()?;
+    let sparse = std::env::var_os("PC_SAMPLE_WRITES").is_some();
+    if sparse {
+        assert!(prewarm.is_some_and(|n| n > 0));
+    }
     if prewarm.is_some() {
         assert!(compare);
     }
@@ -303,6 +307,9 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     let now = Instant::now();
                     if e == "redo" {
                         record_with(&mut w, rows, prior_policy)?;
+                        if sparse {
+                            observed.push(expected[0].0);
+                        }
                     } else if e == "cached" {
                         record_with(cached.as_mut().unwrap(), rows, policy)?;
                     } else {
@@ -328,9 +335,15 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let Some(limit) = prewarm {
                 let now = Instant::now();
+                if sparse {
+                    observed.sort_unstable();
+                    observed.dedup();
+                }
                 if !observed.is_empty() {
                     let mut get = w.lookup_reused(policy)?;
-                    for k in observed.iter().take(limit) {
+                    let n = observed.len().min(limit);
+                    for i in 0..n {
+                        let k = &observed[if sparse { i * observed.len() / n } else { i }];
                         assert!(get(k)?.is_some());
                     }
                 }
