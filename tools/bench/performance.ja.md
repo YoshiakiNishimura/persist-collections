@@ -6269,3 +6269,35 @@ taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" measurements/stora
 taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit433.csv reserve sparse half full
 python3 plot_mixed_atomic.py measurements/storage433
 ~~~
+
+### 434. 固定長ログでゼロとFFだけをエスケープする
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ad10b3c) · [混合負荷](measurements/encoding434.csv) · [出力ブロック](measurements/encoding434.csv.blocks.csv) · [終了・再開](measurements/exit434.csv)
+
+![混合負荷の速度](measurements/encoding434.svg)
+
+Claudeと検討したRedoLayout::Escapedを選択肢に追加。00をFF 01、FFをFF 02に変換し、ほかのバイトはそのまま保存する。末尾の単独FFは未完了として扱う。ゼロ以降の非ゼロ、未知のエスケープ、論理上限超過を拒否する。CRCとオフセットの検査は復号後に実施。最後の完全なフレームまでのエスケープ数から物理追記位置を復元する。
+
+新規ディレクトリで選択し、再開も同じ方式を指定する。拡張子は.escaped。既存ログの変換は行わず、異なる方式での再開を拒否する。公開列挙型の網羅的なmatchには新しい分岐が必要。最悪時に全バイトが2倍になるためファイル長は従来と同じ。既定のAppendは変更していない。
+
+433節と同じWSL ext4、CPU 3、release、136バッチ、12組。均一乱数の値なら期待膨張率は1＋2/256。expectedはこの仮定から事前にゼロを書く量を決める。ヘッダーや実データの偏りは見込んでいない。予測を超えても通常の同期書き込みを続ける。
+
+|符号化と準備|混合値/s 中央値 [範囲]|8値更新 p50/p99 µs|検索p99 µs|出力ブロック中央値|
+|---|---:|---:|---:|---:|
+|従来・全域|97247 [83188–107643]|591/2288|1.42|53868|
+|Escaped・全域|102278 [79088–111121]|559/2476|1.44|45208|
+|Escaped・expected|105296 [67145–120951]|559/2212|1.50|33016|
+|Escaped・予備は長さのみ|61596 [41055–70723]|1166/3111|1.70|24728|
+
+expectedは従来比9/12組で高速化、中央値で出力ブロック38.7%減。最低速度は従来を下回った。出力ブロックはプロセス会計で、物理SSDの書込量は未測定。48試行の検索と再開画像、24回の確定直後の強制終了で全件一致。再開中央値は従来10.33 ms、expected 10.06 ms。
+
+Lean escapedPrefix・escapedCut・escapedBoundsで往復、末尾に残るマーカー、非ゼロ性と長さ上限を確認。Rustで全256値と小さな原子バッチの全切断位置を走査し、修復後の追加・再開を確認。同期済み部分の保持と接頭辞書き込みは前提。関連テストとClippy通過、既存Aeneas対象は再抽出一致。新しいRust符号器自体は未抽出。
+
+427節のビルド後に実行する。
+
+~~~sh
+bin="$CARGO_TARGET_DIR/release/examples"
+taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" measurements/encoding434.csv encoding
+taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit434.csv full expected
+python3 plot_mixed_atomic.py measurements/encoding434
+~~~
