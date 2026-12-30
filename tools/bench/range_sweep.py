@@ -1,5 +1,8 @@
 """Same owned values and start keys across engines, one identical warmup."""
 import csv
+import time
+import resource
+from arena_residency import resident
 import hashlib
 import mmap
 import os
@@ -8,30 +11,81 @@ import subprocess
 import sys
 import tempfile
 
-rust,native,dest=sys.argv[1:]
+rust,native,dest,*opts=sys.argv[1:]
+assert opts in ([],["--cold"])
+cold=bool(opts)
 plans=['buffer','sqlite','redb','mapped','rocksdb','lmdb','prefix']
+if cold:
+    plans=plans[:-1]+['win32','win128','win512']
 unit=2*mmap.PAGESIZE
 env={k:v for k,v in os.environ.items() if not k.startswith(('MIXED_', 'STARTUP_', 'WARM_', 'PAIRED_', 'RANGE_'))}
 env.update(MIXED_LARGE='1',RANGE_SWEEP='1')
+env.pop('COLD_RANGES',None)
+if cold:
+    env['COLD_RANGES']='1'
 with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as out:
     def run(plan,seed):
         local=env.copy()
         mode=plan
         exe=native if plan in ('rocksdb','lmdb') else rust
         path=Path(root)/plan
-        if plan in ('buffer','prefix','mapped'):
+        if plan in ('buffer','prefix','mapped') or plan.startswith('win'):
             path=Path(root)/'pc'
             mode='mapped_borrow_branch' if plan=='mapped' else 'borrow_branch'
             local.update(MIXED_LEAF_BYTES=str(unit),MIXED_PREDICT='1',MIXED_PADDING='full',
                          MIXED_RANDOM_IO='1',STARTUP_SCRATCH=str(unit))
+            if plan.startswith('win'):
+                local['RANGE_WINDOW']=str(int(plan[3:])*1024)
             if plan=='buffer':
                 local['RANGE_ALIGNED']='1'
         elif plan=='sqlite':
             local.update(STARTUP_SQL_PAGE=str(unit),STARTUP_ROWID='1')
         path.mkdir(exist_ok=True)
-        return subprocess.check_output([exe,mode,path,str(seed),'1'],env=local,timeout=180)
+        args=[exe,mode,path,str(seed),'1']
+        if cold and seed:
+            for p in path.rglob('*'):
+                if p.is_file() and p.stat().st_size:
+                    with p.open('rb') as src:
+                        fd=src.fileno()
+                        os.fsync(fd)
+                        for _ in range(20):
+                            os.posix_fadvise(fd,0,0,os.POSIX_FADV_DONTNEED)
+                            if not resident(fd):
+                                break
+                            time.sleep(.02)
+                        assert not resident(fd)
+            if seed<0:
+                args[3]='504'
+                args=['strace','-c','-e','pread64','-o',dest+'.'+plan,*args]
+        return subprocess.check_output(args,env=local,timeout=180)
     for p in ('buffer','sqlite','redb','rocksdb','lmdb'):
         run(p,0)
+    if cold:
+        w=csv.writer(out,lineterminator='\n')
+        w.writerow(['trial','position','plan','first_ns','total_ns','p50_ns','p95_ns','p99_ns','input_blocks','major','trace'])
+        for t in range(2*len(plans)):
+            order=plans[t%len(plans):]+plans[:t%len(plans)]
+            if t>=len(plans):
+                order.reverse()
+            expected=None
+            for j,plan in enumerate(order):
+                before=resource.getrusage(resource.RUSAGE_CHILDREN)
+                lines=run(plan,504+t).splitlines()
+                after=resource.getrusage(resource.RUSAGE_CHILDREN)
+                widths,keys,ns=zip(*(tuple(map(int,l.split(b','))) for l in lines))
+                assert set(widths)=={32} and len(keys)==len(set(keys))==129 and all(k%32==0 for k in keys)
+                if expected is None:
+                    expected=keys
+                assert expected==keys
+                samples=sorted(ns[1:])
+                digest=hashlib.sha256(str(keys).encode()).hexdigest()
+                w.writerow([t,j,plan,ns[0],sum(samples),samples[63],samples[121],samples[126],
+                            after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,digest])
+                out.flush()
+            print(t,flush=True)
+        for plan in plans:
+            run(plan,-1)
+        sys.exit(0)
     w=csv.writer(out,lineterminator='\n')
     w.writerow(['trial','position','plan','code','total_ns','p50_ns','p99_ns','trace'])
     for trial in range(14):

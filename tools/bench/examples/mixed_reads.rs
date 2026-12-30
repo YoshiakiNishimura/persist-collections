@@ -80,6 +80,23 @@ fn pairs(
         }
         return Ok(());
     }
+    if env::var_os("COLD_RANGES").is_some() {
+        let mut samples = Vec::new();
+        for _ in 0..129 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let first = (u64::from(seed) % (count / WIDTH)) * WIDTH;
+            let lo = first.to_be_bytes();
+            let hi = (first + WIDTH - 1).to_be_bytes();
+            let t = Instant::now();
+            let rows = query(lo, Some(hi))?;
+            samples.push((first, t.elapsed().as_nanos()));
+            assert!(rows.into_iter().eq((first..first + WIDTH).map(row)));
+        }
+        for (k, t) in samples {
+            println!("32,{k},{t}");
+        }
+        return Ok(());
+    }
     if env::var_os("RANGE_SWEEP").is_some() {
         let mut samples = Vec::new();
         let initial = seed;
@@ -392,6 +409,12 @@ fn main() -> Result<()> {
                 }
                 #[cfg(unix)]
                 let aligned = env::var_os("RANGE_ALIGNED").is_some();
+                let mut windows = env::var("RANGE_WINDOW")
+                    .ok()
+                    .map(|n| -> Result<_> {
+                        Ok(persist_collections::ScanBuffers::dual(n.parse()?, 0)?)
+                    })
+                    .transpose()?;
                 let borrowed = args[1].contains("borrow");
                 let point = borrowed || args[1].contains("point");
                 // SAFETY: sysconf reads a system constant, no pointer arguments.
@@ -449,6 +472,20 @@ fn main() -> Result<()> {
                         .unwrap()
                         .0,
                     )]),
+                    #[cfg(unix)]
+                    Some(last) if windows.is_some() => {
+                        let mut rows = Vec::new();
+                        view.try_visit_range_cached(
+                            &k,
+                            &last,
+                            windows.as_mut().unwrap(),
+                            |key, v| {
+                                rows.push((key, v.0));
+                                Ok(())
+                            },
+                        )?;
+                        Ok(rows)
+                    }
                     #[cfg(unix)]
                     Some(last) if aligned => Ok(view
                         .range_binary_with_boundary(&k, &last, unit)?
