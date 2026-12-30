@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="180"><rect width="100%" height="100%" fill="white"/><text x="16" y="25">Median total GC time per 256 writes (ms, excluding drain)</text>
+<text x="16" y="60">paced</text><rect x="110" y="44" width="354.37996758739416" height="20" fill="#126b75"/><text x="474.37996758739416" y="60">394.3</text>
+<text x="16" y="105">selective</text><rect x="110" y="89" width="342.1334616312627" height="20" fill="#126b75"/><text x="462.1334616312627" y="105">380.7</text>
+<text x="16" y="150">throttle</text><rect x="110" y="134" width="205.9013675768537" height="20" fill="#126b75"/><text x="325.90136757685366" y="150">229.1</text>
+</svg>

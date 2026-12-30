@@ -6439,3 +6439,19 @@ cargo build --release --locked --example contend
 taskset -c 2-5 python3 mvcc_auto.py "$CARGO_TARGET_DIR/release/examples/contend" measurements/mvcc438.csv
 python3 plot_mvcc_auto.py measurements/mvcc438
 ~~~
+
+## 439. 読み手の世代が重なるときの履歴回収
+
+[計測コード](https://github.com/YoshiakiNishimura/persist-collections/commit/018ded0) · [全4608更新](measurements/staggered439.csv)
+
+WSL Linux の ext4、CPU 3 固定、release 全機能。history_latency のテストバイナリを staggered.py に渡し、3方式の全6順列で各方式6回。単一スレッドで同じキーを256回同期更新し、16更新ごとに読み手を追加、最大4世代を同時に保持。終端以外は64更新後に解放。全16件で旧値の再読と確定時の競合、最後に履歴256件の回収、空ディレクトリ、再オープン後の最新値を照合。回収上限8件、保持余裕0、throttle は解放時にリセットし最大16回延期。
+
+|方式|更新/秒（最小〜最大）|回収回数|更新中の累積GC ms|更新 p50 / p99 ms|最終回収 ms|
+|---|---:|---:|---:|---:|---:|
+|paced|125.89（119〜137）|256|394.28|6.98 / 15.92|22.06|
+|selective|130.56（123〜144）|256|380.66|7.05 / 14.78|18.82|
+|throttle|139.02（129〜144）|152|229.08|6.45 / 15.64|20.09|
+
+![更新中の累積GC時間](measurements/staggered439.svg)
+
+各試行の中央値。更新時間は同期確定とGC呼び出し、更新/秒は読み手の開始・検証・解放と最終回収も含む。各更新直後の未回収は最大64件、うち回収可能分は最大12件で全方式同じ。throttle は paced 比で累積GC時間が42%減り、更新/秒が10%増えた。実行1回あたりは約1.5 msで、主な差は回数。試行別p99はthrottleで12.70〜30.78 msと振れ、裾の改善は確認できない。短い重複期間の診断で、並列実行や長期運転、個別のロック試行数は未測定。Claudeとの検討を踏まえ、次は解放通知と満杯バッチを組み合わせた場合を比較する。
