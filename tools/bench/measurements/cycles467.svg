@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-family="sans-serif" fill="#18364b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="34" font-size="20">Historical lookup p99 (µs) · last two cycles · 1728 reads per bar</text>
+<text x="20" y="70" font-weight="bold">Shifting window</text>
+<text x="20" y="100">SQLite</text><rect x="182" y="84" width="200.46312228411443" height="20" fill="#536578"/><text x="392.46312228411443" y="100">12.85</text>
+<text x="20" y="132">PC FIFO</text><rect x="182" y="116" width="477.89422263699726" height="20" fill="#a85b28"/><text x="669.8942226369973" y="132">30.63</text>
+<text x="20" y="164">PC second chance</text><rect x="182" y="148" width="336.86167575607334" height="20" fill="#007567"/><text x="528.8616757560733" y="164">21.59</text>
+<text x="20" y="219" font-weight="bold">Uniform history</text>
+<text x="20" y="249">SQLite</text><rect x="182" y="233" width="247.3803552159585" height="20" fill="#536578"/><text x="439.3803552159585" y="249">15.86</text>
+<text x="20" y="281">PC FIFO</text><rect x="182" y="265" width="503.70104115022315" height="20" fill="#a85b28"/><text x="695.7010411502231" y="281">32.28</text>
+<text x="20" y="313">PC second chance</text><rect x="182" y="297" width="535.0" height="20" fill="#007567"/><text x="727.0" y="313">34.29</text>
+</svg>
