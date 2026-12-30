@@ -597,12 +597,51 @@ impl<K, V, F> ReadSession<K, V, F> {
                     .len(len)
                     .map(reader.file.as_ref())?
             };
-            map.advise(match pattern {
-                AccessPattern::Normal => memmap2::Advice::Normal,
-                AccessPattern::Random => memmap2::Advice::Random,
-                AccessPattern::Sequential => memmap2::Advice::Sequential,
-            })?;
+            map.advise(Self::mapping_advice(pattern))?;
             reader.mapping = Some(map.into());
+        }
+        Ok(())
+    }
+
+    fn mapping_advice(pattern: AccessPattern) -> memmap2::Advice {
+        match pattern {
+            AccessPattern::Normal => memmap2::Advice::Normal,
+            AccessPattern::Random => memmap2::Advice::Random,
+            AccessPattern::Sequential => memmap2::Advice::Sequential,
+        }
+    }
+
+    /// Change readahead on the existing mapping without remapping or
+    /// invalidating borrowed indexes. This affects all users of that mapping.
+    /// Empty sessions are a no-op. Positioned reads use [Self::advise_access].
+    ///
+    /// For a contiguous sorted load, map with sequential advice before
+    /// building a directory. Switch to random access for independent probes.
+    /// Fragmented trees may benefit from different advice.
+    ///
+    /// ```no_run
+    /// # #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
+    /// # fn example() -> std::io::Result<()> {
+    /// use persist_collections::{AccessPattern, BinaryValue, Postcard, ReadSession};
+    /// fn probe(view: &ReadSession<u64, BinaryValue, Postcard>, budget: usize)
+    ///     -> std::io::Result<Option<Vec<u8>>> {
+    ///     // The caller already mapped and pinned the immutable file prefix.
+    ///     view.advise_mapping(AccessPattern::Sequential)?;
+    ///     let built = view.mapped_leaf_index(budget);
+    ///     view.advise_mapping(AccessPattern::Random)?;
+    ///     let index = built?.ok_or_else(|| std::io::Error::other("index budget exceeded"))?;
+    ///     Ok(index.get(&42)?.map(<[u8]>::to_vec))
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn advise_mapping(&self, pattern: AccessPattern) -> io::Result<()> {
+        if let Some(reader) = &self.pages {
+            let map = reader
+                .mapping
+                .as_ref()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no active mapping"))?;
+            map.advise(Self::mapping_advice(pattern))?;
         }
         Ok(())
     }

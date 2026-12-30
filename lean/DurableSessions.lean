@@ -5138,3 +5138,38 @@ theorem sparseInterval {V : Type} (before selected after : List (Nat × V))
   simp [List.filter_append,left,right]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Each batch of speculative accesses represents the pages the kernel
+    actually fetches, including an empty batch when advice is ignored. -/
+def advisedReads (file : PageFile) (lim : Limit) :
+    Pool → List (List Access × Address) → List (Option DiskPage)
+  | _, [] => []
+  | pool, (speculative, addr) :: rest =>
+      let next := speculative.foldl (fetch file lim) pool
+      readAt file next addr :: advisedReads file lim next rest
+
+theorem advisedReadsExact (file : PageFile) (lim : Limit) (pool : Pool)
+    (valid : Good file lim pool) (trace : List (List Access × Address)) :
+    advisedReads file lim pool trace = trace.map (fun pair => file[pair.2]?.join) := by
+  induction trace generalizing pool with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨speculative, addr⟩ := pair
+    have next : Good file lim (speculative.foldl (fetch file lim) pool) := by
+      induction speculative generalizing pool with
+      | nil => exact valid
+      | cons a more step => exact step _ (fetch_good valid a)
+    rw [advisedReads, hit_or_miss next, ih _ next]
+    rfl
+
+theorem adviceSwitch (file : PageFile) (lim : Limit) (a b : List (List Access × Address))
+    (same : a.map Prod.snd = b.map Prod.snd) :
+    advisedReads file lim [] a = advisedReads file lim [] b := by
+  have valid : Good file lim [] := by simp [Good,used]
+  rw [advisedReadsExact file lim [] valid, advisedReadsExact file lim [] valid]
+  simpa [List.map_map, Function.comp_def] using
+    congrArg (List.map (fun addr : Address => file[addr]?.join)) same
+
+end PersistCollections.BPlusTree.Cow.Sessions

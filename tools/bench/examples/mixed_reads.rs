@@ -40,6 +40,26 @@ fn pairs(mut seed: u32, mut query: impl FnMut(Key, Option<Key>) -> Result<Vec<Ro
     }
     Ok(())
 }
+#[cfg(target_os = "linux")]
+fn counters() -> Result<[u64; 3]> {
+    let io = std::fs::read_to_string("/proc/self/io")?;
+    let bytes = io
+        .lines()
+        .find_map(|l| l.strip_prefix("read_bytes:"))
+        .ok_or("no read counter")?
+        .trim()
+        .parse()?;
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage initializes the entire output on success.
+    let usage = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        usage.assume_init()
+    };
+    Ok([bytes, usage.ru_majflt as u64, usage.ru_minflt as u64])
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().collect();
     let dir = Path::new(&args[2]);
@@ -87,27 +107,54 @@ fn main() -> Result<()> {
                     // Its sole writer exited before any read-only trials.
                     #[cfg(target_os = "linux")]
                     unsafe {
-                        view.map_committed(persist_collections::AccessPattern::Random)?;
+                        use persist_collections::AccessPattern;
+                        view.map_committed(match args.get(5).map(String::as_str) {
+                            Some("normal") => AccessPattern::Normal,
+                            Some("sequential") => AccessPattern::Sequential,
+                            Some("random") | None => AccessPattern::Random,
+                            _ => return Err("invalid mapping advice".into()),
+                        })?;
                     }
                     #[cfg(not(target_os = "linux"))]
                     return Err("mapped trial requires Linux mmap".into());
                 }
                 #[cfg(target_os = "linux")]
                 if args[1] == "mapped_leaf" {
+                    let profile = args.len() > 5;
+                    let before = if profile { counters()? } else { [0; 3] };
                     let start = Instant::now();
                     let index = view
                         .mapped_leaf_index(budget)?
                         .ok_or("leaf budget exceeded")?;
+                    if profile {
+                        view.advise_mapping(persist_collections::AccessPattern::Random)?;
+                    }
                     let elapsed = start.elapsed().as_nanos();
                     println!("index,{elapsed},{}", index.reserved_bytes());
-                    return pairs(seed, |k, end| match end {
+                    let mid = if profile { counters()? } else { [0; 3] };
+                    let query_start = Instant::now();
+                    pairs(seed, |k, end| match end {
                         None => Ok(vec![(k, index.get(&k)?.unwrap().to_vec())]),
                         Some(last) => {
                             let mut rows = Vec::with_capacity(WIDTH as usize);
                             index.visit(&k, &last, |key, v| rows.push((key, v.to_vec())))?;
                             Ok(rows)
                         }
-                    });
+                    })?;
+                    if profile {
+                        let ns = query_start.elapsed().as_nanos();
+                        let after = counters()?;
+                        println!(
+                            "profile,{ns},{},{},{},{},{},{}",
+                            mid[0] - before[0],
+                            mid[1] - before[1],
+                            mid[2] - before[2],
+                            after[0] - mid[0],
+                            after[1] - mid[1],
+                            after[2] - mid[2]
+                        );
+                    }
+                    return Ok(());
                 }
                 #[cfg(target_os = "linux")]
                 if args[1] == "mapped_index" {

@@ -5611,3 +5611,41 @@ fn sparse_fences_match_dense_index_across_gaps_and_republication() -> io::Result
     }
     Ok(())
 }
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+#[test]
+fn mapping_advice_preserves_live_borrowed_indexes() -> io::Result<()> {
+    use persist_collections::{AccessPattern, BinaryValue};
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..512).map(|i| (i, BinaryValue(vec![i as u8; 1024]))))?;
+    let mut s = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(
+        s.advise_mapping(AccessPattern::Normal).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    // SAFETY: no file changes while this private session is mapped.
+    unsafe {
+        s.map_committed(AccessPattern::Sequential)?;
+    }
+    let dense = s.mapped_binary_index(1 << 20)?.unwrap();
+    let sparse = s.mapped_leaf_index(1 << 20)?.unwrap();
+    let retained = dense.get(&50).unwrap();
+    for hint in [
+        AccessPattern::Random,
+        AccessPattern::Normal,
+        AccessPattern::Sequential,
+        AccessPattern::Random,
+    ] {
+        s.advise_mapping(hint)?;
+        assert_eq!(retained, &[50; 1024]);
+        let mut rows = Vec::new();
+        sparse.visit(&31, &127, |k, v| rows.push((k, v)))?;
+        assert_eq!(rows, dense.range(&31, &127));
+        assert_eq!(sparse.get(&50)?, Some(retained));
+    }
+    s.use_positioned_reads();
+    assert!(s.advise_mapping(AccessPattern::Random).is_err());
+    assert_eq!(s.get(&50)?, Some(BinaryValue(vec![50; 1024])));
+    Ok(())
+}
