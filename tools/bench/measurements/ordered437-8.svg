@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="530"><rect width="100%" height="100%" fill="white"/><text x="12" y="26">Durable range transactions/s · 8 clients · median of 6 runs</text>
+<text x="12" y="60">partition / admission</text><rect x="207" y="43" width="385.0" height="24" fill="#008570"/><text x="603.0" y="60">900</text>
+<text x="12" y="97">partition / ordered-range</text><rect x="207" y="80" width="182.43884367106892" height="24" fill="#008570"/><text x="400.4388436710689" y="97">427</text>
+<text x="12" y="134">partition / rocksdb</text><rect x="207" y="117" width="323.7496684776727" height="24" fill="#445b7b"/><text x="541.7496684776727" y="134">757</text>
+<text x="12" y="171">partition / sqlite-wal</text><rect x="207" y="154" width="68.08214181774837" height="24" fill="#445b7b"/><text x="286.0821418177484" y="171">159</text>
+<text x="12" y="208">partition / lmdb</text><rect x="207" y="191" width="55.19096587680437" height="24" fill="#445b7b"/><text x="273.1909658768044" y="208">129</text>
+<text x="12" y="245">partition / redb</text><rect x="207" y="228" width="75.40449671974882" height="24" fill="#445b7b"/><text x="293.4044967197488" y="245">176</text>
+<text x="12" y="305">shared / admission</text><rect x="207" y="288" width="54.51075264603349" height="24" fill="#008570"/><text x="272.5107526460335" y="305">127</text>
+<text x="12" y="342">shared / ordered-range</text><rect x="207" y="325" width="180.7423768377848" height="24" fill="#008570"/><text x="398.74237683778483" y="342">423</text>
+<text x="12" y="379">shared / rocksdb</text><rect x="207" y="362" width="80.05159931303602" height="24" fill="#445b7b"/><text x="298.05159931303604" y="379">187</text>
+<text x="12" y="416">shared / sqlite-wal</text><rect x="207" y="399" width="64.71906276883307" height="24" fill="#445b7b"/><text x="282.71906276883306" y="416">151</text>
+<text x="12" y="453">shared / lmdb</text><rect x="207" y="436" width="54.451055859408456" height="24" fill="#445b7b"/><text x="272.4510558594085" y="453">127</text>
+<text x="12" y="490">shared / redb</text><rect x="207" y="473" width="77.54142311737738" height="24" fill="#445b7b"/><text x="295.54142311737735" y="490">181</text>
+</svg>

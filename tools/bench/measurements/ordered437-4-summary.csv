@@ -1,0 +1,13 @@
+clients,case,plan,low,median,high,median_retries,p50_ms,p99_ms,max_ms
+4,partition,admission,1340,1971,2163,0.0,1.87,4.15,4.51
+4,partition,ordered-range,546,910,1062,0.0,3.87,15.73,15.75
+4,partition,rocksdb,983,1237,1891,0.0,2.63,5.42,6.01
+4,partition,sqlite-wal,589,621,638,0.0,1.14,80.06,331.26
+4,partition,lmdb,392,545,568,0.0,1.76,137.97,253.34
+4,partition,redb,626,748,784,0.0,1.32,68.59,101.14
+4,shared,admission,525,589,626,0.0,6.71,9.4,9.79
+4,shared,ordered-range,892,1062,1141,0.0,3.72,5.58,5.61
+4,shared,rocksdb,719,794,839,171.5,1.23,102.6,175.68
+4,shared,sqlite-wal,607,625,641,0.0,1.11,92.93,331.13
+4,shared,lmdb,548,575,665,0.0,1.6,157.53,243.5
+4,shared,redb,743,768,791,0.0,1.31,74.65,127.55

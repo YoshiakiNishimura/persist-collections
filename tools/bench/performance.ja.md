@@ -6371,3 +6371,40 @@ for mode in zero uniform; do
 done
 taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit436.csv predict tail
 ~~~
+
+### 437. MVCCで同じ範囲を読み書きする場合と範囲が独立する場合
+
+[比較コード](https://github.com/YoshiakiNishimura/persist-collections/commit/1a70940) · [待機の有無](measurements/mvcc437.csv) · [集計](measurements/mvcc437-summary.csv) · [4並行](measurements/ordered437-4.csv) · [集計](measurements/ordered437-4-summary.csv) · [8並行](measurements/ordered437-8.csv) · [集計](measurements/ordered437-8-summary.csv)
+
+![4並行の比較](measurements/ordered437-4.svg)
+![8並行の比較](measurements/ordered437-8.svg)
+
+Claudeと検討し、WSL ext4、release、CPU 2–5に固定。全キーを0で初期化し、初期版を保持しながら合計256回、64キーの範囲の合計を取得して自分のキーを1増やし同期確定する。sharedでは全員が同じ範囲を読み、書くキーだけ異なる。partitionでは各自が別の範囲を扱う。6反復で各方式が各実行位置を一度ずつ占める。再試行・待機を含み、初期化と再開照合は除外。全216試行の応答合計列、初期版、再オープン後の全キーを検査した。
+
+[4並行での開始前待機の比較](measurements/mvcc437.svg)では、共有範囲のグループ確定に開始前待機と待機数の通知を加えると、再試行中央値が340→0回、試行別p99の中央値が41.52→20.81 ms、速度は559→527件/s。再試行削減だけでは直列化のコストが残る。
+
+次に待機付きMVCCと、サーバーで同じ操作を順に評価してグループ内の中間結果を使い回す方式を比較した。表は件/sの中央値、括弧内は応答p99の中央値ms。試行別速度範囲は上記集計を参照。
+
+|方式|4並行 独立|4並行 共有|8並行 独立|8並行 共有|
+|---|---:|---:|---:|---:|
+|待機付きMVCC|1971 (4.15)|589 (9.40)|900 (20.58)|127 (94.34)|
+|順序付き範囲更新|910 (15.73)|1062 (5.58)|427 (37.06)|423 (34.04)|
+|RocksDB|1237 (5.42)|794 (102.60)|757 (21.49)|187 (771.01)|
+|SQLite WAL|621 (80.06)|625 (92.93)|159 (1035.37)|151 (1039.47)|
+|LMDB|545 (137.97)|575 (157.53)|129 (981.08)|127 (876.88)|
+|redb|748 (68.59)|768 (74.65)|176 (596.43)|181 (584.92)|
+
+共有では順序付きが4・8並行とも6/6組で優勢、独立では待機付きMVCCがともに6/6組で優勢。順序付きの適用範囲は同じコマンドをサーバー側で実行できる処理に限る。各製品の同期や読み取りAPIは異なり、RocksDBは固定キー集合で各キーをGetForUpdateする。動的な挿入によるファントムは対象外。特に8並行の途中で全製品の速度が変動したため、並行数間の倍率は比較しない。各試行256標本のp99も不確かさが大きい。
+
+ライブラリの変更なし。既存LeanのadmissionSerialとorderedRangesはそれぞれの直列実行との一致を扱う。実行順序が異なる場合の個別応答の一致は仮定していない。 Rust関連テスト、Clippy、既存Aeneas対象の再抽出一致を確認した。
+
+~~~sh
+cargo build --release --locked --example contend
+g++ -std=c++20 -O3 -Wall -Wextra -Werror -I/tmp/pc265/usr/include contend.cc -lrocksdb /tmp/pc265/usr/lib/x86_64-linux-gnu/liblmdb.a -pthread -o "$TMPDIR/contend437"
+bin="$CARGO_TARGET_DIR/release/examples/contend"
+taskset -c 2-5 python3 mvcc_compare.py "$bin" "$TMPDIR/contend437" measurements/mvcc437.csv 4
+for n in 4 8; do
+  taskset -c 2-5 python3 mvcc_compare.py "$bin" "$TMPDIR/contend437" "measurements/ordered437-$n.csv" "$n" ordered
+done
+for stem in mvcc437 ordered437-4 ordered437-8; do python3 plot_mvcc_compare.py "measurements/$stem"; done
+~~~
