@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="436">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="24" y="36" font-size="23">Switching to an unseen key window</text>
+<text x="24" y="66">Median ms per 32,768 lookups · 8 trials · independent scales · shorter is faster</text>
+<text x="24" y="163">Positioned</text>
+<text x="24" y="239">Mapped</text>
+<text x="24" y="315">Caller hint</text>
+<text x="24" y="391">Observed</text>
+<text x="150" y="109" font-weight="bold">A · first</text>
+<rect x="150" y="143" width="70.24436325915812" height="26" fill="#527ba0"/>
+<text x="225.24436325915812" y="163">778.16</text>
+<rect x="150" y="219" width="100.0" height="26" fill="#7441a6"/>
+<text x="255.0" y="239">1107.80</text>
+<rect x="150" y="295" width="66.60116816801184" height="26" fill="#ac5932"/>
+<text x="221.60116816801184" y="315">737.81</text>
+<rect x="150" y="371" width="59.61464432816987" height="26" fill="#007d73"/>
+<text x="214.61464432816987" y="391">660.41</text>
+<text x="331" y="109" font-weight="bold">A · repeat</text>
+<rect x="331" y="143" width="100.0" height="26" fill="#527ba0"/>
+<text x="436.0" y="163">52.25</text>
+<rect x="331" y="219" width="42.396790089915555" height="26" fill="#7441a6"/>
+<text x="378.39679008991556" y="239">22.15</text>
+<rect x="331" y="295" width="69.88232176644198" height="26" fill="#ac5932"/>
+<text x="405.882321766442" y="315">36.51</text>
+<rect x="331" y="371" width="57.17401515851481" height="26" fill="#007d73"/>
+<text x="393.1740151585148" y="391">29.87</text>
+<text x="512" y="109" font-weight="bold">A · repeat</text>
+<rect x="512" y="143" width="100.00000000000001" height="26" fill="#527ba0"/>
+<text x="617.0" y="163">54.29</text>
+<rect x="512" y="219" width="42.58434082755352" height="26" fill="#7441a6"/>
+<text x="559.5843408275535" y="239">23.12</text>
+<rect x="512" y="295" width="54.63260028141543" height="26" fill="#ac5932"/>
+<text x="571.6326002814154" y="315">29.66</text>
+<rect x="512" y="371" width="56.517804841733465" height="26" fill="#007d73"/>
+<text x="573.5178048417334" y="391">30.69</text>
+<text x="693" y="109" font-weight="bold">B · first</text>
+<rect x="693" y="143" width="66.20270449755625" height="26" fill="#527ba0"/>
+<text x="764.2027044975563" y="163">753.78</text>
+<rect x="693" y="219" width="100.0" height="26" fill="#7441a6"/>
+<text x="798.0" y="239">1138.59</text>
+<rect x="693" y="295" width="66.76909536016412" height="26" fill="#ac5932"/>
+<text x="764.7690953601641" y="315">760.23</text>
+<rect x="693" y="371" width="64.21961615972269" height="26" fill="#007d73"/>
+<text x="762.2196161597227" y="391">731.20</text>
+<text x="874" y="109" font-weight="bold">B · repeat</text>
+<rect x="874" y="143" width="100.0" height="26" fill="#527ba0"/>
+<text x="979.0" y="163">56.02</text>
+<rect x="874" y="219" width="41.74743393112458" height="26" fill="#7441a6"/>
+<text x="920.7474339311245" y="239">23.38</text>
+<rect x="874" y="295" width="63.69882854882265" height="26" fill="#ac5932"/>
+<text x="942.6988285488227" y="315">35.68</text>
+<rect x="874" y="371" width="55.118512385175755" height="26" fill="#007d73"/>
+<text x="934.1185123851758" y="391">30.87</text>
+</g></svg>
