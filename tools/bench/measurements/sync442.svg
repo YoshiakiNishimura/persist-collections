@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="195">
+<rect width="100%" height="100%" fill="white"/>
+<text x="12" y="22">Traced update time by sync target (share of elapsed time)</text>
+<text x="12" y="59">All</text>
+<rect x="124" y="41" width="107.73903200559289" height="26" fill="#244963"/>
+<rect x="231.7390320055929" y="41" width="97.71309601547644" height="26" fill="#087e83"/>
+<rect x="329.4521280210693" y="41" width="93.96334601015393" height="26" fill="#654697"/>
+<rect x="423.41547403122325" y="41" width="105.75534561771731" height="26" fill="#b14d22"/>
+<rect x="529.1708196489406" y="41" width="105.35606387989388" height="26" fill="#b08112"/>
+<rect x="634.5268835288344" y="41" width="39.47311647116559" height="26" fill="#64748b"/>
+<text x="12" y="103">Slowest 3</text>
+<rect x="124" y="85" width="97.17524327758437" height="26" fill="#244963"/>
+<rect x="221.17524327758437" y="85" width="89.48789962640082" height="26" fill="#087e83"/>
+<rect x="310.6631429039852" y="85" width="107.69075350074904" height="26" fill="#654697"/>
+<rect x="418.35389640473426" y="85" width="122.52034579721992" height="26" fill="#b14d22"/>
+<rect x="540.8742422019542" y="85" width="79.57920306346318" height="26" fill="#b08112"/>
+<rect x="620.4534452654174" y="85" width="53.546554734582664" height="26" fill="#64748b"/>
+<rect x="14" y="134" width="15" height="15" fill="#244963"/><text x="36" y="148">Delta</text>
+<rect x="234" y="134" width="15" height="15" fill="#087e83"/><text x="256" y="148">History directory</text>
+<rect x="454" y="134" width="15" height="15" fill="#654697"/><text x="476" y="148">Store directory</text>
+<rect x="14" y="162" width="15" height="15" fill="#b14d22"/><text x="36" y="176">Pages</text>
+<rect x="234" y="162" width="15" height="15" fill="#b08112"/><text x="256" y="176">Anchor</text>
+<rect x="454" y="162" width="15" height="15" fill="#64748b"/><text x="476" y="176">Other</text>
+</svg>
