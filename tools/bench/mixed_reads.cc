@@ -56,6 +56,7 @@ template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query que
         const uint64_t sizes[]={8,32,128};
         const auto mix=getenv("RANGE_MIX");
         const int step=mix?stoi(mix):0;
+        if(getenv("RANGE_PROFILE"))cerr<<"BEGIN,"<<setup<<endl;
         for(int j=0;j<(mix?301:(variable?130:129));j++){
             const auto n=mix ? (step && j && j%step==0 ? sizes[(j/step-1)%3] : 1)
                              : (variable?sizes[j%3]:width);
@@ -69,6 +70,7 @@ template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query que
             if(rows.size()!=n)throw runtime_error("range count");
             for(size_t k=0;k<n;k++)if(rows[k]!=make_pair(key(first+k),value(first+k)))throw runtime_error("bad row");
         }
+        if(getenv("RANGE_PROFILE"))cerr<<"END"<<endl;
         for(auto [n,k,t]:samples)cout<<n<<','<<k<<','<<t<<'\n';
         return;
     }

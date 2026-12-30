@@ -94,6 +94,10 @@ fn pairs(
             .ok()
             .map(|x| x.parse::<usize>())
             .transpose()?;
+        let audit = env::var_os("RANGE_PROFILE").is_some();
+        if audit {
+            eprintln!("BEGIN,{setup}");
+        }
         for j in 0..if mix.is_some() {
             301
         } else if variable {
@@ -117,6 +121,9 @@ fn pairs(
             let rows = query(lo, (width != 1).then_some(hi))?;
             samples.push((width, first, t.elapsed().as_nanos()));
             assert!(rows.into_iter().eq((first..first + width).map(row)));
+        }
+        if audit {
+            eprintln!("END");
         }
         for (width, k, t) in samples {
             println!("{width},{k},{t}");
