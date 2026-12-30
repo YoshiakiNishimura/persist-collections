@@ -3828,3 +3828,20 @@ theorem paddingBlocksExact (blocks : List (List UInt8)) :
   grind
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Capacity rotations can partition the stream differently from soft hints. -/
+theorem checkpointScheduleIndependent (s : Values) (a b : List (List Change × Bool))
+    (same : a.flatMap Prod.fst = b.flatMap Prod.fst) (later : List Change)
+    (pa ra pb rb : Bool) (ha : ra = true → pa = true) (hb : rb = true → pb = true) :
+    let recover := fun (steps : List (List Change × Bool)) (p r : Bool) =>
+      let result := hintedState s [] steps
+      run (if p then run result.1 (grouped result.2) else result.1)
+        ((if r then [] else result.2) ++ later)
+    recover a pa ra = recover b pb rb := by
+  exact (hintedRecovery s a later pa ra ha).trans
+    ((congrArg (fun xs => run s (xs ++ later)) same).trans
+      (hintedRecovery s b later pb rb hb).symm)
+
+end PersistCollections.BPlusTree.Cow.Sessions

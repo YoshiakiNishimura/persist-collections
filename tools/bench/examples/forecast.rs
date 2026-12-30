@@ -87,7 +87,7 @@ fn main() -> io::Result<()> {
         let background = matches!(plan, "spare" | "half" | "full");
         let successor = background && epoch + 1 < epochs;
         let hint = match plan {
-            "pipeline" => {
+            "pipeline" | "capacity" => {
                 if epoch == 0 {
                     db.prime_empty_fixed(&mut scratch)?;
                     if epochs > 1 {
@@ -150,7 +150,9 @@ fn main() -> io::Result<()> {
             }
         }
         let t = Instant::now();
-        let actual = if coalesce && epoch + 1 < epochs {
+        let actual = if plan == "capacity" && epoch + 1 < epochs {
+            0
+        } else if coalesce && epoch + 1 < epochs {
             prepare_next = db.checkpoint_if(|_, bytes| bytes >= cap / 4)?;
             u64::from(prepare_next)
         } else if pipeline && epoch + 1 < epochs {

@@ -25,7 +25,7 @@ with open(dest,"w") as f:
                 data.extend(k.to_bytes(8,"little")+v)
                 image[k*size:(k+8)*size]=v
         done=sum(counts[:3])
-        for plan in ("full","coalesce")[::1 if seed%2 else -1]:
+        for plan in (("capacity","coalesce") if os.getenv("CAPACITY") else ("full","coalesce"))[::1 if seed%2 else -1]:
             with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as d:
                 cmd=[exe,plan,d,",".join(str(c//8) for c in counts),str(done//8),"8","open-time"]
                 if subprocess.run(cmd,input=data,timeout=120).returncode!=73:
