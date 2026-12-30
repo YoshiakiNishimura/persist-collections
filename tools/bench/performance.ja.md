@@ -6171,3 +6171,35 @@ for mode in live aged; do
   python3 plot_mixed_atomic.py "measurements/${mode}430"
 done
 ~~~
+
+### 431. 混合負荷を4回の自動ログ切替まで延長する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/e5620e4) · [キャッシュ継承](measurements/rotate431.csv) · [ログ準備](measurements/prepared431.csv)
+
+![ログ切替と更新時間](measurements/prepared431-rotations.svg)
+![混合性能](measurements/prepared431.svg)
+
+429節のfitを基準に、各試行136バッチ（8値更新、72検索）、12組、WSL ext4、CPU 3、release。論理1 MiBのPCR2ログは31バッチで交代。各比較は別試行。全144試行で検索と再開後の画像が一致した。
+
+Claudeと検討した[固定ページの継承](measurements/rotate431-rotations.svg)は[毎秒58,050→55,155値](measurements/rotate431.svg)で改善4/12組。検索p99も1.69→1.89 µs。更新中央値は初回区間555 µsから以後1,266 µsに増加（区間先頭を除外）。そこでログを準備する処理を別に比較した。
+
+|方式|混合値/s 中央値 [範囲]|検索p99 µs|同期更新 p50/p99 µs|
+|---|---:|---:|---:|
+|fit|59895 [55097–73894]|1.58|1195/3631|
+|prepared|68603 [54323–79076]|1.58|1072/2446|
+|LMDB|73982 [66305–87873]|1.87|966/2101|
+|redb|85753 [62737–95376]|3.24|762/2828|
+|RocksDB|57325 [45211–68971]|5.88|1197/2868|
+|SQLite|22929 [18343–26691]|40.66|2867/5899|
+
+preparedは最初の予備ログ全域を事前に書き、以降は既存の先頭1バイト準備を使用。9/12組で改善し、切替バッチ中央値は3,313→1,944 µs。一方、各区間先頭を除く更新中央値は586、580、1,247、1,229、1,280 µs。全域を準備した2区間の後に遅くなった。物理デバイス内部の割り当ては未観測。
+
+427節のビルド後に実行。既存のRust戦略を組み合わせ、比較用Clippyを通過。
+
+~~~sh
+for mode in rotate prepared; do
+  taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" "measurements/${mode}431.csv" "$mode"
+  python3 plot_mixed_atomic.py "measurements/${mode}431"
+  python3 plot_rotations.py "measurements/${mode}431"
+done
+~~~
