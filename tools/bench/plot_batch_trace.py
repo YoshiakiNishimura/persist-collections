@@ -1,10 +1,13 @@
 """Validate paired batch traces and plot end-to-end medians."""
 import csv
+import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-path = Path(__file__).parent / 'measurements/ram454.csv'
+pipeline = '--pipeline' in sys.argv
+plans = ['merged', 'planned', 'pipeline'] if pipeline else ['direct', 'ahead', 'merged', 'adaptive', 'planned']
+path = Path(__file__).parent / ('measurements/ram455.csv' if pipeline else 'measurements/ram454.csv')
 groups = defaultdict(list)
 hashes = defaultdict(set)
 with path.open() as src:
@@ -14,7 +17,7 @@ with path.open() as src:
         assert r['resident_before'] == r['oom_kill'] == '0'
         assert r['count'] == '4096' and r['batch_size'] == '32'
         groups[r['order'], r['plan'], key].append(r)
-assert len(groups) == 120 and len(hashes) == 12
+assert len(groups) == 24 * len(plans) and len(hashes) == 12
 assert all(len(h) == 1 for h in hashes.values())
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="820" height="315" font-family="sans-serif" fill="#16324c">',
        '<rect width="100%" height="100%" fill="white"/>',
@@ -22,7 +25,7 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="820" height="315" font-fa
 for j, order in enumerate(['cold', 'forward']):
     x = 20 + j * 400
     svg.append(f'<text x="{x}" y="65">{order}</text>')
-    for i, plan in enumerate(['direct', 'ahead', 'merged', 'adaptive', 'planned']):
+    for i, plan in enumerate(plans):
         data = []
         for k in sorted(hashes):
             a, b = groups[order, plan, k]
@@ -39,6 +42,6 @@ for j, order in enumerate(['cold', 'forward']):
               round(min(wall)), round(max(wall)), sum(r[-1] for r in data))
         y = 95 + 43 * i
         w = median(wall) / 15
-        color = '#037b72' if plan == 'planned' else '#50769b'
+        color = '#037b72' if plan == plans[-1] else '#50769b'
         svg.append(f'<text x="{x}" y="{y}">{plan}</text><rect x="{x+80}" y="{y-16}" width="{w}" height="20" fill="{color}"/><text x="{x+88+w}" y="{y}">{median(wall):.0f}</text>')
 path.with_suffix('.svg').write_text('\n'.join(svg + ['</svg>\n']))

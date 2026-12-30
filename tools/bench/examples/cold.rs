@@ -359,7 +359,7 @@ fn main() -> Result<()> {
                     let before = io_bytes();
                     let mut times = Vec::new();
                     let n = count / width;
-                    for _ in 0..n {
+                    for batch in 0..n {
                         let request: Vec<_> = (0..width)
                             .map(|_| {
                                 if scheduled {
@@ -372,19 +372,28 @@ fn main() -> Result<()> {
                         let start = Instant::now();
                         let plan = match mode.as_str() {
                             "direct" => BinaryBatch::Direct,
-                            "planned" => {
-                                let plan = view.plan_key_prefixes(
-                                    &request,
-                                    unit,
-                                    unit,
-                                    bytes * (width / keys.get()) as u64,
-                                );
-                                pages += plan.pages();
-                                if plan.pages() >= 2 {
-                                    issued += plan.requests();
-                                    advised += 1;
+                            "planned" | "pipeline" => {
+                                let mut hint = |input: &[u64]| {
+                                    let plan = view.plan_key_prefixes(
+                                        input,
+                                        unit,
+                                        unit,
+                                        bytes * (width / keys.get()) as u64,
+                                    );
+                                    pages += plan.pages();
+                                    if plan.pages() >= 2 {
+                                        issued += plan.requests();
+                                        advised += 1;
+                                    }
+                                    accepted += plan.issue_if(2);
+                                };
+                                if mode == "planned" || batch == 0 {
+                                    hint(&request);
                                 }
-                                accepted += plan.issue_if(2);
+                                // Offline trace only. Do not cross a measured pass.
+                                if mode == "pipeline" && batch + 1 < n {
+                                    hint(&stream.as_slice()[..width]);
+                                }
                                 BinaryBatch::Direct
                             }
                             "merged" => BinaryBatch::Ahead { keys, bytes },

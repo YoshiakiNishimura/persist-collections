@@ -38,7 +38,8 @@ spans = span_hints or gaps or sys.argv[7:8]==["--spans"] and len(sys.argv)==9
 packing = spans or placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
 coverage = sys.argv[7:8]==["--coverage"] and len(sys.argv)==9
-batch_trace = sys.argv[7:8]==["--batch-trace"] and len(sys.argv)==9
+pipeline = sys.argv[7:8]==["--pipeline-trace"]
+batch_trace = (pipeline or sys.argv[7:8]==["--batch-trace"]) and len(sys.argv)==9
 orders = batch_trace or spans or coverage or sys.argv[7:8]==["--orders"] and len(sys.argv)==9
 advice = orders or crossed or sys.argv[7:]==["--advice"]
 sweep = advice or packing or sys.argv[7:]==["--preload-sweep"]
@@ -101,7 +102,7 @@ if packing:
 if span_hints:
     plans = ["span","merged","capped"] if merged else ["dense","first","span"]
 if batch_trace:
-    plans = ["direct","ahead","merged","adaptive","planned"]
+    plans = ["merged","planned","pipeline"] if pipeline else ["direct","ahead","merged","adaptive","planned"]
 if placement:
     plans.append("auto-placement")
     if sampled:
@@ -279,7 +280,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if orders: second ^= 0x454 if batch_trace else 0x453 if merged else 0x452 if span_hints else 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
+        if orders: second ^= 0x455 if pipeline else 0x454 if batch_trace else 0x453 if merged else 0x452 if span_hints else 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377

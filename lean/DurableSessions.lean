@@ -4390,3 +4390,46 @@ theorem plannedReads {K V : Type} [DecidableEq K]
   rfl
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- After priming the first batch, issue the successor's plan before each read.
+    No speculative access across the end of a pass. -/
+def lookahead {α : Type} : List (α × List Nat) → List (α × List Nat)
+  | [] => []
+  | (a, _) :: rest => (a, (rest.head?.map Prod.snd).getD []) :: lookahead rest
+
+theorem lookaheadOnce {α : Type} (xs : List (α × List Nat)) :
+    (xs.head?.map Prod.snd).getD [] :: (lookahead xs).map Prod.snd =
+      xs.map Prod.snd ++ [[]] := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x
+    simp only [lookahead, List.map_cons, List.cons_append]
+    exact congrArg (List.cons _) ih
+
+theorem lookaheadBudget (xs : List (List Nat)) (limit : Nat)
+    (bounded : ∀ x ∈ xs, x.length ≤ limit) :
+    ∀ x ∈ xs, ∀ y ∈ [] :: xs, (x ++ y).length ≤ 2 * limit := by
+  intro x hx y hy
+  have a := bounded x hx
+  have b : y.length ≤ limit := by
+    rcases List.mem_cons.mp hy with rfl | h
+    · simp
+    · exact bounded y h
+  rw [List.length_append]
+  omega
+
+theorem lookaheadReads {K V : Type} [DecidableEq K]
+    (source : K → Option V) (load : List Nat → K → Option V)
+    (same : ∀ h k, load h k = source k) (c : Entries K V)
+    (ok : exactFor source c) (xs : List ((Request K × Bool) × List Nat)) :
+    pageReads load c ((lookahead xs).map (fun r => (r.1.1, r.2, r.1.2))) =
+      xs.map (fun r => source r.1.1.key) := by
+  rw [pageReadsExact source load same c ok, List.map_map]
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [lookahead, List.map_cons, Function.comp_apply, ih]
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
