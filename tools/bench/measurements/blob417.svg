@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="732" height="655" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="12" y="26">4 KiB values/s · group size 1, 4, 8 · medians across 12 trials</text>
+<text x="12" y="58">pc / 1</text><rect x="130" y="42" width="24.933629139922036" height="20" fill="#186956"/><text x="620" y="58">320</text>
+<text x="12" y="88">pc / 4</text><rect x="130" y="72" width="109.6729005876179" height="20" fill="#186956"/><text x="620" y="88">1408</text>
+<text x="12" y="118">pc / 8</text><rect x="130" y="102" width="219.69541878113412" height="20" fill="#186956"/><text x="620" y="118">2821</text>
+<text x="12" y="160">sqlite / 1</text><rect x="130" y="144" width="19.93673301655659" height="20" fill="#465f8b"/><text x="620" y="160">256</text>
+<text x="12" y="190">sqlite / 4</text><rect x="130" y="174" width="83.70920807376643" height="20" fill="#465f8b"/><text x="620" y="190">1075</text>
+<text x="12" y="220">sqlite / 8</text><rect x="130" y="204" width="179.34812635572672" height="20" fill="#465f8b"/><text x="620" y="220">2303</text>
+<text x="12" y="262">redb / 1</text><rect x="130" y="246" width="98.42623757225965" height="20" fill="#465f8b"/><text x="620" y="262">1264</text>
+<text x="12" y="292">redb / 4</text><rect x="130" y="276" width="323.9943601667069" height="20" fill="#465f8b"/><text x="620" y="292">4160</text>
+<text x="12" y="322">redb / 8</text><rect x="130" y="306" width="465.0" height="20" fill="#465f8b"/><text x="620" y="322">5970</text>
+<text x="12" y="364">rocksdb / 1</text><rect x="130" y="348" width="56.687271123520084" height="20" fill="#465f8b"/><text x="620" y="364">728</text>
+<text x="12" y="394">rocksdb / 4</text><rect x="130" y="378" width="226.11505397395766" height="20" fill="#465f8b"/><text x="620" y="394">2903</text>
+<text x="12" y="424">rocksdb / 8</text><rect x="130" y="408" width="413.6823816633887" height="20" fill="#465f8b"/><text x="620" y="424">5311</text>
+<text x="12" y="466">lmdb / 1</text><rect x="130" y="450" width="68.89385820750098" height="20" fill="#465f8b"/><text x="620" y="466">884</text>
+<text x="12" y="496">lmdb / 4</text><rect x="130" y="480" width="248.74967970367967" height="20" fill="#465f8b"/><text x="620" y="496">3194</text>
+<text x="12" y="526">lmdb / 8</text><rect x="130" y="510" width="417.6202810398658" height="20" fill="#465f8b"/><text x="620" y="526">5362</text>
+<path d="M12 542H716" stroke="#444"/>
+<text x="12" y="568">dense / 1</text><rect x="130" y="552" width="119.4767299741561" height="20" fill="#937033"/><text x="620" y="568">1534</text>
+<text x="12" y="598">dense / 4</text><rect x="130" y="582" width="293.1728957068531" height="20" fill="#937033"/><text x="620" y="598">3764</text>
+<text x="12" y="628">dense / 8</text><rect x="130" y="612" width="232.0243006562444" height="20" fill="#937033"/><text x="620" y="628">2979</text>
+<text x="12" y="641">dense = independent prefix-durable puts, no atomic batch guarantee</text></svg>
