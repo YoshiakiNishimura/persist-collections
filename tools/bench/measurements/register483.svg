@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads · thousands of calls/s · 1 MiB decoded page budget</text>
+<text x="24" y="66" fill="#637997">bypass</text>
+<text x="204" y="66" fill="#028674">shared</text>
+<text x="384" y="66" fill="#c86121">second</text>
+<text x="24" y="108">Uniform ranges · 32 MiB data</text>
+<text x="24" y="146">0% point reads</text>
+<rect x="24" y="155" width="72.9368037815199" height="22" fill="#637997"/>
+<text x="104.9368037815199" y="171">98.8</text>
+<rect x="24" y="183" width="70.32740733017049" height="22" fill="#028674"/>
+<text x="102.32740733017049" y="199">95.2</text>
+<rect x="24" y="211" width="72.48257824583355" height="22" fill="#c86121"/>
+<text x="104.48257824583355" y="227">98.1</text>
+<text x="24" y="272">50% point reads</text>
+<rect x="24" y="281" width="98.8874841422936" height="22" fill="#637997"/>
+<text x="130.8874841422936" y="297">133.9</text>
+<rect x="24" y="309" width="98.55069252558957" height="22" fill="#028674"/>
+<text x="130.55069252558957" y="325">133.4</text>
+<rect x="24" y="337" width="104.15354604382809" height="22" fill="#c86121"/>
+<text x="136.1535460438281" y="353">141.0</text>
+<text x="24" y="398">90% point reads</text>
+<rect x="24" y="407" width="184.72503171541283" height="22" fill="#637997"/>
+<text x="216.72503171541283" y="423">250.1</text>
+<rect x="24" y="435" width="141.25749439549554" height="22" fill="#028674"/>
+<text x="173.25749439549554" y="451">191.3</text>
+<rect x="24" y="463" width="170.57978381384356" height="22" fill="#c86121"/>
+<text x="202.57978381384356" y="479">231.0</text>
+<text x="489" y="108">90% of ranges in first 256 KiB · 32 MiB data</text>
+<text x="489" y="146">0% point reads</text>
+<rect x="489" y="155" width="114.51579688233149" height="22" fill="#637997"/>
+<text x="611.5157968823315" y="171">155.0</text>
+<rect x="489" y="183" width="328.33194306866164" height="22" fill="#028674"/>
+<text x="825.3319430686616" y="199">444.5</text>
+<rect x="489" y="211" width="340.0" height="22" fill="#c86121"/>
+<text x="837.0" y="227">460.3</text>
+<text x="489" y="272">50% point reads</text>
+<rect x="489" y="281" width="137.93241575865005" height="22" fill="#637997"/>
+<text x="634.93241575865" y="297">186.8</text>
+<rect x="489" y="309" width="200.86517908346804" height="22" fill="#028674"/>
+<text x="697.8651790834681" y="325">272.0</text>
+<rect x="489" y="337" width="220.0438367829275" height="22" fill="#c86121"/>
+<text x="717.0438367829275" y="353">297.9</text>
+<text x="489" y="398">90% point reads</text>
+<rect x="489" y="407" width="187.5065168656483" height="22" fill="#637997"/>
+<text x="684.5065168656483" y="423">253.9</text>
+<rect x="489" y="435" width="197.03195870913925" height="22" fill="#028674"/>
+<text x="694.0319587091392" y="451">266.8</text>
+<rect x="489" y="463" width="183.5743270250074" height="22" fill="#c86121"/>
+<text x="680.5743270250074" y="479">248.6</text>
+</g></svg>
