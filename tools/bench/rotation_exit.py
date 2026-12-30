@@ -16,15 +16,17 @@ with open(dest,"w") as f:
         rng=random.Random(432+i)
         image=bytearray(rng.randbytes(1<<20))
         data=image.copy()
-        for _ in range(done):
+        for batch in range(done):
             k=rng.randrange(0,256,8)
             v=rng.randbytes(4096*8)
+            if "predict" in modes and batch>=31:
+                v=bytes([255 if batch%2 else 0])*(len(v)-1)+v[-1:]
             data.extend(k.to_bytes(8,"little")+v)
             image[k*4096:(k+8)*4096]=v
         for plan in (modes or ["PREPARE","REPEAT"])[::1 if i%2 else -1]:
             with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as d:
                 env={k:v for k,v in os.environ.items() if not k.startswith("PC_MIX_")}
-                if plan=="expected": env["PC_MIX_ESCAPE"]="1"
+                if plan in ("expected","predict"): env["PC_MIX_ESCAPE"]="1"
                 if modes: env["PC_MIX_STORAGE"]=plan
                 else: env["PC_MIX_"+plan]="1"
                 cmd=[exe,"bounded",d,"136",str(done),"8","open-time"]

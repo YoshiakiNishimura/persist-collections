@@ -157,14 +157,16 @@ fn main() -> io::Result<()> {
                 if epoch == 0 {
                     // Uniform bytes escape two of 256 symbols. Priming
                     // takes units of two physical bytes and is only a hint.
-                    let prefix = if escaped && storage.as_deref() == Some("expected") {
-                        (cap + cap.div_ceil(128)).div_ceil(2)
-                    } else {
-                        cap
-                    };
+                    let prefix =
+                        if escaped && matches!(storage.as_deref(), Some("expected" | "predict")) {
+                            (cap + cap.div_ceil(128)).div_ceil(2)
+                        } else {
+                            cap
+                        };
                     db.prime_fixed_prefix(prefix, &mut scratch)?;
                     if let Some(mode) = &storage {
                         match mode.as_str() {
+                            "predict" => db.predict_escaped_spares(prefix, vec![0; size])?,
                             "reserve" => db.reserve_fixed_spares()?,
                             "half" => db.repeat_fixed_preparation(cap / 2, vec![0; size])?,
                             "sparse" => {}

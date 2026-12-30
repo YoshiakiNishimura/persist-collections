@@ -10,6 +10,15 @@ enum SpareStorage {
     Reserve,
 }
 
+// Prefix arguments are in two-byte units, including for Escaped.
+fn scaled_prefix(cap: u64, logical: u64, physical: u64) -> u64 {
+    if logical == 0 {
+        return cap;
+    }
+    let scaled = (u128::from(cap) * u128::from(physical)).div_ceil(2 * u128::from(logical));
+    scaled.min(u128::from(cap)) as u64
+}
+
 const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 
 /// Physical layout of a pipeline's log files. Choose once per directory.
@@ -960,6 +969,7 @@ pub struct PipelinedRedo<K, V, F> {
     prepare: bool,
     prime_fixed: bool,
     spare_storage: Option<SpareStorage>,
+    scale_spare: bool,
     spare: Option<File>,
     epoch: u64,
     dir: PathBuf,
@@ -1067,6 +1077,7 @@ impl<
             prepare: false,
             prime_fixed: false,
             spare_storage: None,
+            scale_spare: false,
             spare: None,
             dir,
             epoch,
@@ -1260,8 +1271,26 @@ impl<
         }
         self.active.layout.physical(logical_bytes)?;
         scratch.fill(0);
+        self.scale_spare = false;
         self.spare_storage = Some(SpareStorage::Zero(logical_bytes, Arc::new(scratch)));
         self.prepare = true;
+        Ok(())
+    }
+
+    /// For Escaped, project the latest automatically sealed segment's
+    /// physical/logical ratio onto a full segment. Applies to the spare
+    /// after the next active log. The initial hint uses two-byte units.
+    /// No persisted estimate. Failed sampling retains the initial hint.
+    /// Explicit preparations override the forecast for that spare only.
+    pub fn predict_escaped_spares(&mut self, initial: u64, scratch: Vec<u8>) -> io::Result<()> {
+        if self.active.layout != RedoLayout::Escaped {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected escaped redo",
+            ));
+        }
+        self.repeat_fixed_preparation(initial, scratch)?;
+        self.scale_spare = true;
         Ok(())
     }
 
@@ -1279,6 +1308,7 @@ impl<
             ));
         }
         self.active.layout.physical(self.active.limits.bytes)?;
+        self.scale_spare = false;
         self.spare_storage = Some(SpareStorage::Reserve);
         self.prepare = true;
         Ok(())
@@ -1498,7 +1528,18 @@ impl<
                 buf.fill(0);
                 SpareStorage::Zero(logical, Arc::new(buf))
             })
-            .or_else(|| self.spare_storage.clone());
+            .or_else(|| {
+                let mut config = self.spare_storage.clone();
+                if prepare
+                    && self.scale_spare
+                    && self.active.end != 0
+                    && let Some(SpareStorage::Zero(units, _)) = &mut config
+                    && let Ok(physical) = self.active.log.stream_position()
+                {
+                    *units = scaled_prefix(capacity, self.active.end, physical);
+                }
+                config
+            });
         let prime = self.prime_fixed;
         let newer = if let Some(log) = self.spare.take() {
             // The current tree can have advanced via an explicit checkpoint
@@ -2628,5 +2669,49 @@ fn escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
     }
     fs::write(path, [1u8; 512])?;
     assert!(open(RedoLayout::Escaped).is_err());
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn escaped_prediction_preserves_variable_segments() -> io::Result<()> {
+    assert_eq!(scaled_prefix(7, 0, 0), 7);
+    assert_eq!(scaled_prefix(7, 3, 3), 4);
+    assert_eq!(scaled_prefix(7, 3, 4), 5);
+    assert_eq!(scaled_prefix(7, 3, 7), 7);
+    assert_eq!(scaled_prefix(u64::MAX, u64::MAX, u64::MAX), 1 << 63);
+    let dir = tempfile::tempdir()?;
+    {
+        let layout = RedoLayout::Escaped;
+        let open = || {
+            PipelinedRedo::<u64, Vec<u8>, crate::Postcard>::open_with_layout(
+                dir.path(),
+                17,
+                RedoLimits {
+                    keys: 1,
+                    bytes: 256,
+                },
+                RedoSync::Data,
+                layout,
+            )
+        };
+        let mut db = open()?;
+        db.predict_escaped_spares(128, vec![1; 13])?;
+        db.start_preparation()?;
+        for k in 0..8 {
+            db.put(k, vec![[0, 255, 32, 1][k as usize % 4]; 180])?;
+        }
+        db.close_with_replay_budget(256)?;
+        let mut db = open()?;
+        for k in 0..8 {
+            assert_eq!(
+                db.lookup_reused(CachePolicy::Disabled)?(&k)?,
+                Some(vec![[0, 255, 32, 1][k as usize % 4]; 180])
+            );
+        }
+        db.repeat_fixed_preparation(64, vec![0; 16])?;
+        assert!(!db.scale_spare);
+        db.checkpoint()?;
+    }
     Ok(())
 }

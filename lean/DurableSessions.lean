@@ -3985,3 +3985,50 @@ theorem escapedBounds (xs : List Nat) :
     exact ⟨fun m => m.elim h.1 ih.1, by omega⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Two physical bytes per unit. A forecast affects preparation only;
+    an observed ratio is not a bound on the next encoded frame. -/
+def scaledPrefix (limit logical physical : Nat) : Nat :=
+  if logical = 0 then limit
+  else min limit ((limit * physical + (2 * logical - 1)) / (2 * logical))
+
+theorem scaledPrefixBound (limit logical physical : Nat) :
+    scaledPrefix limit logical physical ≤ limit := by
+  unfold scaledPrefix
+  split
+  · exact Nat.le_refl _
+  · exact Nat.min_le_left _ _
+
+/-- For a valid encoded prefix the scanner stops exactly at the
+    padding, even when initialization was interrupted. -/
+theorem escapedPadded (xs : List Nat) (n : Nat) :
+    unescape false ((xs.flatMap escapeDigit ++ List.replicate n 0).takeWhile
+      (fun b => b != 0)) = xs := by
+  have take (ys : List Nat) (h : 0 ∉ ys) :
+      (ys ++ List.replicate n 0).takeWhile (fun b => b != 0) = ys := by
+    induction ys with
+    | nil => cases n <;> simp [List.replicate_succ]
+    | cons y ys ih =>
+      simp only [List.mem_cons, not_or] at h
+      simp [Ne.symm h.1, ih h.2]
+  rw [take _ (escapedBounds xs).1]
+  simpa [unescape] using escapedPrefix xs []
+
+theorem scaledSpareReplay (limit logical physical written : Nat)
+    (xs : List Nat)
+    (cut : written ≤ 2 * scaledPrefix limit logical physical)
+    (fits : xs.length ≤ limit) :
+    let spare := List.replicate written 0 ++ (List.replicate (2 * limit) 0).drop written
+    let data := xs.flatMap escapeDigit
+    written ≤ 2 * limit ∧ data.length ≤ 2 * limit ∧
+    unescape false ((data ++ spare.drop data.length).takeWhile (fun b => b != 0)) = xs := by
+  have h := scaledPrefixBound limit logical physical
+  have len := (escapedBounds xs).2
+  dsimp only
+  refine ⟨by omega, by omega, ?_⟩
+  rw [primeRangeEmpty (2 * limit) written (by omega), List.drop_replicate]
+  exact escapedPadded xs _
+
+end PersistCollections.BPlusTree.Cow.Sessions

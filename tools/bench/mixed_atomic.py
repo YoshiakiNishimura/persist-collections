@@ -39,9 +39,11 @@ if sys.argv[4:]==["repeat"]:
     plans[:2]=["prepared","repeat"]
 encoding=sys.argv[4:]==["encoding"]
 storage=encoding or sys.argv[4:]==["storage"]
-if storage:
+skew=sys.argv[5] if sys.argv[4:5]==["skew"] else None
+if storage or skew:
     long_run=True
     plans=["full","escaped","expected","compact_sparse"] if encoding else ["full","reserve","sparse","half"]
+    if skew: plans=["expected","predict","redb","sqlite","rocksdb","lmdb"]
     blocks=open(dest+".blocks.csv","w")
     usage=csv.writer(blocks,lineterminator="\n")
     usage.writerow(["seed","plan","blocks","rss_kib"])
@@ -60,9 +62,18 @@ with open(dest,"w") as f:
         rng.shuffle(counts)
         probes=random.Random(seed+427)
         trace=bytearray()
+        batch=0
         for count in counts:
             for k in rng.sample(range(0,256,width),count//width):
                 value=rng.randbytes(size*width)
+                if skew:
+                    v=bytearray(value)
+                    if skew=="half": v[::2]=bytes(len(v)//2)
+                    elif skew in ("zero","ff") or (skew=="switch" and batch>=batches//2):
+                        v[:len(v)*99//100]=bytes([255 if skew=="ff" else 0])*(len(v)*99//100)
+                    elif skew not in ("uniform","switch"): raise ValueError(skew)
+                    value=bytes(v)
+                    batch+=1
                 image[k*size:(k+width)*size]=value
                 pcdata.extend(k.to_bytes(8,"little")+value)
                 data.extend((k*size).to_bytes(8,"little")+value)
@@ -106,14 +117,17 @@ with open(dest,"w") as f:
                     if encoding and plan!="full":
                         env["PC_MIX_ESCAPE"]="1"
                     env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_STORAGE={"escaped":"full","compact_sparse":"sparse"}.get(plan,plan))
+                if skew and plan in ("predict","expected"):
+                    pc=True
+                    env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_ESCAPE="1",PC_MIX_STORAGE=plan)
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,str(batches),"0","8"]
                 else:
                     exe=native if plan in ("rocksdb","lmdb") else Path(rust)/"blob_patch"
                     cmd=[exe,plan,d,str(size),str(total),str(width*size)]
-                run=["/usr/bin/time","-o",Path(root)/"usage","-f","%O %M",*cmd] if storage else cmd
+                run=["/usr/bin/time","-o",Path(root)/"usage","-f","%O %M",*cmd] if storage or skew else cmd
                 p=subprocess.run(run,input=pcdata if pc else data,env=env,capture_output=True,timeout=120,check=True)
-                if storage:
+                if storage or skew:
                     usage.writerow([seed,plan,*(Path(root)/"usage").read_text().split()])
                 if subprocess.check_output(cmd,input=b"",env=env)!=image:
                     raise RuntimeError((seed,plan))
@@ -136,4 +150,4 @@ if diag: detail.close()
 
 if live: account.close()
 
-if storage: blocks.close()
+if storage or skew: blocks.close()
