@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="732" height="655" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="12" y="26">4 KiB values/s · group size 1, 4, 8 · medians across 12 trials</text>
+<text x="12" y="58">pc / 1</text><rect x="130" y="42" width="28.187193524820135" height="20" fill="#186956"/><text x="620" y="58">392</text>
+<text x="12" y="88">pc / 4</text><rect x="130" y="72" width="111.0437375868645" height="20" fill="#186956"/><text x="620" y="88">1545</text>
+<text x="12" y="118">pc / 8</text><rect x="130" y="102" width="225.53468288772694" height="20" fill="#186956"/><text x="620" y="118">3137</text>
+<text x="12" y="160">sqlite / 1</text><rect x="130" y="144" width="22.778523856698982" height="20" fill="#465f8b"/><text x="620" y="160">317</text>
+<text x="12" y="190">sqlite / 4</text><rect x="130" y="174" width="97.17647433734338" height="20" fill="#465f8b"/><text x="620" y="190">1352</text>
+<text x="12" y="220">sqlite / 8</text><rect x="130" y="204" width="176.8409363979147" height="20" fill="#465f8b"/><text x="620" y="220">2460</text>
+<text x="12" y="262">redb / 1</text><rect x="130" y="246" width="102.81017190827917" height="20" fill="#465f8b"/><text x="620" y="262">1430</text>
+<text x="12" y="292">redb / 4</text><rect x="130" y="276" width="300.5408952565543" height="20" fill="#465f8b"/><text x="620" y="292">4180</text>
+<text x="12" y="322">redb / 8</text><rect x="130" y="306" width="465.0" height="20" fill="#465f8b"/><text x="620" y="322">6468</text>
+<text x="12" y="364">rocksdb / 1</text><rect x="130" y="348" width="59.23252927467845" height="20" fill="#465f8b"/><text x="620" y="364">824</text>
+<text x="12" y="394">rocksdb / 4</text><rect x="130" y="378" width="223.85815855257206" height="20" fill="#465f8b"/><text x="620" y="394">3114</text>
+<text x="12" y="424">rocksdb / 8</text><rect x="130" y="408" width="423.57752865450806" height="20" fill="#465f8b"/><text x="620" y="424">5892</text>
+<text x="12" y="466">lmdb / 1</text><rect x="130" y="450" width="69.30607198769802" height="20" fill="#465f8b"/><text x="620" y="466">964</text>
+<text x="12" y="496">lmdb / 4</text><rect x="130" y="480" width="269.0677698851171" height="20" fill="#465f8b"/><text x="620" y="496">3742</text>
+<text x="12" y="526">lmdb / 8</text><rect x="130" y="510" width="444.6196493543433" height="20" fill="#465f8b"/><text x="620" y="526">6184</text>
+<text x="12" y="568">atomic / 1</text><rect x="130" y="552" width="126.81180515176881" height="20" fill="#186956"/><text x="620" y="568">1764</text>
+<text x="12" y="598">atomic / 4</text><rect x="130" y="582" width="328.3755068690664" height="20" fill="#186956"/><text x="620" y="598">4567</text>
+<text x="12" y="628">atomic / 8</text><rect x="130" y="612" width="421.1756874170745" height="20" fill="#186956"/><text x="620" y="628">5858</text>
+<text x="12" y="641">pc = COW · atomic = Fixed PCR2 with preparation and checkpoint</text></svg>
