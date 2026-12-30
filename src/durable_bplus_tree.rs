@@ -1017,7 +1017,7 @@ pub use session::{AccessPattern, PrefixPlan};
 pub use session::{
     CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
     CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,
-    CowUpdateInbox, CowUpdates, IntervalSummary, RangeFold, ReadSession, ScanBuffers,
+    CowUpdateInbox, CowUpdates, IntervalSummary, PageEviction, RangeFold, ReadSession, ScanBuffers,
     SecondTouchFilter, SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering, WarmPolicy,
     WriteBatch,
 };

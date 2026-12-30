@@ -120,10 +120,10 @@ pub use durable_bplus_tree::{
     DurableCollectionFamily, DurableCollectionReader, DurableCollectionWriter,
     DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc,
     HistoryGcPolicy, HistoryGcStrategy, HistoryPlacement, HistoryRamp, HistoryReleaseGate,
-    HistorySample, HistoryThrottle, IntervalSummary, LeafPlacement, RangeFold, ReadSession,
-    ScanBuffers, SecondTouchFilter, StoredCollectionRoot, SummaryPlanner, SummaryStrategy,
-    Transaction, UpdateGathering, WarmPolicy, WholeValueDurableDatabaseSystem, WriteBatch,
-    stratified_blocks,
+    HistorySample, HistoryThrottle, IntervalSummary, LeafPlacement, PageEviction, RangeFold,
+    ReadSession, ScanBuffers, SecondTouchFilter, StoredCollectionRoot, SummaryPlanner,
+    SummaryStrategy, Transaction, UpdateGathering, WarmPolicy, WholeValueDurableDatabaseSystem,
+    WriteBatch, stratified_blocks,
 };
 pub use folding::{FoldOverflow, count, fold, max, min, sum};
 pub use hash_index::HashIndex;

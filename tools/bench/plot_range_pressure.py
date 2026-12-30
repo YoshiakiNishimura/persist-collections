@@ -6,17 +6,18 @@ from pathlib import Path
 from statistics import median
 base=Path(__file__).parent/'measurements'
 run=sys.argv[1]
+trials=10 if run=="484" else 6
 data=defaultdict(list)
 with gzip.open(base/f'register{run}.csv.gz','rt') as f:
     for r in csv.DictReader(f):
         data[int(r['rows']),r['hot'],int(r['point_pct']),r['policy']].append(r)
 stats={}
 for key,rs in data.items():
-    assert len(rs)==6000
+    assert len(rs)==1000*trials
     ref=data[key[:3]+('bypass',)]
     assert all((a['op'],a['key'],a['trial'])==(b['op'],b['key'],b['trial']) for a,b in zip(rs,ref))
-    rates=[1e12/sum(int(r['ns']) for r in rs if int(r['trial'])==i) for i in range(6)]
-    vals=[round(6e12/sum(int(r['ns']) for r in rs)),round(min(rates)),round(max(rates))]
+    rates=[1e12/sum(int(r['ns']) for r in rs if int(r['trial'])==i) for i in range(trials)]
+    vals=[round(trials*1e12/sum(int(r['ns']) for r in rs)),round(min(rates)),round(max(rates))]
     for op in ['point','range']:
         sample=[r for r in rs if r['op']==op]
         times=sorted(int(r['ns']) for r in sample)
@@ -27,8 +28,8 @@ for key,rs in data.items():
     stats[key]=vals
     print(*key,*vals)
 policies=list(dict.fromkeys(k[3] for k in stats))
-colors={'bypass':'#637997','shared':'#028674','second':'#c86121'}
-svg=['<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520">',
+colors={'bypass':'#637997','shared':'#028674','second':'#c86121','priority':'#6554bf','combined':'#a12b63'}
+svg=['<svg xmlns="http://www.w3.org/2000/svg" width="960" height="690" viewBox="0 0 960 690">',
      '<rect width="100%" height="100%" fill="#f7fafc"/>',
      '<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads · thousands of calls/s · 1 MiB decoded page budget</text>']
 for i,p in enumerate(policies):
@@ -38,7 +39,7 @@ for col,hot in enumerate(['false','true']):
     title=['Uniform ranges','90% of ranges in first 256 KiB'][col]
     svg.append(f'<text x="{x}" y="108">{title} · 32 MiB data</text>')
     for j,pct in enumerate([0,50,90]):
-        y=146+j*126
+        y=146+j*180
         svg.append(f'<text x="{x}" y="{y}">{pct}% point reads</text>')
         for i,p in enumerate(policies):
             rate=stats[32768,hot,pct,p][0]/1000

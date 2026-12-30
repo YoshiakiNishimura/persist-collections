@@ -1,5 +1,5 @@
 //! Fixed encoded-page budget with mixed point and inclusive range traffic.
-use persist_collections::{BinaryValue, CachePolicy, DurableBPlusTree, Postcard};
+use persist_collections::{BinaryValue, CachePolicy, DurableBPlusTree, PageEviction, Postcard};
 use std::{
     io::{self, Write},
     time::Instant,
@@ -23,7 +23,7 @@ fn main() -> io::Result<()> {
         tree.load_sorted(0, (0..n).map(|k| (k, body(k))))?;
         for hot in [false, true] {
             for pct in [0, 50, 90] {
-                for trial in 0..6 {
+                for trial in 0..10 {
                     let mut state = 482u32 + trial;
                     let mut draw = |limit: u64| {
                         state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -41,19 +41,27 @@ fn main() -> io::Result<()> {
                             (point, draw(if point { n } else { span - WIDTH + 1 }))
                         })
                         .collect();
-                    let mut order = ["bypass", "shared", "second"];
-                    order.rotate_left(trial as usize % 3);
-                    if trial >= 3 {
+                    let mut order = ["bypass", "shared", "second", "priority", "combined"];
+                    order.rotate_left(trial as usize % 5);
+                    if trial >= 5 {
                         order.reverse();
                     }
                     for (rank, policy) in order.into_iter().enumerate() {
                         let mut filter = persist_collections::SecondTouchFilter::new(
                             (BUDGET / KIB).try_into().unwrap(),
                         );
-                        let mut s = tree.read_session(CachePolicy::All {
-                            pages: usize::MAX,
-                            bytes: BUDGET,
-                        })?;
+                        let eviction = if matches!(policy, "priority" | "combined") {
+                            PageEviction::BranchPriority
+                        } else {
+                            PageEviction::Fifo
+                        };
+                        let mut s = tree.read_session_with_eviction(
+                            CachePolicy::All {
+                                pages: usize::MAX,
+                                bytes: BUDGET,
+                            },
+                            eviction,
+                        )?;
                         for (i, &(point, k)) in trace.iter().enumerate() {
                             let before = s.stats();
                             let elapsed;
@@ -67,8 +75,8 @@ fn main() -> io::Result<()> {
                                 let start = Instant::now();
                                 let v = match policy {
                                     "bypass" => s.range(&k, &last)?,
-                                    "shared" => s.range_cached(&k, &last)?,
-                                    "second" => {
+                                    "shared" | "priority" => s.range_cached(&k, &last)?,
+                                    "second" | "combined" => {
                                         s.range_with_admission(&k, &last, |a| filter.admit(a))?
                                     }
                                     _ => unreachable!(),

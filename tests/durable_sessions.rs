@@ -5411,3 +5411,32 @@ fn second_touch_only_controls_leaf_admission() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn branch_priority_respects_both_limits_during_mixed_scans() -> io::Result<()> {
+    use persist_collections::PageEviction;
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    tree.load_sorted(0, (0..8192).map(|k| (k, k + 1)))?;
+    for (pages, bytes) in [
+        (0, 4096),
+        (1, 1 << 20),
+        (3, 1 << 20),
+        (512, 4096),
+        (512, 1 << 20),
+    ] {
+        let mut s = tree.read_session_with_eviction(
+            CachePolicy::All { pages, bytes },
+            PageEviction::BranchPriority,
+        )?;
+        for k in (0..8100).step_by(47) {
+            assert_eq!(s.get(&k)?, Some(k + 1));
+            assert_eq!(
+                s.range_cached(&k, &(k + 87))?,
+                (k..=k + 87).map(|x| (x, x + 1)).collect::<Vec<_>>()
+            );
+            assert!(s.stats().pages <= pages && s.stats().bytes <= bytes);
+        }
+    }
+    Ok(())
+}

@@ -5010,3 +5010,50 @@ theorem filteredRead (file : PageFile) (lim : Limit) (slot : Address → Nat)
   exact hit_or_miss (filteredSound file lim slot ([], marks) (by simp [Good, used]) events) addr
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Leaves form the eviction prefix. When an incoming leaf fits beside
+    the branches, the FIFO recursion never removes a branch. -/
+theorem keepBranches (lim : Limit) (leaf : Frame) (leaves branches : Pool)
+    (slots : branches.length < lim.pages)
+    (space : used branches + leaf.charge ≤ lim.bytes) :
+    ∃ rest : Pool, enqueue lim leaf (leaves ++ branches) =
+      rest ++ branches ++ [leaf] := by
+  induction leaves with
+  | nil =>
+    refine ⟨[], ?_⟩
+    cases branches with
+    | nil => rfl
+    | cons b bs => simp only [List.nil_append, enqueue, ite_eq_left (And.intro slots space)]
+  | cons l ls ih =>
+    rw [List.cons_append, enqueue]
+    split
+    · exact ⟨l :: ls, rfl⟩
+    · exact ih
+
+/-- Moving the newly admitted leaf in front of the protected suffix
+    leaves the file interpretation and the combined budget intact. -/
+theorem priorityGood {file : PageFile} {lim : Limit} (leaves branches : Pool)
+    (leaf : Frame) (valid : Good file lim (leaves ++ branches))
+    (source : file[leaf.addr]?.join = some leaf.page)
+    (slots : branches.length < lim.pages)
+    (space : used branches + leaf.charge ≤ lim.bytes) :
+    ∃ rest : Pool, Good file lim (rest ++ [leaf] ++ branches) ∧
+      enqueue lim leaf (leaves ++ branches) = rest ++ branches ++ [leaf] := by
+  obtain ⟨rest, eq⟩ := keepBranches lim leaf leaves branches slots space
+  have h := enqueue_good leaf source (by constructor <;> omega) _ valid
+  rw [eq] at h
+  refine ⟨rest, ?_, eq⟩
+  obtain ⟨count, bytes, sound⟩ := h
+  refine ⟨?_, ?_, ?_⟩
+  · simp at count ⊢
+    omega
+  · simp [used, List.sum_append] at bytes ⊢
+    omega
+  · intro f mem
+    apply sound
+    simp at mem ⊢
+    grind
+
+end PersistCollections.BPlusTree.Cow.Sessions

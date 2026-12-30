@@ -27,6 +27,23 @@ pub enum CachePolicy {
     },
 }
 
+/// Replacement order within the configured page and encoded-byte limits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageEviction {
+    /// One admission queue for all pages.
+    #[default]
+    Fifo,
+    /// Keep branches ahead of leaves. A leaf must fit in the residual
+    /// budget. Incoming branches evict leaves first, then oldest branches.
+    BranchPriority,
+}
+
+#[derive(Default)]
+struct BranchQueue {
+    addresses: VecDeque<u64>,
+    bytes: usize,
+}
+
 /// Counters for one read session. Each point lookup counts each page probe
 /// before reading or routing, including failed attempts. Decoded-cache
 /// ranges also count probes. Root seeding, bypass scans and early returns
@@ -93,6 +110,7 @@ struct Pool<K, V> {
     root_entry: Option<(Page<K, V>, usize)>,
     entries: HashMap<u64, (Page<K, V>, usize)>,
     fifo: VecDeque<u64>,
+    protected: Option<Box<BranchQueue>>,
     stats: CacheStats,
 }
 
@@ -127,13 +145,25 @@ impl<K, V> Pool<K, V> {
         } else {
             !self.entries.contains_key(&address) && self.resident_slot(address).is_none()
         });
+        let branch = matches!(page, Page::Branch(_));
+        if let Some(q) = &self.protected
+            && !branch
+            && (q.addresses.len() >= pages || charge > bytes - q.bytes)
+        {
+            return;
+        }
         loop {
-            match cache_action(pages, bytes, self.fifo.len(), self.stats.bytes, charge) {
+            match cache_action(pages, bytes, self.stats.pages, self.stats.bytes, charge) {
                 CacheAction::Bypass => return,
                 CacheAction::Admit => break,
                 CacheAction::Evict => {}
             }
-            let oldest = self.fifo.pop_front().expect("nonempty FIFO");
+            let victim_branch = self.fifo.is_empty();
+            let oldest = self
+                .fifo
+                .pop_front()
+                .or_else(|| self.protected.as_mut()?.addresses.pop_front())
+                .expect("resident eviction candidate");
             let (_, size) = if oldest == self.root_address {
                 self.root_entry.take()
             } else if let Some(index) = self.resident_slot(oldest) {
@@ -142,10 +172,19 @@ impl<K, V> Pool<K, V> {
                 self.entries.remove(&oldest)
             }
             .expect("resident page");
+            if victim_branch {
+                self.protected.as_mut().expect("branch queue").bytes -= size;
+            }
+            self.stats.pages -= 1;
             self.stats.bytes = cache_release(self.stats.bytes, size);
             self.stats.evictions = cache_event(self.stats.evictions);
         }
-        self.fifo.push_back(address);
+        if branch && let Some(q) = &mut self.protected {
+            q.addresses.push_back(address);
+            q.bytes += charge;
+        } else {
+            self.fifo.push_back(address);
+        }
         if address == self.root_address {
             self.root_entry = Some((page, charge));
         } else {
@@ -176,7 +215,7 @@ impl<K, V> Pool<K, V> {
                 self.entries.insert(address, (page, charge));
             }
         }
-        self.stats.pages = self.fifo.len();
+        self.stats.pages += 1;
         self.stats.bytes = cache_reserve(self.stats.bytes, charge);
     }
 }
@@ -696,6 +735,27 @@ where
         self.capture::<false>(policy, false, false)
             .map(|(session, _)| session)
     }
+    /// Pin a version with independent admission and eviction choices.
+    /// Even the protected branches count against both capacity limits.
+    pub fn read_session_with_eviction(
+        &self,
+        policy: CachePolicy,
+        eviction: PageEviction,
+    ) -> io::Result<ReadSession<K, V, F>> {
+        let mut session = self.read_session(policy)?;
+        if eviction == PageEviction::BranchPriority && matches!(policy, CachePolicy::All { .. }) {
+            // At capture only the root can have been admitted.
+            let pool = &mut session.pool;
+            let mut q = BranchQueue::default();
+            if let Some((Page::Branch(_), size)) = &pool.root_entry {
+                q.addresses = std::mem::take(&mut pool.fifo);
+                q.bytes = *size;
+            }
+            pool.protected = Some(Box::new(q));
+        }
+        Ok(session)
+    }
+
     /// Hold the shared anchor lock until drop. Drop before any write to this tree.
     pub fn locked_session(&self, policy: CachePolicy) -> io::Result<ReadSession<K, V, F>> {
         self.capture::<false>(policy, true, false)
@@ -769,6 +829,7 @@ where
             direct: Vec::new(),
             entries: HashMap::new(),
             fifo: VecDeque::new(),
+            protected: None,
             stats: CacheStats::default(),
         };
         if let (Some(link), Some((page, size))) = (&state.root, root) {
@@ -2652,6 +2713,7 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 direct: Vec::new(),
                 entries: HashMap::new(),
                 fifo: VecDeque::new(),
+                protected: None,
                 stats: CacheStats::default(),
             };
             let mut model: Vec<(u64, usize)> = Vec::new();
@@ -2710,6 +2772,7 @@ fn saturated_events_do_not_distort_occupancy() {
         direct: Vec::new(),
         entries: HashMap::new(),
         fifo: VecDeque::new(),
+        protected: None,
         stats: CacheStats {
             evictions: u64::MAX - 1,
             ..CacheStats::default()
@@ -2955,6 +3018,7 @@ fn colliding_branches_keep_independent_fifo_positions() {
         root_entry: None,
         entries: HashMap::new(),
         fifo: VecDeque::new(),
+        protected: None,
         stats: CacheStats::default(),
     };
     let addresses: Vec<_> = (1..)
@@ -3072,6 +3136,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
         root_entry: None,
         entries: HashMap::new(),
         fifo: VecDeque::new(),
+        protected: None,
         stats: CacheStats::default(),
     };
     let keys: Vec<_> = (1..)
@@ -3372,7 +3437,9 @@ impl<K, V, F> ReadSession<K, V, F> {
     // these snapshots. The writer only appends to the pinned file prefix.
     pub(super) fn inherit_pinned_pages(&mut self, old: Self) {
         use std::os::unix::fs::MetadataExt;
-        if old.pool.policy != self.pool.policy
+        if old.pool.protected.is_some()
+            || self.pool.protected.is_some()
+            || old.pool.policy != self.pool.policy
             || old.pool.fifo.is_empty()
             || self.state.arena != old.state.arena
             || self.state.generation <= old.state.generation
@@ -3636,4 +3703,39 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         }
         Ok(result)
     }
+}
+
+#[test]
+fn priority_reserves_branch_charge_and_evicts_in_class_order() {
+    let mut pool = Pool::<u64, u64> {
+        policy: CachePolicy::All {
+            pages: 3,
+            bytes: 10,
+        },
+        root_address: 1,
+        root_entry: None,
+        tags: Vec::new(),
+        direct: Vec::new(),
+        entries: HashMap::new(),
+        fifo: VecDeque::new(),
+        protected: Some(Box::default()),
+        stats: CacheStats::default(),
+    };
+    pool.admit(1, Page::Branch(vec![]), 4);
+    pool.admit(2, Page::Leaf(vec![]), 3);
+    pool.admit(3, Page::Leaf(vec![]), 3);
+    pool.admit(4, Page::Leaf(vec![]), 7);
+    assert_eq!(pool.fifo, [2, 3]);
+    pool.admit(5, Page::Leaf(vec![]), 4);
+    assert_eq!(pool.fifo, [5]);
+    assert!(pool.root_entry.is_some());
+    pool.admit(6, Page::Branch(vec![]), 6);
+    assert_eq!(pool.protected.as_ref().unwrap().addresses, [1, 6]);
+    pool.admit(7, Page::Branch(vec![]), 4);
+    assert!(pool.root_entry.is_none());
+    assert_eq!(pool.protected.as_ref().unwrap().addresses, [6, 7]);
+    assert_eq!(
+        (pool.stats.pages, pool.stats.bytes, pool.stats.evictions),
+        (2, 10, 4)
+    );
 }
