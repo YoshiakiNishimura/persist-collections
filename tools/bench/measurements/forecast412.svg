@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="240" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="15" y="28">Variable checkpoints · puts/s with preparation · 8 trials, median marked</text>
+<text x="16" y="70">append</text>
+<circle cx="337.84383885366015" cy="65" r="5" fill="#6784a2"/>
+<circle cx="390.6130555825227" cy="65" r="5" fill="#6784a2"/>
+<circle cx="325.3702998145345" cy="65" r="5" fill="#6784a2"/>
+<circle cx="310.9485775581493" cy="65" r="5" fill="#6784a2"/>
+<circle cx="362.2242172910155" cy="65" r="5" fill="#6784a2"/>
+<circle cx="383.5610610228061" cy="65" r="5" fill="#6784a2"/>
+<circle cx="383.30406698598034" cy="65" r="5" fill="#6784a2"/>
+<circle cx="350.2532508102139" cy="65" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M356.2387340506147 54v22"/><text x="645" y="70">755</text>
+<text x="16" y="116">last</text>
+<circle cx="402.04298593384664" cy="111" r="5" fill="#6784a2"/>
+<circle cx="394.79966285454145" cy="111" r="5" fill="#6784a2"/>
+<circle cx="287.4218355983559" cy="111" r="5" fill="#6784a2"/>
+<circle cx="383.9100598836104" cy="111" r="5" fill="#6784a2"/>
+<circle cx="403.892319334421" cy="111" r="5" fill="#6784a2"/>
+<circle cx="390.75963570187656" cy="111" r="5" fill="#6784a2"/>
+<circle cx="397.04042632778066" cy="111" r="5" fill="#6784a2"/>
+<circle cx="390.54508500125695" cy="111" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M392.77964927820904 100v22"/><text x="645" y="116">867</text>
+<text x="16" y="162">ewma</text>
+<circle cx="447.2330456154173" cy="157" r="5" fill="#6784a2"/>
+<circle cx="422.72635378968266" cy="157" r="5" fill="#6784a2"/>
+<circle cx="366.5545820501684" cy="157" r="5" fill="#6784a2"/>
+<circle cx="366.13816108287114" cy="157" r="5" fill="#6784a2"/>
+<circle cx="407.6912246696068" cy="157" r="5" fill="#6784a2"/>
+<circle cx="402.3025264350552" cy="157" r="5" fill="#6784a2"/>
+<circle cx="461.7496920819433" cy="157" r="5" fill="#6784a2"/>
+<circle cx="395.71830573643695" cy="157" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M404.996875552331 146v22"/><text x="645" y="162">904</text>
+<text x="16" y="208">dense</text>
+<circle cx="562.4735687241209" cy="203" r="5" fill="#6784a2"/>
+<circle cx="590.6961802864669" cy="203" r="5" fill="#6784a2"/>
+<circle cx="496.16552041907187" cy="203" r="5" fill="#6784a2"/>
+<circle cx="492.81388169862157" cy="203" r="5" fill="#6784a2"/>
+<circle cx="562.3179942714363" cy="203" r="5" fill="#6784a2"/>
+<circle cx="579.279733573201" cy="203" r="5" fill="#6784a2"/>
+<circle cx="610.0" cy="203" r="5" fill="#6784a2"/>
+<circle cx="579.8001986877994" cy="203" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M570.876651148661 192v22"/><text x="645" y="208">1412</text>
+</svg>
