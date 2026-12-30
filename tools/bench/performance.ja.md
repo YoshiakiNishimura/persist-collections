@@ -6915,3 +6915,23 @@ WSL ext4、CPU 3、release の facet_write。単一書き手。毎巡新規 DB �
 別走行で strace -qq -yy -s 1 -T -e trace=fsync,fdatasync,pwrite64,write,writev,pwritev を使用。初期化・競合試験・終了・再オープンも含む各864件。PC はページ864回と既存アンカー858回の fsync を観測し、SQLite の WAL は882回。ページへの write は42288回、約11.27 MB。WAL への pwrite64 は8130回、約16.74 MB。PC はページへの総バイト数が小さくても呼び出しと同期が多い。これはシステムコール上の量で SSD 書込量ではない。時間差のうち同期が占める割合は未分離。次は同じ8組を1つの原子的なログフレームに入れて比較する。
 
 Lean の registrationKeys で32ビット ID と256バケットの条件下で各キー領域の分離、索引キーの単射性、符号付き64ビット上限内を確認。関連 Rust テストと既存 Aeneas カーネル再抽出は成功。ベンチ自体の抽出や SQL 実装の検証は含まない。
+
+## 460. 登録1件を1つの Redo フレームで確定する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3959736) · [全試行](measurements/register460.csv) · [検算と作図](plot_redo_register.py)
+
+Claude と検討し、§459 の8組を RedoTree の put_atomic で1つのフレームに収めた。ログのロックを保持する単一書き手が本体 ID と要求 ID の両方を先に検査する。put_group は途中まで復旧し得るため使用しない。各件で同期確定してから本体を再取得する。
+
+WSL ext4、CPU 3、release の facet_write、PC_REGISTER_REDO=1。3方式の実行順を6通りに変え、毎巡空の DB に144件。今回は初期費用も含め各864件。登録速度は登録処理の合計時間から算出し、生成・読み戻し・再オープンは除く。CP 込みは各巡末の SQLite WAL TRUNCATE と Redo の checkpoint を各1回加算する。COW は追加処理なし。CSV の checkpoint_ns は同じ巡・方式で共通。CP は毎回 SQLite が先で、順番の影響は分離できない。
+
+![同期登録とチェックポイント込みの速度](measurements/register460.svg)
+
+|方式|登録件/秒|CP 込み件/秒（巡別最小〜最大）|登録 p50 / p99 ms|CP 平均 ms/巡|直後の本体取得 p50 µs|
+|---|---:|---:|---:|---:|---:|
+|PC COW|345|345 (306–390)|2.565 / 8.309|—|48.68|
+|SQLite WAL FULL|691|679 (574–787)|1.289 / 4.069|3.725|12.23|
+|PC Redo|764|730 (642–835)|1.145 / 3.676|8.651|0.57|
+
+CP 込みで Redo は COW の2.12倍、SQLite より約7.5%速く6巡中5巡で上回った。SQLite と区間が重なり、長期運用での優位は未確認。Redo は全登録がメモリ上の未反映分に残るため、直後の取得は特に有利。既存データを持つ木への繰り返し反映は別途測る。
+
+全方式で要求 ID 重複を拒否し、再オープン後の1152組を照合。別テストでログ再生後と CP 後に本体または要求だけの重複も拒否し、部分登録がないことを確認した。Lean の registrationMarker は後続索引が要求キーと別で完全フレームが正しく復号できるとき、短い接頭部なら元の要求値、完全なら新しい要求値になることを atomicFrameCut から導く。関連 Rust テストと既存 Aeneas カーネル再抽出は成功。計測コード自体は未抽出。電源断や複数プロセス書き込みは本試験の対象外。

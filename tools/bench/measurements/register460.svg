@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="825" height="335" font-family="sans-serif" fill="#173851">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="32" font-size="19">Registrations/s · 6 rounds × 144 individual commits</text>
+<text x="20" y="66" fill="#536578">Commit alone</text>
+<text x="205" y="66" fill="#007567">Commit + final checkpoint</text>
+<text x="20" y="122">PC COW</text>
+<rect x="174" y="96" width="248.32781526876576" height="21" fill="#536578"/><text x="431.3278152687658" y="112">345</text>
+<rect x="174" y="122" width="248.32781526876576" height="21" fill="#007567"/><text x="431.3278152687658" y="138">345</text>
+<text x="20" y="202">SQLite WAL FULL</text>
+<rect x="174" y="176" width="497.72607759093967" height="21" fill="#536578"/><text x="680.7260775909397" y="192">691</text>
+<rect x="174" y="202" width="488.9827865938307" height="21" fill="#007567"/><text x="671.9827865938307" y="218">679</text>
+<text x="20" y="282">PC Redo</text>
+<rect x="174" y="256" width="549.9059615987906" height="21" fill="#536578"/><text x="732.9059615987906" y="272">764</text>
+<rect x="174" y="282" width="525.7816781324833" height="21" fill="#007567"/><text x="708.7816781324833" y="298">730</text>
+</svg>
