@@ -4694,3 +4694,18 @@ theorem clockRead (s : Values) (c : Entries Nat String) (ok : exactFor s c)
   · exact ok k v hit
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- Beyond bootstrap, both traces sample strictly before the current batch.
+    Random ranks are scaled by the high half of a full-width product. -/
+theorem historyTraceRange (cycle offset word : Nat) (hc : 0 < cycle)
+    (ho : offset < 144) (hw : word < 2^64) :
+    (cycle - 1) * 72 + offset < cycle * 144 ∧
+    word * (cycle * 144) / 2^64 < cycle * 144 := by
+  constructor
+  · omega
+  · rw [Nat.div_lt_iff_lt_mul (by decide), Nat.mul_comm (cycle * 144)]
+    exact Nat.mul_lt_mul_of_pos_right hw (by omega)
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

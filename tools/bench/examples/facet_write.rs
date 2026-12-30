@@ -235,6 +235,10 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = Vec::new();
     let compare = std::env::var_os("PC_COMPARE_CACHE").is_some();
     let clock = std::env::var_os("PC_SECOND_CHANCE").is_some();
+    let drift = std::env::var_os("PC_SHIFT_HISTORY").is_some();
+    if drift {
+        assert!(clock);
+    }
     let mut stats = Vec::new();
     let prewarm = std::env::var("PC_WARM_KEYS")
         .ok()
@@ -247,7 +251,16 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
     if prewarm.is_some() {
         assert!(compare);
     }
-    for trial in 0..if compare { 6 } else { 4 } {
+    for run in 0..if drift {
+        12
+    } else if compare {
+        6
+    } else {
+        4
+    } {
+        let trial = if drift { run / 2 } else { run };
+        let random = drift && (run + trial) % 2 == 1;
+        let mut rng = 17_u64.wrapping_add(trial as u64);
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("redo");
         std::fs::create_dir(&root)?;
@@ -344,7 +357,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     } else {
                         insert(&mut c, rows)?;
                     }
-                    log.push((trial, e, cycle, "commit", i, now.elapsed().as_nanos()));
+                    log.push((run, e, cycle, "commit", i, now.elapsed().as_nanos()));
                 }
             }
             for &e in order {
@@ -364,7 +377,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                         })?;
                     assert_eq!(result, (0, 0, 0));
                 }
-                log.push((trial, e, cycle, "checkpoint", 0, now.elapsed().as_nanos()));
+                log.push((run, e, cycle, "checkpoint", 0, now.elapsed().as_nanos()));
             }
             if let Some(limit) = prewarm {
                 let now = Instant::now();
@@ -392,8 +405,16 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             }
             for i in 0..144 {
                 let offset = i * 73 % 144;
+                let old = if random {
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    ((rng as u128 * (cycle.max(1) * 144) as u128) >> 64) as u64
+                } else if drift {
+                    cycle.saturating_sub(1) * 72 + offset
+                } else {
+                    offset
+                };
                 for (op, k) in [
-                    ("old", offset),
+                    ("old", old),
                     ("recent", cycle * 144 + offset),
                     ("missing", 864 + offset),
                 ] {
@@ -416,7 +437,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                         if prewarm.is_some() && e == "redo" && value.is_some() {
                             observed.push(k);
                         }
-                        log.push((trial, e, cycle, op, i, now.elapsed().as_nanos()));
+                        log.push((run, e, cycle, op, i, now.elapsed().as_nanos()));
                         assert_eq!(value, expected);
                     }
                 }
