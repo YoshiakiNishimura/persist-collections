@@ -1236,6 +1236,16 @@ fn staggered_pins() -> io::Result<()> {
         .map(|s| s.parse::<usize>().unwrap())
         .unwrap_or(16);
     assert!(epochs >= 16);
+    let gaps = std::env::var("GC_GAPS")
+        .map(|s| {
+            s.split(',')
+                .map(|x| x.parse::<u64>().unwrap())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|_| vec![BLOCK; epochs]);
+    assert_eq!(gaps.len(), epochs);
+    assert!(gaps.iter().all(|&gap| gap > 0));
+    assert_eq!(gaps.iter().sum::<u64>(), BLOCK * epochs as u64);
     let mut readers = (0..epochs)
         .map(|_| open())
         .collect::<io::Result<Vec<_>>>()?;
@@ -1243,12 +1253,12 @@ fn staggered_pins() -> io::Result<()> {
     let mut samples = Vec::new();
     let (mut value, mut removed) = (0, 0);
     let start = Instant::now();
-    for reader in &mut readers {
+    for (reader, gap) in readers.iter_mut().zip(gaps) {
         reader.refresh()?;
         let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
         assert_eq!(tx.get(&0)?, (value != 0).then_some(value));
         pins.push_back((value, tx));
-        for _ in 0..BLOCK {
+        for _ in 0..gap {
             let step = Instant::now();
             value += 1;
             let mut batch = writer.begin_write();
