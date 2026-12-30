@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="328" font-family="sans-serif" fill="#19334b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="35" font-size="20">After checkpoint · median lookup time (µs) · lower is better</text>
+<text x="20" y="72" fill="#536578">SQLite</text>
+<text x="20" y="125">old</text>
+<rect x="108" y="96" width="68.88" height="16" fill="#536578"/><text x="184.88" y="110">1.72</text>
+<text x="20" y="201">recent</text>
+<rect x="108" y="172" width="64.78" height="16" fill="#536578"/><text x="180.78" y="186">1.62</text>
+<text x="20" y="277">missing</text>
+<rect x="108" y="248" width="48.56" height="16" fill="#536578"/><text x="164.56" y="262">1.21</text>
+<text x="200" y="72" fill="#b3612e">PC disabled</text>
+<rect x="108" y="117" width="583.8000000000001" height="16" fill="#b3612e"/><text x="699.8000000000001" y="131">14.60</text>
+<rect x="108" y="193" width="582.12" height="16" fill="#b3612e"/><text x="698.12" y="207">14.55</text>
+<rect x="108" y="269" width="573.52" height="16" fill="#b3612e"/><text x="689.52" y="283">14.34</text>
+<text x="380" y="72" fill="#007567">PC cached</text>
+<rect x="108" y="138" width="10.32" height="16" fill="#007567"/><text x="126.32" y="152">0.26</text>
+<rect x="108" y="214" width="10.08" height="16" fill="#007567"/><text x="126.08" y="228">0.25</text>
+<rect x="108" y="290" width="5.36" height="16" fill="#007567"/><text x="121.36" y="304">0.13</text>
+</svg>
