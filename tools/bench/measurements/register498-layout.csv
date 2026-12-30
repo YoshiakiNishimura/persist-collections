@@ -1,0 +1,6 @@
+engine,page_size,freelist,object,type,pages,payload,unused
+sql_rowid_2,8192,0,kv,internal,48,0,57957
+sql_rowid_2,8192,0,kv,leaf,37450,271581184,33091118
+sql_rowid_2,8192,0,sqlite_autoindex_kv_1,internal,3,7483,13284
+sql_rowid_2,8192,0,sqlite_autoindex_kv_1,leaf,540,3629638,4907
+sql_rowid_2,8192,0,sqlite_schema,leaf,1,112,7964

@@ -7732,3 +7732,26 @@ PC（persist-collections）の位置指定は従来比で準備込み1,024件の
 Claude の提案で SQLite は同じ8バイト BLOB 主キーと1 KiB値を昇順に投入し、VACUUM と WAL チェックポイント後に全行を照合。rowid 表は別途主キーの一意索引を含む。OSページの1倍と2倍を使い実際のページサイズを確認。WAL、FULL、キャッシュ1 MiB、mmap無効を固定。SQLiteの準備にはページサイズ確認も含む。PC は496節の2構成で再測定。WSL ext4、CPU 2–3、各12回、順序を回転・反転。各試行前に専用ファイルの常駐ゼロを確認し、同じ1,024件を検算。集計・キャッシュの限界は496節と同じ。稼働中の実データには触れていない。
 
 496節の --optimized を --sqlite に変更し、出力と末尾 .layout を measurements/register497.csv と register497-layout.csv に配置して plot_startup_points.py 497 で集計。Python の SQLite は dbstat 対応が必要。Rust例の Clippy とテストビルド通過（単体テスト0件）。計測器のみ変更、495節のライブラリ・Lean・Aeneas対象は不変。
+
+## 498. OSページの1・2・4倍を葉の予算と配置境界に使う
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/10d60fa) · [128試行](measurements/register498.csv) · [葉の監査](measurements/register498-leaves.csv) · [SQLite配置](measurements/register498-layout.csv)
+
+| 方式 | 準備＋1,024件 ms（四分位範囲） | 検索件/s | 単件p99 µs | 入力 MiB | ファイル MiB |
+|---|---:|---:|---:|---:|---:|
+| PC 従来 | 369.78（352–426） | 2,594 | 874 | 65.11 | 258.88 |
+| SQLite rowid 8 KiB | 213.74（200–245） | 4,530 | 561 | 12.80 | 297.20 |
+| PC 位置指定 4 KiB | 165.71（143–177） | 5,791 | 472 | 5.13 | 342.49 |
+| PC 位置指定 8 KiB | 257.33（243–297） | 3,709 | 613 | 8.41 | 293.07 |
+| PC 位置指定 16 KiB | 294.53（284–318） | 3,323 | 665 | 15.83 | 273.31 |
+| PC mmap 4 KiB | 169.73（145–180） | 5,886 | 443 | 5.13 | 342.49 |
+| PC mmap 8 KiB | 270.10（240–302） | 3,702 | 566 | 8.41 | 293.07 |
+| PC mmap 16 KiB | 505.25（454–540） | 2,028 | 1,014 | 15.83 | 273.31 |
+
+![各配置とSQLiteの検索時間](measurements/register498.svg)
+
+今回の位置指定4 KiBはSQLiteより中央値が22%短いが、497節では順位が逆転した。WSLでの別実行を含めた一貫した優位性は未確認。8 KiBではSQLiteより小さいファイルで検索時間が20%長かった。
+
+Claude の提案に沿って全行を再読し、長さヘッダーを含む葉範囲が指定境界をまたがないことを確認。葉数は順に87,382、37,450、17,478、先頭キー取得直後のキャッシュ内の枝は5、4、4。葉が大きいほど入力が増え、mmap の major fault 中央値も1,311、2,151、4,051回に増えた。位置指定は最初の読み込み上限が4 KiBのため、大きな葉では追加読み込みが必要。追加呼び出しの時間寄与は未分離。
+
+WSL ext4、CPU 2–3、予測分割、枝キャッシュ1 MiB、Random、借用デコード。各16回、順序を回転・反転。専用ファイルの常駐ゼロを確認、ホストは未制御。497節の --sqlite を --units に変更。出力と末尾 .leaves、.layout を measurements/register498.csv、register498-leaves.csv、register498-layout.csv として plot_startup_points.py 498 で集計。件/s は準備を除く合算、p99 は各試行の値の中央値。Rust例のClippy・テストビルド通過（単体テスト0件）。計測器のみ変更し495節で検証したライブラリ・Lean・Aeneas対象に差分なし。
