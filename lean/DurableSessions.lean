@@ -4433,3 +4433,19 @@ theorem lookaheadReads {K V : Type} [DecidableEq K]
   | cons x xs ih => simp only [lookahead, List.map_cons, Function.comp_apply, ih]
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- Requests are indexed by occurrence, so repeated keys retain all positions.
+    toInput maps a sorted position to its original slot. -/
+theorem batchScatter {K V : Type} {n : Nat}
+    (keys : Fin n → K) (source : K → Option V)
+    (toInput toSorted : Fin n → Fin n)
+    (inverse : ∀ i, toInput (toSorted i) = i)
+    (read : Fin n → Option V)
+    (stable : ∀ j, read j = source (keys (toInput j))) :
+    (fun i => read (toSorted i)) = (fun i => source (keys i)) := by
+  funext i
+  rw [stable, inverse]
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

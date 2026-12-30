@@ -11,7 +11,8 @@ import tempfile
 from private_cache import evict
 
 rust, native, output, mib, probes, cpu = sys.argv[1:7]
-five = sys.argv[7:8] == ["--five-batch"]
+sort_batch = sys.argv[7:8] == ["--five-sort"]
+five = sort_batch or sys.argv[7:8] == ["--five-batch"]
 batch = (five or sys.argv[7:8] == ["--batch"]) and len(sys.argv) == 11
 capacity = sys.argv[7:] == ["--five-capacity"]
 calibrated = sys.argv[7:]==["--calibrated"]
@@ -301,7 +302,10 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             trial = [(*arm, flag) for arm in trial for flag in order]
         elif startup:
             trial = [(*arm, flag) for arm in trial for flag in ((0,1) if i%2==0 else (1,0))]
+        if sort_batch:
+            trial = [(p, cap, flag) for p, cap in trial for flag in ((0,1) if i%2==0 else (1,0))]
         for plan, limit, *variant in trial:
+            sort_flag = variant.pop() if sort_batch else 0
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
             name = "dense" if span_hints else "pread" if uses_pc(plan) and not packing else plan
             if plan == "auto-placement":
@@ -328,6 +332,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                    "-p", f"MemoryMax={limit}", "-p", "MemorySwapMax=0",
                    "bash", "-c", wrapper, "probe", str(limit), str(d) if warm and not orders else "-", "taskset", "-c", cpu,
                    *command(plan, d, "profile", second, trace)]
+            if sort_flag:
+                cmd.insert(cmd.index("/usr/bin/env")+1, "PC_SORT_KEYS=1")
             if startup:
                 if prefix and variant[1]:
                     if ranges and variant[1]==1:
@@ -390,6 +396,6 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)
             for phase in (1, 2):
-                w.writerow([plan, i+1, phase, probes, limit, size, left,
+                w.writerow([plan+"-sorted" if sort_flag else plan, i+1, phase, probes, limit, size, left,
                             *lines[0].split(","), *lines[phase].split(","), *lines[3:], *details])
             out.flush()

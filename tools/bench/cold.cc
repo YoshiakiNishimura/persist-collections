@@ -40,6 +40,7 @@ template<class Batch> void batches(Batch read_batch){
     const U second=stoull(getenv("PC_SECOND_SEED")?getenv("PC_SECOND_SEED"):"17");
     if(!count || count>N || !width || count%width) throw runtime_error("invalid batch");
     const U n=count/width;
+    const bool reorder=getenv("PC_SORT_KEYS")!=nullptr;
     for(U state : {U{17},second}){
         U before=io_bytes();
         vector<U> times;
@@ -50,7 +51,19 @@ template<class Batch> void batches(Batch read_batch){
                 k=state>>46;
             }
             auto start=Clock::now();
-            auto got=read_batch(keys);
+            vector<string> got;
+            if(reorder){
+                vector<U> order(width), sorted(width);
+                iota(order.begin(),order.end(),0);
+                sort(order.begin(),order.end(),[&](U a,U b){
+                    return keys[a]==keys[b]?a<b:keys[a]<keys[b];
+                });
+                for(U i=0;i<width;i++)sorted[i]=keys[order[i]];
+                auto rows=read_batch(sorted);
+                if(rows.size()!=width)throw runtime_error("batch size");
+                got.resize(width);
+                for(U i=0;i<width;i++)got[order[i]]=move(rows[i]);
+            }else got=read_batch(keys);
             times.push_back(chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count());
             if(got.size()!=width) throw runtime_error("batch size");
             for(U i=0;i<width;i++)if(got[i]!=value(keys[i]))throw runtime_error("wrong batch value");

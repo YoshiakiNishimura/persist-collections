@@ -16,6 +16,27 @@ fn trim() {
         malloc_trim(0);
     }
 }
+fn ordered(keys: &[u64], enabled: bool) -> Option<(Vec<u64>, Vec<usize>)> {
+    if !enabled {
+        return None;
+    }
+    let mut order: Vec<_> = (0..keys.len()).collect();
+    order.sort_unstable_by_key(|&i| (keys[i], i));
+    Some((order.iter().map(|&i| keys[i]).collect(), order))
+}
+fn restore<T: Default>(values: Vec<T>, schedule: Option<(Vec<u64>, Vec<usize>)>) -> Vec<T> {
+    let Some((_, order)) = schedule else {
+        return values;
+    };
+    assert_eq!(values.len(), order.len());
+    let mut out: Vec<T> = std::iter::repeat_with(T::default)
+        .take(values.len())
+        .collect();
+    for (i, v) in order.into_iter().zip(values) {
+        out[i] = v;
+    }
+    out
+}
 fn value(k: u64) -> Vec<u8> {
     let mut bytes = vec![0; 1024];
     for (i, part) in bytes.as_chunks_mut::<8>().0.iter_mut().enumerate() {
@@ -51,6 +72,7 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         let width = width.parse::<usize>()?;
         assert!(!changed && width > 0 && count.is_multiple_of(width));
         let n = count / width;
+        let sort_keys = std::env::var_os("PC_SORT_KEYS").is_some();
         for mut state in [17u64, second_seed] {
             let before = io_bytes();
             let mut times = Vec::new();
@@ -62,11 +84,15 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
                     })
                     .collect();
                 let start = Instant::now();
-                let got = keys
+                let schedule = ordered(&keys, sort_keys);
+                let got = schedule
+                    .as_ref()
+                    .map_or(&keys, |p| &p.0)
                     .iter()
                     .copied()
                     .map(&mut get)
                     .collect::<Result<Vec<_>>>()?;
+                let got = restore(got, schedule);
                 times.push(start.elapsed().as_nanos());
                 for (k, v) in keys.into_iter().zip(got) {
                     assert_eq!(v, value(k));
@@ -359,6 +385,7 @@ fn main() -> Result<()> {
                     let before = io_bytes();
                     let mut times = Vec::new();
                     let n = count / width;
+                    let sort_keys = std::env::var_os("PC_SORT_KEYS").is_some();
                     for batch in 0..n {
                         let request: Vec<_> = (0..width)
                             .map(|_| {
@@ -370,6 +397,9 @@ fn main() -> Result<()> {
                             })
                             .collect();
                         let start = Instant::now();
+                        let original = request;
+                        let schedule = ordered(&original, sort_keys);
+                        let request = schedule.as_ref().map_or(&original, |p| &p.0);
                         let plan = match mode.as_str() {
                             "direct" => BinaryBatch::Direct,
                             "planned" | "pipeline" => {
@@ -388,7 +418,7 @@ fn main() -> Result<()> {
                                     accepted += plan.issue_if(2);
                                 };
                                 if mode == "planned" || batch == 0 {
-                                    hint(&request);
+                                    hint(request);
                                 }
                                 // Offline trace only. Do not cross a measured pass.
                                 if mode == "pipeline" && batch + 1 < n {
@@ -412,14 +442,16 @@ fn main() -> Result<()> {
                                 }
                                 _ => true,
                             });
-                            view.get_binary_batch_with_prefix(&request, unit, plan, unit)?
+                            view.get_binary_batch_with_prefix(request, unit, plan, unit)?
                         } else {
                             if scheduled && mode == "ahead" {
                                 advised += 1;
                             }
-                            view.get_binary_batch(&request, unit, plan)?
+                            view.get_binary_batch(request, unit, plan)?
                         };
+                        let got = restore(got, schedule);
                         times.push(start.elapsed().as_nanos());
+                        let request = original;
                         assert_eq!(got.len(), request.len());
                         for (row, k) in got.into_iter().zip(request) {
                             assert_eq!(row.unwrap().0, value(k));
@@ -914,4 +946,14 @@ fn main() -> Result<()> {
         _ => panic!("unknown engine"),
     }
     Ok(())
+}
+
+#[test]
+fn repeated_keys_retain_each_input_slot() {
+    let keys = [7, 5, 7, 1];
+    let plan = ordered(&keys, true);
+    assert_eq!(plan.as_ref().unwrap().0, [1, 5, 7, 7]);
+    assert_eq!(restore(vec![3, 1, 0, 2], plan), [0, 1, 2, 3]);
+    assert_eq!(restore(vec![1, 2], ordered(&[1, 2], false)), [1, 2]);
+    assert!(restore(Vec::<u64>::new(), ordered(&[], true)).is_empty());
 }
