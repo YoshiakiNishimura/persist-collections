@@ -5687,3 +5687,23 @@ cargo build --release --locked --example forecast
 taskset -c 3 python3 forecast.py "${CARGO_TARGET_DIR:-target}/release/examples/forecast" measurements/forecast412.csv
 python3 plot_forecast.py
 ~~~
+
+### 413. ログ量の過小予測を抑える移動最大値
+
+[実装・証明](https://github.com/YoshiakiNishimura/persist-collections/commit/1f532f8)・[生データ](measurements/forecast413.csv)。
+Claudeとの検討から、予測処理をBytePredictorに分離。WindowPeakは直近W区間の最大値に指定した余裕を加え、上限で打ち切る。固定長配列を循環利用し、観測は定数時間、予測は最大W件を調べる。既存のByteForecastも同じAPIで使用可能。
+
+412節と同じWSL ext4、CPU 3、release、単一クライアント。8・32・96件を各2回シャッフルした6区間を8組。直近4区間の最大値＋1件分（4 KiB）と新標本の重み1/4の移動平均について、初回準備なしと初回上限の半分（論理512 KiB）を比較。実行位置を均等化。試行ごとの中央値で、件/sは全準備・全反映込み。過小件数は全48区間で集計。
+
+|予測 / 初回 KiB|件/s [最小–最大]|put p50 / p95 µs|準備書込 KiB|過小件数|平均絶対誤差 KiB|
+|---|---:|---:|---:|---:|---:|
+|移動平均 / 0|1009 [882–1139]|926 / 1403|2182|23|190|
+|移動最大 / 0|1092 [922–1202]|516 / 1439|3401|14|233|
+|移動平均 / 512|1174 [795–1466]|532 / 1277|3206|15|201|
+|移動最大 / 512|1253 [722–1678]|477 / 1139|4425|6|245|
+
+![予測器と初回準備量による処理量](measurements/forecast413.svg)
+
+同じ初回条件で移動最大は過小予測を9区間ずつ減らしたが、準備書込と平均絶対誤差は増加した。初回512 KiBの移動最大は中央値が最高で最低値も最も低い。短い履歴での比較であり、既定変更は見送った。準備書込はゼロを書いた合計長でSSDの実書込量は未測定。比較では余裕分と予測式の効果は分離していない。
+
+8,704件の更新後の通常再読32試行とプロセス途中終了32試行で全バイト一致。全予測値をPythonで独立に照合した。Rustで窓の周回・上限・加算飽和を検証。LeanのpeakBound、peakCovers、peakPermは予測上限、窓内の値を上限内でカバーする性質、並べ替え不変性を証明。predictorReplayは任意の予測値を容量内に制限した後の復元を扱う。Rustのリング更新自体は抽出対象外。既存Aeneas対象の再抽出は一致。412節の両Pythonコマンド末尾にpeakを付け出力をforecast413.csvに変えると再現できる。

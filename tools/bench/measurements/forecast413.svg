@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="240" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="15" y="28">Variable checkpoints · puts/s with preparation · 8 trials, median marked</text>
+<text x="16" y="70">ewma</text>
+<circle cx="441.8459175279977" cy="65" r="5" fill="#6784a2"/>
+<circle cx="403.55911182296427" cy="65" r="5" fill="#6784a2"/>
+<circle cx="411.0712884870648" cy="65" r="5" fill="#6784a2"/>
+<circle cx="377.523570040517" cy="65" r="5" fill="#6784a2"/>
+<circle cx="415.16492571507524" cy="65" r="5" fill="#6784a2"/>
+<circle cx="410.39061391275106" cy="65" r="5" fill="#6784a2"/>
+<circle cx="449.53994181456505" cy="65" r="5" fill="#6784a2"/>
+<circle cx="372.91238382045685" cy="65" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M410.73095119990796 54v22"/><text x="645" y="70">1009</text>
+<text x="16" y="116">peak</text>
+<circle cx="446.7863077316181" cy="111" r="5" fill="#6784a2"/>
+<circle cx="413.81858994643557" cy="111" r="5" fill="#6784a2"/>
+<circle cx="422.8773005993615" cy="111" r="5" fill="#6784a2"/>
+<circle cx="423.98055052623715" cy="111" r="5" fill="#6784a2"/>
+<circle cx="468.35540635825475" cy="111" r="5" fill="#6784a2"/>
+<circle cx="466.59182867698405" cy="111" r="5" fill="#6784a2"/>
+<circle cx="457.3394960130641" cy="111" r="5" fill="#6784a2"/>
+<circle cx="384.86326766867995" cy="111" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M435.3834291289276 100v22"/><text x="645" y="116">1092</text>
+<text x="16" y="162">warm_avg</text>
+<circle cx="488.44501124222023" cy="157" r="5" fill="#6784a2"/>
+<circle cx="407.96708667523814" cy="157" r="5" fill="#6784a2"/>
+<circle cx="346.9046217256623" cy="157" r="5" fill="#6784a2"/>
+<circle cx="443.23067726708916" cy="157" r="5" fill="#6784a2"/>
+<circle cx="547.0781533372648" cy="157" r="5" fill="#6784a2"/>
+<circle cx="376.09358054119895" cy="157" r="5" fill="#6784a2"/>
+<circle cx="527.325068615898" cy="157" r="5" fill="#6784a2"/>
+<circle cx="476.76428832852554" cy="157" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M459.9974827978074 146v22"/><text x="645" y="162">1174</text>
+<text x="16" y="208">warm_peak</text>
+<circle cx="539.1487644380693" cy="203" r="5" fill="#6784a2"/>
+<circle cx="325.1560723568705" cy="203" r="5" fill="#6784a2"/>
+<circle cx="481.71875997865254" cy="203" r="5" fill="#6784a2"/>
+<circle cx="485.3443786240138" cy="203" r="5" fill="#6784a2"/>
+<circle cx="572.003401592553" cy="203" r="5" fill="#6784a2"/>
+<circle cx="460.3012141668228" cy="203" r="5" fill="#6784a2"/>
+<circle cx="610.0" cy="203" r="5" fill="#6784a2"/>
+<circle cx="433.4830339064102" cy="203" r="5" fill="#6784a2"/>
+<path stroke="#0a695d" stroke-width="4" d="M483.53156930133315 192v22"/><text x="645" y="208">1253</text>
+</svg>
