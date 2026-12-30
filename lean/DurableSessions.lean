@@ -5395,3 +5395,33 @@ theorem learnedWindowBound (first last rows unit budget : Nat) (middle : List Na
   exact plannedWindowBound _ _ _ _
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- Unit increments at one key, in owner order. The bound permits a fixed-width
+-- implementation whose successor law only holds below its maximum value.
+theorem incrementReplies (encode : Nat → String) (f : Option String → Unit → String × Nat)
+    (limit : Nat) (step : ∀ n, n < limit → f (some (encode n)) () = (encode (n+1), n+1))
+    (s : Values) (k base : Nat) (initial : s k = some (encode base))
+    (batches : List (List (Nat × Unit))) (n : Nat)
+    (trace : batches.flatten = List.replicate n (k, ())) (bound : base+n ≤ limit) :
+    let out := publications f s batches
+    current s out.1 k = some (encode (base+n)) ∧ out.2 = List.range' (base+1) n := by
+  have serial (v : Values) (a m : Nat) (start : v k = some (encode a))
+      (ok : a+m ≤ limit) :
+      let result := updateSerial f v (List.replicate m (k, ()))
+      result.1 k = some (encode (a+m)) ∧ result.2 = List.range' (a+1) m := by
+    induction m generalizing v a with
+    | zero => simp [updateSerial, start]
+    | succ m ih =>
+      have recStep := ih (put v (k, some (encode (a+1)))) (a+1) (by simp [put]) (by omega)
+      rw [show a+1+m = a+m.succ by omega] at recStep
+      simp only [List.replicate_succ, updateSerial, start, step a (by omega), List.range']
+      exact ⟨recStep.1, congrArg (List.cons (a+1)) recStep.2⟩
+  have eq := publicationSerial f s batches
+  rw [trace] at eq
+  have h := serial s base n initial bound
+  rw [← eq] at h
+  exact h
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

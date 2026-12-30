@@ -1855,6 +1855,44 @@ mod tests {
     }
 
     #[test]
+    fn increment_replies_at_counter_limit() -> io::Result<()> {
+        let count = 7usize;
+        let base = u64::MAX - count as u64;
+        for width in [1usize, 3, count] {
+            let dir = tempfile::tempdir()?;
+            let mut tree = Tree::open(dir.path(), 1)?;
+            tree.load_sorted(0, [(1, base)])?;
+            let mut reader = Tree::open(dir.path(), 1)?;
+            let mut pin = reader.begin_transaction(
+                crate::ConcurrencyControl::VersionHistory,
+                crate::CachePolicy::Disabled,
+            )?;
+            assert_eq!(pin.get(&1)?, Some(base));
+            let (tx, rx) = CowUpdates::channel(count);
+            let replies: Vec<_> = (0..count).map(|_| command(&tx, 1, 1)).collect();
+            drop(tx);
+            rx.serve_inline_history(
+                &mut tree,
+                width.try_into().unwrap(),
+                Duration::ZERO,
+                4096.try_into().unwrap(),
+                |value, delta| {
+                    let next = value.unwrap().checked_add(delta).unwrap();
+                    (next, next)
+                },
+            )?;
+            for (i, reply) in replies.into_iter().enumerate() {
+                let generation = 2 + (i / width) as u64;
+                assert_eq!(reply.recv().unwrap()?, (generation, base + i as u64 + 1));
+            }
+            assert_eq!(pin.get(&1)?, Some(base));
+            assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            assert_eq!(Tree::open(dir.path(), 1)?.get(&1)?, Some(u64::MAX));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn pinned_group_history_covers_all_commands() -> io::Result<()> {
         for bytes in [1usize, 4096] {
             let dir = tempfile::tempdir()?;
