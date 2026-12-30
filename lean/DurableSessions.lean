@@ -5581,3 +5581,35 @@ theorem admittedReadsExact (source load : K → Option V) (same : ∀ k, load k 
       · exact updateExact source load same c ok r
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+variable {K V S : Type} [DecidableEq K]
+
+/-- The shadow observes a completed request. A switch discards local entries. -/
+def adaptiveReads (load : K → Option V) (policy : S → K → S × Bool)
+    (bypass : S → Bool) (s : S) (c : Entries K V) : List (K × (K → Bool)) → List (Option V)
+  | [] => []
+  | (k, keep) :: rest =>
+    let r : Request K := ⟨k, bypass s, keep⟩
+    let decision := policy s k
+    probe load c r :: adaptiveReads load policy bypass decision.1
+      (if decision.2 then fun _ => none else update load c r) rest
+
+theorem adaptiveReadsExact (source load : K → Option V) (same : ∀ k, load k = source k)
+    (policy : S → K → S × Bool) (bypass : S → Bool) (s : S)
+    (c : Entries K V) (ok : exactFor source c) (rs : List (K × (K → Bool))) :
+    adaptiveReads load policy bypass s c rs = rs.map (fun p => source p.1) := by
+  induction rs generalizing s c with
+  | nil => rfl
+  | cons p rs ih =>
+    obtain ⟨k, keep⟩ := p
+    rw [adaptiveReads, List.map_cons, List.cons.injEq]
+    constructor
+    · exact probeExact source load same c ok ⟨k, bypass s, keep⟩
+    · apply ih
+      split
+      · simp [exactFor]
+      · exact updateExact source load same c ok _
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

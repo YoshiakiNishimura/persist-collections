@@ -12,8 +12,9 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
-admission=options in (['--second'],['--replay-second'])
-independent=options in (['--independent'],['--second'])
+shadow=options in (["--shadow"],["--replay-shadow"])
+admission=shadow or options in (['--second'],['--replay-second'])
+independent=options in (['--shadow'],['--independent'],['--second'])
 layout=independent or options==["--layout"]
 limit=64*2**20
 unit=2*mmap.PAGESIZE
@@ -22,7 +23,7 @@ plans=['plain','rocksdb','warm','sqlite','retain','redb','lmdb']
 if layout:
     plans=['plain','rocksdb','small','sqlite','fifo','smallfifo','lmdb_random']
 if admission:
-    plans=['small','smallfifo','smallsecond']
+    plans=['small','smallfifo','smallshadow' if shadow else 'smallsecond']
 wrapper="""
 set -eu
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
@@ -37,7 +38,7 @@ awk '$1=="pgmajfault" {print $2}' "$cg/memory.stat"
 
 
 def command(plan,seed):
-    pc=plan=='smallsecond' or plan in ('plain','warm','retain','small','fifo','smallfifo')
+    pc=plan=='smallshadow' or plan in ('plain','warm','retain','small','fifo','smallfifo')
     engine='borrow_branch' if pc else plan.removesuffix('_random')
     exe=native if engine in ('lmdb','rocksdb') else rust
     env=dict(MIXED_LARGE=1,RANGE_SKEW=1)
@@ -52,7 +53,9 @@ def command(plan,seed):
             env.pop('STARTUP_SCRATCH')
         if plan=='smallsecond':
             env['RANGE_SECOND']=1
-        if plan.endswith('fifo') or plan=='smallsecond':
+        if plan=='smallshadow':
+            env['RANGE_SHADOW']=16
+        if plan=='smallshadow' or plan.endswith('fifo') or plan=='smallsecond':
             env['RANGE_FIFO']=count
         if plan=='warm':
             env['STARTUP_TAIL']=1

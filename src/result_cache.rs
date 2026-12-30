@@ -507,3 +507,56 @@ impl<K: Ord + Clone + DeserializeOwned> Reader<'_, K, crate::BinaryValue, crate:
         (plan, result)
     }
 }
+
+/// Key-only FIFO sampled by a caller-supplied, stable key predicate.
+/// Size the shadow in sampled keys (e.g. capacity / sampling divisor).
+/// Each completed window recommends local FIFO when estimated saved work
+/// exceeds the cost of admission and misses. Costs use the same unit.
+/// The shadow never supplies answers. Sampling bias affects only planning.
+pub struct ShadowFifo<K> {
+    keys: std::collections::HashSet<K>,
+    order: std::collections::VecDeque<K>,
+    capacity: std::num::NonZeroUsize,
+    window: std::num::NonZeroUsize,
+    hits: usize,
+    misses: usize,
+}
+
+impl<K: Clone + Eq + std::hash::Hash> ShadowFifo<K> {
+    pub fn new(capacity: std::num::NonZeroUsize, window: std::num::NonZeroUsize) -> Self {
+        Self {
+            keys: Default::default(),
+            order: Default::default(),
+            capacity,
+            window,
+            hits: 0,
+            misses: 0,
+        }
+    }
+
+    /// Call once per sampled request, including during bypass. Ties retain the plan.
+    pub fn observe(&mut self, key: &K, hit_saving: u64, miss_cost: u64) -> Option<Plan> {
+        if self.keys.contains(key) {
+            self.hits += 1;
+        } else {
+            self.misses += 1;
+            if self.order.len() == self.capacity.get() {
+                self.keys.remove(&self.order.pop_front().unwrap());
+            }
+            self.keys.insert(key.clone());
+            self.order.push_back(key.clone());
+        }
+        if self.hits + self.misses < self.window.get() {
+            return None;
+        }
+        let saving = self.hits as u128 * u128::from(hit_saving);
+        let cost = self.misses as u128 * u128::from(miss_cost);
+        self.hits = 0;
+        self.misses = 0;
+        match saving.cmp(&cost) {
+            std::cmp::Ordering::Greater => Some(Plan::Local(Replacement::Fifo)),
+            std::cmp::Ordering::Less => Some(Plan::Bypass),
+            std::cmp::Ordering::Equal => None,
+        }
+    }
+}

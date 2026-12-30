@@ -545,3 +545,18 @@ fn admission_is_only_consulted_after_a_miss() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn shadow_fifo_keeps_sampling_through_bypass_and_does_not_promote_hits() {
+    use persist_collections::result_cache::ShadowFifo;
+    let mut shadow = ShadowFifo::new(2.try_into().unwrap(), 2.try_into().unwrap());
+    let mut read = |key| shadow.observe(&key, u64::MAX, u64::MAX);
+    assert_eq!(read(1), None);
+    assert_eq!(read(2), Some(Bypass));
+    assert_eq!(read(1), None);
+    assert_eq!(read(3), None);
+    assert_eq!(read(1), None);
+    assert_eq!(read(2), Some(Bypass));
+    assert_eq!(read(1), None);
+    assert_eq!(read(2), Some(Local(Fifo)));
+}

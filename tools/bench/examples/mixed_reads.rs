@@ -526,6 +526,25 @@ fn main() -> Result<()> {
                     let group = Group::new(view, 0);
                     let limit = limit.parse::<usize>()?;
                     let mut reader = group.reader(Plan::Local(Replacement::Fifo), limit);
+                    if let Ok(divisor) = env::var("RANGE_SHADOW") {
+                        use persist_collections::result_cache::ShadowFifo;
+                        let divisor = divisor.parse::<std::num::NonZeroUsize>()?.get();
+                        let slots = (limit / divisor).try_into()?;
+                        let mut shadow = ShadowFifo::new(slots, (limit / divisor / 4).try_into()?);
+                        reader.switch(Plan::Bypass);
+                        return pairs(open, seed, |k, end| {
+                            assert!(end.is_none());
+                            let value =
+                                reader.get_binary(&k, unit)?.ok_or("missing fixture key")?;
+                            if u64::from_be_bytes(k).is_multiple_of(divisor as u64)
+                                && let Some(plan) = shadow.observe(&k, 1, 1)
+                                && reader.plan() != plan
+                            {
+                                reader.switch(plan);
+                            }
+                            Ok(vec![(k, value.0)])
+                        });
+                    }
                     let mut marks = env::var_os("RANGE_SECOND").map(|_| vec![None; limit]);
                     return pairs(open, seed, |k, end| {
                         assert!(end.is_none());

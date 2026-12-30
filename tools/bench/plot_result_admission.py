@@ -1,9 +1,11 @@
 """Run in tools/bench. Each panel has an independent throughput axis."""
 import csv
+import sys
 from pathlib import Path
 from statistics import median
 
-base = Path('measurements/register531')
+shadow = sys.argv[1:] == ['532']
+base = Path('measurements/register532' if shadow else 'measurements/register531')
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="880" height="240" font-family="sans-serif" fill="#173753">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="20" y="30">Pass 3 · median requests/s · 6 runs · independent scales</text>']
@@ -18,7 +20,7 @@ for i, suffix in enumerate(['', '-replay']):
     svg.append(f'<text x="{x}" y="70">{title}</text>')
     rates = []
     for j, (plan, name) in enumerate([('small', 'Bypass'), ('smallfifo', 'FIFO'),
-                                      ('smallsecond', 'Second touch')]):
+                                      ('smallshadow', 'Shadow FIFO') if shadow else ('smallsecond', 'Second touch')]):
         passes = []
         for p in '123':
             rows = [r for r in data if r['plan'] == plan and r['pass'] == p]
@@ -37,3 +39,37 @@ for i, suffix in enumerate(['', '-replay']):
         svg.append(f'<rect x="{x}" y="{y-16}" width="{w}" height="20" fill="#007768"/><text x="{x+w+5}" y="{y}">{rate:,.0f}</text>')
 svg.append('</svg>')
 base.with_suffix('.svg').write_text('\n'.join(svg)+'\n')
+
+if shadow:
+    import hashlib
+    import random
+    from collections import OrderedDict
+
+    weights = [(k+1)**(-0.7) for k in range(262144)]
+    for suffix in ['', '-replay']:
+        with open(f'{base}{suffix}.csv') as f:
+            digests = {int(r['seed']): r['digest'] for r in csv.DictReader(f)}
+        for seed, digest in sorted(digests.items()):
+            ids = random.Random(seed).choices(range(len(weights)), weights,
+                                              k=12288 if suffix else 36864)
+            assert hashlib.sha256(''.join(f'{k}\n' for k in ids).encode()).hexdigest() == digest
+            tags = OrderedDict()
+            active = False
+            switches = []
+            n = hits = 0
+            for pos, k in enumerate(ids * (3 if suffix else 1), 1):
+                if k % 16:
+                    continue
+                n += 1
+                if k in tags:
+                    hits += 1
+                else:
+                    if len(tags) == 768:
+                        tags.popitem(last=False)
+                    tags[k] = None
+                if n == 192:
+                    if hits != 96 and active != (hits > 96):
+                        active = not active
+                        switches.append(pos)
+                    n = hits = 0
+            print('Predicted switches', suffix, seed, switches)
