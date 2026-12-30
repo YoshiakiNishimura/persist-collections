@@ -1594,6 +1594,32 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         unit: std::num::NonZeroU64,
         observe: impl Fn(u64),
     ) -> io::Result<Option<crate::BinaryValue>> {
+        self.binary_observed_span(key, unit, |addr, _| observe(addr))
+    }
+
+    /// Same lookup as get_binary. Observe the validated leaf record byte
+    /// range when the borrowed decoder runs, including the length header.
+    /// No event on an early miss or with all-page caching. The range is
+    /// local to this snapshot and is not a persistent record identifier.
+    pub fn get_binary_with_span(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+        observe: impl Fn(std::ops::Range<u64>),
+    ) -> io::Result<Option<crate::BinaryValue>> {
+        self.binary_observed_span(key, unit, |addr, size| {
+            if let Some(n) = size {
+                observe(addr..addr + n);
+            }
+        })
+    }
+
+    fn binary_observed_span(
+        &mut self,
+        key: &K,
+        unit: std::num::NonZeroU64,
+        observe: impl Fn(u64, Option<u64>),
+    ) -> io::Result<Option<crate::BinaryValue>> {
         if self
             .state
             .root
@@ -1604,7 +1630,7 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         }
         let route = |link: &Link<K>, page: &Page<K, crate::BinaryValue>| {
             if matches!(page, Page::Leaf(_)) {
-                observe(link.address);
+                observe(link.address, None);
             }
         };
         if matches!(self.pool.policy, CachePolicy::All { .. }) {
@@ -1627,12 +1653,13 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
                 route_validated(page, key)
             },
             |link, mut bytes| {
+                let size = (size_of::<u32>() + bytes.len()) as u64;
                 crate::Postcard::read_header(&mut bytes)?;
                 let page: Page<K, &[u8]> = crate::Postcard::body(bytes)?;
                 match PageReader::<crate::Postcard>::validate_page(link, page)? {
                     Page::Branch(children) => Ok(Route::Next(Page::Branch(children))),
                     Page::Leaf(rows) => {
-                        observe(link.address);
+                        observe(link.address, Some(size));
                         Ok(Route::Value(
                             rows.binary_search_by(|(k, _)| k.cmp(key))
                                 .ok()

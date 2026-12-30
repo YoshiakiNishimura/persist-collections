@@ -31,10 +31,11 @@ prefix = bounded or calibrated or sys.argv[7:]==["--prefix"]
 startup = prefix or sys.argv[7:]==["--startup"]
 sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
-packing = placement or sys.argv[7:]==["--packing"]
+spans = sys.argv[7:8]==["--spans"] and len(sys.argv)==9
+packing = spans or placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
 coverage = sys.argv[7:8]==["--coverage"] and len(sys.argv)==9
-orders = coverage or sys.argv[7:8]==["--orders"] and len(sys.argv)==9
+orders = spans or coverage or sys.argv[7:8]==["--orders"] and len(sys.argv)==9
 advice = orders or crossed or sys.argv[7:]==["--advice"]
 sweep = advice or packing or sys.argv[7:]==["--preload-sweep"]
 mapped_phase = sweep or startup or sys.argv[7:] in (["--warm-map"], ["--cold-map"])
@@ -167,7 +168,8 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
         env.update(settings)
         if batch:
             env.update(PC_BATCH_PLAN=plan, PC_BATCH_SIZE=width, PC_HINT_WINDOW=window, PC_HINT_PERIOD=period)
-        if advice or plan == "dense":
+        if spans: env["PC_SPANS"]="1"
+        if (advice and not spans) or plan == "dense":
             del env["PC_LEAF_BOUNDARY"]
         if plan == "auto-placement" and mode == "load":
             env.update(PC_LAYOUT_BUDGET=str(allowance),
@@ -224,7 +226,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []) + (["order","pivot","pages","missing","low_missing","prepare_ns","residency_ns","wall_ns"] if orders else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []) + (["order","pivot","pages","missing","low_missing","prepare_ns","residency_ns","wall_ns"] if orders else []) + (["observed","crossings","minor_faults","major_faults"] if spans else []))
     paths = {}
     if locality:
         if not sweep and len(caps)!=1:
@@ -262,7 +264,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if orders: second ^= 0x449 if coverage else 0x400
+        if orders: second ^= 0x450 if spans else 0x449 if coverage else 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
@@ -271,6 +273,8 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         traces = hot_traces(tmp, second, int(probes)) if locality else {}
         if orders:
             modes = ("forward","rotate") if i%2==0 else ("rotate","forward")
+            if spans:
+                modes = ("cold","forward") if i%2==0 else ("forward","cold")
             if coverage:
                 from itertools import permutations
                 modes = list(permutations(("cold", "prefix", "forward")))[i]
@@ -325,6 +329,10 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                 cmd[pos:pos] = [sys.argv[8], str(d), variant[1]]
             lines = subprocess.check_output(cmd, text=True, timeout=600).splitlines()
             if orders:
+                if spans:
+                    observations = list(map(int,lines.pop(4).split(",")))
+                    if observations[0]!=2*int(probes) or (plan=="mapped" and observations[1]):
+                        raise RuntimeError(observations)
                 touched, *metrics = map(int, lines.pop(4).split(","))
                 expected_bytes = {"cold": 0, "prefix": metrics[0]}.get(variant[1], size)
                 if touched != expected_bytes or len(metrics)!=7 or metrics[1]!=pages:
@@ -350,6 +358,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
                     raise RuntimeError("insufficient headroom for full-file warmup")
                 details += [touched if orders else size]
             if orders: details += [variant[1], *metrics]
+            if spans: details += observations
             if sampled: details += sample_info
             if len(lines) != 7 or lines[5] != "0":
                 raise RuntimeError(lines)

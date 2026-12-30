@@ -4025,6 +4025,7 @@ fn borrowed_binary_lookup_preserves_cache_and_snapshot() -> io::Result<()> {
             (2 * i + 1, BinaryValue(vec![i as u8; n]))
         }),
     )?;
+    let arena = std::fs::read(dir.path().join("pages.0"))?;
     for policy in [
         CachePolicy::Disabled,
         CachePolicy::Branches {
@@ -4045,10 +4046,21 @@ fn borrowed_binary_lookup_preserves_cache_and_snapshot() -> io::Result<()> {
             } else {
                 std::num::NonZeroU64::new(257).unwrap()
             };
-            assert_eq!(
-                borrowed.get_binary(&key, unit)?,
-                owned.get_with_page_prefix(&key, usize::MAX, unit)?
-            );
+            let span = std::cell::Cell::new(None);
+            let got = borrowed.get_binary_with_span(&key, unit, |range| {
+                assert!(span.replace(Some(range)).is_none());
+            })?;
+            assert_eq!(got, owned.get_with_page_prefix(&key, usize::MAX, unit)?);
+            if let Some(range) = span.take() {
+                assert!(!matches!(policy, CachePolicy::All { .. }));
+                let record = &arena[range.start as usize..range.end as usize];
+                assert_eq!(
+                    u32::from_le_bytes(record[..4].try_into().unwrap()) as usize + 4,
+                    record.len()
+                );
+            } else {
+                assert!(key == 0 || matches!(policy, CachePolicy::All { .. }));
+            }
             assert_eq!(borrowed.stats(), owned.stats());
         }
     }

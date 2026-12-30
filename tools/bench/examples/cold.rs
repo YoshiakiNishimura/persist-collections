@@ -647,6 +647,31 @@ fn main() -> Result<()> {
                 println!("{fetched},{spent},{worst}");
                 return Ok(());
             }
+            if std::env::var_os("PC_SPANS").is_some() {
+                let seen = std::cell::Cell::new(0usize);
+                let crossed = std::cell::Cell::new(0usize);
+                let before = faults();
+                probe(open, |k| {
+                    Ok(view
+                        .get_binary_with_span(&k, unit, |range| {
+                            seen.set(seen.get() + 1);
+                            if range.start / unit != (range.end - 1) / unit {
+                                crossed.set(crossed.get() + 1);
+                            }
+                        })?
+                        .unwrap()
+                        .0)
+                })?;
+                let after = faults();
+                println!(
+                    "{},{},{},{}",
+                    seen.get(),
+                    crossed.get(),
+                    after.0 - before.0,
+                    after.1 - before.1
+                );
+                return Ok(());
+            }
             if std::env::var_os("PC_BORROW").is_some() {
                 return probe(open, |k| Ok(view.get_binary(&k, unit)?.unwrap().0));
             }

@@ -4221,3 +4221,23 @@ theorem burstBound (base cap share : Nat) (prev : Option Nat) (now : Nat)
   exact aux _ (Nat.le_trans h le)
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+-- The observer compares page numbers of the first and last byte,
+-- not the exclusive end (which may be the next page boundary).
+theorem leafSpanOnePage (tail size unit : Nat) (u : 0 < unit)
+    (s : 0 < size) (fits : size ≤ unit) :
+    let start := tail + leafGap tail size unit
+    start / unit = (start + size - 1) / unit := by
+  let start := tail + leafGap tail size unit
+  have room : start % unit + size ≤ unit := (leafContained tail size unit u s).2.1 fits
+  have low : start / unit ≤ (start + size - 1) / unit := Nat.div_le_div_right (by omega)
+  have high : (start + size - 1) / unit < start / unit + 1 := by
+    rw [Nat.div_lt_iff_lt_mul u, Nat.add_mul, Nat.one_mul, Nat.mul_comm (start / unit)]
+    have splitStart := Nat.div_add_mod start unit
+    omega
+  change start / unit = (start + size - 1) / unit
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions
