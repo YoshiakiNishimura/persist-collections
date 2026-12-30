@@ -19,6 +19,15 @@ fn scaled_prefix(cap: u64, logical: u64, physical: u64) -> u64 {
     scaled.min(u128::from(cap)) as u64
 }
 
+fn spare_demand(cap: u64, frame: u64, after: u64) -> u64 {
+    // Validated nonempty frame, including its header and checksum.
+    let slots = cap / frame;
+    after
+        .saturating_sub(slots.saturating_sub(1))
+        .saturating_mul(frame)
+        .min(cap)
+}
+
 const HEADER: usize = 28; // magic, schema, byte offset, length, header CRC
 
 /// Physical layout of a pipeline's log files. Choose once per directory.
@@ -1476,15 +1485,20 @@ impl<
             self.finish()?;
             return Ok(false);
         }
-        self.rotate_with(prefix.is_some(), prefix)?;
+        self.rotate_with(prefix.is_some(), prefix, u64::MAX)?;
         Ok(true)
     }
 
     fn rotate(&mut self) -> io::Result<()> {
-        self.rotate_with(self.prepare, None)
+        self.rotate_with(self.prepare, None, u64::MAX)
     }
 
-    fn rotate_with(&mut self, prepare: bool, prefix: Option<(u64, Vec<u8>)>) -> io::Result<()> {
+    fn rotate_with(
+        &mut self,
+        prepare: bool,
+        prefix: Option<(u64, Vec<u8>)>,
+        spare_demand: u64,
+    ) -> io::Result<()> {
         let previous = self.finish()?;
         let next = self
             .epoch
@@ -1536,7 +1550,10 @@ impl<
                     && let Some(SpareStorage::Zero(units, _)) = &mut config
                     && let Ok(physical) = self.active.log.stream_position()
                 {
-                    *units = scaled_prefix(capacity, self.active.end, physical);
+                    *units = scaled_prefix(capacity.min(spare_demand), self.active.end, physical);
+                }
+                if let Some(SpareStorage::Zero(units, _)) = &mut config {
+                    *units = (*units).min(spare_demand);
                 }
                 config
             });
@@ -1624,13 +1641,39 @@ impl<
     /// Sync one atomic PCR2 batch as in [RedoTree::put_atomic]. Rotate
     /// before the complete frame if necessary, never within it.
     pub fn put_atomic(&mut self, rows: Vec<(K, V)>) -> io::Result<()> {
+        self.put_atomic_estimated(rows, None)
+    }
+
+    /// As put_atomic, with a hint counting batches *after* this one.
+    /// On rollover only, estimate the following spare's demand assuming
+    /// similarly sized batches. A short estimate may force a later inline
+    /// rotation. It never limits writes or discards a prepared successor.
+    /// Positive hints cap zero initialization, not filesystem reservations.
+    pub fn put_atomic_with_remaining(
+        &mut self,
+        rows: Vec<(K, V)>,
+        remaining: u64,
+    ) -> io::Result<()> {
+        self.put_atomic_estimated(rows, Some(remaining))
+    }
+
+    fn put_atomic_estimated(
+        &mut self,
+        rows: Vec<(K, V)>,
+        remaining: Option<u64>,
+    ) -> io::Result<()> {
         self.active.ready()?;
         if rows.is_empty() {
             return Ok(());
         }
         let (rotate, bytes) = self.active.prepare_atomic(&rows)?;
         if rotate {
-            self.rotate()?;
+            if let Some(after) = remaining {
+                let demand = spare_demand(self.active.limits.bytes, bytes.len() as u64, after);
+                self.rotate_with(self.prepare && demand > 0, None, demand)?;
+            } else {
+                self.rotate()?;
+            }
         }
         self.active.append_group(rows, &bytes)
     }
@@ -2714,4 +2757,44 @@ fn escaped_prediction_preserves_variable_segments() -> io::Result<()> {
         db.checkpoint()?;
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn remaining_hint_never_limits_atomic_writes() -> io::Result<()> {
+    assert_eq!(spare_demand(100, 32, 2), 0);
+    assert_eq!(spare_demand(100, 32, 3), 32);
+    assert_eq!(spare_demand(100, 32, u64::MAX), 100);
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        PipelinedRedo::<u64, Vec<u8>, crate::Postcard>::open_with_layout(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 2,
+                bytes: 256,
+            },
+            RedoSync::Data,
+            RedoLayout::Escaped,
+        )
+    };
+    let mut db = open()?;
+    db.predict_escaped_spares(128, vec![0; 13])?;
+    db.start_preparation()?;
+    for (i, hint) in [0, 0, 0, u64::MAX, 0].into_iter().enumerate() {
+        db.put_atomic_with_remaining(vec![(i as u64, vec![255; 160])], hint)?;
+        db.wait_for_preparation()?;
+        if i > 0 {
+            assert_eq!(db.spare.is_some(), hint > 0);
+        }
+    }
+    drop(db);
+    let mut db = open()?;
+    for k in 0..5 {
+        assert_eq!(
+            db.lookup_reused(CachePolicy::Disabled)?(&k)?,
+            Some(vec![255; 160])
+        );
+    }
+    db.checkpoint()
 }

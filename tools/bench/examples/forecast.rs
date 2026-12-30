@@ -119,6 +119,7 @@ fn main() -> io::Result<()> {
     }
     let storage = std::env::var("PC_MIX_STORAGE").ok();
     let repeat = std::env::var_os("PC_MIX_REPEAT").is_some();
+    let bounded_tail = std::env::var_os("PC_MIX_TAIL").is_some();
     let rotate_ready = std::env::var_os("PC_MIX_PREPARE").is_some();
     if rotate_ready {
         db = db.with_preparation().with_fixed_priming();
@@ -230,7 +231,11 @@ fn main() -> io::Result<()> {
                     .enumerate()
                     .map(|(j, v)| (k + j as u64, BinaryValue(v.to_vec())))
                     .collect();
-                db.put_atomic(batch)?;
+                if bounded_tail {
+                    db.put_atomic_with_remaining(batch, rows.len() as u64)?;
+                } else {
+                    db.put_atomic(batch)?;
+                }
             }
             times.push(t.elapsed().as_nanos());
             if diag.is_some() {

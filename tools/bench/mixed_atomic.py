@@ -40,10 +40,12 @@ if sys.argv[4:]==["repeat"]:
 encoding=sys.argv[4:]==["encoding"]
 storage=encoding or sys.argv[4:]==["storage"]
 skew=sys.argv[5] if sys.argv[4:5]==["skew"] else None
+tail=skew and sys.argv[6:]==["tail"]
 if storage or skew:
     long_run=True
     plans=["full","escaped","expected","compact_sparse"] if encoding else ["full","reserve","sparse","half"]
     if skew: plans=["expected","predict","redb","sqlite","rocksdb","lmdb"]
+    if tail: plans=["expected","predict","tail"]
     blocks=open(dest+".blocks.csv","w")
     usage=csv.writer(blocks,lineterminator="\n")
     usage.writerow(["seed","plan","blocks","rss_kib"])
@@ -84,6 +86,7 @@ with open(dest,"w") as f:
             path=Path(root)/"trace"
             path.write_bytes(trace)
             order=[0,1,5,2,4,3]
+            if tail: order=[0,1,2]
             if aged: order=[0,1]
             if diag or storage: order=[0,1,3,2]
             for pos,i in enumerate(order if seed<6 else reversed(order)):
@@ -117,9 +120,10 @@ with open(dest,"w") as f:
                     if encoding and plan!="full":
                         env["PC_MIX_ESCAPE"]="1"
                     env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_STORAGE={"escaped":"full","compact_sparse":"sparse"}.get(plan,plan))
-                if skew and plan in ("predict","expected"):
+                if skew and plan in ("predict","expected","tail"):
                     pc=True
-                    env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_ESCAPE="1",PC_MIX_STORAGE=plan)
+                    env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_ESCAPE="1",PC_MIX_STORAGE="predict" if plan=="tail" else plan)
+                    if plan=="tail": env["PC_MIX_TAIL"]="1"
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,str(batches),"0","8"]
                 else:

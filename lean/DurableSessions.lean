@@ -4032,3 +4032,32 @@ theorem scaledSpareReplay (limit logical physical written : Nat)
   exact escapedPadded xs _
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def spareDemand (cap frame after : Nat) :=
+  min cap ((after - (cap / frame - 1)) * frame)
+
+theorem noUnusedSpare (cap frame after : Nat)
+    (fits : after + 1 ≤ cap / frame) :
+    spareDemand cap frame after = 0 := by
+  have h : after - (cap / frame - 1) = 0 := by omega
+  simp [spareDemand,h]
+
+theorem hintedSpareReplay (cap frame after logical physical written : Nat)
+    (xs : List Nat)
+    (cut : written ≤ 2 * scaledPrefix (spareDemand cap frame after) logical physical)
+    (fits : xs.length ≤ cap) :
+    let spare := List.replicate written 0 ++ (List.replicate (2 * cap) 0).drop written
+    let data := xs.flatMap escapeDigit
+    written ≤ 2 * cap ∧ data.length ≤ 2 * cap ∧
+    unescape false ((data ++ spare.drop data.length).takeWhile (fun b => b != 0)) = xs := by
+  have bound : spareDemand cap frame after ≤ cap := Nat.min_le_left _ _
+  have h := scaledPrefixBound (spareDemand cap frame after) logical physical
+  have len := (escapedBounds xs).2
+  dsimp only
+  refine ⟨by omega, by omega, ?_⟩
+  rw [primeRangeEmpty (2 * cap) written (by omega), List.drop_replicate]
+  exact escapedPadded xs _
+
+end PersistCollections.BPlusTree.Cow.Sessions
