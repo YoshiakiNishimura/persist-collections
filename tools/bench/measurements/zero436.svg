@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="180"><rect width="100%" height="100%" fill="white"/><text x="12" y="25">Median values/s · 8 atomic writes then 72 independent reads</text>
+<text x="12" y="62">expected</text><rect x="100" y="45" width="361.68810828317146" height="23" fill="#4b5e7a"/><text x="535" y="62">70116</text>
+<text x="12" y="102">predict</text><rect x="100" y="85" width="419.7660411514157" height="23" fill="#4b5e7a"/><text x="535" y="102">81375</text>
+<text x="12" y="142">tail</text><rect x="100" y="125" width="420.00000000000006" height="23" fill="#4b5e7a"/><text x="535" y="142">81421</text>
+</svg>

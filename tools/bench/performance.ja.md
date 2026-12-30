@@ -6336,3 +6336,38 @@ done
 python3 plot_skew.py "$TMPDIR" measurements/skew435
 taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit435.csv expected predict
 ~~~
+
+### 436. 残りの一括更新件数で予備ログの準備量を抑える
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3d32d61) · [99%ゼロ](measurements/zero436.csv) · [均一](measurements/uniform436.csv) · [ゼロの出力](measurements/zero436.csv.blocks.csv) · [均一の出力](measurements/uniform436.csv.blocks.csv) · [強制終了](measurements/exit436.csv)
+
+![99%ゼロ](measurements/zero436.svg)
+![均一](measurements/uniform436.svg)
+
+Claudeと検討し、put_atomic_with_remaining に今回を除く後続バッチ数を渡せるようにした。切替時に今回の符号化前フレーム長から次のログに入る件数を見積もり、さらに先の予備ログが不要なら作らない。必要なら残量でゼロ書き込みの予測を制限する。予測を超えたら通常どおり切り替える。入力が可変長の場合やキー上限が先に効く場合、予測が小さいと次の切替で作成待ちが生じうる。既存の予備ログは保持し、確定応答と回収順は不変。
+
+435節と同条件で自ライブラリの3構成を交互に12組ずつ再測定。単一CPU、WSL ext4、release、1試行136バッチ。上限付きは後続件数だけを参照し、将来の値は参照しない。
+
+|更新値・方式|混合値/s 中央値 [範囲]|更新 p50/p99 µs|出力ブロック中央値|
+|---|---:|---:|---:|
+|99%ゼロ 固定|70116 [41806–81273]|1043/3265|41544|
+|99%ゼロ 予測|81375 [59936–87650]|692/2917|49576|
+|99%ゼロ 上限付き|81421 [44188–87346]|703/3342|42968|
+|均一 固定|104877 [83006–118234]|546/2149|33016|
+|均一 予測|105758 [89432–118542]|549/2033|33048|
+|均一 上限付き|106317 [63743–121208]|541/2010|29688|
+
+上限付きの出力ブロックは予測比で99%ゼロ13.3%減、均一10.2%減。プロセス会計でありSSDの実書込量は未計測。混合速度の改善は順に5/12組、7/12組。速度差は明確でなく、99%ゼロでは更新p99が悪化した。
+
+全72試行の検索・再開照合と、別の切替前後24回のプロセス終了で復旧内容が一致。Rustでは残数ゼロの後も更新を続ける場合と最大値を検査。Lean noUnusedSpare、hintedSpareReplay で同じ長さなら収まる場合の不要判定と、予測にかかわらず容量内の完全な符号列を復元できることを確認。新APIのRust抽出は対象外。Rust関連テスト、Clippyおよび既存Aeneas対象の再抽出一致を確認した。
+
+427節のビルド後に実行する。
+
+~~~sh
+bin="$CARGO_TARGET_DIR/release/examples"
+for mode in zero uniform; do
+  taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" "measurements/${mode}436.csv" skew "$mode" tail
+  python3 plot_mixed_atomic.py "measurements/${mode}436"
+done
+taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit436.csv predict tail
+~~~
