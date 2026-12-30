@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="410">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="18" y="34" font-size="22">Split policy and placement · space and cold point read latency</text>
+<text x="18" y="62">256 MiB payload · 1,024 unique keys · median of 16 fresh readers per plan</text>
+<text x="18" y="152">Half · packed</text>
+<text x="18" y="218">Half · aligned</text>
+<text x="18" y="284">Fit · packed</text>
+<text x="18" y="350">Fit · aligned</text>
+<text x="145" y="105" font-weight="bold">Arena MiB</text>
+<rect x="145" y="134" width="89.60867412185407" height="23" fill="#527ba0"/>
+<text x="240.60867412185405" y="151">261.58</text>
+<rect x="145" y="200" width="176.0" height="23" fill="#527ba0"/>
+<text x="327.0" y="217">513.76</text>
+<rect x="145" y="266" width="89.25741085348213" height="23" fill="#527ba0"/>
+<text x="240.25741085348213" y="283">260.55</text>
+<rect x="145" y="332" width="117.32717815059719" height="23" fill="#527ba0"/>
+<text x="268.3271781505972" y="349">342.49</text>
+<text x="415" y="105" font-weight="bold">Positioned ms</text>
+<rect x="415" y="134" width="176.0" height="23" fill="#007d73"/>
+<text x="597.0" y="151">346.44</text>
+<rect x="415" y="200" width="103.19632230425597" height="23" fill="#007d73"/>
+<text x="524.196322304256" y="217">203.13</text>
+<rect x="415" y="266" width="144.33118976678685" height="23" fill="#007d73"/>
+<text x="565.3311897667868" y="283">284.10</text>
+<rect x="415" y="332" width="108.05456491144608" height="23" fill="#007d73"/>
+<text x="529.054564911446" y="349">212.69</text>
+<text x="685" y="105" font-weight="bold">mmap ms</text>
+<rect x="685" y="134" width="132.44159040647594" height="23" fill="#007d73"/>
+<text x="823.4415904064759" y="151">260.70</text>
+<rect x="685" y="200" width="102.3426685078767" height="23" fill="#007d73"/>
+<text x="793.3426685078767" y="217">201.45</text>
+<rect x="685" y="266" width="147.84583735285287" height="23" fill="#007d73"/>
+<text x="838.8458373528529" y="283">291.02</text>
+<rect x="685" y="332" width="99.76804419140728" height="23" fill="#007d73"/>
+<text x="790.7680441914073" y="349">196.38</text>
+</g></svg>
