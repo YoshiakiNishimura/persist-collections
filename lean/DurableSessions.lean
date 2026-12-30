@@ -4194,3 +4194,30 @@ theorem groupPlacementTrace {State : Type}
   simp only [placed, read, ite_self, roundtrip]
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC
+
+-- Nanosecond budgets, not wall-clock guarantees. Share is the last
+-- publication duration divided by the group limit, or zero on fallback.
+def burstDeadline (base cap share : Nat) (prev : Option Nat) (now : Nat)
+    (conflict second : Bool) : Nat :=
+  let initial := admissionBudget (if conflict then 0 else min base cap) prev now
+  if initial = 0 then 0 else if second then min cap (max initial share) else initial
+
+theorem burstBound (base cap share : Nat) (prev : Option Nat) (now : Nat)
+    (conflict second : Bool) :
+    let initial := admissionBudget (if conflict then 0 else min base cap) prev now
+    let budget := burstDeadline base cap share prev now conflict second
+    initial ≤ budget ∧ budget ≤ cap ∧ (initial = 0 → budget = 0) ∧
+      (second = false → budget = initial) := by
+  have h := admissionBound (if conflict then 0 else min base cap) prev now
+  have le : (if conflict then 0 else min base cap) ≤ cap := by split <;> omega
+  have aux (x : Nat) (hx : x ≤ cap) :
+      let y := if x = 0 then 0 else if second then min cap (max x share) else x
+      x ≤ y ∧ y ≤ cap ∧ (x = 0 → y = 0) ∧ (second = false → y = x) := by
+    by_cases hz : x = 0
+    · simp [hz]
+    · cases second <;> simp [hz, hx] <;> omega
+  exact aux _ (Nat.le_trans h le)
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC

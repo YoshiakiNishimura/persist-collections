@@ -540,6 +540,19 @@ fn main() {
                         };
                         if let Ok(mode) = std::env::var("PC_FEEDBACK") {
                             let gate = signal.unwrap();
+                            if let Ok(cap) = std::env::var("PC_BURST_US") {
+                                return Some(
+                                    rx.serve_adaptive(
+                                        n.try_into().unwrap(),
+                                        window,
+                                        Duration::from_micros(cap.parse().unwrap()),
+                                        notify,
+                                        placement,
+                                        || gate.blocked(),
+                                    )
+                                    .unwrap(),
+                                );
+                            }
                             let elapsed = rx
                                 .serve_with_admission(
                                     n.try_into().unwrap(),

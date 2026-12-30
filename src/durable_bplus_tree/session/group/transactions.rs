@@ -194,7 +194,7 @@ impl<
         notify: ConflictReply,
         inline: impl Into<crate::HistoryPlacement>,
     ) -> io::Result<()> {
-        self.serve_inner::<false>(limit, window, notify, inline, || 0)
+        self.serve_inner::<false>(limit, (window, None), notify, inline, || 0)
             .map(|_| ())
     }
 
@@ -211,18 +211,47 @@ impl<
         inline: impl Into<crate::HistoryPlacement>,
         blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
-        self.serve_inner::<true>(limit, window, notify, inline, blocked)
+        self.serve_inner::<true>(limit, (window, None), notify, inline, blocked)
+    }
+
+    /// Gather with a conflict-aware initial window. After a second request
+    /// arrives, allow up to the last successful publication time divided by
+    /// the group limit, capped by maximum. Both deadlines are measured from
+    /// the first arrival. The initial window is also clamped to maximum.
+    /// A changed admission counter or previous conflict drains only ready
+    /// work. Returns time spent gathering, excluding validation and publication.
+    /// As with serve_with_admission, the counter must never block.
+    pub fn serve_adaptive(
+        self,
+        limit: NonZeroUsize,
+        initial: Duration,
+        maximum: Duration,
+        notify: ConflictReply,
+        inline: impl Into<crate::HistoryPlacement>,
+        blocked: impl FnMut() -> usize,
+    ) -> io::Result<Duration> {
+        self.serve_inner::<true>(
+            limit,
+            (
+                CertificationWindow::ConflictAware(initial.min(maximum)),
+                Some(maximum),
+            ),
+            notify,
+            inline,
+            blocked,
+        )
     }
 
     fn serve_inner<const OBSERVE: bool>(
         mut self,
         limit: NonZeroUsize,
-        window: CertificationWindow,
+        (window, adaptive): (CertificationWindow, Option<Duration>),
         notify: ConflictReply,
         inline: impl Into<crate::HistoryPlacement>,
         mut blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
         let placement = inline.into();
+        let mut publication = Duration::ZERO;
         let mut previous = None;
         let mut gathering = Duration::ZERO;
         let mut rejected = Vec::new();
@@ -233,7 +262,7 @@ impl<
         while let Ok(first) = self.rx.recv() {
             let start = Instant::now();
             let count = blocked();
-            let delay = window.admission_delay(conflict_seen, previous, count);
+            let mut delay = window.admission_delay(conflict_seen, previous, count);
             previous = Some(count);
             conflict_seen = false;
             group.push(first);
@@ -242,6 +271,11 @@ impl<
                     break;
                 };
                 group.push(next);
+                if group.len() == 2
+                    && let Some(maximum) = adaptive
+                {
+                    delay = burst_deadline(delay, maximum, publication, limit);
+                }
             }
             if OBSERVE {
                 gathering = gathering.saturating_add(start.elapsed());
@@ -297,6 +331,7 @@ impl<
                 for r in &mut accepted {
                     r.attempted = true;
                 }
+                let started = adaptive.map(|_| Instant::now());
                 tree.publish_locked(
                     lock,
                     tree.state.clone(),
@@ -307,6 +342,9 @@ impl<
                     },
                 )
                 .map_err(unknown)?;
+                if let Some(started) = started {
+                    publication = started.elapsed();
+                }
             } else {
                 drop(lock);
             }
@@ -344,4 +382,27 @@ fn admission_changes_skip_one_wait_then_resume() {
         w.admission_delay(false, Some(usize::MAX), 0),
         Duration::ZERO
     );
+}
+
+fn burst_deadline(
+    initial: Duration,
+    maximum: Duration,
+    publication: Duration,
+    limit: NonZeroUsize,
+) -> Duration {
+    if initial.is_zero() {
+        return Duration::ZERO;
+    }
+    let share = u32::try_from(limit.get()).map_or(Duration::ZERO, |n| publication / n);
+    maximum.min(initial.max(share))
+}
+
+#[test]
+fn burst_deadline_respects_pressure_and_cap() {
+    let us = Duration::from_micros;
+    let n = NonZeroUsize::new(4).unwrap();
+    assert_eq!(burst_deadline(us(0), us(500), us(4000), n), us(0));
+    assert_eq!(burst_deadline(us(100), us(500), us(0), n), us(100));
+    assert_eq!(burst_deadline(us(100), us(500), us(1200), n), us(300));
+    assert_eq!(burst_deadline(us(100), us(500), us(4000), n), us(500));
 }
