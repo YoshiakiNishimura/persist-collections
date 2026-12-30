@@ -4891,3 +4891,25 @@ theorem coalescedFrame (payload crc ahead : List UInt8) (size : crc.length = 4) 
   simp only [List.take_left, List.drop_left]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- The joined read-only barrier may cover a complete log. Any repair
+    changes the file and must instead pass a post-repair barrier. -/
+def overlapResult (decoded : Option Values) (early repair late directory : Bool) :
+    Option Values :=
+  if early && (!repair || late) && directory then decoded else none
+
+theorem overlapPublication (decoded : Option Values) (early repair late directory : Bool)
+    (state : Values) :
+    overlapResult decoded early repair late directory = some state ↔
+      decoded = some state ∧ early = true ∧ (repair = true → late = true) ∧
+      directory = true := by
+  cases early <;> cases repair <;> cases late <;> cases directory <;> simp [overlapResult]
+
+theorem overlapSerial (decoded : Option Values) (repair late directory : Bool) :
+    overlapResult decoded true repair late directory =
+      (if (if repair then late else true) && directory then decoded else none) := by
+  cases repair <;> simp [overlapResult]
+
+end PersistCollections.BPlusTree.Cow.Sessions

@@ -55,6 +55,10 @@ with open(dest,'x') as f:
                             versions.reverse()
                     for rank,(version,exe) in enumerate(versions):
                         verify=[exe,*cmd[1:],'verify']
+                        if (version=="candidate" and os.getenv("COMPARE_OVERLAP")) or (not candidate and os.getenv("REGISTER_OVERLAP")):
+                            env=dict(env,REGISTER_OVERLAP="1")
+                        else:
+                            env.pop("REGISTER_OVERLAP",None)
                         recovery=int(subprocess.check_output(verify,env=env,input=payload,timeout=120))
                         w.writerow([t,j,engine,digest,mode,elapsed,recovery,size]
                                    + ([version,rank] if candidate else []))

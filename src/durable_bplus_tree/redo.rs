@@ -187,6 +187,38 @@ pub enum RedoSync {
     FileOnWrite,
 }
 
+/// Scheduling of the recovery barrier for a single append log.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RedoRecovery {
+    /// Validate and repair the tail before syncing.
+    #[default]
+    Serial,
+    /// Sync a nonempty locked log while decoding it on the caller thread.
+    /// A repaired tail always requires another sync before publication.
+    Overlap,
+}
+
+fn join_recovery<T>(
+    barrier: impl FnOnce() -> io::Result<()> + Send,
+    replay: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new().spawn_scoped(scope, barrier)?;
+        let decoded = replay();
+        let synced = worker
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("redo sync worker panicked")));
+        match (synced, decoded) {
+            (Err(sync), Err(read)) => Err(io::Error::new(
+                sync.kind(),
+                format!("redo sync: {sync}; replay: {read}"),
+            )),
+            (Err(sync), _) => Err(sync),
+            (Ok(()), result) => result,
+        }
+    })
+}
+
 impl RedoSync {
     fn open_log(self, path: PathBuf, create: bool, exclusive: bool) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
@@ -271,13 +303,25 @@ impl<
         limits: RedoLimits,
         sync: RedoSync,
     ) -> io::Result<Self> {
+        Self::open_with_recovery(dir, schema, limits, sync, RedoRecovery::Serial)
+    }
+
+    /// Choose recovery scheduling independently from the write barrier.
+    /// Overlap uses one temporary worker and a duplicate log descriptor.
+    pub fn open_with_recovery(
+        dir: impl AsRef<Path>,
+        schema: u64,
+        limits: RedoLimits,
+        sync: RedoSync,
+        recovery: RedoRecovery,
+    ) -> io::Result<Self> {
         let dir = dir.as_ref();
         Self::segment(
             dir,
             schema,
             limits,
             sync,
-            RedoLayout::Append,
+            (RedoLayout::Append, recovery),
             dir.join("puts.redo"),
             !dir.join("base").try_exists()?,
         )
@@ -288,7 +332,7 @@ impl<
         schema: u64,
         limits: RedoLimits,
         sync: RedoSync,
-        layout: RedoLayout,
+        (layout, recovery): (RedoLayout, RedoRecovery),
         path: PathBuf,
         create: bool,
     ) -> io::Result<Self> {
@@ -305,6 +349,8 @@ impl<
         if length > capacity {
             return Err(invalid("existing redo exceeds byte limit"));
         }
+        let overlap = recovery == RedoRecovery::Overlap && length != 0;
+        let sync_log = overlap.then(|| log.try_clone()).transpose()?;
         let mut decoded = Vec::new();
         let mut buffered;
         let mut cursor;
@@ -331,6 +377,53 @@ impl<
             return Err(invalid("missing redo base"));
         }
         let tree = DurableBPlusTree::open(base, schema)?;
+        let mut replay = || Self::replay_frames(reader, end, schema, limits);
+        let (pending, pos) = match sync_log {
+            Some(file) => join_recovery(|| file.sync_all(), replay)?,
+            None => replay()?,
+        };
+        // Discard an incomplete final frame or dangling marker at the
+        // encoded boundary of the last verified logical frame.
+        let physical = if layout == RedoLayout::Escaped {
+            pos + decoded[..pos as usize]
+                .iter()
+                .filter(|&&b| b == 0 || b == 255)
+                .count() as u64
+        } else {
+            layout.physical(pos)?
+        };
+        if physical != used {
+            log.set_len(physical)?;
+            if layout != RedoLayout::Append {
+                log.sync_all()?;
+            }
+        }
+        layout.size_empty(&log, limits.bytes)?;
+        log.seek(SeekFrom::Start(physical))?;
+        if !overlap || physical != used {
+            log.sync_all()?;
+        }
+        sync_directory(dir)?;
+        Ok(Self {
+            tree,
+            log,
+            layout,
+            pending,
+            checkpoint_buffer: None,
+            retained: None,
+            sync,
+            stopped: false,
+            limits,
+            end: pos,
+        })
+    }
+
+    fn replay_frames(
+        reader: &mut dyn Read,
+        end: u64,
+        schema: u64,
+        limits: RedoLimits,
+    ) -> io::Result<(BTreeMap<K, V>, u64)> {
         let mut pending = BTreeMap::new();
         let mut frame = Vec::new();
         let mut pos = 0;
@@ -392,38 +485,7 @@ impl<
             }
             pos += size;
         }
-        // Discard an incomplete final frame or dangling marker at the
-        // encoded boundary of the last verified logical frame.
-        let physical = if layout == RedoLayout::Escaped {
-            pos + decoded[..pos as usize]
-                .iter()
-                .filter(|&&b| b == 0 || b == 255)
-                .count() as u64
-        } else {
-            layout.physical(pos)?
-        };
-        if physical != used {
-            log.set_len(physical)?;
-            if layout != RedoLayout::Append {
-                log.sync_all()?;
-            }
-        }
-        layout.size_empty(&log, limits.bytes)?;
-        log.seek(SeekFrom::Start(physical))?;
-        log.sync_all()?;
-        sync_directory(dir)?;
-        Ok(Self {
-            tree,
-            log,
-            layout,
-            pending,
-            checkpoint_buffer: None,
-            retained: None,
-            sync,
-            stopped: false,
-            limits,
-            end: pos,
-        })
+        Ok((pending, pos))
     }
 
     /// Distinct keys and encoded bytes since the last checkpoint.
@@ -1083,7 +1145,7 @@ impl<
                 schema,
                 limits,
                 sync,
-                layout,
+                (layout, RedoRecovery::Serial),
                 layout.path(&dir, e),
                 create,
             )
@@ -1603,7 +1665,7 @@ impl<
                 self.active.tree.schema,
                 self.active.limits,
                 sync,
-                layout,
+                (layout, RedoRecovery::Serial),
                 layout.path(&self.dir, next),
                 true,
             )?
@@ -2879,4 +2941,32 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned>
     ) -> io::Result<impl FnMut(&K) -> io::Result<Option<crate::BinaryValue>> + '_> {
         self.lookup_with(policy, move |session, key| session.get_binary(key, unit))
     }
+}
+
+#[test]
+fn overlap_requires_both_results() {
+    for sync_ok in [false, true] {
+        for replay_ok in [false, true] {
+            let result = join_recovery(
+                || {
+                    sync_ok
+                        .then_some(())
+                        .ok_or_else(|| io::Error::other("sync failed"))
+                },
+                || {
+                    replay_ok
+                        .then_some(42)
+                        .ok_or_else(|| io::Error::other("decode failed"))
+                },
+            );
+            match result {
+                Ok(v) => assert!(sync_ok && replay_ok && v == 42),
+                Err(e) => {
+                    assert_eq!(e.to_string().contains("sync failed"), !sync_ok);
+                    assert_eq!(e.to_string().contains("decode failed"), !replay_ok);
+                }
+            }
+        }
+    }
+    assert!(join_recovery(|| panic!("worker"), || Ok(())).is_err());
 }

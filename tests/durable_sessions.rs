@@ -5262,32 +5262,60 @@ fn eager_lookup_replaces_old_session_and_respects_pending() -> io::Result<()> {
 
 #[test]
 fn replay_mixed_frame_sizes_discards_torn_tail_before_reappend() -> io::Result<()> {
-    use persist_collections::{BinaryValue, RedoTree};
-    let dir = tempfile::tempdir()?;
-    let open = || RedoTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1);
-    let mut db = open()?;
-    for (i, n) in [7, 32768, 3, 8192, 1].into_iter().enumerate() {
-        db.put_atomic(vec![(i as u64, BinaryValue(vec![i as u8; n]))])?;
-    }
-    let log = dir.path().join("puts.redo");
-    let prefix = std::fs::metadata(&log)?.len();
-    db.put_atomic(vec![(2, BinaryValue(vec![9; 400]))])?;
-    drop(db);
-    let f = std::fs::OpenOptions::new().write(true).open(&log)?;
-    f.set_len(f.metadata()?.len() - 1)?;
-    drop(f);
-    let mut db = open()?;
-    assert_eq!(std::fs::metadata(&log)?.len(), prefix);
-    assert_eq!(
-        db.lookup_reused(CachePolicy::Disabled)?(&2)?,
-        Some(BinaryValue(vec![2; 3]))
-    );
-    db.put_atomic(vec![(5, BinaryValue(vec![5; 9]))])?;
-    drop(db);
-    let mut db = open()?;
-    let mut get = db.lookup_reused(CachePolicy::Disabled)?;
-    for (i, n) in [7, 32768, 3, 8192, 1, 9].into_iter().enumerate() {
-        assert_eq!(get(&(i as u64))?, Some(BinaryValue(vec![i as u8; n])));
+    use persist_collections::{BinaryValue, RedoLimits, RedoRecovery, RedoSync, RedoTree};
+    for recovery in [RedoRecovery::Serial, RedoRecovery::Overlap] {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            RedoTree::<u64, BinaryValue, Postcard>::open_with_recovery(
+                dir.path(),
+                1,
+                RedoLimits {
+                    keys: 6,
+                    bytes: u64::MAX,
+                },
+                RedoSync::Data,
+                recovery,
+            )
+        };
+        let mut db = open()?;
+        for (i, n) in [7, 32768, 3, 8192, 1].into_iter().enumerate() {
+            db.put_atomic(vec![(i as u64, BinaryValue(vec![i as u8; n]))])?;
+        }
+        let log = dir.path().join("puts.redo");
+        let prefix = std::fs::metadata(&log)?.len();
+        db.put_atomic(vec![(2, BinaryValue(vec![9; 400]))])?;
+        drop(db);
+        let f = std::fs::OpenOptions::new().write(true).open(&log)?;
+        f.set_len(f.metadata()?.len() - 1)?;
+        drop(f);
+        let mut db = open()?;
+        assert_eq!(std::fs::metadata(&log)?.len(), prefix);
+        assert_eq!(
+            db.lookup_reused(CachePolicy::Disabled)?(&2)?,
+            Some(BinaryValue(vec![2; 3]))
+        );
+        db.put_atomic(vec![(5, BinaryValue(vec![5; 9]))])?;
+        drop(db);
+        let mut db = open()?;
+        {
+            let mut get = db.lookup_reused(CachePolicy::Disabled)?;
+            for (i, n) in [7, 32768, 3, 8192, 1, 9].into_iter().enumerate() {
+                assert_eq!(get(&(i as u64))?, Some(BinaryValue(vec![i as u8; n])));
+            }
+        }
+        db.put_atomic(vec![(5, BinaryValue(vec![42]))])?;
+        drop(db);
+        let mut db = open()?;
+        assert_eq!(
+            db.lookup_reused(CachePolicy::Disabled)?(&5)?,
+            Some(BinaryValue(vec![42]))
+        );
+        drop(db);
+        let mut bytes = std::fs::read(&log)?;
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&log, &bytes)?;
+        assert!(open().is_err());
+        assert_eq!(std::fs::read(&log)?, bytes);
     }
     Ok(())
 }

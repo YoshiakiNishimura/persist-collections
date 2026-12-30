@@ -169,6 +169,24 @@ fn main() -> Result<()> {
     let file = dir.join("db");
     let start = Instant::now();
     match args[1].as_str() {
+        "pc" if verify && std::env::var_os("REGISTER_OVERLAP").is_some() => {
+            use persist_collections::{RedoLimits, RedoRecovery, RedoSync};
+            run(
+                Pc::open_with_recovery(
+                    dir,
+                    1,
+                    RedoLimits {
+                        keys: usize::MAX,
+                        bytes: u64::MAX,
+                    },
+                    RedoSync::Data,
+                    RedoRecovery::Overlap,
+                )?,
+                &data,
+                verify,
+                start,
+            )
+        }
         "pc" => run(Pc::open(dir, 1)?, &data, verify, start),
         "sqlite" => {
             let db = Connection::open(file)?;

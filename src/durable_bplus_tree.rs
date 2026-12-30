@@ -1000,8 +1000,8 @@ pub use history::{
 mod redo;
 #[cfg(target_os = "linux")]
 pub use redo::{
-    PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession, RedoSync, RedoTree,
-    SharedRedoReadSession,
+    PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession, RedoRecovery, RedoSync,
+    RedoTree, SharedRedoReadSession,
 };
 #[cfg(target_os = "linux")]
 pub use session::{RedoUpdateInbox, RedoUpdates};
