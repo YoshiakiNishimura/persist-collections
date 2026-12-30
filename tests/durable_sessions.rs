@@ -5687,6 +5687,16 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
         pages: 4,
         bytes: 8192,
     })?;
+    let mut planned = persist_collections::ScanBuffers::dual(32768, 0)?;
+    for estimate in [0, 1, 32, usize::MAX, 7, 0] {
+        planned.plan_range(estimate, 7.try_into().unwrap(), 8192.try_into().unwrap());
+        let mut actual = Vec::new();
+        cached.try_visit_range_cached(&223, &270, &mut planned, |k, v| {
+            actual.push((k, v));
+            Ok(())
+        })?;
+        assert_eq!(actual, reference.range_binary(&223, &270)?);
+    }
     for hint in [0, 8192, 257, 16384, u64::MAX] {
         let mut buffers = persist_collections::ScanBuffers::dual(32768, 0)?
             .with_leaf_boundary(std::num::NonZeroU64::new(hint));

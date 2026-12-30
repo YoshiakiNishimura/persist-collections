@@ -374,12 +374,37 @@ fn positioned_buffer<R>(
 /// fixed at construction. Only allocations are reused, never cached records.
 /// Previous bytes are not securely erased. Drop to release both buffers.
 pub struct ScanBuffers<const PREFETCH: bool = false> {
+    primary_budget: usize,
     start_aligned: bool,
     primary: RangeWindow<PREFETCH>,
     secondary: Option<RangeWindow<false>>,
 }
 
 impl ScanBuffers<false> {
+    /// Resize the fixed read window without reallocating. Supply an estimated
+    /// result count, observed rows per leaf and physical layout unit. Budget
+    /// one partial starting leaf in the worst case, then whole units. Zero
+    /// rows or a budget below one unit disables speculation, never traversal.
+    /// Returns the planned bytes. Replan before each differently sized scan.
+    pub fn plan_range(
+        &mut self,
+        rows: usize,
+        rows_per_leaf: std::num::NonZeroUsize,
+        unit: std::num::NonZeroUsize,
+    ) -> usize {
+        let leaves = if rows == 0 {
+            0
+        } else {
+            1 + (rows - 1).div_ceil(rows_per_leaf.get())
+        };
+        let bytes = leaves.min(self.primary_budget / unit) * unit.get();
+        self.primary.initial = bytes;
+        self.primary.limit = bytes;
+        self.primary.boundary = std::num::NonZeroU64::new(unit.get() as u64);
+        self.start_aligned = bytes != 0;
+        bytes
+    }
+
     /// Fixed windows as in ReadSession::try_visit_range_dual.
     pub fn dual(leaf_bytes: usize, secondary_bytes: usize) -> io::Result<Self> {
         Self::allocate(leaf_bytes, leaf_bytes, secondary_bytes)
@@ -430,6 +455,7 @@ impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
     fn allocate(initial: usize, limit: usize, secondary: usize) -> io::Result<Self> {
         Ok(Self {
             primary: RangeWindow::new(initial, limit)?,
+            primary_budget: limit,
             start_aligned: false,
             secondary: (secondary != 0)
                 .then(|| RangeWindow::new(secondary, secondary))
@@ -1481,6 +1507,7 @@ where
                 primary,
                 secondary,
                 start_aligned,
+                ..
             } = buffers;
             primary.reset();
             if let Some(other) = secondary.as_mut() {
@@ -3434,6 +3461,43 @@ pub enum AccessPattern {
     Random,
     /// Sequential scans of physically adjacent pages.
     Sequential,
+}
+
+#[test]
+fn planned_windows_are_bounded_and_cover_all_start_slots() {
+    let mut buffers = ScanBuffers::dual(1001, 0).unwrap();
+    for density in 1usize..=32 {
+        let mut previous = 0;
+        for count in 0usize..=128 {
+            let bytes =
+                buffers.plan_range(count, density.try_into().unwrap(), 64.try_into().unwrap());
+            let worst = (0..density)
+                .map(|offset| {
+                    if count == 0 {
+                        0
+                    } else {
+                        (offset + count).div_ceil(density)
+                    }
+                })
+                .max()
+                .unwrap();
+            assert_eq!(bytes, 64 * worst.min(1001 / 64));
+            assert!(previous <= bytes && bytes <= 1001);
+            previous = bytes;
+        }
+    }
+    assert_eq!(
+        buffers.plan_range(usize::MAX, 1.try_into().unwrap(), 1.try_into().unwrap()),
+        1001
+    );
+    assert_eq!(
+        buffers.plan_range(1, 1.try_into().unwrap(), usize::MAX.try_into().unwrap()),
+        0
+    );
+    assert_eq!(
+        buffers.plan_range(1, 1.try_into().unwrap(), 64.try_into().unwrap()),
+        64
+    );
 }
 
 #[test]

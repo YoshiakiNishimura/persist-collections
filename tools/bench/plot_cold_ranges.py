@@ -4,9 +4,10 @@ from pathlib import Path
 from statistics import median,quantiles
 
 base=Path(__file__).parent/'measurements'
-early=sys.argv[1:]==['506']
+variable=sys.argv[1:]==['507']
+early=variable or sys.argv[1:]==['506']
 padding=early or sys.argv[1:]==['505']
-name='register506' if early else 'register505' if padding else 'register504'
+name='register507' if variable else 'register506' if early else 'register505' if padding else 'register504'
 n=8 if padding else 9
 with (base/(name+'.csv')).open() as f:
     rows=list(csv.DictReader(f))
@@ -29,6 +30,12 @@ if padding:
 if early:
     plans=['buffer','sqlite','pad32','new32','pad48','new48','pad64','new64']
     labels=['PC · buffer','SQLite','32 KiB','32 + early','48 KiB','48 + early','64 KiB','64 + early']
+if variable:
+    plans=['buffer','sqlite','new32','new48','new160','auto','low','high']
+    labels=['PC · buffer','SQLite','32 KiB','48 KiB','160 KiB','Plan · 7 rows','Plan · 3 rows','Plan · 14 rows']
+    svg[2]=svg[2].replace('32-row','8, 32 and 128-row')
+    svg[3]=svg[3].replace('128 scans','129 scans')
+scans=129 if variable else 128
 data=[]
 for i,label in enumerate(labels):
     plan=plans[i]
@@ -36,9 +43,9 @@ for i,label in enumerate(labels):
     assert sorted(int(r['position']) for r in sample)==sorted(list(range(n))*2)
     def col(k):
         return [int(r[k]) for r in sample]
-    q=quantiles([t/128000 for t in col('total_ns')],method='inclusive')
+    q=quantiles([t/(scans*1000) for t in col('total_ns')],method='inclusive')
     data.append([q[1],median(col('input_blocks'))/2048])
-    print(plan,[round(x) for x in q],round(2*n*128e9/sum(col('total_ns'))),
+    print(plan,[round(x) for x in q],round(2*n*scans*1e9/sum(col('total_ns'))),
           *[round(median(col(k))/1000) for k in ('p50_ns','p95_ns','p99_ns')],
           round(data[-1][1],2),calls[plan])
     svg.append(f'<text x="24" y="{147+i*48}">{label}</text>')
@@ -50,6 +57,8 @@ for j,label in enumerate(['µs per range','Input MiB per process']):
         w=scale*row[j]
         y=129+i*48
         color='#008576' if (plans[i].startswith('new' if early else 'pad') if padding else i<2) else '#527ba0'
+        if variable:
+            color='#008576' if i>=5 else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="24" fill="{color}"/>')
         svg.append(f'<text x="{x+w+6}" y="{y+18}">{row[j]:.1f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

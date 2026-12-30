@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 rust,native,dest,*opts=sys.argv[1:]
-assert opts in ([],["--cold"],["--padding"],["--early"])
+assert opts in ([],["--cold"],["--padding"],["--early"],["--variable"])
+variable=opts==['--variable']
 padding=opts==["--padding"]
 cold=bool(opts)
 plans=['buffer','sqlite','redb','mapped','rocksdb','lmdb','prefix']
@@ -23,14 +24,22 @@ if padding:
 if opts==['--early']:
     plans=['buffer','sqlite','pad32','new32','pad48','new48','pad64','new64']
 unit=2*mmap.PAGESIZE
+if variable:
+    plans=['buffer','sqlite','new32','new48','new160','auto','low','high']
 env={k:v for k,v in os.environ.items() if not k.startswith(('MIXED_', 'STARTUP_', 'WARM_', 'PAIRED_', 'RANGE_'))}
 env.update(MIXED_LARGE='1',RANGE_SWEEP='1')
 env.pop('COLD_RANGES',None)
+if variable:
+    env['RANGE_VARIABLE']='1'
 if cold:
     env['COLD_RANGES']='1'
 with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as out:
     def run(plan,seed):
+        trace_plan=plan
         local=env.copy()
+        if variable and plan in ('auto','low','high'):
+            local['RANGE_DENSITY']=str({'auto':7,'low':3,'high':14}[plan])
+            plan='new160'
         mode=plan
         exe=native if plan in ('rocksdb','lmdb') else rust
         path=Path(root)/plan
@@ -65,7 +74,7 @@ with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as ou
                         assert not resident(fd)
             if seed<0:
                 args[3]='504'
-                args=['strace','-c','-e','pread64','-o',dest+'.'+plan,*args]
+                args=['strace','-c','-e','pread64','-o',dest+'.'+trace_plan,*args]
         return subprocess.check_output(args,env=local,timeout=180)
     for p in ('buffer','sqlite','redb','rocksdb','lmdb'):
         if p in plans:
@@ -83,18 +92,22 @@ with tempfile.TemporaryDirectory(dir=env['TMPDIR']) as root,open(dest,'x') as ou
                 lines=run(plan,504+t).splitlines()
                 after=resource.getrusage(resource.RUSAGE_CHILDREN)
                 widths,keys,ns=zip(*(tuple(map(int,l.split(b','))) for l in lines))
-                assert set(widths)=={32} and len(keys)==len(set(keys))==129 and all(k%32==0 for k in keys)
+                if variable:
+                    assert len(keys)==len(set(keys))==130 and all(k%128==0 for k in keys)
+                    assert all(widths[j]==[8,32,128][j%3] for j in range(130))
+                else:
+                    assert set(widths)=={32} and len(keys)==len(set(keys))==129 and all(k%32==0 for k in keys)
                 if expected is None:
                     expected=keys
                 assert expected==keys
                 samples=sorted(ns[1:])
                 digest=hashlib.sha256(str(keys).encode()).hexdigest()
-                w.writerow([t,j,plan,ns[0],sum(samples),samples[63],samples[121],samples[126],
+                w.writerow([t,j,plan,ns[0],sum(samples),samples[64 if variable else 63],samples[122 if variable else 121],samples[127 if variable else 126],
                             after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,digest])
                 out.flush()
             print(t,flush=True)
-        for plan in plans:
-            run(plan,-1)
+        for trace_plan in plans:
+            run(trace_plan,-1)
         sys.exit(0)
     w=csv.writer(out,lineterminator='\n')
     w.writerow(['trial','position','plan','code','total_ns','p50_ns','p99_ns','trace'])

@@ -81,19 +81,22 @@ fn pairs(
         return Ok(());
     }
     if env::var_os("COLD_RANGES").is_some() {
+        let variable = env::var_os("RANGE_VARIABLE").is_some();
         let mut samples = Vec::new();
-        for _ in 0..129 {
+        for j in 0..if variable { 130 } else { 129 } {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let first = (u64::from(seed) % (count / WIDTH)) * WIDTH;
+            let width = if variable { [8, 32, 128][j % 3] } else { WIDTH };
+            let slot = if variable { 128 } else { WIDTH };
+            let first = (u64::from(seed) % (count / slot)) * slot;
             let lo = first.to_be_bytes();
-            let hi = (first + WIDTH - 1).to_be_bytes();
+            let hi = (first + width - 1).to_be_bytes();
             let t = Instant::now();
             let rows = query(lo, Some(hi))?;
-            samples.push((first, t.elapsed().as_nanos()));
-            assert!(rows.into_iter().eq((first..first + WIDTH).map(row)));
+            samples.push((width, first, t.elapsed().as_nanos()));
+            assert!(rows.into_iter().eq((first..first + width).map(row)));
         }
-        for (k, t) in samples {
-            println!("32,{k},{t}");
+        for (width, k, t) in samples {
+            println!("{width},{k},{t}");
         }
         return Ok(());
     }
@@ -421,6 +424,16 @@ fn main() -> Result<()> {
                             .with_aligned_descent(env::var_os("RANGE_EARLY").is_some()))
                     })
                     .transpose()?;
+                #[cfg(unix)]
+                let density = env::var("RANGE_DENSITY")
+                    .ok()
+                    .map(|v| v.parse())
+                    .transpose()?;
+                #[cfg(unix)]
+                let layout = env::var("RANGE_BOUNDARY")
+                    .ok()
+                    .map(|v| v.parse())
+                    .transpose()?;
                 let borrowed = args[1].contains("borrow");
                 let point = borrowed || args[1].contains("point");
                 // SAFETY: sysconf reads a system constant, no pointer arguments.
@@ -480,16 +493,16 @@ fn main() -> Result<()> {
                     )]),
                     #[cfg(unix)]
                     Some(last) if windows.is_some() => {
+                        let buffers = windows.as_mut().unwrap();
+                        if let (Some(rows), Some(bytes)) = (density, layout) {
+                            let count = u64::from_be_bytes(last) - u64::from_be_bytes(k) + 1;
+                            buffers.plan_range(count.try_into()?, rows, bytes);
+                        }
                         let mut rows = Vec::new();
-                        view.try_visit_range_cached(
-                            &k,
-                            &last,
-                            windows.as_mut().unwrap(),
-                            |key, v| {
-                                rows.push((key, v.0));
-                                Ok(())
-                            },
-                        )?;
+                        view.try_visit_range_cached(&k, &last, buffers, |key, v| {
+                            rows.push((key, v.0));
+                            Ok(())
+                        })?;
                         Ok(rows)
                     }
                     #[cfg(unix)]

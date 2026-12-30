@@ -5348,4 +5348,21 @@ theorem initialWindowExact (prior payload tail : List UInt8) (valid : Nat) :
       Nat.min_eq_left (show payload.length ≤ valid - prior.length by omega), List.take_left]
   · rw [List.drop_left, List.take_left]
 
+def plannedWindow (rows density unit budget : Nat) :=
+  let leaves := if rows = 0 then 0 else 1 + (rows - 1 + (density - 1)) / density
+  min leaves (budget / unit) * unit
+
+theorem plannedWindowBound (rows density unit budget : Nat) :
+    plannedWindow rows density unit budget ≤ budget := by
+  unfold plannedWindow
+  exact Nat.le_trans (Nat.mul_le_mul_right unit (Nat.min_le_right _ _))
+    (Nat.div_mul_le_self budget unit)
+
+theorem plannedWindowExact {α : Type} (decode : List UInt8 → List α)
+    (keep : α → Bool) (trace : List BatchRead) (rows density unit budget : Nat) :
+    trace.flatMap (fun r => (decode (bufferedPayload r.payload.length
+      (plannedWindow rows density unit budget) (r.payload ++ r.tail))).filter keep) =
+    (trace.flatMap (fun r => decode r.payload)).filter keep :=
+  alignedRangeExact decode keep trace (fun _ => plannedWindow rows density unit budget)
+
 end PersistCollections.BPlusTree.Cow.Sessions
