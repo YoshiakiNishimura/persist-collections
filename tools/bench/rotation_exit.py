@@ -24,6 +24,7 @@ with open(dest,"w") as f:
         for plan in (modes or ["PREPARE","REPEAT"])[::1 if i%2 else -1]:
             with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as d:
                 env={k:v for k,v in os.environ.items() if not k.startswith("PC_MIX_")}
+                if plan=="expected": env["PC_MIX_ESCAPE"]="1"
                 if modes: env["PC_MIX_STORAGE"]=plan
                 else: env["PC_MIX_"+plan]="1"
                 cmd=[exe,"bounded",d,"136",str(done),"8","open-time"]
@@ -31,7 +32,7 @@ with open(dest,"w") as f:
                 n=len(list(Path(d).glob("segment-*")))
                 if p.returncode!=73 or n not in (1,2):
                     raise RuntimeError((done,n,p.stderr))
-                result=subprocess.run(cmd,input=b"",capture_output=True,check=True,timeout=60)
+                result=subprocess.run(cmd,input=b"",env=env,capture_output=True,check=True,timeout=60)
                 if result.stdout!=image:
                     raise RuntimeError((done,plan))
                 out.writerow([done,plan,n,int(result.stderr),int(p.stderr)])

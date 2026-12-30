@@ -37,10 +37,11 @@ if sys.argv[4:]==["prepared"]:
 if sys.argv[4:]==["repeat"]:
     long_run=True
     plans[:2]=["prepared","repeat"]
-storage=sys.argv[4:]==["storage"]
+encoding=sys.argv[4:]==["encoding"]
+storage=encoding or sys.argv[4:]==["storage"]
 if storage:
     long_run=True
-    plans=["full","reserve","sparse","half"]
+    plans=["full","escaped","expected","compact_sparse"] if encoding else ["full","reserve","sparse","half"]
     blocks=open(dest+".blocks.csv","w")
     usage=csv.writer(blocks,lineterminator="\n")
     usage.writerow(["seed","plan","blocks","rss_kib"])
@@ -102,7 +103,9 @@ with open(dest,"w") as f:
                 pc=plan in ("repeat","prepared","inherit","reuse","cached","warm","fit","cached_full","live")
                 if storage:
                     pc=True
-                    env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_STORAGE=plan)
+                    if encoding and plan!="full":
+                        env["PC_MIX_ESCAPE"]="1"
+                    env.update(PC_MIX_CACHE="1",PC_MIX_EXTENT="1",PC_MIX_WARM="1",PC_MIX_STORAGE={"escaped":"full","compact_sparse":"sparse"}.get(plan,plan))
                 if pc:
                     cmd=[Path(rust)/"forecast","bounded",d,str(batches),"0","8"]
                 else:
@@ -112,7 +115,7 @@ with open(dest,"w") as f:
                 p=subprocess.run(run,input=pcdata if pc else data,env=env,capture_output=True,timeout=120,check=True)
                 if storage:
                     usage.writerow([seed,plan,*(Path(root)/"usage").read_text().split()])
-                if subprocess.check_output(cmd,input=b"")!=image:
+                if subprocess.check_output(cmd,input=b"",env=env)!=image:
                     raise RuntimeError((seed,plan))
                 if live and pc:
                     charges.writerow([seed,plan,*Path(env["PC_MIX_ACCOUNT"]).read_text().split(",")])

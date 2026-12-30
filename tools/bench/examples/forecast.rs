@@ -21,6 +21,7 @@ fn main() -> io::Result<()> {
     let cap = total as u64;
     let mut buf = Vec::new();
     io::stdin().read_to_end(&mut buf)?;
+    let escaped = std::env::var_os("PC_MIX_ESCAPE").is_some();
     let opened = Instant::now();
     let mut db = PipelinedRedo::<u64, BinaryValue, Postcard>::open_with_layout(
         &args[2],
@@ -32,6 +33,8 @@ fn main() -> io::Result<()> {
         RedoSync::Data,
         if plan == "append" {
             RedoLayout::Append
+        } else if escaped {
+            RedoLayout::Escaped
         } else {
             RedoLayout::Fixed
         },
@@ -152,13 +155,22 @@ fn main() -> io::Result<()> {
         let hint = match plan {
             "pipeline" | "capacity" | "bounded" | "drain" => {
                 if epoch == 0 {
-                    db.prime_empty_fixed(&mut scratch)?;
+                    // Uniform bytes escape two of 256 symbols. Priming
+                    // takes units of two physical bytes and is only a hint.
+                    let prefix = if escaped && storage.as_deref() == Some("expected") {
+                        (cap + cap.div_ceil(128)).div_ceil(2)
+                    } else {
+                        cap
+                    };
+                    db.prime_fixed_prefix(prefix, &mut scratch)?;
                     if let Some(mode) = &storage {
                         match mode.as_str() {
                             "reserve" => db.reserve_fixed_spares()?,
                             "half" => db.repeat_fixed_preparation(cap / 2, vec![0; size])?,
                             "sparse" => {}
-                            "full" => db.repeat_fixed_preparation(cap, vec![0; size])?,
+                            "full" | "expected" => {
+                                db.repeat_fixed_preparation(prefix, vec![0; size])?
+                            }
                             _ => panic!("unknown storage"),
                         }
                         db.start_preparation()?;

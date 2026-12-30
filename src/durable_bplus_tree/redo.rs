@@ -23,26 +23,38 @@ pub enum RedoLayout {
     /// and buffers its used logical prefix. Requires intact acknowledged
     /// bytes and prefix writes. Gaps and checksum failures stop recovery.
     Fixed,
+    /// Fixed-capacity file using FF 01 for zero and FF 02 for FF.
+    /// Logical offsets, barriers and the twofold worst-case reservation
+    /// are unchanged. Requires intact acknowledged bytes and prefix writes.
+    Escaped,
 }
 
 impl RedoLayout {
     fn physical(self, n: u64) -> io::Result<u64> {
         match self {
             Self::Append => Ok(n),
-            Self::Fixed if n <= i64::MAX as u64 / 2 => Ok(2 * n),
-            Self::Fixed => Err(invalid("fixed segment too large")),
+            Self::Fixed | Self::Escaped if n <= i64::MAX as u64 / 2 => Ok(2 * n),
+            Self::Fixed | Self::Escaped => Err(invalid("fixed segment too large")),
         }
     }
 
     fn size_empty(self, file: &File, bytes: u64) -> io::Result<()> {
-        if self == Self::Fixed {
+        if self != Self::Append {
             file.set_len(self.physical(bytes)?)?;
         }
         Ok(())
     }
 
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Append => "",
+            Self::Fixed => ".fixed",
+            Self::Escaped => ".escaped",
+        }
+    }
+
     fn path(self, dir: &Path, epoch: u64) -> PathBuf {
-        let suffix = if self == Self::Fixed { ".fixed" } else { "" };
+        let suffix = self.suffix();
         dir.join(format!("segment-{epoch:020}{suffix}"))
     }
 }
@@ -62,8 +74,25 @@ fn fixed_encode(bytes: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-// A crash may leave just the high nibble. Never bridge a zero gap.
+fn escaped_encode(input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len().saturating_mul(2));
+    for &b in input {
+        match b {
+            0 => out.extend_from_slice(&[255, 1]),
+            255 => out.extend_from_slice(&[255, 2]),
+            _ => out.push(b),
+        }
+    }
+    out
+}
+
+// A crash may leave just a high nibble or escape marker. Never bridge a zero gap.
 fn fixed_prefix(input: impl Read) -> io::Result<(Vec<u8>, u64)> {
+    scan_prefix::<false>(input)
+}
+
+fn scan_prefix<const ESCAPE: bool>(input: impl Read) -> io::Result<(Vec<u8>, u64)> {
+    let mut escaped = false;
     let mut bytes = Vec::new();
     let mut high = None;
     let mut used = 0;
@@ -89,6 +118,21 @@ fn fixed_prefix(input: impl Read) -> io::Result<(Vec<u8>, u64)> {
         }
         padding |= end < len;
         for &digit in &block[..end] {
+            if ESCAPE {
+                if escaped {
+                    bytes.push(match digit {
+                        1 => 0,
+                        2 => 255,
+                        _ => return Err(invalid("invalid redo escape")),
+                    });
+                    escaped = false;
+                } else if digit == 255 {
+                    escaped = true;
+                } else {
+                    bytes.push(digit);
+                }
+                continue;
+            }
             if digit > 16 {
                 return Err(invalid("invalid fixed redo prefix"));
             }
@@ -243,10 +287,17 @@ impl<
         if length > capacity {
             return Err(invalid("existing redo exceeds byte limit"));
         }
-        let decoded;
+        let mut decoded = Vec::new();
         let mut cursor;
-        let (reader, end, used): (&mut dyn Read, u64, u64) = if layout == RedoLayout::Fixed {
-            let (bytes, used) = fixed_prefix(&mut log)?;
+        let (reader, end, used): (&mut dyn Read, u64, u64) = if layout != RedoLayout::Append {
+            let (bytes, used) = if layout == RedoLayout::Escaped {
+                scan_prefix::<true>(&mut log)?
+            } else {
+                fixed_prefix(&mut log)?
+            };
+            if bytes.len() as u64 > limits.bytes {
+                return Err(invalid("decoded redo exceeds logical limit"));
+            }
             let end = bytes.len() as u64;
             decoded = bytes;
             cursor = decoded.as_slice();
@@ -317,10 +368,19 @@ impl<
             }
             pos += size;
         }
-        let physical = layout.physical(pos)?;
+        // Discard an incomplete final frame or dangling marker at the
+        // encoded boundary of the last verified logical frame.
+        let physical = if layout == RedoLayout::Escaped {
+            pos + decoded[..pos as usize]
+                .iter()
+                .filter(|&&b| b == 0 || b == 255)
+                .count() as u64
+        } else {
+            layout.physical(pos)?
+        };
         if physical != used {
             log.set_len(physical)?;
-            if layout == RedoLayout::Fixed {
+            if layout != RedoLayout::Append {
                 log.sync_all()?;
             }
         }
@@ -599,6 +659,10 @@ impl<
         let encoded;
         let physical = match self.layout {
             RedoLayout::Append => bytes,
+            RedoLayout::Escaped => {
+                encoded = escaped_encode(bytes);
+                &encoded
+            }
             RedoLayout::Fixed => {
                 encoded = fixed_encode(bytes);
                 &encoded
@@ -762,7 +826,7 @@ impl<
         self.log.set_len(0)?;
         self.log.rewind()?;
         self.log.sync_all()?;
-        if self.layout == RedoLayout::Fixed {
+        if self.layout != RedoLayout::Append {
             self.layout.size_empty(&self.log, self.limits.bytes)?;
             self.log.sync_all()?;
         }
@@ -949,12 +1013,9 @@ impl<
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             if let Some(s) = entry.file_name().to_string_lossy().strip_prefix("segment-") {
-                let s = if layout == RedoLayout::Fixed {
-                    s.strip_suffix(".fixed")
-                        .ok_or_else(|| invalid("expected fixed redo"))?
-                } else {
-                    s
-                };
+                let s = s
+                    .strip_suffix(layout.suffix())
+                    .ok_or_else(|| invalid("unexpected redo layout"))?;
                 let epoch = s
                     .parse::<u64>()
                     .map_err(|_| invalid("invalid segment number"))?;
@@ -1121,7 +1182,7 @@ impl<
     pub fn prime_fixed_prefix(&mut self, logical_bytes: u64, scratch: &mut [u8]) -> io::Result<()> {
         let active = &mut self.active;
         active.ready()?;
-        if active.layout != RedoLayout::Fixed || scratch.is_empty() {
+        if active.layout == RedoLayout::Append || scratch.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "expected fixed layout and nonempty scratch",
@@ -1211,7 +1272,7 @@ impl<
     /// on worker join and require reopening. No silent fallback.
     pub fn reserve_fixed_spares(&mut self) -> io::Result<()> {
         self.active.ready()?;
-        if self.active.layout != RedoLayout::Fixed || self.active.limits.bytes == 0 {
+        if self.active.layout == RedoLayout::Append || self.active.limits.bytes == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "expected nonempty fixed log",
@@ -1248,7 +1309,7 @@ impl<
 
     fn validate_fixed_preparation(&self, logical_bytes: u64, scratch: &[u8]) -> io::Result<()> {
         self.active.ready()?;
-        if self.active.layout != RedoLayout::Fixed
+        if self.active.layout == RedoLayout::Append
             || logical_bytes > self.active.limits.bytes
             || scratch.is_empty()
         {
@@ -1321,7 +1382,7 @@ impl<
                     layout.physical(capacity)?,
                 )?;
             }
-            None if prime && layout == RedoLayout::Fixed && capacity != 0 => {
+            None if prime && layout != RedoLayout::Append && capacity != 0 => {
                 // Exclusive creation and zero extension guarantee byte zero is
                 // already zero. Do not advance the first frame's write cursor.
                 use std::os::unix::fs::FileExt;
@@ -2499,5 +2560,73 @@ fn reserved_spare_is_empty_and_recovers() -> io::Result<()> {
         }
         db.checkpoint()?;
     }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn escaped_prefix_repair_and_atomic_append() -> io::Result<()> {
+    let all: Vec<u8> = (0..=255).collect();
+    let encoded = escaped_encode(&all);
+    assert!(!encoded.contains(&0));
+    for cut in 0..=encoded.len() {
+        let (got, n) = scan_prefix::<true>(&encoded[..cut])?;
+        assert_eq!(n, cut as u64);
+        assert_eq!(got, all[..got.len()]);
+        let len = escaped_encode(&got).len();
+        assert!(len == cut || (len + 1 == cut && encoded[len] == 255));
+    }
+    assert!(scan_prefix::<true>(&[255, 3][..]).is_err());
+    assert!(scan_prefix::<true>(&[1, 0, 255, 2][..]).is_err());
+    assert_eq!(scan_prefix::<true>((&[255][..]).chain(&[2][..]))?.0, [255]);
+    let dir = tempfile::tempdir()?;
+    let open = |layout| {
+        PipelinedRedo::<u64, Vec<u8>, crate::Postcard>::open_with_layout(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 4,
+                bytes: 256,
+            },
+            RedoSync::Data,
+            layout,
+        )
+    };
+    let mut db = open(RedoLayout::Escaped)?;
+    db.put(1, vec![0, 255])?;
+    let first = db.active.log.stream_position()? as usize;
+    db.put_atomic(vec![(1, vec![255, 0]), (2, vec![0; 8])])?;
+    let last = db.active.log.stream_position()? as usize;
+    drop(db);
+    assert!(open(RedoLayout::Fixed).is_err());
+    assert!(open(RedoLayout::Append).is_err());
+    let path = RedoLayout::Escaped.path(dir.path(), 0);
+    let image = fs::read(&path)?;
+    for cut in first..=last {
+        let mut partial = image.clone();
+        partial[cut..].fill(0);
+        fs::write(&path, partial)?;
+        let mut db = open(RedoLayout::Escaped)?;
+        assert_eq!(
+            db.active.log.stream_position()? as usize,
+            if cut == last { last } else { first }
+        );
+        db.put(3, vec![255])?;
+        drop(db);
+        let mut db = open(RedoLayout::Escaped)?;
+        let mut get = db.lookup_reused(CachePolicy::Disabled)?;
+        assert_eq!(
+            get(&1)?,
+            Some(if cut == last {
+                vec![255, 0]
+            } else {
+                vec![0, 255]
+            })
+        );
+        assert_eq!(get(&2)?, (cut == last).then(|| vec![0; 8]));
+        assert_eq!(get(&3)?, Some(vec![255]));
+    }
+    fs::write(path, [1u8; 512])?;
+    assert!(open(RedoLayout::Escaped).is_err());
     Ok(())
 }

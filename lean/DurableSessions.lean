@@ -3946,3 +3946,42 @@ theorem reservedSpareReplay (limit : Nat) (log : List Nat)
   simpa using (preparedPrefixHandoff limit 0 0 0 [] log (Nat.zero_le _) (by omega) room).2
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def escapeDigit (b : Nat) : List Nat :=
+  if b = 0 then [255,1] else if b = 255 then [255,2] else [b]
+
+-- Projection on valid nonzero prefixes. A final unmatched marker emits nothing.
+def unescape : Bool → List Nat → List Nat
+  | _, [] => []
+  | true, d :: ds => (if d = 1 then 0 else 255) :: unescape false ds
+  | false, d :: ds => if d = 255 then unescape true ds else d :: unescape false ds
+
+theorem escapedPrefix (xs tail : List Nat) :
+    unescape false (xs.flatMap escapeDigit ++ tail) = xs ++ unescape false tail := by
+  induction xs with
+  | nil => simp
+  | cons b bs ih =>
+    by_cases z : b = 0
+    · simp [escapeDigit, z, unescape, ih]
+    by_cases f : b = 255
+    · simp [escapeDigit, f, unescape, ih]
+    simp [escapeDigit, z, f, unescape, ih]
+
+theorem escapedCut (xs : List Nat) :
+    unescape false (xs.flatMap escapeDigit ++ [255]) = xs := by
+  simp [escapedPrefix, unescape]
+
+theorem escapedBounds (xs : List Nat) :
+    0 ∉ xs.flatMap escapeDigit ∧ (xs.flatMap escapeDigit).length ≤ 2 * xs.length := by
+  induction xs with
+  | nil => simp
+  | cons b bs ih =>
+    have h : 0 ∉ escapeDigit b ∧ (escapeDigit b).length ≤ 2 := by
+      unfold escapeDigit
+      by_cases z : b = 0 <;> by_cases f : b = 255 <;> simp [z,f] <;> omega
+    simp only [List.flatMap_cons,List.mem_append,List.length_append,List.length_cons]
+    exact ⟨fun m => m.elim h.1 ih.1, by omega⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions
