@@ -7,12 +7,13 @@ import subprocess
 import sys
 import tempfile
 
-exe, dest = sys.argv[1:]
+exe, dest, *opts = sys.argv[1:]
+variant = "prefix" if opts == ["prefix"] else "fixed"
 size, total = 4096, 1 << 20
 with open(dest, "w") as f:
     out = csv.writer(f, lineterminator="\n")
     out.writerow("seed,period,plan,op,key,ns,checkpoint_ns,wchar,write_bytes,prime_ns".split(","))
-    for seed, plans in enumerate(itertools.permutations(["append", "fixed", "dense"])):
+    for seed, plans in enumerate(itertools.permutations(["append", variant, "dense"])):
         rng = random.Random(seed + 404)
         image = bytearray(rng.randbytes(total))
         data = image.copy()

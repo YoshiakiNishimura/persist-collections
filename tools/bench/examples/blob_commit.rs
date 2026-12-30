@@ -22,7 +22,7 @@ impl Storage {
             "leaf" => Self::Cow(Box::new(
                 Tree::open(dir, 1)?.with_predicted_leaf_budget(size.try_into().unwrap()),
             )),
-            "append" | "fixed" | "dense" => {
+            "append" | "fixed" | "dense" | "prefix" => {
                 Self::Pipeline(Box::new(PipelinedRedo::open_with_layout(
                     dir,
                     1,
@@ -126,12 +126,18 @@ fn main() -> io::Result<()> {
     let mut drain = 0;
     let mut updates = buf[total..].chunks_exact(8 + size).peekable();
     while let Some(row) = updates.next() {
-        if times.len().is_multiple_of(period) && args[1] == "dense" {
+        if times.len().is_multiple_of(period) && matches!(args[1].as_str(), "dense" | "prefix") {
             let Storage::Pipeline(tree) = &mut db else {
                 unreachable!()
             };
             let t = Instant::now();
-            tree.prime_empty_fixed(&mut vec![0; size])?;
+            if args[1] == "prefix" {
+                // Predict payload bytes alone, deliberately excluding framing.
+                let estimate = period.min(updates.len() + 1).checked_mul(size).unwrap();
+                tree.prime_fixed_prefix(estimate as u64, &mut vec![0; size])?;
+            } else {
+                tree.prime_empty_fixed(&mut vec![0; size])?;
+            }
             prime += t.elapsed().as_nanos();
         }
         let key = u64::from_le_bytes(row[..8].try_into().unwrap());

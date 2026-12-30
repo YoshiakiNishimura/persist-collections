@@ -3510,3 +3510,20 @@ theorem primeRangeRecovery (capacity written : Nat) (h : written ≤ capacity) :
   simpa [fixedDigits] using fixedZeroTail [] capacity
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A partial prime can stop at an odd byte. The next complete log may
+    extend beyond the prediction or use less than the predicted range. -/
+theorem primePrefixReplay (limit estimate written : Nat)
+    (fits : estimate ≤ limit) (cut : written ≤ 2 * estimate)
+    (log : List Nat) (room : (fixedDigits log).length ≤ 2 * limit) :
+    let empty := List.replicate written (0 : Nat) ++
+      (List.replicate (2 * limit) 0).drop written
+    fixedRead (fixedDigits log ++ empty.drop (fixedDigits log).length) = log ∧
+    (fixedDigits log ++ empty.drop (fixedDigits log).length).length = 2 * limit := by
+  dsimp only
+  rw [primeRangeEmpty (2 * limit) written (by omega), List.drop_replicate]
+  exact ⟨fixedZeroTail log _, by simp only [List.length_append, List.length_replicate]; omega⟩
+
+end PersistCollections.BPlusTree.Cow.Sessions

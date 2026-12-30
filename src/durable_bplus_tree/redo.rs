@@ -902,6 +902,16 @@ impl<
     /// benefit. Call again on a new empty segment to opt in for another run.
     /// The caller supplies the write buffer, which is cleared. Reopen on I/O error.
     pub fn prime_empty_fixed(&mut self, scratch: &mut [u8]) -> io::Result<()> {
+        self.prime_fixed_prefix(self.active.limits.bytes, scratch)
+    }
+
+    /// Prime only the predicted prefix of an idle, empty Fixed segment.
+    /// The estimate counts logical redo bytes (including frame overhead).
+    /// Fixed encoding writes twice this many physical bytes. A short estimate
+    /// does not limit future puts. Zero skips I/O, estimates above the segment
+    /// limit are rejected. As for [Self::prime_empty_fixed], use nonempty
+    /// scratch and reopen after I/O failure.
+    pub fn prime_fixed_prefix(&mut self, logical_bytes: u64, scratch: &mut [u8]) -> io::Result<()> {
         use std::os::unix::fs::FileExt;
         let active = &mut self.active;
         active.ready()?;
@@ -917,6 +927,16 @@ impl<
                 "expected idle empty segment",
             ));
         }
+        if logical_bytes > active.limits.bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "prefix exceeds redo limit",
+            ));
+        }
+        if logical_bytes == 0 {
+            return Ok(());
+        }
+        let target = active.layout.physical(logical_bytes)?;
         let capacity = active.layout.physical(active.limits.bytes)?;
         active.stopped = true;
         if active.log.metadata()?.len() != capacity {
@@ -924,8 +944,8 @@ impl<
         }
         scratch.fill(0);
         let mut offset = 0;
-        while offset < capacity {
-            let count = (capacity - offset).min(scratch.len() as u64);
+        while offset < target {
+            let count = (target - offset).min(scratch.len() as u64);
             active
                 .log
                 .write_all_at(&scratch[..count as usize], offset)?;
@@ -1504,4 +1524,50 @@ fn dense_fixed_empty_only_and_reopen() -> io::Result<()> {
     let mut append = Db::open(other.path(), 17, limits)?;
     assert!(append.prime_empty_fixed(&mut scratch).is_err());
     append.put(1, 11)
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn fixed_prefix_prediction_is_not_a_write_limit() -> io::Result<()> {
+    let limits = RedoLimits {
+        keys: 4,
+        bytes: 256,
+    };
+    type Db = PipelinedRedo<u64, u64, crate::Postcard>;
+    for predicted in [0, 1, 17, 18, 255, 256] {
+        let dir = tempfile::tempdir()?;
+        let open =
+            || Db::open_with_layout(dir.path(), 17, limits, RedoSync::Data, RedoLayout::Fixed);
+        let mut db = open()?;
+        let mut scratch = [255; 17];
+        assert_eq!(
+            db.prime_fixed_prefix(257, &mut scratch).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        db.prime_fixed_prefix(predicted, &mut scratch)?;
+        assert_eq!(db.active.log.stream_position()?, 0);
+        assert_eq!(db.active.log.metadata()?.len(), 512);
+        assert_eq!(scratch, if predicted == 0 { [255; 17] } else { [0; 17] });
+        db.put(1, 11)?;
+        assert_eq!(
+            db.prime_fixed_prefix(1, &mut scratch).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        db.put(2, 22)?;
+        drop(db);
+        let mut db = open()?;
+        assert_eq!(db.lookup(CachePolicy::Disabled)?(&1)?, Some(11));
+        assert_eq!(db.lookup(CachePolicy::Disabled)?(&2)?, Some(22));
+        db.checkpoint()?;
+        db.start_preparation()?;
+        assert_eq!(
+            db.prime_fixed_prefix(predicted, &mut scratch)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        db.wait_for_preparation()?;
+        db.prime_fixed_prefix(predicted, &mut scratch)?;
+    }
+    Ok(())
 }
