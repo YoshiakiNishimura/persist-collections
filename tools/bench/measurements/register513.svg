@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="860" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="20" y="32" font-size="20">Registrations/s · clients / maximum group · 10 runs</text>
+<text x="20" y="67">1 / 1   lmdb</text><rect x="180" y="52" width="55.89553412329606" height="18" fill="#736c9b"/><text x="250.89553412329604" y="67">294</text>
+<text x="20" y="98">1 / 1   primed</text><rect x="180" y="83" width="196.96817791464923" height="18" fill="#00846b"/><text x="391.96817791464923" y="98">1,037</text>
+<text x="20" y="129">1 / 1   redb</text><rect x="180" y="114" width="94.74327490088736" height="18" fill="#ad5e26"/><text x="289.74327490088734" y="129">499</text>
+<text x="20" y="160">1 / 1   rocksdb</text><rect x="180" y="145" width="89.81630087206875" height="18" fill="#587282"/><text x="284.8163008720687" y="160">473</text>
+<text x="20" y="191">1 / 1   sqlite</text><rect x="180" y="176" width="112.0829138458321" height="18" fill="#3970ac"/><text x="307.0829138458321" y="191">590</text>
+<text x="20" y="222">4 / 1   lmdb</text><rect x="180" y="207" width="86.72360680683066" height="18" fill="#736c9b"/><text x="281.7236068068307" y="222">457</text>
+<text x="20" y="253">4 / 1   primed</text><rect x="180" y="238" width="219.47571177562176" height="18" fill="#00846b"/><text x="414.4757117756218" y="253">1,156</text>
+<text x="20" y="284">4 / 1   redb</text><rect x="180" y="269" width="101.3686709200507" height="18" fill="#ad5e26"/><text x="296.3686709200507" y="284">534</text>
+<text x="20" y="315">4 / 1   rocksdb</text><rect x="180" y="300" width="77.26245954141784" height="18" fill="#587282"/><text x="272.26245954141785" y="315">407</text>
+<text x="20" y="346">4 / 1   sqlite</text><rect x="180" y="331" width="99.96299124155414" height="18" fill="#3970ac"/><text x="294.96299124155416" y="346">526</text>
+<text x="20" y="377">4 / 4   lmdb</text><rect x="180" y="362" width="137.70966137511334" height="18" fill="#736c9b"/><text x="332.70966137511334" y="377">725</text>
+<text x="20" y="408">4 / 4   primed</text><rect x="180" y="393" width="460.0" height="18" fill="#00846b"/><text x="655.0" y="408">2,422</text>
+<text x="20" y="439">4 / 4   redb</text><rect x="180" y="424" width="148.2391101415915" height="18" fill="#ad5e26"/><text x="343.2391101415915" y="439">781</text>
+<text x="20" y="470">4 / 4   rocksdb</text><rect x="180" y="455" width="155.61251262654244" height="18" fill="#587282"/><text x="350.6125126265424" y="470">819</text>
+<text x="20" y="501">4 / 4   sqlite</text><rect x="180" y="486" width="148.9357786842693" height="18" fill="#3970ac"/><text x="343.9357786842693" y="501">784</text>
+<text x="20" y="532">8 / 1   lmdb</text><rect x="180" y="517" width="31.49209981283064" height="18" fill="#736c9b"/><text x="226.49209981283065" y="532">166</text>
+<text x="20" y="563">8 / 1   primed</text><rect x="180" y="548" width="77.93034256312872" height="18" fill="#00846b"/><text x="272.9303425631287" y="563">410</text>
+<text x="20" y="594">8 / 1   redb</text><rect x="180" y="579" width="46.14453838984203" height="18" fill="#ad5e26"/><text x="241.14453838984204" y="594">243</text>
+<text x="20" y="625">8 / 1   rocksdb</text><rect x="180" y="610" width="76.05715394672873" height="18" fill="#587282"/><text x="271.0571539467287" y="625">400</text>
+<text x="20" y="656">8 / 1   sqlite</text><rect x="180" y="641" width="36.23587699520065" height="18" fill="#3970ac"/><text x="231.23587699520064" y="656">191</text>
+<text x="20" y="687">8 / 8   lmdb</text><rect x="180" y="672" width="125.47680386970316" height="18" fill="#736c9b"/><text x="320.4768038697032" y="687">661</text>
+<text x="20" y="718">8 / 8   primed</text><rect x="180" y="703" width="362.7111731353251" height="18" fill="#00846b"/><text x="557.7111731353251" y="718">1,910</text>
+<text x="20" y="749">8 / 8   redb</text><rect x="180" y="734" width="162.24030854742142" height="18" fill="#ad5e26"/><text x="357.2403085474214" y="749">854</text>
+<text x="20" y="780">8 / 8   rocksdb</text><rect x="180" y="765" width="181.53386099156066" height="18" fill="#587282"/><text x="376.5338609915607" y="780">956</text>
+<text x="20" y="811">8 / 8   sqlite</text><rect x="180" y="796" width="158.80578072855593" height="18" fill="#3970ac"/><text x="353.80578072855593" y="811">836</text>
+</svg>
