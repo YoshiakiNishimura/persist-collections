@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="550" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="20" y="32" font-size="20">Registrations/s · clients / maximum group · 6 runs</text>
+<text x="20" y="67">1 / 1   append</text><rect x="180" y="52" width="48.09154429069442" height="18" fill="#8493aa"/><text x="243.09154429069443" y="67">802</text>
+<text x="20" y="98">1 / 1   primed</text><rect x="180" y="83" width="101.7500908207244" height="18" fill="#00846b"/><text x="296.7500908207244" y="98">1,696</text>
+<text x="20" y="129">1 / 1   sqlite</text><rect x="180" y="114" width="56.9364009723275" height="18" fill="#3970ac"/><text x="251.9364009723275" y="129">949</text>
+<text x="20" y="160">4 / 1   append</text><rect x="180" y="145" width="50.70149179199679" height="18" fill="#8493aa"/><text x="245.70149179199677" y="160">845</text>
+<text x="20" y="191">4 / 1   primed</text><rect x="180" y="176" width="111.5836536702405" height="18" fill="#00846b"/><text x="306.5836536702405" y="191">1,860</text>
+<text x="20" y="222">4 / 1   sqlite</text><rect x="180" y="207" width="66.56303096147205" height="18" fill="#3970ac"/><text x="261.56303096147207" y="222">1,109</text>
+<text x="20" y="253">4 / 4   append</text><rect x="180" y="238" width="93.94713974640793" height="18" fill="#8493aa"/><text x="288.9471397464079" y="253">1,566</text>
+<text x="20" y="284">4 / 4   primed</text><rect x="180" y="269" width="233.32514869732253" height="18" fill="#00846b"/><text x="428.32514869732256" y="284">3,889</text>
+<text x="20" y="315">4 / 4   sqlite</text><rect x="180" y="300" width="114.28114343636753" height="18" fill="#3970ac"/><text x="309.28114343636753" y="315">1,905</text>
+<text x="20" y="346">8 / 1   append</text><rect x="180" y="331" width="49.85788955631145" height="18" fill="#8493aa"/><text x="244.85788955631145" y="346">831</text>
+<text x="20" y="377">8 / 1   primed</text><rect x="180" y="362" width="110.32017970848007" height="18" fill="#00846b"/><text x="305.32017970848005" y="377">1,839</text>
+<text x="20" y="408">8 / 1   sqlite</text><rect x="180" y="393" width="61.66408932142181" height="18" fill="#3970ac"/><text x="256.6640893214218" y="408">1,028</text>
+<text x="20" y="439">8 / 8   append</text><rect x="180" y="424" width="193.13309965024456" height="18" fill="#8493aa"/><text x="388.13309965024456" y="439">3,219</text>
+<text x="20" y="470">8 / 8   primed</text><rect x="180" y="455" width="460.0" height="18" fill="#00846b"/><text x="655.0" y="470">7,667</text>
+<text x="20" y="501">8 / 8   sqlite</text><rect x="180" y="486" width="220.4273450728334" height="18" fill="#3970ac"/><text x="415.4273450728334" y="501">3,674</text>
+</svg>
