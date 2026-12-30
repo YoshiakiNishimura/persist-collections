@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="535" font-family="sans-serif" fill="#18344a">
+<rect width="100%" height="100%" fill="white"/>
+<text x="16" y="32">Synchronous aligned patches/s · 1 MiB object · median of ten trials</text>
+<text x="16" y="77">pc / 1 MiB</text><rect x="192" y="59" width="54.791977947615955" height="22" fill="#64788b"/><text x="255.79197794761595" y="77">159</text>
+<text x="16" y="117">pc / 4 KiB</text><rect x="192" y="99" width="133.32556129730244" height="22" fill="#007769"/><text x="334.32556129730244" y="117">386</text>
+<text x="16" y="169">sqlite / 1 MiB</text><rect x="192" y="151" width="71.1218347203973" height="22" fill="#64788b"/><text x="272.1218347203973" y="169">206</text>
+<text x="16" y="209">sqlite / 4 KiB</text><rect x="192" y="191" width="114.32848618476038" height="22" fill="#007769"/><text x="315.3284861847604" y="209">331</text>
+<text x="16" y="261">redb / 1 MiB</text><rect x="192" y="243" width="120.26725569804553" height="22" fill="#64788b"/><text x="321.2672556980455" y="261">348</text>
+<text x="16" y="301">redb / 4 KiB</text><rect x="192" y="283" width="450.890120440914" height="22" fill="#007769"/><text x="651.890120440914" y="301">1,306</text>
+<text x="16" y="353">rocksdb / 1 MiB</text><rect x="192" y="335" width="86.29463186528889" height="22" fill="#64788b"/><text x="287.2946318652889" y="353">250</text>
+<text x="16" y="393">rocksdb / 4 KiB</text><rect x="192" y="375" width="271.1686061115744" height="22" fill="#007769"/><text x="472.1686061115744" y="393">785</text>
+<text x="16" y="445">lmdb / 1 MiB</text><rect x="192" y="427" width="182.98957129379392" height="22" fill="#64788b"/><text x="383.9895712937939" y="445">530</text>
+<text x="16" y="485">lmdb / 4 KiB</text><rect x="192" y="467" width="331.0225003146304" height="22" fill="#007769"/><text x="532.0225003146304" y="485">959</text>
+</svg>
