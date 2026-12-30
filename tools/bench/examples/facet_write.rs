@@ -235,6 +235,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = Vec::new();
     let compare = std::env::var_os("PC_COMPARE_CACHE").is_some();
     let mut stats = Vec::new();
+    let prewarm = std::env::var("PC_WARM_KEYS")
+        .ok()
+        .map(|x| x.parse::<usize>())
+        .transpose()?;
+    if prewarm.is_some() {
+        assert!(compare);
+    }
     for trial in 0..if compare { 6 } else { 4 } {
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("redo");
@@ -270,6 +277,12 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             bytes: budget,
             pages: budget / 4096,
         };
+        let prior_policy = if prewarm.is_some() {
+            policy
+        } else {
+            CachePolicy::Disabled
+        };
+        let mut observed = Vec::with_capacity(288);
         for cycle in 0..6 {
             let mut arms = vec!["redo", "sqlite"];
             if compare {
@@ -289,7 +302,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     let rows = expected.clone();
                     let now = Instant::now();
                     if e == "redo" {
-                        record(&mut w, rows)?;
+                        record_with(&mut w, rows, prior_policy)?;
                     } else if e == "cached" {
                         record_with(cached.as_mut().unwrap(), rows, policy)?;
                     } else {
@@ -313,6 +326,24 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 log.push((trial, e, cycle, "checkpoint", 0, now.elapsed().as_nanos()));
             }
+            if let Some(limit) = prewarm {
+                let now = Instant::now();
+                if !observed.is_empty() {
+                    let mut get = w.lookup_reused(policy)?;
+                    for k in observed.iter().take(limit) {
+                        assert!(get(k)?.is_some());
+                    }
+                }
+                log.push((
+                    trial,
+                    "redo",
+                    cycle,
+                    "warm",
+                    observed.len().min(limit) as u64,
+                    now.elapsed().as_nanos(),
+                ));
+                observed.clear();
+            }
             for i in 0..144 {
                 let offset = i * 73 % 144;
                 for (op, k) in [
@@ -324,7 +355,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     for &e in order {
                         let now = Instant::now();
                         let value: Option<Vec<u8>> = if e == "redo" {
-                            w.lookup_reused(CachePolicy::Disabled)?(&k)?
+                            w.lookup_reused(prior_policy)?(&k)?
                         } else if e == "cached" {
                             cached.as_mut().unwrap().lookup_reused(policy)?(&k)?
                         } else {
@@ -332,6 +363,9 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                                 .query_row([k as i64], |r| r.get(0))
                                 .optional()?
                         };
+                        if prewarm.is_some() && e == "redo" && value.is_some() {
+                            observed.push(k);
+                        }
                         log.push((trial, e, cycle, op, i, now.elapsed().as_nanos()));
                         assert_eq!(value, expected);
                     }
@@ -381,7 +415,12 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        println!("{t},{e},{c},{o},{i},{n}");
+        let label = if prewarm.is_some() && e == "redo" {
+            "warm"
+        } else {
+            e
+        };
+        println!("{t},{label},{c},{o},{i},{n}");
     }
     Ok(())
 }

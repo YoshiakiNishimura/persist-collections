@@ -4596,3 +4596,23 @@ theorem cycleReads {H : Type} (s : Values) (steps : List (List Change × Bool))
   rw [eq]
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- Only prior successful requests are supplied in observed. Count repeated
+    attempts against the limit. This bounds requests, not page faults. -/
+theorem observedWarmup {H : Type} (source : Values) (load : H → Values)
+    (same : ∀ h k, load h k = source k) (c : Entries Nat String)
+    (ok : exactFor source c) (observed queries : List (Request Nat × H × Bool))
+    (limit : Nat) :
+    let warm := observed.take limit
+    warm.length ≤ limit ∧ (∀ r ∈ warm, r ∈ observed) ∧
+    (pageReads load c (warm ++ queries)).drop warm.length =
+      pageReads load c queries := by
+  intro warm
+  refine ⟨by simp [warm]; omega, fun r hr => List.mem_of_mem_take hr, ?_⟩
+  rw [pageReadsExact source load same c ok, pageReadsExact source load same c ok,
+      List.map_append]
+  simpa using List.drop_left (l₁ := warm.map (fun r => source r.1.key)) (l₂ := queries.map (fun r => source r.1.key))
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
