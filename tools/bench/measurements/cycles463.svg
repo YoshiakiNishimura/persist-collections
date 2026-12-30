@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="374" font-family="sans-serif" fill="#133952">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="33" font-size="20">Lookup p99 (µs) · all six cycles including initial empty history</text>
+<text x="20" y="71" fill="#536578">SQLite</text>
+<text x="20" y="131">Old</text>
+<rect x="116" y="96" width="279.8673315480038" height="17" fill="#536578"/><text x="404.8673315480038" y="110">14.90</text>
+<text x="20" y="223">Recent</text>
+<rect x="116" y="188" width="87.83759657709237" height="17" fill="#536578"/><text x="212.83759657709237" y="202">4.68</text>
+<text x="20" y="315">Absent</text>
+<rect x="116" y="280" width="62.789423461692365" height="17" fill="#536578"/><text x="187.78942346169237" y="294">3.34</text>
+<text x="230" y="71" fill="#276c9f">PC cached</text>
+<rect x="116" y="119" width="610.0" height="17" fill="#276c9f"/><text x="735.0" y="133">32.49</text>
+<rect x="116" y="211" width="405.2208575737987" height="17" fill="#276c9f"/><text x="530.2208575737986" y="225">21.58</text>
+<rect x="116" y="303" width="7.604580293655924" height="17" fill="#276c9f"/><text x="132.6045802936559" y="317">0.41</text>
+<text x="440" y="71" fill="#007567">PC prior-key warmup</text>
+<rect x="116" y="142" width="120.34013605442175" height="17" fill="#007567"/><text x="245.34013605442175" y="156">6.41</text>
+<rect x="116" y="234" width="400.52667220734446" height="17" fill="#007567"/><text x="525.5266722073445" y="248">21.33</text>
+<rect x="116" y="326" width="8.59974759134423" height="17" fill="#007567"/><text x="133.59974759134423" y="340">0.46</text>
+</svg>
