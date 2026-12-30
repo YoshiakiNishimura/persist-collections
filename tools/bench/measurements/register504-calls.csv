@@ -1,0 +1,10 @@
+plan,calls
+buffer,984
+mapped,8
+win32,1672
+win128,1672
+win512,1672
+sqlite,937
+redb,1737
+rocksdb,1161
+lmdb,4
