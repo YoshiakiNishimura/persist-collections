@@ -470,6 +470,34 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         self.write(data)
     }
 
+    /// Save once and return the exact published encoding for a caller's cache.
+    ///
+    /// If the encoding exceeds `limit`, saving continues and returns `Ok(None)`.
+    /// A failed or uncertain publication never returns captured bytes. As with
+    /// [Self::save_value], another writer may immediately replace the snapshot.
+    pub fn save_value_captured<T: Serialize + ?Sized>(
+        &self,
+        data: &T,
+        limit: usize,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let mut bytes = Some(Vec::new());
+        self.publish_temp(
+            true,
+            |_| Ok(()),
+            |parent| {
+                let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+                let sink = byte_writer::Capture {
+                    out: temp.as_file_mut(),
+                    bytes: &mut bytes,
+                    limit,
+                };
+                Self::encode_temp(sink, data)?;
+                Ok(temp)
+            },
+        )?;
+        Ok(bytes)
+    }
+
     fn load<T: DeserializeOwned>(&self) -> io::Result<Option<T>> {
         let file = match File::open(&self.path) {
             Ok(file) => file,
@@ -489,19 +517,30 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         data: &T,
     ) -> io::Result<tempfile::NamedTempFile> {
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        {
-            let mut writer = byte_writer::Buffered::new(temp.as_file_mut());
-            F::encode(&mut writer, data)?;
-            writer.flush()?;
-        }
+        Self::encode_temp(temp.as_file_mut(), data)?;
         Ok(temp)
+    }
+
+    fn encode_temp<T: Serialize + ?Sized>(out: impl Write, data: &T) -> io::Result<()> {
+        let mut writer = byte_writer::Buffered::new(out);
+        F::encode(&mut writer, data)?;
+        writer.flush()
     }
 
     fn write_with<T: Serialize + ?Sized>(
         &self,
         data: &T,
         replace: bool,
+        checkpoint: impl FnMut(SavePoint) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.publish_temp(replace, checkpoint, |parent| Self::write_temp(parent, data))
+    }
+
+    fn publish_temp(
+        &self,
+        replace: bool,
         mut checkpoint: impl FnMut(SavePoint) -> io::Result<()>,
+        prepare: impl FnOnce(&Path) -> io::Result<tempfile::NamedTempFile>,
     ) -> io::Result<()> {
         let parent = self.path.parent().ok_or_else(|| {
             io::Error::new(
@@ -511,7 +550,7 @@ impl<F: SnapshotFormat> FileSnapshot<F> {
         })?;
         #[cfg(unix)]
         let directory = File::open(parent)?;
-        let temp = Self::write_temp(parent, data)?;
+        let temp = prepare(parent)?;
         checkpoint(SavePoint::Written)?;
         temp.as_file().sync_all()?;
         checkpoint(SavePoint::FileSynced)?;

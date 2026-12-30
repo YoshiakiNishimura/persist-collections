@@ -118,6 +118,45 @@ impl<W: Write> Write for Buffered<W> {
     }
 }
 
+// Below Buffered so even a serializer emitting one byte at a time is cheap.
+// Only mirror the prefix accepted by the device on a short write.
+pub(crate) struct Capture<'a, W> {
+    pub(crate) out: W,
+    pub(crate) bytes: &'a mut Option<Vec<u8>>,
+    pub(crate) limit: usize,
+}
+
+impl<W: Write> Write for Capture<'_, W> {
+    fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        let n = self.out.write(input)?;
+        if let Some(bytes) = self.bytes {
+            if n > self.limit - bytes.len() || bytes.try_reserve(n).is_err() {
+                *self.bytes = None;
+            } else {
+                bytes.extend_from_slice(&input[..n]);
+            }
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
+#[test]
+fn capture_only_accepted_prefix() {
+    let mut buf = [0; 3];
+    let mut bytes = Some(Vec::new());
+    let mut sink = Capture {
+        out: &mut buf[..],
+        bytes: &mut bytes,
+        limit: 3,
+    };
+    assert_eq!(sink.write(b"abcdef").unwrap(), 3);
+    assert!(sink.write_all(b"def").is_err());
+    assert_eq!(bytes.unwrap(), b"abc");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -160,3 +160,22 @@ fn interrupted_receipt_replacement_keeps_reopen_conservative() -> io::Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn capture_matches_disk_or_is_absent_over_budget() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("snapshot");
+    let snapshot = JsonSnapshot::new(&path)?;
+    let data = state(10000);
+    snapshot.save_value(&data)?;
+    let encoded = std::fs::read(&path)?;
+    for limit in [0, encoded.len() - 1, encoded.len(), encoded.len() + 1] {
+        snapshot.save_value(&state(1))?;
+        let bytes = snapshot.save_value_captured(&data, limit)?;
+        assert_eq!(bytes.as_ref(), (limit >= encoded.len()).then_some(&encoded));
+        assert_eq!(std::fs::read(&path)?, encoded);
+    }
+    let invalid = JsonSnapshot::new(dir.path().join("missing/file"))?;
+    assert!(invalid.save_value_captured(&data, encoded.len()).is_err());
+    Ok(())
+}

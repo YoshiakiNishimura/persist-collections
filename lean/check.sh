@@ -20,3 +20,4 @@ LEAN_PATH="$check_dir" lean -o "$check_dir/Physical.olean" Physical.lean
 LEAN_PATH="$check_dir" lean -o "$check_dir/ByteRecovery.olean" ByteRecovery.lean
 LEAN_PATH="$check_dir" lean ByteMaintenance.lean
 LEAN_PATH="$check_dir" lean RestrictedApply.lean
+LEAN_PATH="$check_dir" lean SnapshotCapture.lean
