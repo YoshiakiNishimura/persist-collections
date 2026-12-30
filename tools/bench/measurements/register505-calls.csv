@@ -1,0 +1,9 @@
+plan,calls
+buffer,984
+sqlite,937
+win32,1672
+pad32,715
+win128,1672
+pad128,661
+win512,1672
+pad512,661
