@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="374" font-family="sans-serif" fill="#133952">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="33" font-size="20">Lookup p99 (µs) · all six cycles including the first checkpoint</text>
+<text x="20" y="71" fill="#536578">SQLite</text>
+<text x="20" y="131">Old</text>
+<rect x="116" y="96" width="226.2105862985944" height="17" fill="#536578"/><text x="351.2105862985944" y="110">11.71</text>
+<text x="20" y="223">Recent</text>
+<rect x="116" y="188" width="110.34380144358619" height="17" fill="#536578"/><text x="235.3438014435862" y="202">5.71</text>
+<text x="20" y="315">Absent</text>
+<rect x="116" y="280" width="62.56806382170445" height="17" fill="#536578"/><text x="187.56806382170444" y="294">3.24</text>
+<text x="230" y="71" fill="#276c9f">PC cached</text>
+<rect x="116" y="119" width="610.0" height="17" fill="#276c9f"/><text x="735.0" y="133">31.59</text>
+<rect x="116" y="211" width="423.10687602887174" height="17" fill="#276c9f"/><text x="548.1068760288717" y="225">21.91</text>
+<rect x="116" y="303" width="8.438964163606432" height="17" fill="#276c9f"/><text x="133.43896416360644" y="317">0.44</text>
+<text x="440" y="71" fill="#007567">PC sampled keys</text>
+<rect x="116" y="142" width="17.360706597442064" height="17" fill="#007567"/><text x="142.36070659744206" y="156">0.90</text>
+<rect x="116" y="234" width="16.22134987970115" height="17" fill="#007567"/><text x="141.22134987970117" y="248">0.84</text>
+<rect x="116" y="326" width="5.271938710902875" height="17" fill="#007567"/><text x="130.27193871090287" y="340">0.27</text>
+</svg>
