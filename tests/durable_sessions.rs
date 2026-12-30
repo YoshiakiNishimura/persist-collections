@@ -5440,3 +5440,70 @@ fn branch_priority_respects_both_limits_during_mixed_scans() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn borrowed_ranges_copy_only_owned_snapshot_results() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    let branch = CachePolicy::Branches {
+        pages: 1,
+        bytes: 1 << 20,
+    };
+    assert!(tree.read_session(branch)?.range_binary(&0, &9)?.is_empty());
+    let row = |i: u64| {
+        (
+            i * 2,
+            BinaryValue(vec![
+                i as u8;
+                match i % 23 {
+                    0 => 0,
+                    1 => 8193,
+                    _ => 33,
+                }
+            ]),
+        )
+    };
+    tree.load_sorted(0, (1..4097).map(row))?;
+    let mut retained = Vec::new();
+    for policy in [
+        CachePolicy::Disabled,
+        branch,
+        CachePolicy::All {
+            pages: 2,
+            bytes: 1 << 20,
+        },
+    ] {
+        let mut s = tree.read_session(policy)?;
+        for pass in 0..2 {
+            #[cfg(all(feature = "mmap", target_os = "linux"))]
+            if pass == 1 {
+                // SAFETY: no writer modifies the private tree until s drops.
+                unsafe {
+                    s.map_committed(persist_collections::AccessPattern::Random)?;
+                }
+            }
+            let _ = pass;
+            for (a, b) in [
+                (0, 1),
+                (1, 2),
+                (46, 46),
+                (47, 47),
+                (51, 50),
+                (2, 8192),
+                (160, 256),
+                (8193, u64::MAX),
+            ] {
+                let rows = s.range_binary(&a, &b)?;
+                assert_eq!(rows, s.range(&a, &b)?);
+                if a == 160 {
+                    retained = rows;
+                }
+            }
+        }
+    }
+    drop(tree);
+    drop(dir);
+    assert!(retained.into_iter().eq((80..=128).map(row)));
+    Ok(())
+}

@@ -871,6 +871,27 @@ enum Route<L, V> {
     Value(V),
 }
 
+fn range_child<'a, K: Clone + Ord>(
+    children: &'a [Link<K>],
+    first: &K,
+    last: &K,
+    siblings: &mut Vec<Link<K>>,
+) -> Route<&'a Link<K>, ()> {
+    let start = child_index(children, first);
+    let end = children.partition_point(|child| &child.first <= last);
+    if start >= end {
+        return Route::Value(());
+    }
+    siblings.extend(children[start + 1..end].iter().rev().cloned());
+    Route::Next(&children[start])
+}
+
+fn leaf_bounds<K: Ord, V>(entries: &[(K, V)], first: &K, last: &K) -> std::ops::Range<usize> {
+    let start = entries.partition_point(|(k, _)| k < first);
+    let end = entries.partition_point(|(k, _)| k <= last);
+    start..end
+}
+
 fn check_fence<K: Ord, V>(page: &Page<K, V>, link: &Link<K>) -> io::Result<()> {
     if !page.matches_fence(link) {
         return Err(invalid("inconsistent cached fence key"));
@@ -1157,19 +1178,9 @@ where
                 None,
                 &mut admit,
                 |_, page| match page {
-                    Page::Branch(children) => {
-                        let start = child_index(children, first);
-                        let end = children.partition_point(|child| &child.first <= last);
-                        if start >= end {
-                            return Route::Value(());
-                        }
-                        siblings.extend(children[start + 1..end].iter().rev().cloned());
-                        Route::Next(&children[start])
-                    }
+                    Page::Branch(children) => range_child(children, first, last, &mut siblings),
                     Page::Leaf(entries) => {
-                        let start = entries.partition_point(|(k, _)| k < first);
-                        let end = entries.partition_point(|(k, _)| k <= last);
-                        rows.extend_from_slice(&entries[start..end]);
+                        rows.extend_from_slice(&entries[leaf_bounds(entries, first, last)]);
                         Route::Value(())
                     }
                 },
@@ -1709,7 +1720,7 @@ where
         boundary: Option<std::num::NonZeroU64>,
         mut admit_leaf: impl FnMut(u64) -> bool,
         mut step: impl for<'a> FnMut(&Link<K>, &'a Page<K, V>) -> Route<&'a Link<K>, R>,
-        decode: impl Fn(&Link<K>, &[u8]) -> io::Result<Route<Page<K, V>, R>>,
+        mut decode: impl FnMut(&Link<K>, &[u8]) -> io::Result<Route<Page<K, V>, R>>,
     ) -> io::Result<R> {
         let mut current = resume.or(self.state.root.as_ref()).expect("nonempty root");
         let reader = self.pages.as_mut().expect("nonempty root");
@@ -1966,6 +1977,59 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
             controller.observe(count, start.elapsed());
         }
         Ok(results)
+    }
+
+    /// Inclusive Postcard scan. Decode every key and validate the complete
+    /// page before copying only the matching values. All-page sessions use
+    /// the owned path so leaf admission still works. No returned value borrows
+    /// from a read buffer or mapping.
+    pub fn range_binary(
+        &mut self,
+        first: &K,
+        last: &K,
+    ) -> io::Result<Vec<(K, crate::BinaryValue)>> {
+        if first > last || self.state.root.is_none() {
+            return Ok(Vec::new());
+        }
+        if matches!(self.pool.policy, CachePolicy::All { .. }) {
+            return self.range_cached(first, last);
+        }
+        let mut rows = Vec::new();
+        let mut siblings = Vec::new();
+        let mut resume = None;
+        loop {
+            // Disabled and branch-only pools cannot hold a leaf. The
+            // borrowed leaf decoder completes the descent inside read_prefix.
+            self.descend_decoded::<512, _>(
+                resume.as_ref(),
+                usize::MAX,
+                None,
+                |_| false,
+                |_, page| match page {
+                    Page::Branch(children) => range_child(children, first, last, &mut siblings),
+                    Page::Leaf(_) => unreachable!("leaf in branch-only pool"),
+                },
+                |link, mut bytes| {
+                    crate::Postcard::read_header(&mut bytes)?;
+                    let page: Page<K, &[u8]> = crate::Postcard::body(bytes)?;
+                    match PageReader::<crate::Postcard>::validate_page(link, page)? {
+                        Page::Branch(children) => Ok(Route::Next(Page::Branch(children))),
+                        Page::Leaf(mut entries) => {
+                            let bounds = leaf_bounds(&entries, first, last);
+                            rows.extend(
+                                entries
+                                    .drain(bounds)
+                                    .map(|(k, v)| (k, crate::BinaryValue(v.to_vec()))),
+                            );
+                            Ok(Route::Value(()))
+                        }
+                    }
+                },
+            )?;
+            let Some(next) = siblings.pop() else { break };
+            resume = Some(next);
+        }
+        Ok(rows)
     }
 
     /// Borrow Postcard leaf values during a point read, copying only the hit.

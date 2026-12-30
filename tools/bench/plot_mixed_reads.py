@@ -21,6 +21,10 @@ names=dict(pc='PC branch priority',fifo='PC FIFO',sqlite='SQLite',redb='redb',lm
 if run=='486':
     del names['fifo']
     names.update(mapped='PC mmap',branch='PC branches',mapped_branch='PC mmap branch')
+if run=='487':
+    del names['fifo'],names['pc']
+    names.update(mapped_branch='Map owned',mapped_point_branch='Map borrow get',
+                 mapped_borrow_branch='Map borrow both',branch='Read owned',borrow_branch='Read borrow both')
 def stats(e,b):
     times=[totals[e,b,t] for t in range(10)]
     rates=[8192e9/t for t in times]
@@ -43,7 +47,7 @@ for j,(budget,rows) in enumerate(results.items()):
     for i,(v,e) in enumerate(rows):
         print(budget,e,*v)
         top=126+44*i
-        color='#00ae98' if e=='pc' else '#8fb5d9'
+        color='#00ae98' if e in ('pc','mapped_borrow_branch') else '#8fb5d9'
         w=v[0]*scale
         svg.extend([f'<text x="{x}" y="{top+17}">{names[e]}</text>',
                     f'<rect x="{x+155}" y="{top}" width="{w}" height="24" fill="{color}"/>',

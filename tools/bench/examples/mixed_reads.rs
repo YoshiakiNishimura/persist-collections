@@ -41,7 +41,14 @@ fn main() -> Result<()> {
     let budget = args[4].parse::<usize>()? << 20;
     let input = (0..ROWS).map(row);
     match args[1].as_str() {
-        "pc" | "fifo" | "mapped" | "branch" | "mapped_branch" => {
+        "pc"
+        | "fifo"
+        | "mapped"
+        | "branch"
+        | "mapped_branch"
+        | "mapped_point_branch"
+        | "mapped_borrow_branch"
+        | "borrow_branch" => {
             let mut db = DurableBPlusTree::<Key, BinaryValue, Postcard>::open(dir, 1)?;
             if seed == 0 {
                 db.load_sorted(0, input.map(|(k, v)| (k, BinaryValue(v))))?;
@@ -74,13 +81,32 @@ fn main() -> Result<()> {
                     #[cfg(not(target_os = "linux"))]
                     return Err("mapped trial requires Linux mmap".into());
                 }
+                let borrowed = args[1].contains("borrow");
+                let point = borrowed || args[1].contains("point");
+                // SAFETY: sysconf reads a system constant, no pointer arguments.
+                let unit = std::num::NonZeroU64::new(u64::try_from(unsafe {
+                    libc::sysconf(libc::_SC_PAGESIZE)
+                })?)
+                .unwrap();
                 pairs(seed, |k, end| match end {
-                    None => Ok(vec![(k, view.get(&k)?.unwrap().0)]),
-                    Some(last) => Ok(view
-                        .range_cached(&k, &last)?
-                        .into_iter()
-                        .map(|(k, v)| (k, v.0))
-                        .collect()),
+                    None => Ok(vec![(
+                        k,
+                        (if point {
+                            view.get_binary(&k, unit)?
+                        } else {
+                            view.get(&k)?
+                        })
+                        .unwrap()
+                        .0,
+                    )]),
+                    Some(last) => Ok((if borrowed {
+                        view.range_binary(&k, &last)?
+                    } else {
+                        view.range_cached(&k, &last)?
+                    })
+                    .into_iter()
+                    .map(|(k, v)| (k, v.0))
+                    .collect()),
                 })?;
             }
         }

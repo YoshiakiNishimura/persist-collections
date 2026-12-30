@@ -5057,3 +5057,22 @@ theorem priorityGood {file : PageFile} {lim : Limit} (leaves branches : Pool)
     grind
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+/-- Copying only a validated leaf's interval preserves the full owned
+    decoder's result, including empty or out-of-page intervals. -/
+theorem copyLeafRange {A B : Type} (rows : List A) (copy : A → B)
+    (start stop : Nat) :
+    ((rows.drop start).take (stop - start)).map copy =
+      ((rows.map copy).drop start).take (stop - start) := by
+  simp [List.map_take, List.map_drop]
+
+/-- Concatenating selected intervals in traversal order preserves both
+    key order and multiplicity across any number of visited leaves. -/
+theorem copyLeafRanges {A B : Type} (pages : List (List A × Nat × Nat)) (copy : A → B) :
+    pages.flatMap (fun p => ((p.1.drop p.2.1).take (p.2.2 - p.2.1)).map copy) =
+      pages.flatMap (fun p => ((p.1.map copy).drop p.2.1).take (p.2.2 - p.2.1)) := by
+  simp only [copyLeafRange]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay

@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 rust,native,dest,*options=sys.argv[1:]
-assert options in ([],["--mapped"])
+assert options in ([],["--mapped"],["--borrow"])
 plans=['pc','sqlite','lmdb','redb','rocksdb']
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w=csv.writer(f,lineterminator='\n')
@@ -29,7 +29,9 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                 engines=['pc','fifo'] if e=='pc' else [e]
                 if options and e=='pc':
                     engines=['pc','mapped','branch','mapped_branch']
-                    off=t%4
+                    if options==['--borrow']:
+                        engines=['mapped_branch','mapped_point_branch','mapped_borrow_branch','branch','borrow_branch']
+                    off=t%len(engines)
                     engines=engines[off:]+engines[:off]
                 if (t+budget)%2:
                     engines.reverse()
