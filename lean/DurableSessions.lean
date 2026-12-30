@@ -5173,3 +5173,29 @@ theorem adviceSwitch (file : PageFile) (lim : Limit) (a b : List (List Access ×
     congrArg (List.map (fun addr : Address => file[addr]?.join)) same
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Result and whether the query hint was attempted on normal return. -/
+def phasedIndex {α : Type} (start : Except Nat Unit) (build : Except Nat α)
+    (finish : Except Nat Unit) : Except Nat α × Bool :=
+  match start with
+  | .error e => (.error e, false)
+  | .ok _ => (build.bind (fun x => finish.map (fun _ => x)), true)
+
+theorem phaseFailure {α : Type} (e : Nat) (finish : Except Nat Unit)
+    (build : Except Nat α) :
+    phasedIndex (.error e) build finish = (.error e, false) ∧
+    phasedIndex (.ok ()) (.error e : Except Nat α) finish = (.error e, true) ∧
+    phasedIndex (.ok ()) build (.ok ()) = (build, true) := by
+  cases build <;> exact ⟨rfl,rfl,rfl⟩
+
+theorem phaseExact (file : PageFile) (lim : Limit) (a b : List (List Access × Address))
+    (same : a.map Prod.snd = b.map Prod.snd) {α : Type}
+    (validate : List (Option DiskPage) → Except Nat (Option α)) :
+    phasedIndex (.ok ()) (validate (advisedReads file lim [] a)) (.ok ()) =
+      (validate (advisedReads file lim [] b), true) := by
+  rw [adviceSwitch file lim a b same]
+  exact (phaseFailure 0 (.ok ()) _).2.2
+
+end PersistCollections.BPlusTree.Cow.Sessions

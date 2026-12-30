@@ -5628,8 +5628,14 @@ fn mapping_advice_preserves_live_borrowed_indexes() -> io::Result<()> {
     unsafe {
         s.map_committed(AccessPattern::Sequential)?;
     }
-    let dense = s.mapped_binary_index(1 << 20)?.unwrap();
-    let sparse = s.mapped_leaf_index(1 << 20)?.unwrap();
+    let plan = persist_collections::IndexAccess {
+        build: AccessPattern::Normal,
+        query: AccessPattern::Random,
+    };
+    assert!(s.mapped_leaf_index_with_access(0, plan)?.is_none());
+    assert!(s.mapped_binary_index_with_access(0, plan)?.is_none());
+    let dense = s.mapped_binary_index_with_access(1 << 20, plan)?.unwrap();
+    let sparse = s.mapped_leaf_index_with_access(1 << 20, plan)?.unwrap();
     let retained = dense.get(&50).unwrap();
     for hint in [
         AccessPattern::Random,

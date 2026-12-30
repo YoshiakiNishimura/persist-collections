@@ -1,5 +1,29 @@
 use super::*;
 
+/// Linux mapping advice during validation and subsequent probing.
+/// Both hints affect all users of the same mapping. Coordinate readers
+/// when their access patterns differ. This does not change file contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndexAccess {
+    pub build: AccessPattern,
+    pub query: AccessPattern,
+}
+
+impl IndexAccess {
+    fn run<T>(
+        self,
+        mut apply: impl FnMut(AccessPattern) -> io::Result<()>,
+        build: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        apply(self.build)?;
+        let result = build();
+        // Also switch after a budget rejection or decoding error. Preserve
+        // the primary error when the second advice call fails as well.
+        let switched = apply(self.query);
+        result.and_then(|value| switched.map(|()| value))
+    }
+}
+
 /// One sorted key and one borrowed value slice per row in a pinned mapping.
 /// No index entry or value is persisted. The mapping must stay immutable
 /// for the entire session, as required by [ReadSession::map_committed].
@@ -29,6 +53,33 @@ impl<'a, K: Ord> MappedBinaryIndex<'a, K> {
 }
 
 impl<K: Copy + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
+    /// As [Self::mapped_binary_index], with an explicit readahead plan.
+    /// If the build hint fails, construction does not start. A failed query
+    /// hint after successful construction returns an error, not an index.
+    pub fn mapped_binary_index_with_access(
+        &self,
+        budget: usize,
+        access: IndexAccess,
+    ) -> io::Result<Option<MappedBinaryIndex<'_, K>>> {
+        access.run(
+            |p| self.advise_mapping(p),
+            || self.mapped_binary_index(budget),
+        )
+    }
+
+    /// As [Self::mapped_leaf_index], using the same hint error semantics
+    /// as [Self::mapped_binary_index_with_access].
+    pub fn mapped_leaf_index_with_access(
+        &self,
+        budget: usize,
+        access: IndexAccess,
+    ) -> io::Result<Option<MappedLeafIndex<'_, K>>> {
+        access.run(
+            |p| self.advise_mapping(p),
+            || self.mapped_leaf_index(budget),
+        )
+    }
+
     /// Build a disposable index by validating the full mapped snapshot once.
     /// Returns None when the requested table exceeds the inline byte budget.
     /// This budget excludes traversal scratch, mappings and any existing page
@@ -199,5 +250,56 @@ impl<K: Copy + Ord + DeserializeOwned> MappedLeafIndex<'_, K> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    #[test]
+    fn advice_order_and_first_error() {
+        use AccessPattern::{Normal, Random};
+        for mask in 0..8 {
+            let mut hints = Vec::new();
+            let mut built = false;
+            let check = |bit: i32| {
+                if mask & bit == 0 {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(bit.to_string()))
+                }
+            };
+            let result = IndexAccess {
+                build: Normal,
+                query: Random,
+            }
+            .run(
+                |p| {
+                    hints.push(p);
+                    check(if p == Normal { 1 } else { 4 })
+                },
+                || {
+                    built = true;
+                    check(2)
+                },
+            );
+            assert_eq!(built, mask & 1 == 0);
+            assert_eq!(
+                hints,
+                if built {
+                    vec![Normal, Random]
+                } else {
+                    vec![Normal]
+                }
+            );
+            assert_eq!(
+                result.err().map(|e| e.to_string()),
+                [1, 2, 4]
+                    .into_iter()
+                    .find(|b| mask & b != 0)
+                    .map(|b| b.to_string())
+            );
+        }
     }
 }

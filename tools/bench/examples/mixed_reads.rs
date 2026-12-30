@@ -102,18 +102,25 @@ fn main() -> Result<()> {
                     }
                 };
                 let mut view = db.read_session_with_eviction(policy, eviction)?;
-                if args[1].starts_with("mapped") {
-                    // SAFETY: mixed_reads.py owns each private temporary store.
-                    // Its sole writer exited before any read-only trials.
-                    #[cfg(target_os = "linux")]
-                    unsafe {
-                        use persist_collections::AccessPattern;
-                        view.map_committed(match args.get(5).map(String::as_str) {
+                #[cfg(target_os = "linux")]
+                let access = {
+                    use persist_collections::AccessPattern;
+                    persist_collections::IndexAccess {
+                        build: match args.get(5).map(String::as_str) {
                             Some("normal") => AccessPattern::Normal,
                             Some("sequential") => AccessPattern::Sequential,
                             Some("random") | None => AccessPattern::Random,
                             _ => return Err("invalid mapping advice".into()),
-                        })?;
+                        },
+                        query: AccessPattern::Random,
+                    }
+                };
+                if args[1].starts_with("mapped") {
+                    // SAFETY: the harness owns each private temporary store
+                    // and the writer exited before any read-only trials.
+                    #[cfg(target_os = "linux")]
+                    unsafe {
+                        view.map_committed(access.query)?;
                     }
                     #[cfg(not(target_os = "linux"))]
                     return Err("mapped trial requires Linux mmap".into());
@@ -123,12 +130,12 @@ fn main() -> Result<()> {
                     let profile = args.len() > 5;
                     let before = if profile { counters()? } else { [0; 3] };
                     let start = Instant::now();
-                    let index = view
-                        .mapped_leaf_index(budget)?
-                        .ok_or("leaf budget exceeded")?;
-                    if profile {
-                        view.advise_mapping(persist_collections::AccessPattern::Random)?;
+                    let index = if profile {
+                        view.mapped_leaf_index_with_access(budget, access)?
+                    } else {
+                        view.mapped_leaf_index(budget)?
                     }
+                    .ok_or("leaf budget exceeded")?;
                     let elapsed = start.elapsed().as_nanos();
                     println!("index,{elapsed},{}", index.reserved_bytes());
                     let mid = if profile { counters()? } else { [0; 3] };

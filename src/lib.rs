@@ -64,7 +64,7 @@ pub use durable_bplus_tree::{
     SharedRedoReadSession,
 };
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
-pub use durable_bplus_tree::{MappedBinaryIndex, MappedLeafIndex};
+pub use durable_bplus_tree::{IndexAccess, MappedBinaryIndex, MappedLeafIndex};
 pub mod egraph;
 mod folding;
 mod hash_index;
