@@ -6,9 +6,9 @@ import subprocess
 import sys
 import tempfile
 
-exe, dest = sys.argv[1:]
+exe, dest, *options = sys.argv[1:]
 size, total = 4096, 1 << 20
-plans = ["cow", "leaf", "redo", "bounded"]
+plans = ["append", "fixed"] if options == ["layout"] else ["cow", "leaf", "redo", "bounded"]
 with open(dest, "w") as f:
     out = csv.writer(f, lineterminator="\n")
     out.writerow(["seed", "plan", "op", "key", "ns", "checkpoint_ns", "wchar", "write_bytes"])
@@ -24,7 +24,7 @@ with open(dest, "w") as f:
             image[key*size:(key+1)*size] = value
             if i == stop:
                 prefix = image.copy()
-        order = plans[seed%4:] + plans[:seed%4]
+        order = plans[seed%len(plans):] + plans[:seed%len(plans)]
         for plan in order[::-1] if (seed//4)%2 else order:
             for cut in (0, stop):
                 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as d:

@@ -1,6 +1,7 @@
 //! Aligned binary replacements. Each put must return before the next starts.
 use persist_collections::{
-    BinaryValue, CachePolicy, DurableBPlusTree, Postcard, RedoLimits, RedoTree,
+    BinaryValue, CachePolicy, DurableBPlusTree, PipelinedRedo, Postcard, RedoLayout, RedoLimits,
+    RedoSync, RedoTree,
 };
 use std::{
     io::{self, Read, Write},
@@ -12,6 +13,7 @@ type Log = RedoTree<u64, BinaryValue, Postcard>;
 enum Storage {
     Cow(Box<Tree>),
     Logged(Box<Log>),
+    Pipeline(Box<PipelinedRedo<u64, BinaryValue, Postcard>>),
 }
 impl Storage {
     fn open(plan: &str, dir: &Path, size: usize) -> io::Result<Self> {
@@ -20,6 +22,20 @@ impl Storage {
             "leaf" => Self::Cow(Box::new(
                 Tree::open(dir, 1)?.with_predicted_leaf_budget(size.try_into().unwrap()),
             )),
+            "append" | "fixed" => Self::Pipeline(Box::new(PipelinedRedo::open_with_layout(
+                dir,
+                1,
+                RedoLimits {
+                    keys: 256,
+                    bytes: 1 << 20,
+                },
+                RedoSync::Data,
+                if plan == "fixed" {
+                    RedoLayout::Fixed
+                } else {
+                    RedoLayout::Append
+                },
+            )?)),
             "redo" => Self::Logged(Box::new(Log::open(dir, 1)?)),
             "bounded" => Self::Logged(Box::new(Log::open_bounded(
                 dir,
@@ -42,6 +58,7 @@ impl Storage {
                 t.load_sorted(0, rows)?;
             }
             Self::Logged(t) => t.load_sorted(rows)?,
+            Self::Pipeline(t) => t.load_sorted(rows)?,
         }
         Ok(())
     }
@@ -54,6 +71,7 @@ impl Storage {
                 tx.commit()?;
             }
             Self::Logged(t) => t.put(k, value)?,
+            Self::Pipeline(t) => t.put(k, value)?,
         }
         Ok(())
     }
@@ -61,6 +79,7 @@ impl Storage {
         match self {
             Self::Cow(t) => t.range(&0, &last),
             Self::Logged(t) => t.read_session(CachePolicy::Disabled)?.range(&0, &last),
+            Self::Pipeline(t) => t.read_session(CachePolicy::Disabled)?.range(&0, &last),
         }
     }
 }
@@ -109,7 +128,11 @@ fn main() -> io::Result<()> {
             std::process::exit(73);
         }
     }
-    let drain = if let Storage::Logged(tree) = &mut db {
+    let drain = if let Storage::Pipeline(tree) = &mut db {
+        let t = Instant::now();
+        tree.checkpoint()?;
+        t.elapsed().as_nanos()
+    } else if let Storage::Logged(tree) = &mut db {
         let t = Instant::now();
         tree.checkpoint()?;
         t.elapsed().as_nanos()
