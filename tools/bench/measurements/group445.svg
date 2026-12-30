@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="610" height="180"><rect width="100%" height="100%" fill="white"/><text x="12" y="22">Updates/s including validation and GC (median of six)</text>
+<text x="12" y="60">sidecar</text><rect x="115" y="44" width="172.6106872160386" height="20" fill="#096775"/><text x="297.6106872160386" y="60">172.6</text>
+<text x="12" y="105">bounded</text><rect x="115" y="89" width="226.3415899242704" height="20" fill="#096775"/><text x="351.3415899242704" y="105">226.3</text>
+<text x="12" y="150">inline</text><rect x="115" y="134" width="346.0307270125022" height="20" fill="#096775"/><text x="471.0307270125022" y="150">346.0</text>
+</svg>
