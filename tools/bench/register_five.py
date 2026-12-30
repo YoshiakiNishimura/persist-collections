@@ -2,7 +2,7 @@
 import csv
 import hashlib
 import os
-import random
+from registration_trace import trace
 import subprocess
 import sys
 import tempfile
@@ -14,25 +14,12 @@ n = int(size)
 assert 0 < n < 2**32
 plans = ['pc','redb','lmdb','sqlite','rocksdb']
 
-def trace(seed):
-    rng = random.Random(seed)
-    b = bytearray()
-    for k in range(n):
-        ident = k.to_bytes(8,'big')
-        b.extend(ident + rng.randbytes(1024))
-        b.extend(((1<<40)+k).to_bytes(8,'big') + ident)
-        for pair in rng.sample(range(32),2):
-            for tag in rng.sample(range(8),3):
-                slot = (1<<48) + ((pair*8+tag)<<32) + k
-                b.extend(slot.to_bytes(8,'big') + ident)
-    return bytes(b)
-
 assert all(w>0 and n%w==0 for w in widths)
 with open(dest,'w') as f:
     w = csv.writer(f,lineterminator='\n')
     w.writerow(['trial','position','engine','sha256','id','commit_ns','point_ns','process_ns']+(['width'] if extra else []))
     for t in range(10):
-        payload = trace(473+t)
+        payload = trace(473+t,n)
         digest = hashlib.sha256(payload).hexdigest()
         i = t%5
         order = plans[i:] + plans[:i]

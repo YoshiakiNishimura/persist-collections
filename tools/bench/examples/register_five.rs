@@ -81,8 +81,18 @@ impl Store for Database {
         Ok(true)
     }
 }
-fn run(mut db: impl Store, data: &[Tx], verify: bool) -> Result<()> {
+fn run(mut db: impl Store, data: &[Tx], verify: bool, start: Instant) -> Result<()> {
     if verify {
+        if std::env::var_os("REGISTER_EXIT").is_some() {
+            for i in [0, data.len() - 1]
+                .into_iter()
+                .chain((0..32).map(|j| (j * 173 + 19) % data.len()))
+            {
+                let (key, value) = &data[i][0];
+                assert_eq!(db.get(key)?.as_ref(), Some(value));
+            }
+            println!("{}", start.elapsed().as_nanos());
+        }
         for tx in data {
             for (k, v) in tx {
                 assert_eq!(db.get(k)?.as_ref(), Some(v));
@@ -108,6 +118,18 @@ fn run(mut db: impl Store, data: &[Tx], verify: bool) -> Result<()> {
                 assert_eq!(got.as_ref(), Some(&old.1));
             }
             times.push((elapsed, reads));
+        }
+        if let Ok(mode) = std::env::var("REGISTER_EXIT") {
+            if mode == "kill" {
+                use std::io::Write;
+                println!("ready");
+                std::io::stdout().flush()?;
+                loop {
+                    std::thread::park();
+                }
+            }
+            assert_eq!(mode, "close");
+            return Ok(());
         }
         let mut bad = data[0].clone();
         bad[0].0 = [255; 8];
@@ -145,8 +167,9 @@ fn main() -> Result<()> {
     }
     assert_eq!(input.read(&mut [0])?, 0);
     let file = dir.join("db");
+    let start = Instant::now();
     match args[1].as_str() {
-        "pc" => run(Pc::open(dir, 1)?, &data, verify),
+        "pc" => run(Pc::open(dir, 1)?, &data, verify, start),
         "sqlite" => {
             let db = Connection::open(file)?;
             if !verify {
@@ -160,7 +183,7 @@ fn main() -> Result<()> {
                     2
                 );
             }
-            run(db, &data, verify)
+            run(db, &data, verify, start)
         }
         "redb" => {
             let db = if verify {
@@ -172,7 +195,7 @@ fn main() -> Result<()> {
                 tx.commit()?;
                 db
             };
-            run(db, &data, verify)
+            run(db, &data, verify, start)
         }
         _ => panic!(),
     }

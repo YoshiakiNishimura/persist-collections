@@ -4855,3 +4855,25 @@ theorem groupRun (s : Values) (groups : List (List Change)) :
     exact ih _
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- At a completed registration boundary, any permitted checkpoint phase
+    exposes exactly the sequentially acknowledged groups to reopened reads. -/
+theorem acknowledgedReads (s : Values) (logs : List (List Change))
+    (sealed live : List Change) (published removed spare : Bool)
+    (commit : removed = true → published = true)
+    (barrier : spare = true → removed = true) (keys : List Nat) :
+    let base := joinedPublications s logs
+    let root := if published then run base (grouped sealed) else base
+    let recovered := if spare then run root (grouped live)
+                     else run root ((if removed then [] else sealed) ++ live)
+    keys.map recovered = keys.map ((logs ++ [sealed, live]).foldl run s) := by
+  have h := (explicitCheckpointRecovery s logs sealed live [] 0
+    published removed spare commit barrier).2
+  rw [← groupRun]
+  simp only [List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil]
+  simp only [List.append_nil] at h
+  exact congrArg (fun state : Values => keys.map state) h
+
+end PersistCollections.BPlusTree.Cow.Sessions

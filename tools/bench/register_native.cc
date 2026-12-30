@@ -1,3 +1,4 @@
+#include <unistd.h>
 #include <cstdlib>
 // Linux single-writer registration: two uniqueness probes, one durable batch.
 #include <rocksdb/db.h>
@@ -91,8 +92,16 @@ struct Lmdb {
     void close(){mdb_env_close(env);}
 };
 template<class Store> void run(const char* path,const vector<Tx>& data,bool verify){
+    auto start_open=Clock::now();
     Store db(path,!verify);
     if(verify){
+        if(getenv("REGISTER_EXIT")){
+            for(size_t j=0;j<34;j++){
+                size_t i=j==0?0:j==1?data.size()-1:((j-2)*173+19)%data.size();
+                require(db.get(data[i][0].first)==data[i][0].second);
+            }
+            cout<<duration_cast<nanoseconds>(Clock::now()-start_open).count()<<endl;
+        }
         for(auto& tx:data) for(auto& [k,v]:tx) require(db.get(k)==v);
     }else{
         vector<pair<long long,long long>> times;
@@ -112,6 +121,15 @@ template<class Store> void run(const char* path,const vector<Tx>& data,bool veri
                 require(v==old[0].second);
             }
             times.emplace_back(duration_cast<nanoseconds>(end-start).count(),reads);
+        }
+        if(auto mode=getenv("REGISTER_EXIT")){
+            if(string(mode)=="kill"){
+                cout<<"ready"<<endl;
+                for(;;) pause();
+            }
+            require(string(mode)=="close");
+            db.close();
+            return;
         }
         auto bad=data.front();
         bad[0].first=string(8,'\xff');
