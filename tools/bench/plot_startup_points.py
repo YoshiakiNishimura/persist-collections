@@ -4,16 +4,23 @@ from pathlib import Path
 from statistics import median, quantiles
 
 leaf = sys.argv[1:]==['493']
-name = 'register493' if leaf else 'register492'
+optimized = sys.argv[1:]==['496']
+n = 8 if optimized else 6
+name = 'register496' if optimized else 'register493' if leaf else 'register492'
 base = Path(__file__).parent/'measurements'
 with (base/(name+'.csv')).open() as f:
     rows = list(csv.DictReader(f))
-assert len(rows)==72
-for i in range(12):
+assert len(rows)==2*n*n
+for i in range(2*n):
     trace = [r for r in rows if int(r['trial'])==i]
-    assert len(trace)==6 and len({r['trace_sha256'] for r in trace})==1
+    assert len(trace)==n and len({r['trace_sha256'] for r in trace})==1
 plans = {'pc':'PC · positioned','mapped_point_branch':'PC · mmap','sqlite':'SQLite',
          'lmdb':'LMDB','redb':'redb','rocksdb':'RocksDB'}
+if optimized:
+    assert all(r['resident']=='0' for r in rows)
+    plans = {'pc':'PC · original','point_branch':'PC · positioned',
+             'mapped_point_branch':'PC · mmap','sqlite':'SQLite',
+             'lmdb':'LMDB','lmdb_random':'LMDB · random','redb':'redb','rocksdb':'RocksDB'}
 if leaf:
     with (base/'register492.csv').open() as f:
         previous = {r['trial']:r['trace_sha256'] for r in csv.DictReader(f)}
@@ -29,10 +36,13 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="990" height="408">',
        '<text x="18" y="62">Median ms over 12 processes per plan · independent scales · shorter is faster</text>']
 if leaf:
     svg[-2] = svg[-2].replace('Startup + random point reads','Leaf budget + random I/O')
+if optimized:
+    svg[0] = svg[0].replace('408','502')
+    svg[-1] = svg[-1].replace('12 processes','16 processes')
 data = []
 for i,(plan,label) in enumerate(plans.items()):
     sample = [r for r in rows if r['engine']==plan]
-    assert sorted(int(r['position']) for r in sample)==sorted(list(range(6))*2)
+    assert sorted(int(r['position']) for r in sample)==sorted(list(range(n))*2)
     def col(k):
         return [int(r[k]) for r in sample]
     times = [[(int(r['open_ns'])+int(r[k]))/1e6 for r in sample]
@@ -40,7 +50,11 @@ for i,(plan,label) in enumerate(plans.items()):
     data.append(list(map(median,times)))
     print(plan,round(median(col('open_ns'))/1e6,3),*[round(n,3) for n in data[-1]],
           [round(n,2) for n in quantiles(times[-1],method='inclusive')],
-          round(12*1024e9/sum(col('sum1024_ns'))),median(col('input_blocks'))/2048,median(col('major')))
+          round(2*n*1024e9/sum(col('sum1024_ns'))),median(col('input_blocks'))/2048,median(col('major')))
+    if optimized:
+        print('  us p50/p99/p99.9, file/RSS MiB',
+              [round(median(col(k))/1000,1) for k in ['p50_ns','p99_ns','p999_ns']],
+              round(median(col('file_bytes'))/2**20,2),round(median(col('rss_kib'))/1024,2))
     svg.append(f'<text x="18" y="{132+i*47}">{label}</text>')
 for j,title in enumerate(['1 key','32 keys','1,024 keys']):
     x = 174+270*j
@@ -48,7 +62,7 @@ for j,title in enumerate(['1 key','32 keys','1,024 keys']):
     scale = 168/max(row[j] for row in data)
     for i,row in enumerate(data):
         y = 115+i*47
-        color = '#007d73' if (i%2 if leaf else i<2) else '#527ba0'
+        color = '#007d73' if (i%2 if leaf else i<(3 if optimized else 2)) else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{row[j]*scale}" height="22" fill="{color}"/>')
         svg.append(f'<text x="{x+row[j]*scale+6}" y="{y+17}">{row[j]:,.2f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

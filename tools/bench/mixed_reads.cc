@@ -77,10 +77,10 @@ int main(int argc,char** argv){
         MDB_env* env;
         check(mdb_env_create(&env));
         check(mdb_env_set_mapsize(env,1ULL<<30));
-        check(mdb_env_open(env,argv[2],seed?MDB_RDONLY:0,0600));
+        check(mdb_env_open(env,argv[2],seed?(MDB_RDONLY|(getenv("STARTUP_NORDAHEAD")?MDB_NORDAHEAD:0)):0,0600));
         MDB_txn* tx;
         MDB_dbi db;
-        check(mdb_txn_begin(env,nullptr,seed?MDB_RDONLY:0,&tx));
+        check(mdb_txn_begin(env,nullptr,seed?(MDB_RDONLY|(getenv("STARTUP_NORDAHEAD")?MDB_NORDAHEAD:0)):0,&tx));
         check(mdb_dbi_open(tx,nullptr,0,&db));
         if(!seed){
             for(uint64_t i=0;i<count_rows;i++){

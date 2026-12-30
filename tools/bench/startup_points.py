@@ -2,43 +2,82 @@
 import csv
 import hashlib
 import os
+import mmap
+import time
+from arena_residency import resident
 from pathlib import Path
 import resource
 import subprocess
 import sys
 import tempfile
 
-rust, native, dest = sys.argv[1:]
+rust, native, dest, *opts = sys.argv[1:]
+assert opts in ([],["--optimized"])
+optimized = bool(opts)
 plans = ['pc','sqlite','lmdb','redb','rocksdb','mapped_point_branch']
+if optimized:
+    plans[5:] = ['point_branch','mapped_point_branch','lmdb_random']
+n = len(plans)
 env = dict(os.environ, MIXED_LARGE='1', STARTUP_POINTS='1')
 
+for k in ('MIXED_LEAF_BYTES','MIXED_PADDING','MIXED_PREDICT','MIXED_AUDIT','MIXED_RANDOM_IO','STARTUP_NORDAHEAD'):
+    env.pop(k,None)
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w = csv.writer(f,lineterminator='\n')
     w.writerow(['trial','position','engine','open_ns','first_ns','sum32_ns','sum1024_ns',
-                'input_blocks','major','trace_sha256'])
+                'input_blocks','major','trace_sha256']+(['file_bytes','resident','p50_ns','p99_ns','p999_ns','rss_kib'] if optimized else []))
     def run(engine, seed):
-        path = Path(root)/('pc' if engine.startswith('mapped') else engine)
+        settings = env.copy()
+        store = 'pc' if engine.startswith('mapped') else engine
+        if optimized and engine.endswith('branch'):
+            store = 'predict'
+            settings.update(MIXED_LEAF_BYTES=str(mmap.PAGESIZE),MIXED_PREDICT='1',
+                            MIXED_PADDING='full',MIXED_RANDOM_IO='1')
+        if engine=='lmdb_random':
+            engine = store = 'lmdb'
+            settings['STARTUP_NORDAHEAD']='1'
+        path = Path(root)/store
         path.mkdir(exist_ok=True)
         exe = native if engine in ('rocksdb','lmdb') else rust
+        size = cached = 0
         if seed:
             for p in path.rglob('*'):
                 if p.is_file() and p.stat().st_size:
                     with p.open('rb') as src:
                         os.fsync(src.fileno())
                         os.posix_fadvise(src.fileno(),0,0,os.POSIX_FADV_DONTNEED)
-        return subprocess.check_output([exe,engine,path,str(seed),'1'],env=env,timeout=180)
-    for engine in plans[:5]:
+                        if optimized:
+                            size += p.stat().st_size
+                            for _ in range(20):
+                                pages = resident(src.fileno())
+                                if not pages:
+                                    break
+                                time.sleep(.02)
+                                os.posix_fadvise(src.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+                            cached += pages
+        args = [exe,engine,str(path),str(seed),'1']
+        if optimized and seed:
+            assert cached==0
+            with tempfile.TemporaryFile(dir=root) as out:
+                pid = os.posix_spawn(exe,args,settings,file_actions=[(os.POSIX_SPAWN_DUP2,out.fileno(),1)])
+                _,status,usage = os.wait4(pid,0)
+                assert status==0
+                out.seek(0)
+                return out.read(),size,cached,usage.ru_maxrss
+        return subprocess.check_output(args,env=settings,timeout=180),size,cached,0
+    for engine in plans[:6 if optimized else 5]:
         print('load',engine,flush=True)
         run(engine,0)
-    for trial in range(12):
-        i = trial%6
+    for trial in range(2*n):
+        i = trial%n
         order = plans[i:]+plans[:i]
-        if trial>=6:
+        if trial>=n:
             order.reverse()
         expected = None
         for j,engine in enumerate(order):
             before = resource.getrusage(resource.RUSAGE_CHILDREN)
-            header,*rows = run(engine,492+trial).splitlines()
+            result,size,cached,rss = run(engine,492+trial)
+            header,*rows = result.splitlines()
             after = resource.getrusage(resource.RUSAGE_CHILDREN)
             assert header.startswith(b'open,')
             setup = int(header.split(b',')[1])
@@ -48,7 +87,9 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                 expected = keys
             assert keys==expected
             trace = hashlib.sha256(str(keys).encode()).hexdigest()
+            times = sorted(ns)
+            extra = [size,cached,times[511],times[1013],times[1022],rss] if optimized else []
             w.writerow([trial,j,engine,setup,ns[0],sum(ns[:32]),sum(ns),
-                        after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,trace])
+                        after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,trace]+extra)
             f.flush()
             print(trial,engine,setup//1000,sum(ns)//1000,flush=True)
