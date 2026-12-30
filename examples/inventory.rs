@@ -40,10 +40,21 @@ fn count(db: &mut ReadSession<Key, Record, Postcard>, id: u64) -> io::Result<u64
 }
 
 fn transfer(db: &mut Stock, request: u64, from: u64, to: u64, qty: u64) -> io::Result<()> {
+    transfer_with_budget(db, request, from, to, qty, 64)
+}
+
+fn transfer_with_budget(
+    db: &mut Stock,
+    request: u64,
+    from: u64,
+    to: u64,
+    qty: u64,
+    attempts: u64,
+) -> io::Result<()> {
     if from == to || qty == 0 {
         return Err(invalid("use different locations and a positive count"));
     }
-    for _ in 0..64 {
+    for _ in 0..attempts {
         let generation = db.generation();
         let key = Key::Request(request);
         let value = Record::Moved { from, to, qty };
@@ -121,17 +132,31 @@ mod tests {
     use super::*;
     #[test]
     fn concurrent_transfers_preserve_stock() -> io::Result<()> {
+        const WRITERS: u64 = 4;
+        const PER_WRITER: u64 = 25;
+        // A client may lose every race until the other writers finish.
+        // Allow one conflict per competing publication, the shared request
+        // and a final attempt. Keep the CLI's independent busy limit.
+        const ATTEMPTS: u64 = (WRITERS - 1) * PER_WRITER + 2;
         let dir = tempfile::tempdir()?;
         let mut db = Stock::open(dir.path(), SCHEMA)?;
         db.publish(0, [put(1, 1000)])?;
         std::thread::scope(|scope| {
-            for worker in 0..4 {
+            for worker in 0..WRITERS {
                 let path = dir.path();
                 scope.spawn(move || {
                     let mut handle = Stock::open(path, SCHEMA).unwrap();
-                    transfer(&mut handle, 0, 1, 2, 1).unwrap();
-                    for i in 1..=25 {
-                        transfer(&mut handle, worker * 25 + i, 1, 2, 1).unwrap();
+                    transfer_with_budget(&mut handle, 0, 1, 2, 1, ATTEMPTS).unwrap();
+                    for i in 1..=PER_WRITER {
+                        transfer_with_budget(
+                            &mut handle,
+                            worker * PER_WRITER + i,
+                            1,
+                            2,
+                            1,
+                            ATTEMPTS,
+                        )
+                        .unwrap();
                     }
                 });
             }
