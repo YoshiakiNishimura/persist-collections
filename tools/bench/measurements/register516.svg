@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="355" font-family="sans-serif" fill="#173753"><rect width="100%" height="100%" fill="white"/>
+<text x="20" y="32" font-size="20">Durable increments/s · pinned reader · median of 8 runs</text>
+<text x="18" y="82">4 / hot</text>
+<text x="128" y="70">MVCC</text><rect x="237" y="55" width="66.5549197311228" height="18" fill="#3970ac"/><text x="317.5549197311228" y="70">552</text>
+<text x="128" y="96">Transform</text><rect x="237" y="81" width="256.90927659753095" height="18" fill="#00846b"/><text x="507.90927659753095" y="96">2,131</text>
+<text x="18" y="155">4 / split</text>
+<text x="128" y="143">MVCC</text><rect x="237" y="128" width="113.14227078830189" height="18" fill="#3970ac"/><text x="364.14227078830186" y="143">939</text>
+<text x="128" y="169">Transform</text><rect x="237" y="154" width="237.78176061673489" height="18" fill="#00846b"/><text x="488.7817606167349" y="169">1,973</text>
+<text x="18" y="228">8 / hot</text>
+<text x="128" y="216">MVCC</text><rect x="237" y="201" width="66.17163093804545" height="18" fill="#3970ac"/><text x="317.17163093804544" y="216">549</text>
+<text x="128" y="242">Transform</text><rect x="237" y="227" width="433.1458997382799" height="18" fill="#00846b"/><text x="684.1458997382799" y="242">3,593</text>
+<text x="18" y="301">8 / split</text>
+<text x="128" y="289">MVCC</text><rect x="237" y="274" width="231.60089144995956" height="18" fill="#3970ac"/><text x="482.6008914499596" y="289">1,921</text>
+<text x="128" y="315">Transform</text><rect x="237" y="300" width="470.0" height="18" fill="#00846b"/><text x="721.0" y="315">3,899</text>
+</svg>
