@@ -1,4 +1,7 @@
 //! Warm single-reader comparison. Pair with mixed_reads.cc and mixed_reads.py.
+#[cfg(feature = "alloc-probe")]
+#[path = "mixed_reads/alloc_probe.rs"]
+mod alloc_probe;
 use persist_collections::{BinaryValue, CachePolicy, DurableBPlusTree, PageEviction, Postcard};
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use rusqlite::Connection;
@@ -44,13 +47,26 @@ fn pairs(
         };
         let mut samples = Vec::with_capacity(passes * ids.len());
         for _ in 0..passes {
+            #[cfg(feature = "alloc-probe")]
+            let mut counts = (0u64, 0u64, 0usize);
             for &id in &ids {
                 let key = id.to_be_bytes();
                 let t = Instant::now();
+                #[cfg(feature = "alloc-probe")]
+                let before = alloc_probe::snapshot();
                 let out = query(key, None)?;
+                #[cfg(feature = "alloc-probe")]
+                {
+                    let after = alloc_probe::snapshot();
+                    counts.0 += after.0 - before.0;
+                    counts.1 += after.1 - before.1;
+                    counts.2 += out[0].1.len();
+                }
                 samples.push((id, t.elapsed().as_nanos()));
                 assert_eq!(out, [row(id)]);
             }
+            #[cfg(feature = "alloc-probe")]
+            eprintln!("alloc,{},{},{},{}", ids.len(), counts.0, counts.1, counts.2);
         }
         println!("open,{setup}");
         for (id, t) in samples {

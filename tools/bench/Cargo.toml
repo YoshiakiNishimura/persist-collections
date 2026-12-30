@@ -17,3 +17,4 @@ rustix = { version = "1", features = ["fs"] }
 
 [features]
 binary-probe = []
+alloc-probe = []
