@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="520" viewBox="0 0 1160 520">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads / second · 32 MiB of values · 1 lookup + 1 ordered scan of 32 rows</text>
+<text x="24" y="63" font-size="14">10 warm trials · requested engine budgets exclude OS cache · LMDB uses OS cache in both panels</text>
+<text x="24" y="105" font-weight="bold">1 MiB requested</text>
+<text x="24" y="143">LMDB</text>
+<rect x="179" y="126" width="280.35267243907333" height="24" fill="#8fb5d9"/>
+<text x="467.35267243907333" y="143">431,018</text>
+<text x="24" y="187">PC mmap branch</text>
+<rect x="179" y="170" width="219.57657258393473" height="24" fill="#8fb5d9"/>
+<text x="406.57657258393476" y="187">337,580</text>
+<text x="24" y="231">PC mmap</text>
+<rect x="179" y="214" width="175.04919113545313" height="24" fill="#8fb5d9"/>
+<text x="362.04919113545316" y="231">269,123</text>
+<text x="24" y="275">PC branches</text>
+<rect x="179" y="258" width="104.54506468050016" height="24" fill="#8fb5d9"/>
+<text x="291.54506468050016" y="275">160,729</text>
+<text x="24" y="319">PC branch priority</text>
+<rect x="179" y="302" width="94.27912165931336" height="24" fill="#00ae98"/>
+<text x="281.2791216593134" y="319">144,946</text>
+<text x="24" y="363">redb</text>
+<rect x="179" y="346" width="71.7757426626714" height="24" fill="#8fb5d9"/>
+<text x="258.7757426626714" y="363">110,349</text>
+<text x="24" y="407">RocksDB</text>
+<rect x="179" y="390" width="47.64170288201404" height="24" fill="#8fb5d9"/>
+<text x="234.64170288201404" y="407">73,245</text>
+<text x="24" y="451">SQLite</text>
+<rect x="179" y="434" width="23.867358120726646" height="24" fill="#8fb5d9"/>
+<text x="210.86735812072664" y="451">36,694</text>
+<text x="594" y="105" font-weight="bold">32 MiB requested</text>
+<text x="594" y="143">PC mmap</text>
+<rect x="749" y="126" width="295.0" height="24" fill="#8fb5d9"/>
+<text x="1052.0" y="143">453,537</text>
+<text x="594" y="187">PC branch priority</text>
+<rect x="749" y="170" width="288.2308389392707" height="24" fill="#00ae98"/>
+<text x="1045.2308389392706" y="187">443,130</text>
+<text x="594" y="231">LMDB</text>
+<rect x="749" y="214" width="287.08280691542257" height="24" fill="#8fb5d9"/>
+<text x="1044.0828069154227" y="231">441,365</text>
+<text x="594" y="275">PC mmap branch</text>
+<rect x="749" y="258" width="215.2784447575391" height="24" fill="#8fb5d9"/>
+<text x="972.2784447575391" y="275">330,972</text>
+<text x="594" y="319">PC branches</text>
+<rect x="749" y="302" width="106.38191591865714" height="24" fill="#8fb5d9"/>
+<text x="863.3819159186571" y="319">163,553</text>
+<text x="594" y="363">redb</text>
+<rect x="749" y="346" width="86.29948603972775" height="24" fill="#8fb5d9"/>
+<text x="843.2994860397278" y="363">132,678</text>
+<text x="594" y="407">RocksDB</text>
+<rect x="749" y="390" width="65.32009516312893" height="24" fill="#8fb5d9"/>
+<text x="822.3200951631289" y="407">100,424</text>
+<text x="594" y="451">SQLite</text>
+<rect x="749" y="434" width="23.328140813208186" height="24" fill="#8fb5d9"/>
+<text x="780.3281408132082" y="451">35,865</text>
+</g></svg>
