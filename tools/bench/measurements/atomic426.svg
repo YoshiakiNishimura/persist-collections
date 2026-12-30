@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="510" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="16" y="25">Atomic 4 KiB values/s · batch width 4 and 8 · variable checkpoints</text>
+<text x="16" y="58">4 / drain</text><rect x="140" y="40" width="281.9817790132068" height="24" fill="#107462"/><text x="636" y="58">5532</text>
+<text x="16" y="94">4 / bounded</text><rect x="140" y="76" width="307.1102769112466" height="24" fill="#107462"/><text x="636" y="94">6025</text>
+<text x="16" y="130">4 / sqlite</text><rect x="140" y="112" width="64.95246920941099" height="24" fill="#41678a"/><text x="636" y="130">1274</text>
+<text x="16" y="166">4 / redb</text><rect x="140" y="148" width="271.1919054997784" height="24" fill="#41678a"/><text x="636" y="166">5320</text>
+<text x="16" y="202">4 / rocksdb</text><rect x="140" y="184" width="162.61274966870923" height="24" fill="#41678a"/><text x="636" y="202">3190</text>
+<text x="16" y="238">4 / lmdb</text><rect x="140" y="220" width="200.90464049712187" height="24" fill="#41678a"/><text x="636" y="238">3941</text>
+<text x="16" y="292">8 / drain</text><rect x="140" y="274" width="389.7407042101999" height="24" fill="#107462"/><text x="636" y="292">7646</text>
+<text x="16" y="328">8 / bounded</text><rect x="140" y="310" width="465.00000000000006" height="24" fill="#107462"/><text x="636" y="328">9122</text>
+<text x="16" y="364">8 / sqlite</text><rect x="140" y="346" width="135.44914501101704" height="24" fill="#41678a"/><text x="636" y="364">2657</text>
+<text x="16" y="400">8 / redb</text><rect x="140" y="382" width="417.10889155119906" height="24" fill="#41678a"/><text x="636" y="400">8183</text>
+<text x="16" y="436">8 / rocksdb</text><rect x="140" y="418" width="315.28510413112417" height="24" fill="#41678a"/><text x="636" y="436">6185</text>
+<text x="16" y="472">8 / lmdb</text><rect x="140" y="454" width="375.46362922397714" height="24" fill="#41678a"/><text x="636" y="472">7366</text>
+</svg>

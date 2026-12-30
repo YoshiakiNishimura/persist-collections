@@ -6011,3 +6011,31 @@ python3 plot_atomic_epochs.py capacity
 CAPACITY=1 taskset -c 3 python3 checkpoint_reopen.py "$bin/forecast" measurements/reopen425.csv
 taskset -c 3 python3 trace_checkpoint.py "$bin/forecast" /tmp/pc265/usr/bin/strace measurements/sync425.csv
 ~~~
+
+### 426. 終了時に残す同期済みログの上限を指定する
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/051e695) · [更新・再開の生データ](measurements/atomic426.csv)
+
+![一括更新と終了を含む速度](measurements/atomic426.svg)
+
+Claudeの提案を基に PipelinedRedo::close_with_replay_budget を追加。必ず先行作業の完了を待ち、エラーを呼び出し側へ返す。残りの符号化済み論理バイト数が予算以内なら同期済みログを残し、超過なら全反映する。成功時は残したバイト数を返す。再開にはログを含むディレクトリ全体が必要。上限は正常終了時に適用し、途中のクラッシュや物理ファイルサイズ、復旧時間を制限しない。
+
+425節と同じWSL ext4、release、CPU 3、4 KiB×272値、順序を変え12組。drainは予算0、boundedはこの試験用に論理容量の1/8（128 KiB）。両方とも終了を含めて計時。ほか4製品は従来通り更新まで。全144試行で再開後1 MiBが一致した。
+
+|方式|幅4 値/s 中央値 [範囲]|幅8 値/s 中央値 [範囲]|幅8 put p50/p99 µs|
+|---|---:|---:|---:|
+|pc drain|5532 [5000–5773]|7646 [5059–8493]|584/2525|
+|pc bounded|6025 [4793–6660]|9122 [7518–9997]|562/2245|
+|SQLite|1274 [1093–1522]|2657 [2137–2968]|3018/5530|
+|redb|5320 [4385–5817]|8183 [7134–9909]|832/2763|
+|RocksDB|3190 [3072–3845]|6185 [4637–7040]|1258/1897|
+|LMDB|3941 [2520–4250]|7366 [6563–7916]|989/2044|
+
+幅8は11/12組で改善（ペア倍率中央値1.156）。終了中央値8.34→3.30 ms、残存中央値98,708 B。再開は4.18→7.43 ms、更新・終了・再開合計は39.65→37.03 ms。幅4は9/12組で改善したが、合計53.37→52.88 msと差は小さくput p99も1878→2289 µsへ悪化。再開はopen単体でプロセス起動や全件照合を除外。短い試行で終了コストが大きく、定常性能への外挿はできない。
+
+Lean boundedCloseで先行反映完了後の残量上限と再生結果を証明。入力サイズと同期の正しさは前提。RustでFixedとAppendの予算境界、同一キー上書きと再開を検査。ライブラリ309件、関連統合テスト、Clippy通過。既存Aeneas対象の再抽出一致。新しい終了API自体は未抽出。
+
+~~~sh
+taskset -c 3 python3 atomic_epochs.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob417" measurements/atomic426.csv bounded
+python3 plot_atomic_epochs.py bounded
+~~~
