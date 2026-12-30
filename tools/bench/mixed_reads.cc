@@ -1,0 +1,133 @@
+// Linux, C++17. Same keys, values, and query order as examples/mixed_reads.rs.
+#include <cstring>
+#include <rocksdb/db.h>
+#include <rocksdb/cache.h>
+#include <rocksdb/table.h>
+#include <lmdb.h>
+#include <array>
+#include <chrono>
+#include <endian.h>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+using namespace std;
+using Rows=vector<pair<string,string>>;
+using Clock=chrono::steady_clock;
+constexpr uint64_t count_rows=32768, width=32;
+void check(int rc){if(rc)throw runtime_error(mdb_strerror(rc));}
+void check(const rocksdb::Status& s){if(!s.ok())throw runtime_error(s.ToString());}
+string key(uint64_t i){
+    auto v=htobe64(i);
+    return string(reinterpret_cast<char*>(&v),8);
+}
+string value(uint64_t i){
+    auto v=htole64(i);
+    string out(1024,0);
+    for(int j=0;j<1024;j+=8) memcpy(out.data()+j,&v,8);
+    return out;
+}
+template<class Query> void pairs(uint32_t seed, Query query){
+    vector<array<uint64_t,3>> samples;
+    samples.reserve(8192);
+    for(int pass=0;pass<2;pass++){
+        samples.clear();
+        for(int j=0;j<4096;j++) for(uint64_t n:{uint64_t(1),width}){
+            seed=seed*1664525u+1013904223u;
+            uint64_t first=(uint64_t(seed)*(count_rows+1-n))>>32;
+            auto lo=key(first),hi=key(first+n-1);
+            auto start=Clock::now();
+            auto rows=query(lo,hi,n);
+            auto ns=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-start).count();
+            samples.push_back({n,first,uint64_t(ns)});
+            if(rows.size()!=n) throw runtime_error("wrong count");
+            for(size_t s=0;s<n;s++) if(rows[s].first!=key(first+s)||rows[s].second!=value(first+s))
+                throw runtime_error("wrong key or value");
+        }
+    }
+    for(auto [n,k,t]:samples)cout<<n<<','<<k<<','<<t<<'\n';
+}
+MDB_val bytes(const string& s){return {s.size(),const_cast<char*>(s.data())};}
+int main(int argc,char** argv){
+    if(argc!=5)return 1;
+    uint32_t seed=stoul(argv[3]);
+    size_t budget=stoul(argv[4])<<20;
+    if(string(argv[1])=="lmdb"){
+        MDB_env* env;
+        check(mdb_env_create(&env));
+        check(mdb_env_set_mapsize(env,1ULL<<30));
+        check(mdb_env_open(env,argv[2],seed?MDB_RDONLY:0,0600));
+        MDB_txn* tx;
+        MDB_dbi db;
+        check(mdb_txn_begin(env,nullptr,seed?MDB_RDONLY:0,&tx));
+        check(mdb_dbi_open(tx,nullptr,0,&db));
+        if(!seed){
+            for(uint64_t i=0;i<count_rows;i++){
+                auto a=key(i),b=value(i);
+                auto k=bytes(a),v=bytes(b);
+                check(mdb_put(tx,db,&k,&v,MDB_APPEND));
+            }
+            check(mdb_txn_commit(tx));
+        }else{
+            MDB_cursor* cur;
+            check(mdb_cursor_open(tx,db,&cur));
+            pairs(seed,[&](const string& lo,const string& hi,uint64_t n){
+                Rows out;out.reserve(n);
+                auto k=bytes(lo),end=bytes(hi);
+                MDB_val v;
+                if(n==1){
+                    check(mdb_get(tx,db,&k,&v));
+                    out.emplace_back(lo,string(static_cast<char*>(v.mv_data),v.mv_size));
+                }else{
+                    int rc=mdb_cursor_get(cur,&k,&v,MDB_SET_RANGE);
+                    while(!rc && mdb_cmp(tx,db,&k,&end)<=0){
+                        out.emplace_back(string(static_cast<char*>(k.mv_data),k.mv_size),
+                                         string(static_cast<char*>(v.mv_data),v.mv_size));
+                        rc=mdb_cursor_get(cur,&k,&v,MDB_NEXT);
+                    }
+                    if(rc!=MDB_NOTFOUND)check(rc);
+                }
+                return out;
+            });
+            mdb_cursor_close(cur);
+            mdb_txn_abort(tx);
+        }
+        mdb_env_close(env);
+    }else if(string(argv[1])=="rocksdb"){
+        rocksdb::Options o;
+        rocksdb::BlockBasedTableOptions table;
+        table.block_cache=rocksdb::NewLRUCache(budget);
+        o.table_factory.reset(rocksdb::NewBlockBasedTableFactory(table));
+        o.compression=rocksdb::kNoCompression;
+        o.create_if_missing=!seed;
+        rocksdb::DB* raw=nullptr;
+        check(rocksdb::DB::Open(o,argv[2],&raw));
+        unique_ptr<rocksdb::DB> db(raw);
+        if(!seed){
+            rocksdb::WriteBatch b;
+            for(uint64_t i=0;i<count_rows;i++)check(b.Put(key(i),value(i)));
+            rocksdb::WriteOptions w;w.sync=true;
+            check(db->Write(w,&b));
+            rocksdb::FlushOptions f;f.wait=true;
+            check(db->Flush(f));
+        }else{
+            rocksdb::ReadOptions r;
+            r.snapshot=db->GetSnapshot();
+            unique_ptr<rocksdb::Iterator> it(db->NewIterator(r));
+            pairs(seed,[&](const string& lo,const string& hi,uint64_t n){
+                Rows out;out.reserve(n);
+                if(n==1){
+                    string v;check(db->Get(r,lo,&v));out.emplace_back(lo,move(v));
+                }else{
+                    for(it->Seek(lo);it->Valid()&&it->key().compare(hi)<=0;it->Next())
+                        out.emplace_back(it->key().ToString(),it->value().ToString());
+                    check(it->status());
+                }
+                return out;
+            });
+            it.reset();
+            db->ReleaseSnapshot(r.snapshot);
+        }
+        check(db->Close());
+    }else return 1;
+}

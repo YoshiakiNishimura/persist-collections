@@ -1,0 +1,48 @@
+"""Summarize point and range latency and combined operations per second."""
+import csv
+import gzip
+from collections import defaultdict
+from math import ceil
+from pathlib import Path
+from statistics import median
+import sys
+
+base=Path(__file__).parent/'measurements'
+run=sys.argv[1]
+groups=defaultdict(list)
+totals=defaultdict(int)
+with gzip.open(base/f'register{run}.csv.gz','rt') as f:
+    for t,j,e,b,n,k,ns in csv.reader(f):
+        if t=='trial':
+            continue
+        groups[e,int(b),int(n)].append(int(ns))
+        totals[e,int(b),int(t)]+=int(ns)
+names=dict(pc='PC branch priority',fifo='PC FIFO',sqlite='SQLite',redb='redb',lmdb='LMDB',rocksdb='RocksDB')
+def stats(e,b):
+    times=[totals[e,b,t] for t in range(10)]
+    rates=[8192e9/t for t in times]
+    vals=[round(81920e9/sum(times)),round(min(rates)),round(max(rates))]
+    for n in (1,32):
+        series=sorted(groups[e,b,n])
+        assert len(series)==40960
+        vals.extend([round(median(series)/1000,3),round(series[ceil(.99*len(series))-1]/1000,3)])
+    return vals
+
+results={b:sorted([(stats(e,b),e) for e in names],reverse=True) for b in (1,32)}
+scale=295/max(v[0] for rows in results.values() for v,e in rows)
+svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="420" viewBox="0 0 1160 420">',
+     '<rect width="100%" height="100%" fill="#f7fafc"/>',
+     '<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads / second · 32 MiB of values · 1 lookup + 1 ordered scan of 32 rows</text>',
+     '<text x="24" y="63" font-size="14">10 warm trials · requested engine budgets exclude OS cache · LMDB uses OS cache in both panels</text>']
+for j,(budget,rows) in enumerate(results.items()):
+    x=24+570*j
+    svg.append(f'<text x="{x}" y="105" font-weight="bold">{budget} MiB requested</text>')
+    for i,(v,e) in enumerate(rows):
+        print(budget,e,*v)
+        top=126+44*i
+        color='#00ae98' if e=='pc' else '#8fb5d9'
+        w=v[0]*scale
+        svg.extend([f'<text x="{x}" y="{top+17}">{names[e]}</text>',
+                    f'<rect x="{x+155}" y="{top}" width="{w}" height="24" fill="{color}"/>',
+                    f'<text x="{x+163+w}" y="{top+17}">{v[0]:,}</text>'])
+(base/f'register{run}.svg').write_text('\n'.join(svg+['</g></svg>']))

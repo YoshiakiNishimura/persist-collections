@@ -1,0 +1,137 @@
+//! Warm single-reader comparison. Pair with mixed_reads.cc and mixed_reads.py.
+use persist_collections::{BinaryValue, CachePolicy, DurableBPlusTree, PageEviction, Postcard};
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use rusqlite::Connection;
+use std::{env, path::Path, time::Instant};
+const ROWS: u64 = 32768;
+const WIDTH: u64 = 32;
+type Key = [u8; 8];
+type Row = (Key, Vec<u8>);
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+fn row(i: u64) -> Row {
+    (i.to_be_bytes(), i.to_le_bytes().repeat(128))
+}
+fn pairs(mut seed: u32, mut query: impl FnMut(Key, Option<Key>) -> Result<Vec<Row>>) -> Result<()> {
+    let mut samples = Vec::with_capacity(8192);
+    for _ in 0..2 {
+        samples.clear();
+        for _ in 0..4096 {
+            for width in [1, WIDTH] {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let first = (u64::from(seed) * (ROWS + 1 - width)) >> 32;
+                let lo = first.to_be_bytes();
+                let hi = (width > 1).then(|| (first + width - 1).to_be_bytes());
+                let start = Instant::now();
+                let result = query(lo, hi)?;
+                samples.push((width, first, start.elapsed().as_nanos()));
+                assert!(result.into_iter().eq((first..first + width).map(row)));
+            }
+        }
+    }
+    for (width, k, t) in samples {
+        println!("{width},{k},{t}");
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args().collect();
+    let dir = Path::new(&args[2]);
+    let path = dir.join("db");
+    let seed = args[3].parse::<u32>()?;
+    let budget = args[4].parse::<usize>()? << 20;
+    let input = (0..ROWS).map(row);
+    match args[1].as_str() {
+        "pc" | "fifo" => {
+            let mut db = DurableBPlusTree::<Key, BinaryValue, Postcard>::open(dir, 1)?;
+            if seed == 0 {
+                db.load_sorted(0, input.map(|(k, v)| (k, BinaryValue(v))))?;
+            } else {
+                let eviction = if args[1] == "pc" {
+                    PageEviction::BranchPriority
+                } else {
+                    PageEviction::Fifo
+                };
+                let mut view = db.read_session_with_eviction(
+                    CachePolicy::All {
+                        pages: usize::MAX,
+                        bytes: budget,
+                    },
+                    eviction,
+                )?;
+                pairs(seed, |k, end| match end {
+                    None => Ok(vec![(k, view.get(&k)?.unwrap().0)]),
+                    Some(last) => Ok(view
+                        .range_cached(&k, &last)?
+                        .into_iter()
+                        .map(|(k, v)| (k, v.0))
+                        .collect()),
+                })?;
+            }
+        }
+        "sqlite" => {
+            let mut db = Connection::open(path)?;
+            db.execute_batch(&format!("PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA mmap_size=0;PRAGMA cache_size=-{};",budget/1024))?;
+            let tx = db.transaction()?;
+            if seed == 0 {
+                tx.execute_batch(
+                    "CREATE TABLE kv(k BLOB PRIMARY KEY,v BLOB NOT NULL) WITHOUT ROWID;",
+                )?;
+                {
+                    let mut ins = tx.prepare("INSERT INTO kv VALUES(?,?)")?;
+                    for (k, v) in input {
+                        ins.execute((k.as_slice(), v))?;
+                    }
+                }
+                tx.commit()?;
+            } else {
+                let mut get = tx.prepare("SELECT v FROM kv WHERE k=?")?;
+                let mut scan =
+                    tx.prepare("SELECT k,v FROM kv WHERE k BETWEEN ? AND ? ORDER BY k")?;
+                pairs(seed, |k, end| {
+                    let Some(last) = end else {
+                        return Ok(vec![(k, get.query_row([k.as_slice()], |r| r.get(0))?)]);
+                    };
+                    let mut out = Vec::with_capacity(WIDTH as usize);
+                    let mut rows = scan.query([k.as_slice(), last.as_slice()])?;
+                    while let Some(r) = rows.next()? {
+                        out.push((r.get_ref(0)?.as_blob()?.try_into()?, r.get(1)?));
+                    }
+                    Ok(out)
+                })?;
+            }
+        }
+        "redb" => {
+            const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("kv");
+            let mut builder = Database::builder();
+            builder.set_cache_size(budget);
+            if seed == 0 {
+                let db = builder.create(path)?;
+                let tx = db.begin_write()?;
+                {
+                    let mut t = tx.open_table(TABLE)?;
+                    for (k, v) in input {
+                        t.insert(k.as_slice(), v.as_slice())?;
+                    }
+                }
+                tx.commit()?;
+            } else {
+                let db = builder.open(path)?;
+                let tx = db.begin_read()?;
+                let t = tx.open_table(TABLE)?;
+                pairs(seed, |k, end| {
+                    let Some(last) = end else {
+                        return Ok(vec![(k, t.get(k.as_slice())?.unwrap().value().to_vec())]);
+                    };
+                    let mut out = Vec::with_capacity(WIDTH as usize);
+                    for pair in t.range(k.as_slice()..=last.as_slice())? {
+                        let (key, value) = pair?;
+                        out.push((key.value().try_into()?, value.value().to_vec()));
+                    }
+                    Ok(out)
+                })?;
+            }
+        }
+        _ => panic!("unknown engine"),
+    }
+    Ok(())
+}
