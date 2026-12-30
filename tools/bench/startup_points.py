@@ -13,8 +13,9 @@ import sys
 import tempfile
 
 rust, native, dest, *opts = sys.argv[1:]
-assert opts in ([],["--optimized"],["--sqlite"],["--units"])
-units_test = opts==["--units"]
+assert opts in ([],["--optimized"],["--sqlite"],["--units"],["--scratch"])
+scratch = opts==["--scratch"]
+units_test = scratch or opts==["--units"]
 schemas = opts==["--sqlite"]
 optimized = bool(opts)
 plans = ['pc','sqlite','lmdb','redb','rocksdb','mapped_point_branch']
@@ -24,10 +25,12 @@ if schemas:
     plans = ['point_branch','sql_without_1','sql_rowid_1','sql_without_2','sql_rowid_2','pc']
 if units_test:
     plans = ['pc','sql_rowid_2','pos_1','pos_2','pos_4','map_1','map_2','map_4']
+if scratch:
+    plans = plans[:5]+['wide_2','wide_4','map_2']
 n = len(plans)
 env = dict(os.environ, MIXED_LARGE='1', STARTUP_POINTS='1')
 
-for k in ('MIXED_LEAF_BYTES','MIXED_PADDING','MIXED_PREDICT','MIXED_AUDIT','MIXED_RANDOM_IO','STARTUP_NORDAHEAD','STARTUP_SQL_PAGE','STARTUP_ROWID'):
+for k in ('STARTUP_SCRATCH','MIXED_LEAF_BYTES','MIXED_PADDING','MIXED_PREDICT','MIXED_AUDIT','MIXED_RANDOM_IO','STARTUP_NORDAHEAD','STARTUP_SQL_PAGE','STARTUP_ROWID'):
     env.pop(k,None)
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w = csv.writer(f,lineterminator='\n')
@@ -43,9 +46,11 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                 settings['STARTUP_ROWID']='1'
             engine='sqlite'
         factor = 1
-        if units_test and engine.startswith(('pos_','map_')):
+        if units_test and engine.startswith(('pos_','map_','wide_')):
             factor = int(engine[-1])
-            engine = 'point_branch' if engine.startswith('pos') else 'mapped_point_branch'
+            if engine.startswith('wide'):
+                settings['STARTUP_SCRATCH']=str(mmap.PAGESIZE*factor)
+            engine = 'mapped_point_branch' if engine.startswith('map') else 'point_branch'
         if optimized and engine.endswith('branch'):
             store = 'predict'+str(factor)
             settings.update(MIXED_LEAF_BYTES=str(mmap.PAGESIZE*factor),MIXED_PREDICT='1',
@@ -143,3 +148,19 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                         after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,trace]+extra)
             f.flush()
             print(trial,engine,setup//1000,sum(ns)//1000,flush=True)
+
+    if scratch:
+        for units in (2,4):
+            store = Path(root)/('predict'+str(units))
+            args = [rust,'point_branch',store,'492','1']
+            ref = None
+            for mode in ('pos','wide'):
+                local = dict(env,MIXED_RANDOM_IO='1')
+                if mode=='wide':
+                    local['STARTUP_SCRATCH']=str(mmap.PAGESIZE*units)
+                subprocess.check_output(args,env=local,timeout=180)
+                cmd = ['strace','-c','-e','pread64','-o',dest+f'.{mode}_{units}',*args]
+                lines = subprocess.check_output(cmd,env=local,timeout=180).splitlines()[1:]
+                keys = [line.split(b',')[0] for line in lines]
+                assert len(keys)==1024 and (ref is None or ref==keys)
+                ref = keys

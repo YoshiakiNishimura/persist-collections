@@ -5655,3 +5655,38 @@ fn mapping_advice_preserves_live_borrowed_indexes() -> io::Result<()> {
     assert_eq!(s.get(&50)?, Some(BinaryValue(vec![50; 1024])));
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
+    use persist_collections::BinaryValue;
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?
+        .with_predicted_leaf_budget(8192.try_into().unwrap())
+        .with_leaf_boundary(8192.try_into().ok());
+    db.load_sorted(
+        0,
+        (0..512).map(|i| {
+            (
+                i,
+                BinaryValue(vec![i as u8; if i == 255 { 19321 } else { 1024 }]),
+            )
+        }),
+    )?;
+    let mut reference = db.read_session(CachePolicy::Disabled)?;
+    let mut session = db.read_session(CachePolicy::Disabled)?;
+    let unit = 4096.try_into().unwrap();
+    for (size, cap, ok) in [
+        (0, 0, false),
+        (8192, 8191, false),
+        (8192, 8192, true),
+        (16384, 16384, true),
+        (usize::MAX, usize::MAX, false),
+    ] {
+        assert_eq!(session.configure_aligned_reads(size, cap), ok);
+        for i in [0, 511, 255, 256, 24, 190, 512, 1, 255, 0] {
+            assert_eq!(session.get_binary(&i, unit)?, reference.get(&i)?);
+        }
+    }
+    Ok(())
+}

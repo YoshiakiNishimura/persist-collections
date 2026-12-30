@@ -161,6 +161,11 @@ fn main() -> Result<()> {
                     view.advise_access(persist_collections::AccessPattern::Random)?;
                 }
                 #[cfg(target_os = "linux")]
+                if let Ok(size) = env::var("STARTUP_SCRATCH") {
+                    let bytes = size.parse()?;
+                    assert!(view.configure_aligned_reads(bytes, bytes));
+                }
+                #[cfg(target_os = "linux")]
                 let access = {
                     use persist_collections::AccessPattern;
                     persist_collections::IndexAccess {

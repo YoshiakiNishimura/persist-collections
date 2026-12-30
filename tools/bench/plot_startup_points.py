@@ -5,10 +5,11 @@ from statistics import median, quantiles
 
 schemas = sys.argv[1:]==["497"]
 leaf = sys.argv[1:]==['493']
-units = sys.argv[1:]==['498']
+scratch = sys.argv[1:]==['499']
+units = scratch or sys.argv[1:]==['498']
 optimized = units or sys.argv[1:]==['496']
 n = 8 if optimized else 6
-name = 'register498' if units else 'register497' if schemas else 'register496' if optimized else 'register493' if leaf else 'register492'
+name = 'register499' if scratch else 'register498' if units else 'register497' if schemas else 'register496' if optimized else 'register493' if leaf else 'register492'
 base = Path(__file__).parent/'measurements'
 with (base/(name+'.csv')).open() as f:
     rows = list(csv.DictReader(f))
@@ -28,6 +29,10 @@ if units:
     for key,label in [('pos','PC read'),('map','PC mmap')]:
         for factor in (1,2,4):
             plans[f'{key}_{factor}']=f'{label} · {4*factor} KiB'
+if scratch:
+    plans = {'pc':'PC · original','sql_rowid_2':'SQLite · 8 KiB',
+             'pos_1':'Read · 4 KiB','pos_2':'Read · 8 KiB','wide_2':'Buffer · 8 KiB',
+             'pos_4':'Read · 16 KiB','wide_4':'Buffer · 16 KiB','map_2':'Map · 8 KiB'}
 if schemas:
     assert all(r['resident']=='0' for r in rows)
     plans = {'pc':'PC · original','point_branch':'PC · positioned',
@@ -55,6 +60,8 @@ if schemas:
     svg[-2] = svg[-2].replace('Startup + random point reads','SQLite layout vs PC · cold reads')
 if units:
     svg[-2] = svg[-2].replace('Startup + random point reads','Aligned leaf budgets vs SQLite')
+if scratch:
+    svg[-2] = svg[-2].replace('Aligned leaf budgets vs SQLite','Reusable aligned read buffers')
 data = []
 for i,(plan,label) in enumerate(plans.items()):
     sample = [r for r in rows if r['engine']==plan]
@@ -81,6 +88,8 @@ for j,title in enumerate(['1 key','32 keys','1,024 keys']):
         color = '#007d73' if (i%2 if leaf else i<(3 if optimized else 2)) else '#527ba0'
         if units:
             color = ['#527ba0','#b75b39','#007d73','#007d73','#007d73','#505ba1','#505ba1','#505ba1'][i]
+        if scratch and i>=2:
+            color = '#007d73' if i in (4,6) else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{row[j]*scale}" height="22" fill="{color}"/>')
         svg.append(f'<text x="{x+row[j]*scale+6}" y="{y+17}">{row[j]:,.2f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

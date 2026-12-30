@@ -261,7 +261,7 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
-        self.read_prefix::<SMALL_RECORD_WINDOW, K, _>(link, None, |bytes| {
+        self.read_prefix::<SMALL_RECORD_WINDOW, K, _>(link, None, &mut [], |bytes| {
             Self::decode_page(link, bytes)
         })
     }
@@ -270,6 +270,7 @@ impl<F: SnapshotFormat> PageReader<F> {
         &mut self,
         link: &Link<K>,
         boundary: Option<std::num::NonZeroU64>,
+        scratch: &mut [u8],
         decode: impl FnOnce(&[u8]) -> io::Result<R>,
     ) -> io::Result<(R, usize)> {
         const {
@@ -282,11 +283,24 @@ impl<F: SnapshotFormat> PageReader<F> {
         }
         #[cfg(unix)]
         {
+            if boundary.is_some()
+                && scratch.len() > MAX_READ_PREFIX
+                && link.address.is_multiple_of(scratch.len() as u64)
+            {
+                return positioned_buffer(
+                    &self.file,
+                    link.address,
+                    self.end,
+                    scratch,
+                    None,
+                    decode,
+                );
+            }
             positioned_prefix::<N, _>(&self.file, link.address, self.end, boundary, decode)
         }
         #[cfg(not(unix))]
         {
-            let _ = boundary;
+            let _ = (boundary, scratch);
             let (_, payload) = read_record_bytes(&self.file, link.address, self.end)?;
             Ok((decode(&payload)?, payload.len() + 4))
         }
@@ -303,28 +317,44 @@ pub(super) fn positioned_prefix<const N: usize, R>(
     boundary: Option<std::num::NonZeroU64>,
     decode: impl FnOnce(&[u8]) -> io::Result<R>,
 ) -> io::Result<(R, usize)> {
-    use std::os::unix::fs::FileExt;
     const {
         assert!(N >= 4 && N <= MAX_READ_PREFIX);
     }
-    let available = prefix_len(address, end, N, boundary);
+    positioned_buffer(file, address, end, &mut [0u8; N], boundary, decode)
+}
+
+#[cfg(unix)]
+fn positioned_buffer<R>(
+    file: &File,
+    address: u64,
+    end: u64,
+    buf: &mut [u8],
+    boundary: Option<std::num::NonZeroU64>,
+    decode: impl FnOnce(&[u8]) -> io::Result<R>,
+) -> io::Result<(R, usize)> {
+    use std::os::unix::fs::FileExt;
+    let available = prefix_len(address, end, buf.len(), boundary);
     if available < 4 {
         return Err(invalid(
             "record header is outside the published page region",
         ));
     }
-    let mut buf = [0u8; N];
-    let mut n = file.read_at(&mut buf[..available], address)?;
+    let mut n = loop {
+        match file.read_at(&mut buf[..available], address) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            result => break result?,
+        }
+    };
     if n < 4 {
         file.read_exact_at(&mut buf[n..4], address + n as u64)?;
         n = 4;
     }
     let length = u32::from_le_bytes(buf[..4].try_into().unwrap());
     let size = length as usize;
-    if size > 0 && size <= n - 4 {
+    validate_record_length(address, end, length)?;
+    if size <= n - 4 {
         return Ok((decode(&buf[4..4 + size])?, size + 4));
     }
-    validate_record_length(address, end, length)?;
     let mut stack;
     let mut heap;
     let payload = if size <= 2048 {
@@ -570,10 +600,32 @@ pub(super) struct BaseHandles {
 
 /// A stable root and page prefix. Normal snapshots allow concurrent publication.
 pub struct ReadSession<K, V, F> {
+    aligned_read: Vec<u8>,
     state: State<K>,
     pages: Option<PageReader<F>>,
     pool: Pool<K, V>,
     _lock: Option<std::sync::Arc<File>>,
+}
+
+#[cfg(unix)]
+impl<K, V, F> ReadSession<K, V, F> {
+    /// Opt into a reusable first read on aligned, boundary-aware cache misses.
+    /// Pass the physical layout unit used for loading, including the header.
+    /// This can read past a record, never past the pinned publication.
+    /// Mappings bypass this buffer. It is separate from the cache budget.
+    /// Returns false and restores ordinary reads on zero, small or over-budget
+    /// units, or allocation failure. Dropping the buffer does not erase bytes.
+    pub fn configure_aligned_reads(&mut self, unit: usize, budget: usize) -> bool {
+        self.aligned_read = Vec::new();
+        if unit <= MAX_READ_PREFIX || unit > budget || unit > MAX_RECORD_BYTES.saturating_add(4) {
+            return false;
+        }
+        if self.aligned_read.try_reserve_exact(unit).is_err() {
+            return false;
+        }
+        self.aligned_read.resize(unit, 0);
+        true
+    }
 }
 
 #[cfg(all(feature = "mmap", target_os = "linux"))]
@@ -882,6 +934,7 @@ where
             pool.admit(link.address, page, size);
         }
         ReadSession {
+            aligned_read: Vec::new(),
             state,
             pages,
             pool,
@@ -1794,10 +1847,12 @@ where
                     Route::Value(value) => return Ok(value),
                 }
             } else {
-                let (decoded, size) =
-                    reader.read_prefix::<N, K, _>(current, boundary, |bytes| {
-                        decode(current, bytes)
-                    })?;
+                let (decoded, size) = reader.read_prefix::<N, K, _>(
+                    current,
+                    boundary,
+                    &mut self.aligned_read,
+                    |bytes| decode(current, bytes),
+                )?;
                 let page = match decoded {
                     Route::Next(page) => page,
                     Route::Value(answer) => return Ok(answer),
@@ -3853,4 +3908,27 @@ fn priority_reserves_branch_charge_and_evicts_in_class_order() {
         (pool.stats.pages, pool.stats.bytes, pool.stats.evictions),
         (2, 10, 4)
     );
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn stale_aligned_buffer_cannot_complete_a_truncated_record() -> io::Result<()> {
+    let mut file = tempfile::tempfile()?;
+    let mut scratch = vec![0x55; 8192];
+    file.write_all(&16u32.to_le_bytes())?;
+    file.write_all(&[0x11; 16])?;
+    file.write_all(&[0x22; 16])?;
+    assert_eq!(
+        positioned_buffer(&file, 0, 36, &mut scratch, None, |b| Ok(b.to_vec()))?,
+        (vec![0x11; 16], 20)
+    );
+    for end in [0, 3, 4, 19] {
+        assert!(positioned_buffer(&file, 0, end, &mut scratch, None, |_| Ok(())).is_err());
+    }
+    for bytes in [19, 5, 4, 3, 0] {
+        file.set_len(bytes)?;
+        let err = positioned_buffer(&file, 0, 36, &mut scratch, None, |_| Ok(())).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+    }
+    Ok(())
 }

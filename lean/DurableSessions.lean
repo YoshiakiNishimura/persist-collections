@@ -5221,3 +5221,29 @@ theorem packingReadEquivalence {α β : Type} (fits : List α → Bool)
     simp only [List.flatMap_cons, List.flatten_append, List.flatten_cons, head, rest]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- After completing the length header, only the bytes actually read
+    count. A short prefix is completed from the same pinned file. -/
+def bufferedPayload (n first : Nat) (bytes : List UInt8) :=
+  let used := min first n
+  (bytes.take first).take n ++ (bytes.drop used).take (n - used)
+
+theorem bufferedPayloadExact (payload tail : List UInt8) (first : Nat) :
+    bufferedPayload payload.length first (payload ++ tail) = payload := by
+  unfold bufferedPayload
+  simp only [List.take_take, Nat.min_comm payload.length first]
+  generalize h : min first payload.length = k
+  have bound : k ≤ payload.length := h ▸ Nat.min_le_right _ _
+  rw [List.take_append_of_le_length bound, List.drop_append_of_le_length bound]
+  have size : payload.length - k = (payload.drop k).length := by simp
+  rw [size, List.take_left, List.take_append_drop]
+
+theorem alignedDecodeExact {α : Type} (decode : List UInt8 → α)
+    (payload tail : List UInt8) (ordinary aligned : Nat) :
+    decode (bufferedPayload payload.length aligned (payload ++ tail)) =
+    decode (bufferedPayload payload.length ordinary (payload ++ tail)) := by
+  rw [bufferedPayloadExact, bufferedPayloadExact]
+
+end PersistCollections.BPlusTree.Cow.Sessions
