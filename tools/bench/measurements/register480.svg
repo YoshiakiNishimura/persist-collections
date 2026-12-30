@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="570" viewBox="0 0 940 570">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Warm range scans · median microseconds per query</text>
+<text x="24" y="60" font-size="14">7,680 queries per bar · 1 KiB values · independent scales per panel</text>
+<text x="24" y="102" font-weight="bold">1 rows</text>
+<text x="24" y="134">LMDB</text>
+<rect x="178" y="118" width="21.95344970906068" height="21" fill="#88afd1"/>
+<text x="207.9534497090607" y="134">0.556</text>
+<text x="24" y="170">redb</text>
+<rect x="178" y="154" width="22.42726517040731" height="21" fill="#88afd1"/>
+<text x="208.4272651704073" y="170">0.568</text>
+<text x="24" y="206">RocksDB</text>
+<rect x="178" y="190" width="55.98919368246051" height="21" fill="#88afd1"/>
+<text x="241.9891936824605" y="206">1.418</text>
+<text x="24" y="242">persist-collections</text>
+<rect x="178" y="226" width="109.60931005818784" height="21" fill="#00ae98"/>
+<text x="295.6093100581878" y="242">2.776</text>
+<text x="24" y="278">SQLite</text>
+<rect x="178" y="262" width="190.0" height="21" fill="#88afd1"/>
+<text x="376.0" y="278">4.812</text>
+<text x="484" y="102" font-weight="bold">8 rows</text>
+<text x="484" y="134">LMDB</text>
+<rect x="638" y="118" width="15.839225902493489" height="21" fill="#88afd1"/>
+<text x="661.8392259024935" y="134">0.672</text>
+<text x="484" y="170">redb</text>
+<rect x="638" y="154" width="31.466319315221437" height="21" fill="#88afd1"/>
+<text x="677.4663193152214" y="170">1.335</text>
+<text x="484" y="206">persist-collections</text>
+<rect x="638" y="190" width="68.33023198114378" height="21" fill="#00ae98"/>
+<text x="714.3302319811438" y="206">2.899</text>
+<text x="484" y="242">RocksDB</text>
+<rect x="638" y="226" width="72.54931149981391" height="21" fill="#88afd1"/>
+<text x="718.5493114998139" y="242">3.078</text>
+<text x="484" y="278">SQLite</text>
+<rect x="638" y="262" width="190.0" height="21" fill="#88afd1"/>
+<text x="836.0" y="278">8.061</text>
+<text x="24" y="342" font-weight="bold">32 rows</text>
+<text x="24" y="374">LMDB</text>
+<rect x="178" y="358" width="17.39853432240425" height="21" fill="#88afd1"/>
+<text x="203.39853432240426" y="374">2.043</text>
+<text x="24" y="410">redb</text>
+<rect x="178" y="394" width="41.167163443221796" height="21" fill="#88afd1"/>
+<text x="227.1671634432218" y="410">4.834</text>
+<text x="24" y="446">persist-collections</text>
+<rect x="178" y="430" width="51.395083032652785" height="21" fill="#00ae98"/>
+<text x="237.3950830326528" y="446">6.035</text>
+<text x="24" y="482">RocksDB</text>
+<rect x="178" y="466" width="86.15808699939491" height="21" fill="#88afd1"/>
+<text x="272.1580869993949" y="482">10.117</text>
+<text x="24" y="518">SQLite</text>
+<rect x="178" y="502" width="190.0" height="21" fill="#88afd1"/>
+<text x="376.0" y="518">22.311</text>
+<text x="484" y="342" font-weight="bold">256 rows</text>
+<text x="484" y="374">persist-collections</text>
+<rect x="638" y="358" width="34.96181724858849" height="21" fill="#00ae98"/>
+<text x="680.9618172485884" y="374">29.397</text>
+<text x="484" y="410">redb</text>
+<rect x="638" y="394" width="37.86727425230661" height="21" fill="#88afd1"/>
+<text x="683.8672742523066" y="410">31.840</text>
+<text x="484" y="446">LMDB</text>
+<rect x="638" y="430" width="38.2728251480364" height="21" fill="#88afd1"/>
+<text x="684.2728251480364" y="446">32.181</text>
+<text x="484" y="482">RocksDB</text>
+<rect x="638" y="466" width="85.7811502397376" height="21" fill="#88afd1"/>
+<text x="731.7811502397376" y="482">72.127</text>
+<text x="484" y="518">SQLite</text>
+<rect x="638" y="502" width="190.0" height="21" fill="#88afd1"/>
+<text x="836.0" y="518">159.758</text>
+</g></svg>
