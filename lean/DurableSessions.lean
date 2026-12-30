@@ -4279,3 +4279,35 @@ theorem paddingCapped (xs : List (Nat × Nat)) (cap : Nat) :
   omega
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+-- The hint is skipped when the clipped width vanishes. A record no
+-- longer than the speculative width is covered even across a boundary.
+def prefixWidth (published address width : Nat) := min (published - address) width
+
+theorem prefixWithin (published address width : Nat)
+    (sent : 0 < prefixWidth published address width) :
+    address + prefixWidth published address width ≤ published ∧
+      prefixWidth published address width ≤ width := by
+  unfold prefixWidth at *
+  omega
+
+theorem prefixCovers (published address width size : Nat)
+    (complete : address + size ≤ published) (fits : size ≤ width) :
+    size ≤ prefixWidth published address width := by
+  unfold prefixWidth
+  omega
+
+theorem prefixReads {K V : Type} [DecidableEq K]
+    (source : K → Option V) (load : Nat → K → Option V)
+    (same : ∀ h k, load h k = source k) (c : Entries K V)
+    (ok : exactFor source c) (rs : List (Request K × Nat × Bool))
+    (published width : Nat) :
+    pageReads load c (rs.map (fun r =>
+      (r.1, prefixWidth published r.2.1 width, r.2.2))) =
+    rs.map (fun r => source r.1.key) := by
+  rw [pageReadsExact source load same c ok, List.map_map]
+  rfl
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults

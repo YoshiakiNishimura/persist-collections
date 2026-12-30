@@ -650,8 +650,32 @@ fn main() -> Result<()> {
             if std::env::var_os("PC_SPANS").is_some() {
                 let seen = std::cell::Cell::new(0usize);
                 let crossed = std::cell::Cell::new(0usize);
+                let hints = std::env::var("PC_SPAN_HINT").ok();
+                let keys = if hints.is_some() {
+                    std::fs::read_to_string(std::env::var("PC_POINT_TRACE")?)?
+                        .split_whitespace()
+                        .map(str::parse::<u64>)
+                        .collect::<std::result::Result<Vec<_>, _>>()?
+                } else {
+                    Vec::new()
+                };
+                let mut accepted = 0;
                 let before = faults();
                 probe(open, |k| {
+                    if let Some(plan) = hints.as_deref() {
+                        let i = seen.get();
+                        assert_eq!(keys[i], k);
+                        const WINDOW: usize = 8;
+                        if i.is_multiple_of(WINDOW) {
+                            let chunk = &keys[i..keys.len().min(i + WINDOW)];
+                            accepted += match plan {
+                                "dense" => 0,
+                                "first" => view.prefetch_keys(chunk, unit),
+                                "span" => view.prefetch_key_prefixes(chunk, unit),
+                                _ => panic!("bad hint"),
+                            };
+                        }
+                    }
                     Ok(view
                         .get_binary_with_span(&k, unit, |range| {
                             seen.set(seen.get() + 1);
@@ -670,6 +694,9 @@ fn main() -> Result<()> {
                     after.0 - before.0,
                     after.1 - before.1
                 );
+                if hints.is_some() {
+                    println!("{accepted}");
+                }
                 return Ok(());
             }
             if std::env::var_os("PC_BORROW").is_some() {

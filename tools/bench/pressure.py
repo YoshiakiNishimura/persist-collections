@@ -32,7 +32,8 @@ startup = prefix or sys.argv[7:]==["--startup"]
 sampled = sys.argv[7:8]==["--sampled"] and len(sys.argv)==10
 placement = sampled or sys.argv[7:]==["--placement"]
 gaps = sys.argv[7:8]==["--gap-budget"] and len(sys.argv)==9
-spans = gaps or sys.argv[7:8]==["--spans"] and len(sys.argv)==9
+span_hints = sys.argv[7:8]==["--span-hints"] and len(sys.argv)==9
+spans = span_hints or gaps or sys.argv[7:8]==["--spans"] and len(sys.argv)==9
 packing = spans or placement or sys.argv[7:]==["--packing"]
 crossed = sys.argv[7:]==["--crossed"]
 coverage = sys.argv[7:8]==["--coverage"] and len(sys.argv)==9
@@ -95,6 +96,8 @@ if crossed:
     plans = ["dense","file-normal","normal","map-normal"]
 if packing:
     plans = ["mapped","dense","budgeted"] if gaps else ["mapped","dense"]
+if span_hints:
+    plans = ["dense","first","span"]
 if placement:
     plans.append("auto-placement")
     if sampled:
@@ -118,7 +121,7 @@ if handoff:
     budgets.update({name: ("bypass",32) for name in plans})
 
 def uses_pc(plan):
-    return plan in budgets or plan in ("budgeted","direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch","file-normal","map-normal")
+    return span_hints or plan in budgets or plan in ("budgeted","direct","ahead","adaptive","pread","mapped","dense","auto-placement","normal","positioned","no-branch","file-normal","map-normal")
 
 settings = dict(PC_LEAF_BYTES=page, PC_LEAF_BOUNDARY=page, PC_PREDICT="1",
                 PC_RANDOM="1", PC_PAGE_PREFIX=page, PC_BINARY="1", PC_BORROW="1")
@@ -173,7 +176,8 @@ def command(plan, directory, mode, second=17, trace=None, allowance=None):
         if plan == "budgeted" and mode == "load":
             # One eighth of the encoded leaf bytes, capped at 1/8 of RAM.
             env.update(PC_GAP_DIVISOR="8",PC_GAP_CAP=str(allowance//8))
-        if (advice and not spans) or plan == "dense":
+        if span_hints: env["PC_SPAN_HINT"]=plan
+        if span_hints or (advice and not spans) or plan == "dense":
             del env["PC_LEAF_BOUNDARY"]
         if plan == "auto-placement" and mode == "load":
             env.update(PC_LAYOUT_BUDGET=str(allowance),
@@ -230,7 +234,7 @@ def hot_traces(tmp, seed, count):
 
 with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, "w") as out:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []) + (["order","pivot","pages","missing","low_missing","prepare_ns","residency_ns","wall_ns"] if orders else []) + (["observed","crossings","minor_faults","major_faults"] if spans else []))
+    w.writerow("plan,round,pass,count,cap_bytes,db_bytes,resident_before,open_ns,open_io,read_ns,p50_ns,p99_ns,p999_ns,io_bytes,peak_bytes,max_events,oom_kill,file_after,second_seed,unique_first,unique_second,shared_keys,batch_size,window,period".split(",") + (["layout","trace_sha256","first_hot","second_hot"] if locality else []) + (["hits_both","misses_both","bypasses_both","evictions_both"] if values else []) + (["decisions"] if phase_change else []) + (["anon_kib"] if handoff or advice else []) + (["preloaded_bytes"] if warm else []) + (["warmed","warmup_ns","process_ns","total_ns"] if startup else []) + (["prefix_bytes","prefix_ns"] if prefix else []) + (["calibration"] if calibrated else []) + (["sample_rows","reserve_bytes","dense_estimate","boundary_estimate","estimate_ns"] if sampled else []) + (["order","pivot","pages","missing","low_missing","prepare_ns","residency_ns","wall_ns"] if orders else []) + (["observed","crossings","minor_faults","major_faults"] if spans else []) + (["accepted"] if span_hints else []))
     paths = {}
     if locality:
         if not sweep and len(caps)!=1:
@@ -268,7 +272,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
         # Pair both access methods and every cap on the same deterministic trace.
         second = (17 + (i+1)*0x9E3779B97F4A7C15) % (1 << 64) if fresh else 17
         if phase_change: second ^= 0x368
-        if orders: second ^= 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
+        if orders: second ^= 0x452 if span_hints else 0x451 if gaps else 0x450 if spans else 0x449 if coverage else 0x400
         if crossed: second ^= 0x398
         if placement: second ^= 0x394 if sampled else 0x393
         if calibrated: second ^= 0x377
@@ -291,7 +295,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             trial = [(*arm, flag) for arm in trial for flag in ((0,1) if i%2==0 else (1,0))]
         for plan, limit, *variant in trial:
             trace, details = traces[variant[0]] if variant else (None,summary+([width,window,period] if batch else ["","",""]))
-            name = "pread" if uses_pc(plan) and not packing else plan
+            name = "dense" if span_hints else "pread" if uses_pc(plan) and not packing else plan
             if plan == "auto-placement":
                 name += str(limit)
             if name not in paths:
@@ -335,6 +339,11 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output, 
             if orders:
                 if spans:
                     observations = list(map(int,lines.pop(4).split(",")))
+                    if span_hints:
+                        accepted = int(lines.pop(4))
+                        if not 0 <= accepted <= 2*int(probes):
+                            raise RuntimeError(accepted)
+                        observations.append(accepted)
                     if observations[0]!=2*int(probes) or (plan=="mapped" and observations[1]):
                         raise RuntimeError(observations)
                 touched, *metrics = map(int, lines.pop(4).split(","))

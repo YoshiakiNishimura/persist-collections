@@ -4122,6 +4122,8 @@ fn point_hints_keep_order_stats_and_snapshot() -> io::Result<()> {
     for chunk in keys.chunks(2) {
         let stats = old.stats();
         assert!(old.prefetch_keys(chunk, unit) <= chunk.len());
+        assert!(old.prefetch_key_prefixes(chunk, unit) <= chunk.len());
+        assert!(old.prefetch_key_prefixes(chunk, std::num::NonZeroU64::MAX) <= chunk.len());
         assert_eq!(old.stats(), stats);
         for k in chunk {
             assert_eq!(old.get(k)?, (*k < 4000).then_some(k + 1));

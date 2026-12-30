@@ -9,6 +9,10 @@ folder = Path(__file__).parent/"measurements"
 budgeted = sys.argv[1:] == ["--gap-budget"]
 stem = "ram451" if budgeted else "ram450"
 plans = ("dense", "budgeted", "mapped") if budgeted else ("dense","mapped")
+hints = sys.argv[1:] == ["--span-hints"]
+if hints:
+    stem = "ram452"
+    plans = ("dense", "first", "span")
 groups = defaultdict(list)
 traces = defaultdict(set)
 with (folder/f"{stem}.csv").open() as f:
@@ -27,6 +31,10 @@ for order in ("cold","forward"):
             assert (a["pass"], b["pass"]) == ("1","2")
             assert int(a["observed"])==8192 and int(a["resident_before"])==int(a["oom_kill"])==0
             assert a["crossings"] == groups[plan,"cold",k][0]["crossings"]
+            if hints:
+                assert a["db_bytes"] == groups["dense",order,k][0]["db_bytes"]
+                assert a["crossings"] == groups["dense",order,k][0]["crossings"]
+                assert 0 <= int(a["accepted"]) <= 8192
             metrics[k] = [int(a["wall_ns"])/1e6, int(a["db_bytes"])/2**20,
                           100*int(a["crossings"])/8192, int(a["major_faults"]),
                           int(a["minor_faults"]),sum(int(r["io_bytes"]) for r in [a,b])/8192/1024,
@@ -36,6 +44,8 @@ for order in ("cold","forward"):
         totals = [m[0] for m in metrics.values()]
         results[plan]=metrics
         print(order,plan,*[round(v,2) for v in [*mid,min(totals),max(totals)]])
+        if hints:
+            print("accepted",median(int(groups[plan,order,k][0]["accepted"]) for k in traces))
         summary.append((order,plan,mid))
     for plan in plans[1:]:
         print(plan,"wins",sum(results[plan][k][0]<results["dense"][k][0] for k in traces))
@@ -45,7 +55,7 @@ svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="790" height="320">',
 for i,(order,plan,metrics) in enumerate(summary):
     y = 65+43*i
     label = "boundary" if plan=="mapped" else plan
-    color = {"mapped":"#04796c","dense":"#466396","budgeted":"#ac5315"}[plan]
+    color = {"first":"#ac5315","span":"#04796c","mapped":"#04796c","dense":"#466396","budgeted":"#ac5315"}[plan]
     svg.append(f'<text x="15" y="{y}">{order} / {label}</text>')
     for k,x in [(0,183),(3,485)]:
         width = 214*metrics[k]/max(m[k] for _,_,m in summary)

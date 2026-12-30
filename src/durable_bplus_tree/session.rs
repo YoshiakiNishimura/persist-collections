@@ -813,10 +813,25 @@ where
     /// Returns accepted hints, not completed reads. No lookup or admission.
     #[cfg(target_os = "linux")]
     pub fn prefetch_keys(&self, keys: &[K], unit: std::num::NonZeroU64) -> usize {
+        self.prefetch_missing(keys, |addr| unit.get() - addr % unit)
+    }
+
+    /// Request a caller-sized prefix at each first uncached record, even
+    /// across OS page boundaries. For dense leaves, use an estimated encoded
+    /// record length including its header. No header reads or cache admission.
+    /// Speculation may include neighboring records, never bytes beyond the
+    /// published snapshot. Returns accepted Linux hints, not completed reads.
+    #[cfg(target_os = "linux")]
+    pub fn prefetch_key_prefixes(&self, keys: &[K], bytes: std::num::NonZeroU64) -> usize {
+        self.prefetch_missing(keys, |_| bytes.get())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn prefetch_missing(&self, keys: &[K], width: impl Fn(u64) -> u64) -> usize {
         use rustix::fs::{Advice, fadvise};
         let Some(reader) = &self.pages else { return 0 };
         let mut accepted = 0;
-        self.visit_hints(keys, unit, |address, len| {
+        self.visit_missing(keys, width, |address, len| {
             accepted +=
                 usize::from(fadvise(&reader.file, address, Some(len), Advice::WillNeed).is_ok());
         });
@@ -828,6 +843,16 @@ where
         &self,
         keys: &[K],
         unit: std::num::NonZeroU64,
+        visit: impl FnMut(u64, std::num::NonZeroU64),
+    ) {
+        self.visit_missing(keys, |addr| unit.get() - addr % unit, visit);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn visit_missing(
+        &self,
+        keys: &[K],
+        width: impl Fn(u64) -> u64,
         mut visit: impl FnMut(u64, std::num::NonZeroU64),
     ) {
         let (Some(reader), Some(root)) = (&self.pages, &self.state.root) else {
@@ -855,10 +880,7 @@ where
                     }
                     Some(_) => break,
                     None => {
-                        let len = reader
-                            .end
-                            .saturating_sub(address)
-                            .min(unit.get() - address % unit);
+                        let len = reader.end.saturating_sub(address).min(width(address));
                         if let Some(len) = std::num::NonZeroU64::new(len) {
                             visit(address, len);
                         }
