@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="374" font-family="sans-serif" fill="#133952">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="33" font-size="20">Lookup p99 (µs) · all six cycles including the first checkpoint</text>
+<text x="20" y="71" fill="#536578">SQLite</text>
+<text x="20" y="131">Old</text>
+<rect x="116" y="96" width="230.99091909741327" height="17" fill="#536578"/><text x="355.99091909741327" y="110">13.76</text>
+<text x="20" y="223">Recent</text>
+<rect x="116" y="188" width="117.48458998348924" height="17" fill="#536578"/><text x="242.48458998348923" y="202">7.00</text>
+<text x="20" y="315">Absent</text>
+<rect x="116" y="280" width="87.60566868464501" height="17" fill="#536578"/><text x="212.60566868464502" y="294">5.22</text>
+<text x="230" y="71" fill="#276c9f">PC cached</text>
+<rect x="116" y="119" width="610.0" height="17" fill="#276c9f"/><text x="735.0" y="133">36.34</text>
+<rect x="116" y="211" width="502.26802421574024" height="17" fill="#276c9f"/><text x="627.2680242157403" y="225">29.92</text>
+<rect x="116" y="303" width="8.86296092460099" height="17" fill="#276c9f"/><text x="133.862960924601" y="317">0.53</text>
+<text x="440" y="71" fill="#007567">PC FIFO bodies</text>
+<rect x="116" y="142" width="280.5093560814529" height="17" fill="#007567"/><text x="405.5093560814529" y="156">16.71</text>
+<rect x="116" y="234" width="13.747660979636763" height="17" fill="#007567"/><text x="138.74766097963675" y="248">0.82</text>
+<rect x="116" y="326" width="17.390203632361033" height="17" fill="#007567"/><text x="142.39020363236102" y="340">1.04</text>
+</svg>
