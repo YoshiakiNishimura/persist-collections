@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-family="sans-serif" fill="#18364b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="34" font-size="20">Historical lookup p99 (µs) · last two cycles · 1728 reads per bar</text>
+<text x="20" y="70" font-weight="bold">Shifting window</text>
+<text x="20" y="100">SQLite</text><rect x="182" y="84" width="155.51113430758522" height="20" fill="#536578"/><text x="347.5111343075852" y="100">16.71</text>
+<text x="20" y="132">PC FIFO</text><rect x="182" y="116" width="195.51513569937373" height="20" fill="#a85b28"/><text x="387.51513569937373" y="132">21.01</text>
+<text x="20" y="164">PC branch only</text><rect x="182" y="148" width="428.9400661099514" height="20" fill="#007567"/><text x="620.9400661099514" y="164">46.09</text>
+<text x="20" y="219" font-weight="bold">Uniform history</text>
+<text x="20" y="249">SQLite</text><rect x="182" y="233" width="126.25739387613083" height="20" fill="#536578"/><text x="318.25739387613083" y="249">13.56</text>
+<text x="20" y="281">PC FIFO</text><rect x="182" y="265" width="535.0" height="20" fill="#a85b28"/><text x="727.0" y="281">57.48</text>
+<text x="20" y="313">PC branch only</text><rect x="182" y="297" width="370.31158663883093" height="20" fill="#007567"/><text x="562.3115866388309" y="313">39.79</text>
+</svg>
