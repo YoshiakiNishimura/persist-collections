@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="320">
+<rect width="100%" height="100%" fill="white"/>
+<text x="183" y="26">Median total ms</text><text x="485" y="26">Median major faults</text>
+<text x="15" y="65">cold / dense</text>
+<rect x="183" y="49" width="214.0" height="20" fill="#466396"/><text x="403.0" y="65">1976.4</text>
+<rect x="485" y="49" width="214.0" height="20" fill="#466396"/><text x="705.0" y="65">10139.0</text>
+<text x="15" y="108">cold / budgeted</text>
+<rect x="183" y="92" width="192.15440895562068" height="20" fill="#ac5315"/><text x="381.1544089556207" y="108">1774.6</text>
+<rect x="485" y="92" width="189.93845546898118" height="20" fill="#ac5315"/><text x="680.9384554689811" y="108">8999.0</text>
+<text x="15" y="151">cold / boundary</text>
+<rect x="183" y="135" width="147.14905995569205" height="20" fill="#04796c"/><text x="336.14905995569205" y="151">1359.0</text>
+<rect x="485" y="135" width="152.37922872078113" height="20" fill="#04796c"/><text x="643.3792287207812" y="151">7219.5</text>
+<text x="15" y="194">forward / dense</text>
+<rect x="183" y="178" width="52.47401744698621" height="20" fill="#466396"/><text x="241.4740174469862" y="194">484.6</text>
+<rect x="485" y="178" width="31.459414143406647" height="20" fill="#466396"/><text x="522.4594141434067" y="194">1490.5</text>
+<text x="15" y="237">forward / budgeted</text>
+<rect x="183" y="221" width="106.83880800229907" height="20" fill="#ac5315"/><text x="295.83880800229906" y="237">986.7</text>
+<rect x="485" y="221" width="87.8035309202091" height="20" fill="#ac5315"/><text x="578.8035309202091" y="237">4160.0</text>
+<text x="15" y="280">forward / boundary</text>
+<rect x="183" y="264" width="103.4547513922307" height="20" fill="#04796c"/><text x="292.4547513922307" y="280">955.5</text>
+<rect x="485" y="264" width="83.42390768320347" height="20" fill="#04796c"/><text x="574.4239076832034" y="280">3952.5</text>
+</svg>
