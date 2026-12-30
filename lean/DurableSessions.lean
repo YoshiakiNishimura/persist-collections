@@ -3527,3 +3527,47 @@ theorem primePrefixReplay (limit estimate written : Nat)
   exact ⟨fixedZeroTail log _, by simp only [List.length_append, List.length_replicate]; omega⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def forecastStep (cap weight sample : Nat) (old : Option Nat) : Nat :=
+  match old with
+  | none => min sample cap
+  | some n => (n * weight + min sample cap) / (weight + 1)
+
+theorem forecastBound (cap weight sample : Nat) (old : Option Nat)
+    (valid : ∀ n, old = some n → n ≤ cap) :
+    forecastStep cap weight sample old ≤ cap := by
+  cases old with
+  | none => exact Nat.min_le_right _ _
+  | some n =>
+    have h := Nat.mul_le_mul_right weight (valid n rfl)
+    have hs := Nat.min_le_right sample cap
+    simp only [forecastStep]
+    apply Nat.le_of_lt_succ
+    rw [Nat.div_lt_iff_lt_mul (by omega), Nat.succ_mul, Nat.mul_succ]
+    omega
+
+/-- Samples come only from successful checkpoints. No relation between
+    the forecast and the future segment's actual byte count is required. -/
+def forecastHistory (cap weight : Nat) : List Nat → Option Nat
+  | [] => none
+  | x :: xs => some (forecastStep cap weight x (forecastHistory cap weight xs))
+
+theorem forecastHistoryBound (cap weight : Nat) (samples : List Nat) :
+    ∀ n, forecastHistory cap weight samples = some n → n ≤ cap := by
+  induction samples with
+  | nil => simp [forecastHistory]
+  | cons x xs ih =>
+    intro n h
+    cases Option.some.inj h
+    exact forecastBound cap weight x _ ih
+
+theorem forecastReplay (cap weight limit cold written : Nat) (samples : List Nat)
+    (log : List Nat) (room : (fixedDigits log).length ≤ 2 * limit)
+    (cut : written ≤ 2 * min ((forecastHistory cap weight samples).getD (min cold cap)) limit) :
+    fixedRead (fixedDigits log ++ (List.replicate written 0 ++
+      (List.replicate (2 * limit) 0).drop written).drop (fixedDigits log).length) = log :=
+  (primePrefixReplay limit _ written (Nat.min_le_right _ _) cut log room).1
+
+end PersistCollections.BPlusTree.Cow.Sessions

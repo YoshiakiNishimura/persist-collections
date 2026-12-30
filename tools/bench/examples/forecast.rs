@@ -1,0 +1,98 @@
+//! Repeated variable-size epochs. Feed the initial image and all patches via stdin.
+use persist_collections::{
+    BinaryValue, CachePolicy, PipelinedRedo, Postcard, RedoLayout, RedoLimits, RedoSync,
+    adaptive::ByteForecast,
+};
+use std::{
+    io::{self, Read, Write},
+    time::Instant,
+};
+fn main() -> io::Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    let plan = args[1].as_str();
+    let counts: Vec<usize> = args[3].split(',').map(|n| n.parse().unwrap()).collect();
+    let stop: usize = args[4].parse().unwrap();
+    let size = 4096;
+    let total = 1 << 20;
+    let cap = total as u64;
+    let mut buf = Vec::new();
+    io::stdin().read_to_end(&mut buf)?;
+    let mut db = PipelinedRedo::<u64, BinaryValue, Postcard>::open_with_layout(
+        &args[2],
+        1,
+        RedoLimits {
+            keys: total / size,
+            bytes: cap,
+        },
+        RedoSync::Data,
+        if plan == "append" {
+            RedoLayout::Append
+        } else {
+            RedoLayout::Fixed
+        },
+    )?;
+    if buf.is_empty() {
+        let mut out = io::stdout().lock();
+        for (i, (key, value)) in db
+            .read_session(CachePolicy::Disabled)?
+            .range(&0, &u64::MAX)?
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(key, i as u64);
+            assert_eq!(value.0.len(), size);
+            out.write_all(&value.0)?;
+        }
+        return Ok(());
+    }
+    db.load_sorted(
+        buf[..total]
+            .chunks_exact(size)
+            .enumerate()
+            .map(|(i, b)| (i as u64, BinaryValue(b.to_vec()))),
+    )?;
+    let mut scratch = vec![0; size];
+    let mut forecast = ByteForecast::new(
+        if plan == "append" { 0 } else { cap },
+        0,
+        if plan == "ewma" { 4 } else { 1 }.try_into().unwrap(),
+    );
+    let mut rows = buf[total..].chunks_exact(size + 8);
+    let mut stats = vec![];
+    let mut done = 0;
+    for count in counts {
+        let mut times = Vec::with_capacity(count);
+        let t = Instant::now();
+        let hint = match plan {
+            "dense" => {
+                db.prime_empty_fixed(&mut scratch)?;
+                cap
+            }
+            "append" => 0,
+            "last" | "ewma" => db.prime_predicted(&forecast, &mut scratch)?,
+            _ => panic!("unknown plan"),
+        };
+        let prime = t.elapsed().as_nanos();
+        for _ in 0..count {
+            let row = rows.next().unwrap();
+            let k = u64::from_le_bytes(row[..8].try_into().unwrap());
+            let t = Instant::now();
+            db.put(k, BinaryValue(row[8..].to_vec()))?;
+            times.push(t.elapsed().as_nanos());
+            done += 1;
+            if done == stop {
+                std::process::exit(73)
+            }
+        }
+        let t = Instant::now();
+        let actual = db.checkpoint_observed(&mut forecast)?;
+        stats.push((hint, actual, prime, t.elapsed().as_nanos(), times));
+    }
+    assert!(rows.next().is_none() && rows.remainder().is_empty());
+    for (hint, actual, prime, ck, times) in stats {
+        for ns in times {
+            println!("{hint},{actual},{prime},{ck},{ns}");
+        }
+    }
+    Ok(())
+}

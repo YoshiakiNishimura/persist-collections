@@ -895,6 +895,32 @@ impl<
         self
     }
 
+    /// Prepare the current empty segment from a bounded forecast without
+    /// changing the hint or the acknowledged write protocol.
+    pub fn prime_predicted(
+        &mut self,
+        forecast: &crate::adaptive::ByteForecast,
+        scratch: &mut [u8],
+    ) -> io::Result<u64> {
+        let bytes = forecast.predict().min(self.active.limits.bytes);
+        self.prime_fixed_prefix(bytes, scratch)?;
+        Ok(bytes)
+    }
+
+    /// Observe the current active segment only after successful checkpoint.
+    /// A previously rotated segment belongs to a different interval.
+    /// A failed checkpoint leaves the predictor untouched. Priming the next
+    /// segment is a separate call so its failure cannot mask this success.
+    pub fn checkpoint_observed(
+        &mut self,
+        forecast: &mut crate::adaptive::ByteForecast,
+    ) -> io::Result<u64> {
+        let bytes = self.active.pending_usage()?.1;
+        self.checkpoint()?;
+        forecast.observe(bytes);
+        Ok(bytes)
+    }
+
     /// Write and sync zeros across the current empty Fixed segment once.
     /// This may reduce allocation work on subsequent synchronous puts. It
     /// costs twice the logical segment size in writes and does not reserve
@@ -1569,5 +1595,47 @@ fn fixed_prefix_prediction_is_not_a_write_limit() -> io::Result<()> {
         db.wait_for_preparation()?;
         db.prime_fixed_prefix(predicted, &mut scratch)?;
     }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn forecast_tracks_only_checkpointed_segment() -> io::Result<()> {
+    use crate::adaptive::ByteForecast;
+    let dir = tempfile::tempdir()?;
+    let limits = RedoLimits {
+        keys: 4,
+        bytes: 256,
+    };
+    let open = || {
+        PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+            dir.path(),
+            17,
+            limits,
+            RedoSync::Data,
+            RedoLayout::Fixed,
+        )
+    };
+    let mut db = open()?;
+    let mut forecast = ByteForecast::new(u64::MAX, u64::MAX, std::num::NonZeroU64::MIN);
+    let mut scratch = [0; 19];
+    assert_eq!(db.prime_predicted(&forecast, &mut scratch)?, 256);
+    db.put(1, 10)?;
+    db.put(1, 20)?;
+    let expected = db.active.end;
+    assert_eq!(db.checkpoint_observed(&mut forecast)?, expected);
+    assert_eq!(db.prime_predicted(&forecast, &mut scratch)?, expected);
+    db.put(2, 22)?;
+    let previous = forecast;
+    let original = db
+        .active
+        .replace_log_for_test(File::open(RedoLayout::Fixed.path(dir.path(), db.epoch))?);
+    assert!(db.checkpoint_observed(&mut forecast).is_err());
+    assert_eq!(forecast, previous);
+    drop(original);
+    drop(db);
+    let mut db = open()?;
+    assert_eq!(db.lookup(CachePolicy::Disabled)?(&1)?, Some(20));
+    assert_eq!(db.lookup(CachePolicy::Disabled)?(&2)?, Some(22));
     Ok(())
 }

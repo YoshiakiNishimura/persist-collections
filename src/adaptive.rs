@@ -6,6 +6,65 @@ use crate::{
 };
 use std::{io, num::NonZeroU64};
 
+/// Bounded forecast for the byte size of the next interval. A divisor of
+/// one follows the latest observation. Larger divisors give the newest
+/// sample weight 1/divisor. The first observation replaces the cold hint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ByteForecast {
+    cap: u64,
+    cold: u64,
+    divisor: NonZeroU64,
+    estimate: Option<u64>,
+}
+
+impl ByteForecast {
+    pub fn new(cap: u64, cold: u64, divisor: NonZeroU64) -> Self {
+        Self {
+            cap,
+            cold: cold.min(cap),
+            divisor,
+            estimate: None,
+        }
+    }
+
+    pub fn predict(&self) -> u64 {
+        self.estimate.unwrap_or(self.cold)
+    }
+
+    /// Clip before smoothing. The numerator fits u128 since the weights
+    /// sum to a u64 and both observations are bounded by a u64.
+    pub fn observe(&mut self, bytes: u64) {
+        let sample = bytes.min(self.cap);
+        self.estimate = Some(match self.estimate {
+            None => sample,
+            Some(old) => {
+                let d = u128::from(self.divisor.get());
+                ((u128::from(old) * (d - 1) + u128::from(sample)) / d) as u64
+            }
+        });
+    }
+}
+
+#[test]
+fn forecast_bounds_and_weight() {
+    let mut last = ByteForecast::new(80, 100, NonZeroU64::MIN);
+    assert_eq!(last.predict(), 80);
+    last.observe(10);
+    assert_eq!(last.predict(), 10);
+    last.observe(u64::MAX);
+    assert_eq!(last.predict(), 80);
+    let mut avg = ByteForecast::new(80, 0, NonZeroU64::new(4).unwrap());
+    avg.observe(20);
+    avg.observe(100);
+    assert_eq!(avg.predict(), 35);
+    let mut wide = ByteForecast::new(u64::MAX, 0, NonZeroU64::MAX);
+    wide.observe(u64::MAX);
+    wide.observe(u64::MAX);
+    assert_eq!(wide.predict(), u64::MAX);
+    wide.observe(0);
+    assert_eq!(wide.predict(), u64::MAX - 1);
+}
+
 /// The selector must offer an eligible best path and prefer the incumbent
 /// on ties. Payload carries any domain-specific plan to the installer.
 pub struct Choice<P, D> {
