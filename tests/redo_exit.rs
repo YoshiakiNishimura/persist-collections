@@ -215,7 +215,13 @@ fn early_successor_survives_exit() -> io::Result<()> {
             db = db.with_fixed_priming();
         }
         db.put(1, 10)?;
-        db.start_preparation()?;
+        if mode.contains("prefix") {
+            assert!(db.start_fixed_preparation(513, vec![0; 11]).is_err());
+            assert!(db.start_fixed_preparation(512, vec![]).is_err());
+            db.start_fixed_preparation(511, vec![255; 11])?;
+        } else {
+            db.start_preparation()?;
+        }
         if mode.ends_with("race") {
             std::process::exit(42);
         }
@@ -238,6 +244,7 @@ fn early_successor_survives_exit() -> io::Result<()> {
         ("fixed", RedoLayout::Fixed),
         ("append", RedoLayout::Append),
         ("fixed-primed", RedoLayout::Fixed),
+        ("fixed-prefix", RedoLayout::Fixed),
         ("append-primed", RedoLayout::Append),
     ] {
         for stage in ["race", "ready", "rotate"] {

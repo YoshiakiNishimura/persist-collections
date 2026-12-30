@@ -5,6 +5,9 @@ from statistics import median
 peak = sys.argv[1:] == ["peak"]
 stem = "measurements/forecast413" if peak else "measurements/forecast412"
 plans = ("ewma", "peak", "warm_avg", "warm_peak") if peak else ("append", "last", "ewma", "dense")
+spare = sys.argv[1:] == ["spare"]
+if spare:
+    stem, plans = "measurements/forecast415", ("dense","spare","half","full")
 with open(stem+".csv") as f:
     rows = list(csv.DictReader(f))
 series = {}
@@ -21,7 +24,7 @@ for plan in plans:
         expected = 524288 if plan.startswith("warm") else 0
         history = []
         for r in heads:
-            if plan not in ("append", "dense"):
+            if not spare and plan not in ("append", "dense"):
                 assert int(r["hint"]) == expected
                 actual = int(r["actual"])
                 errors.append(expected-actual)
@@ -30,7 +33,7 @@ for plan in plans:
                     expected = min(1<<20,max(history[-4:])+4096)
                     continue
                 expected = actual if plan=="last" or r["epoch"]=="0" else (3*expected+actual)//4
-        trials.append((272e9/(sum(ns)+prime+ck),median(ns)/1000,ns[258]/1000,prime/1e6,ck/1e6,2*hint/1024))
+        trials.append((272e9/(sum(ns)+prime+ck),median(ns)/1000,ns[258]/1000,prime/1e6,ck/1e6,2*hint/1024,ns[269]/1000))
     rates = [x[0] for x in trials]
     series[plan] = rates
     print(plan, round(min(rates)),round(max(rates)),*(round(median(c),2) for c in zip(*trials)))

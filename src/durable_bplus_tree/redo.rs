@@ -938,7 +938,6 @@ impl<
     /// limit are rejected. As for [Self::prime_empty_fixed], use nonempty
     /// scratch and reopen after I/O failure.
     pub fn prime_fixed_prefix(&mut self, logical_bytes: u64, scratch: &mut [u8]) -> io::Result<()> {
-        use std::os::unix::fs::FileExt;
         let active = &mut self.active;
         active.ready()?;
         if active.layout != RedoLayout::Fixed || scratch.is_empty() {
@@ -968,17 +967,22 @@ impl<
         if active.log.metadata()?.len() != capacity {
             return Err(invalid("unexpected fixed segment length"));
         }
+        Self::zero_prefix(&active.log, target, scratch)?;
+        active.log.sync_all()?;
+        active.stopped = false;
+        Ok(())
+    }
+
+    // Caller establishes an empty fixed segment and a non-empty buffer.
+    fn zero_prefix(file: &File, target: u64, scratch: &mut [u8]) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
         scratch.fill(0);
         let mut offset = 0;
         while offset < target {
             let count = (target - offset).min(scratch.len() as u64);
-            active
-                .log
-                .write_all_at(&scratch[..count as usize], offset)?;
+            file.write_all_at(&scratch[..count as usize], offset)?;
             offset += count;
         }
-        active.log.sync_all()?;
-        active.stopped = false;
         Ok(())
     }
 
@@ -997,6 +1001,33 @@ impl<
     /// join (rotation, checkpoint or [Self::wait_for_preparation]).
     /// An unused successor replays as an empty log after the active one.
     pub fn start_preparation(&mut self) -> io::Result<()> {
+        self.start_worker(None)
+    }
+
+    /// As [Self::start_preparation], but zero a prefix of this one fresh
+    /// Fixed successor before syncing its file and directory. The current
+    /// segment remains writable. The worker takes ownership of scratch.
+    /// Join errors stop the writer until reopen. Subsequent automatically
+    /// prepared segments use the existing preparation policy.
+    pub fn start_fixed_preparation(
+        &mut self,
+        logical_bytes: u64,
+        scratch: Vec<u8>,
+    ) -> io::Result<()> {
+        self.active.ready()?;
+        if self.active.layout != RedoLayout::Fixed
+            || logical_bytes > self.active.limits.bytes
+            || scratch.is_empty()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid fixed successor prefix or buffer",
+            ));
+        }
+        self.start_worker(Some((logical_bytes, scratch)))
+    }
+
+    fn start_worker(&mut self, prefix: Option<(u64, Vec<u8>)>) -> io::Result<()> {
         self.active.ready()?;
         if self.worker.is_some() || self.spare.is_some() {
             return Err(io::Error::new(
@@ -1014,7 +1045,7 @@ impl<
         let capacity = self.active.limits.bytes;
         let prime = self.prime_fixed;
         self.worker = Some(std::thread::Builder::new().spawn(move || {
-            Self::prepare_file(&dir, epoch, layout, sync, capacity, prime).map(Some)
+            Self::prepare_file(&dir, epoch, layout, sync, capacity, prime, prefix).map(Some)
         })?);
         self.prepare = true;
         Ok(())
@@ -1034,10 +1065,13 @@ impl<
         sync: RedoSync,
         capacity: u64,
         prime: bool,
+        prefix: Option<(u64, Vec<u8>)>,
     ) -> io::Result<File> {
         let file = sync.open_log(layout.path(dir, epoch), true, true)?;
         layout.size_empty(&file, capacity)?;
-        if prime && layout == RedoLayout::Fixed && capacity != 0 {
+        if let Some((logical, mut scratch)) = prefix {
+            Self::zero_prefix(&file, layout.physical(logical)?, &mut scratch)?;
+        } else if prime && layout == RedoLayout::Fixed && capacity != 0 {
             // Exclusive creation and zero extension guarantee byte zero is
             // already zero. Do not advance the first frame's write cursor.
             use std::os::unix::fs::FileExt;
@@ -1156,7 +1190,8 @@ impl<
             // filesystem reorders unrelated directory updates.
             sync_directory(&dir)?;
             if prepare && let Some(epoch) = next.checked_add(1) {
-                return Self::prepare_file(&dir, epoch, layout, sync, capacity, prime).map(Some);
+                return Self::prepare_file(&dir, epoch, layout, sync, capacity, prime, None)
+                    .map(Some);
             }
             Ok(None)
         })?);
@@ -1337,7 +1372,7 @@ impl<
             .checked_add(1)
             .ok_or_else(|| invalid("redo epoch exhausted"))?;
         // Only prepare_file can supply the spare. It creates a new file,
-        // syncs the file and its name, then leaves it untouched at offset 0.
+        // syncs the file and its name, then leaves its write cursor at offset 0.
         self.active.publish_pending()?;
         self.active.stopped = true;
         fs::remove_file(self.active.layout.path(&self.dir, self.epoch))?;

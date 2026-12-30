@@ -71,10 +71,27 @@ fn main() -> io::Result<()> {
     let mut rows = buf[total..].chunks_exact(size + 8);
     let mut stats = vec![];
     let mut done = 0;
-    for count in counts {
+    let epochs = counts.len();
+    for (epoch, count) in counts.into_iter().enumerate() {
         let mut times = Vec::with_capacity(count);
         let t = Instant::now();
+        let background = matches!(plan, "spare" | "half" | "full");
+        let successor = background && epoch + 1 < epochs;
         let hint = match plan {
+            "spare" | "half" | "full" => {
+                let next = match plan {
+                    "spare" => 0,
+                    "half" => cap / 2,
+                    _ => cap,
+                };
+                if epoch == 0 {
+                    db.prime_empty_fixed(&mut scratch)?;
+                }
+                if successor {
+                    db.start_fixed_preparation(next, vec![0; size])?;
+                }
+                if epoch == 0 { cap } else { next }
+            }
             "dense" => {
                 db.prime_empty_fixed(&mut scratch)?;
                 cap
@@ -97,7 +114,10 @@ fn main() -> io::Result<()> {
             }
         }
         let t = Instant::now();
-        let actual = if matches!(plan, "peak" | "warm_peak") {
+        let actual = if successor {
+            assert!(db.checkpoint_prepared()?);
+            0 // no forecast sample on prepared handoff
+        } else if matches!(plan, "peak" | "warm_peak") {
             db.checkpoint_observed(&mut peak)?
         } else {
             db.checkpoint_observed(&mut forecast)?

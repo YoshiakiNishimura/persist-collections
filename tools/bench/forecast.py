@@ -11,6 +11,8 @@ size, total = 4096, 1 << 20
 plans = ["append", "last", "ewma", "dense"]
 if opts == ["peak"]:
     plans = ["ewma","peak","warm_avg","warm_peak"]
+if opts == ["spare"]:
+    plans = ["dense","spare","half","full"]
 with open(dest, "w") as f:
     writer = csv.writer(f, lineterminator="\n")
     writer.writerow("seed,plan,epoch,count,op,key,hint,actual,prime_ns,checkpoint_ns,ns".split(","))

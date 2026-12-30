@@ -3622,3 +3622,23 @@ theorem predictorReplay (hint limit written : Nat)
   (primePrefixReplay limit _ written (Nat.min_le_right _ _) cut log room).1
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- At any cut of successor preparation, replaying the old segment
+    followed by the empty successor yields exactly the old log. After
+    publication of that log into the base, a complete successor replays
+    only its own bytes. Publication ordering is a separate obligation. -/
+theorem preparedPrefixHandoff (limit hint written pad : Nat)
+    (old next : List Nat) (fits : hint ≤ limit) (cut : written ≤ 2 * hint)
+    (room : (fixedDigits next).length ≤ 2 * limit) :
+    let spare := List.replicate written 0 ++
+      (List.replicate (2 * limit) 0).drop written
+    fixedRead (fixedDigits old ++ List.replicate pad 0) ++ fixedRead spare = old ∧
+    fixedRead (fixedDigits next ++ spare.drop (fixedDigits next).length) = next := by
+  dsimp only
+  constructor
+  · rw [fixedZeroTail, primeRangeRecovery _ _ (by omega), List.append_nil]
+  · exact (primePrefixReplay limit hint written fits cut next room).1
+
+end PersistCollections.BPlusTree.Cow.Sessions
