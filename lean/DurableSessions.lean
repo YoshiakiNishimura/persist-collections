@@ -4534,3 +4534,17 @@ theorem finishPrefix (n : Nat) (seen rest : List Nat) :
   rw [h]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Postings
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Postings
+
+/-- The synthetic registration layout reserves separate body/request keys
+    and a 32-bit item suffix for each compound posting bucket. -/
+theorem registrationKeys (id other bucket otherBucket : Nat)
+    (hi : id < 2^32) (ho : other < 2^32) (hb : bucket < 256) :
+    let slot := 2^48 + bucket * 2^32 + id
+    id < 2^40 + other ∧ 2^40 + other < slot ∧ slot < 2^63 ∧
+    (slot = 2^48 + otherBucket * 2^32 + other ↔ bucket = otherBucket ∧ id = other) := by
+  dsimp
+  omega
+
+end PersistCollections.BPlusTree.Cow.Sessions.Postings
