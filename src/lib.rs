@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+pub mod concurrency;
 pub mod representation;
 pub use representation::{ContentAddressed, Direct, External, Internal, ValueRepresentation};
 mod binary_value;

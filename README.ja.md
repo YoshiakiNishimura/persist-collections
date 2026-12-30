@@ -1,6 +1,6 @@
 # persist-collections
 
-[English](README.md) · [性能改善の記録](tools/bench/performance.ja.md) · [値の表現戦略](docs/value-representation.md#日本語)
+[English](README.md) · [性能改善の記録](tools/bench/performance.ja.md) · [値の表現戦略](docs/value-representation.md#日本語) · [並行性契約と計測](docs/concurrency-contract.md#日本語)
 
 バージョン0.1では、小規模な1コレクションを保存するRustライブラリとCLIを提供します。CLIは `insert`、`list`、`delete`、`backup`、`restore` に対応しています。エラーは標準エラー出力に表示し、終了コードは0以外になります。
 

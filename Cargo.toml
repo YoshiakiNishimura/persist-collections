@@ -39,3 +39,7 @@ rustix = { version = "1", features = ["fs", "rand", "process"] }
 name = "inventory"
 required-features = ["postcard"]
 test = true
+
+[[example]]
+name = "concurrency_contract"
+required-features = ["postcard"]
