@@ -493,6 +493,13 @@ fn main() {
             let inline = std::env::var("PC_HISTORY_LIMIT")
                 .ok()
                 .map(|s| s.parse().unwrap());
+            let placement = match std::env::var("PC_HISTORY_CEILING") {
+                Ok(raw) => persist_collections::HistoryPlacement::Inline {
+                    limit: inline.expect("PC_HISTORY_LIMIT required"),
+                    ceiling: raw.parse().unwrap(),
+                },
+                Err(_) => inline.into(),
+            };
             let latest = std::env::var("PC_CAPTURE").as_deref() == Ok("one");
             open().load_sorted(0, (0..size).map(|k| (k, 0))).unwrap();
             let mut observer = pinned.then(open);
@@ -538,7 +545,7 @@ fn main() {
                                     n.try_into().unwrap(),
                                     policy,
                                     notify,
-                                    inline,
+                                    placement,
                                     || {
                                         let count = gate.blocked();
                                         if mode == "on" { count } else { 0 }
@@ -547,7 +554,7 @@ fn main() {
                                 .unwrap();
                             Some(elapsed)
                         } else {
-                            rx.serve_with(n.try_into().unwrap(), policy, notify, inline)
+                            rx.serve_with(n.try_into().unwrap(), policy, notify, placement)
                                 .unwrap();
                             None
                         }
@@ -623,8 +630,8 @@ fn main() {
                     } else {
                         tx.commit_grouped(client)
                     }
-                } else if let Some(n) = inline {
-                    tx.commit_inline_history(n)
+                } else if inline.is_some() {
+                    tx.commit_with_history(placement)
                 } else {
                     tx.commit()
                 };
@@ -687,6 +694,17 @@ fn main() {
             }
             drop(observer);
             let db = open();
+            if std::env::var_os("PC_LAYOUT_REPORT").is_some() {
+                let groups = db.generation() - 1;
+                let deltas = std::fs::read_dir(dir.join("history"))
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .filter(|p| p.extension().is_some_and(|e| e == "delta"))
+                    .count();
+                assert!(deltas as u64 <= groups);
+                let bytes = std::fs::metadata(dir.join("pages.0")).unwrap().len();
+                eprintln!("layout,{groups},{deltas},{bytes}");
+            }
             for k in 0..size {
                 assert_eq!(db.get(&k).unwrap(), Some(final_value(k)));
             }
