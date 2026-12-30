@@ -2005,6 +2005,17 @@ fn read_u64(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("fixed-size field"))
 }
 
+// The on-disk checksum remains IEEE CRC32 in every feature configuration.
+// Delegate CPU dispatch to the same library used by checked snapshots.
+#[cfg(feature = "checksum")]
+fn crc32(bytes: &[u8]) -> u32 {
+    crc32fast::hash(bytes)
+}
+
+#[cfg(not(feature = "checksum"))]
+use crc32_table as crc32;
+
+#[cfg(any(test, not(feature = "checksum")))]
 const CRC32_TABLE: [u32; 256] = {
     let mut table = [0; 256];
     let mut i = 0;
@@ -2021,12 +2032,64 @@ const CRC32_TABLE: [u32; 256] = {
     table
 };
 
-fn crc32(bytes: &[u8]) -> u32 {
+#[cfg(any(test, not(feature = "checksum")))]
+fn crc32_table(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in bytes {
         crc = (crc >> 8) ^ CRC32_TABLE[usize::from(crc as u8 ^ byte)];
     }
     !crc
+}
+
+#[cfg(all(test, feature = "checksum"))]
+#[test]
+fn crc32_dispatch_agrees_on_unaligned_payloads() {
+    let mut state = 419u64;
+    let bytes: Vec<u8> = (0..65536 + 64)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect();
+    for offset in 0..64 {
+        for len in (0..=256).chain([511, 512, 513, 4095, 4096, 4097, 16384, 32768, 65535, 65536]) {
+            let payload = &bytes[offset..offset + len];
+            assert_eq!(crc32(payload), crc32_table(payload));
+        }
+    }
+}
+
+#[cfg(all(test, feature = "checksum"))]
+#[test]
+#[ignore = "paired release CRC benchmark"]
+fn crc32_dispatch_cpu() {
+    use std::{hint::black_box, time::Instant};
+    let bytes = vec![0x5a; 65536 + 1];
+    for size in [24, 52, 4096, 32768, 65536] {
+        let payload = &bytes[1..=size];
+        let reps = (4 << 20) / size;
+        for round in 0..13 {
+            for phase in 0..2 {
+                let fast = (round + phase) % 2 == 0;
+                let t = Instant::now();
+                if fast {
+                    for _ in 0..reps {
+                        black_box(crc32(black_box(payload)));
+                    }
+                } else {
+                    for _ in 0..reps {
+                        black_box(crc32_table(black_box(payload)));
+                    }
+                }
+                println!(
+                    "crc,{size},{round},{fast},{reps},{}",
+                    t.elapsed().as_nanos()
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -2042,6 +2105,7 @@ fn crc32_table_matches_bitwise_format() {
             expected = (expected >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(expected & 1));
         }
         assert_eq!(crc32(&bytes), !expected);
+        assert_eq!(crc32_table(&bytes), !expected);
     }
 }
 
