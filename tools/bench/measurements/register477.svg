@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="550" viewBox="0 0 850 550">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Median reopen + 34 reads (ms) · 15 observations per bar</text>
+<text x="24" y="60" font-size="14">CPU affinity / exit / reopen order · blue = serial · green = overlap</text>
+<text x="24" y="108">single CPU / kill / #1</text>
+<rect x="190" y="83" width="288.67888" height="18" fill="#86acd0"/>
+<text x="488.67888" y="97">2.062</text>
+<rect x="190" y="104" width="324.02636" height="18" fill="#00ae98"/>
+<text x="524.0263600000001" y="118">2.314</text>
+<text x="24" y="165">single CPU / kill / #2</text>
+<rect x="190" y="140" width="162.61084" height="18" fill="#86acd0"/>
+<text x="362.61084" y="154">1.162</text>
+<rect x="190" y="161" width="178.6407" height="18" fill="#00ae98"/>
+<text x="378.64070000000004" y="175">1.276</text>
+<text x="24" y="222">single CPU / close / #1</text>
+<rect x="190" y="197" width="423.08826" height="18" fill="#86acd0"/>
+<text x="623.08826" y="211">3.022</text>
+<rect x="190" y="218" width="440.84208" height="18" fill="#00ae98"/>
+<text x="640.84208" y="232">3.149</text>
+<text x="24" y="279">single CPU / close / #2</text>
+<rect x="190" y="254" width="199.52268" height="18" fill="#86acd0"/>
+<text x="399.52268000000004" y="268">1.425</text>
+<rect x="190" y="275" width="212.18805999999998" height="18" fill="#00ae98"/>
+<text x="412.18805999999995" y="289">1.516</text>
+<text x="24" y="336">two CPUs / kill / #1</text>
+<rect x="190" y="311" width="287.97551999999996" height="18" fill="#86acd0"/>
+<text x="487.97551999999996" y="325">2.057</text>
+<rect x="190" y="332" width="219.09552" height="18" fill="#00ae98"/>
+<text x="419.09551999999996" y="346">1.565</text>
+<text x="24" y="393">two CPUs / kill / #2</text>
+<rect x="190" y="368" width="144.69756" height="18" fill="#86acd0"/>
+<text x="344.69756" y="382">1.034</text>
+<rect x="190" y="389" width="129.27236" height="18" fill="#00ae98"/>
+<text x="329.27236" y="403">0.923</text>
+<text x="24" y="450">two CPUs / close / #1</text>
+<rect x="190" y="425" width="410.67082" height="18" fill="#86acd0"/>
+<text x="610.67082" y="439">2.933</text>
+<rect x="190" y="446" width="228.47510000000003" height="18" fill="#00ae98"/>
+<text x="428.4751" y="460">1.632</text>
+<text x="24" y="507">two CPUs / close / #2</text>
+<rect x="190" y="482" width="151.41910000000001" height="18" fill="#86acd0"/>
+<text x="351.4191" y="496">1.082</text>
+<rect x="190" y="503" width="133.79674" height="18" fill="#00ae98"/>
+<text x="333.79674" y="517">0.956</text>
+</g></svg>
