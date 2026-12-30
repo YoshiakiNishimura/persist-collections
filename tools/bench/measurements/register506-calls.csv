@@ -1,0 +1,9 @@
+plan,calls
+buffer,984
+sqlite,937
+pad32,715
+new32,532
+pad48,661
+new48,403
+pad64,661
+new64,403
