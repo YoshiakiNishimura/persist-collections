@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="360">
+<rect width="100%" height="100%" fill="white"/>
+<text x="15" y="24">Pinned snapshot, disjoint 64-key ranges | median synchronous updates/s (min–max)</text>
+<text x="117" y="57">4 clients</text>
+<text x="14" y="92">sidecar</text>
+<rect x="117" y="78" width="49.18441521786016" height="18" fill="#107972"/>
+<path d="M163.5066214963277 74 H169.90262576106858" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="92">192.9</text>
+<text x="14" y="132">bounded</text>
+<rect x="117" y="118" width="66.67790751402666" height="18" fill="#107972"/>
+<path d="M181.95842337389917 114 H184.58080274738222" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="132">261.4</text>
+<text x="14" y="172">inline</text>
+<rect x="117" y="158" width="111.61877155435508" height="18" fill="#107972"/>
+<path d="M221.26215099783107 154 H242.6756536578785" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="172">437.7</text>
+<text x="14" y="212">sqlite-wal</text>
+<rect x="117" y="198" width="40.09997534128554" height="18" fill="#466298"/>
+<path d="M154.38968645342172 194 H158.06709590962208" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="212">157.2</text>
+<text x="14" y="252">redb</text>
+<rect x="117" y="238" width="40.5443445144976" height="18" fill="#466298"/>
+<path d="M151.22288052755303 234 H163.52016422023456" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="252">159.0</text>
+<text x="14" y="292">lmdb</text>
+<rect x="117" y="278" width="29.98494290695956" height="18" fill="#466298"/>
+<path d="M144.1774269398321 274 H149.3399766547572" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="292">117.6</text>
+<text x="14" y="332">rocksdb</text>
+<rect x="117" y="318" width="84.75832395236817" height="18" fill="#466298"/>
+<path d="M192.69400735859824 314 H214.04049114787497" stroke="#343d50" stroke-width="2"/>
+<text x="377" y="332">332.3</text>
+<text x="467" y="57">8 clients</text>
+<rect x="467" y="78" width="76.90100091914022" height="18" fill="#107972"/>
+<path d="M534.9519463196566 74 H556.560839619282" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="92">301.5</text>
+<rect x="467" y="118" width="96.61190081301355" height="18" fill="#107972"/>
+<path d="M554.3411044889359 114 H604.8942944951453" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="132">378.8</text>
+<rect x="467" y="158" width="189.17905847352785" height="18" fill="#107972"/>
+<path d="M593.3514879469419 154 H719.0" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="172">741.8</text>
+<rect x="467" y="198" width="36.026081619942545" height="18" fill="#466298"/>
+<path d="M499.0567090365349 194 H507.5942244491676" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="212">141.3</text>
+<rect x="467" y="238" width="43.160141130339156" height="18" fill="#466298"/>
+<path d="M505.9195291546605 234 H511.9652033249614" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="252">169.2</text>
+<rect x="467" y="278" width="30.957353769045792" height="18" fill="#466298"/>
+<path d="M495.55160863539817 274 H500.99567832163757" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="292">121.4</text>
+<rect x="467" y="318" width="179.75007063419514" height="18" fill="#466298"/>
+<path d="M579.6363418361933 314 H659.9706659012861" stroke="#343d50" stroke-width="2"/>
+<text x="727" y="332">704.8</text>
+</svg>
