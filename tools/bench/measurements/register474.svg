@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="400" viewBox="0 0 850 400">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Registrations / second · 1 vs 8 per durable transaction</text>
+<text x="24" y="60" font-size="14">10 × 512 records per arm · blue = individual · green = atomic groups of eight</text>
+<text x="24" y="108">persist-collections</text>
+<rect x="190" y="83" width="73.21632086873622" height="19" fill="#94bce0"/>
+<text x="273.2163208687362" y="98">930</text>
+<rect x="190" y="105" width="510.0" height="19" fill="#00ae98"/>
+<text x="710.0" y="120">6,478</text>
+<text x="24" y="170">RocksDB</text>
+<rect x="190" y="145" width="70.67810829950177" height="19" fill="#94bce0"/>
+<text x="270.6781082995018" y="160">898</text>
+<rect x="190" y="167" width="461.9898491789374" height="19" fill="#00ae98"/>
+<text x="661.9898491789374" y="182">5,868</text>
+<text x="24" y="232">SQLite</text>
+<rect x="190" y="207" width="88.19193926359692" height="19" fill="#94bce0"/>
+<text x="288.1919392635969" y="222">1,120</text>
+<rect x="190" y="229" width="416.2311298968304" height="19" fill="#00ae98"/>
+<text x="616.2311298968305" y="244">5,287</text>
+<text x="24" y="294">LMDB</text>
+<rect x="190" y="269" width="64.80452790120772" height="19" fill="#94bce0"/>
+<text x="264.80452790120773" y="284">823</text>
+<rect x="190" y="291" width="325.37624764362414" height="19" fill="#00ae98"/>
+<text x="525.3762476436241" y="306">4,133</text>
+<text x="24" y="356">redb</text>
+<rect x="190" y="331" width="65.03266501017478" height="19" fill="#94bce0"/>
+<text x="265.0326650101748" y="346">826</text>
+<rect x="190" y="353" width="304.7553588919779" height="19" fill="#00ae98"/>
+<text x="504.7553588919779" y="368">3,871</text>
+</g></svg>
