@@ -38,6 +38,11 @@ template<class Scan> void scans(const vector<Tx>& data,Scan scan){
     for(auto [n,i,t]:times) cout<<n<<','<<i<<','<<t<<'\n';
 }
 struct Rocks {
+    void drain(){
+        rocksdb::FlushOptions opt;
+        opt.wait=true;
+        check(db->Flush(opt));
+    }
     void ranges(const vector<Tx>& data){
         unique_ptr<rocksdb::Iterator> it(db->NewIterator(rocksdb::ReadOptions{}));
         scans(data,[&](const string& lo,const string& hi,int n){
@@ -76,6 +81,7 @@ struct Rocks {
     void close(){ check(db->Close()); }
 };
 struct Lmdb {
+    void drain(){}
     void ranges(const vector<Tx>& data){
         MDB_txn* tx;
         check(mdb_txn_begin(env,nullptr,MDB_RDONLY,&tx));
@@ -186,6 +192,11 @@ template<class Store> void run(const char* path,const vector<Tx>& data,bool veri
         auto bad=data.front();
         bad[0].first=string(8,'\xff');
         require(!db.put(&bad,1)&&!db.get(bad[0].first)&&!db.put(data.data(),1));
+        if(getenv("REGISTER_DRAIN")){
+            auto start=Clock::now();
+            db.drain();
+            cout<<duration_cast<nanoseconds>(Clock::now()-start).count()<<endl;
+        }
         for(auto [w,q]:times) cout<<w<<','<<q<<'\n';
     }
     db.close();

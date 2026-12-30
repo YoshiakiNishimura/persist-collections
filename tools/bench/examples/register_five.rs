@@ -34,11 +34,19 @@ fn scans(
     Ok(())
 }
 trait Store {
+    fn drain(&mut self) -> Result<()> {
+        Ok(())
+    }
     fn ranges(&mut self, data: &[Tx]) -> Result<()>;
     fn put(&mut self, rows: &[Tx]) -> Result<bool>;
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>>;
 }
 impl Store for Pc {
+    fn drain(&mut self) -> Result<()> {
+        self.checkpoint()?;
+        assert_eq!(self.pending_usage()?.0, 0);
+        Ok(())
+    }
     fn ranges(&mut self, data: &[Tx]) -> Result<()> {
         let mut session = self.read_session(CachePolicy::Disabled)?;
         scans(data, |lo, hi, _| {
@@ -68,6 +76,11 @@ impl Store for Pc {
     }
 }
 impl Store for Connection {
+    fn drain(&mut self) -> Result<()> {
+        let busy: i64 = self.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        assert_eq!(busy, 0);
+        Ok(())
+    }
     fn ranges(&mut self, data: &[Tx]) -> Result<()> {
         let tx = self.transaction()?;
         let mut query = tx.prepare("SELECT k,v FROM kv WHERE k BETWEEN ? AND ? ORDER BY k")?;
@@ -202,6 +215,11 @@ fn run(mut db: impl Store, data: &[Tx], verify: bool, start: Instant) -> Result<
                 && db.get(&bad[0].0)?.is_none()
                 && !db.put(&data[..1])?
         );
+        if std::env::var_os("REGISTER_DRAIN").is_some() {
+            let start = Instant::now();
+            db.drain()?;
+            println!("{}", start.elapsed().as_nanos());
+        }
         for (w, q) in times {
             println!("{w},{q}");
         }
