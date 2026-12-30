@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="245" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="16" y="28">4 KiB synchronous puts/s including final checkpoint · median of 12 trials</text>
+<text x="16" y="70">append</text><rect x="110" y="50" height="28" width="454.4168882767259" fill="#14796e"/><text x="574.4168882767259" y="70">699</text>
+<text x="16" y="117">fixed</text><rect x="110" y="97" height="28" width="490.0" fill="#14796e"/><text x="610.0" y="117">754</text>
+</svg>

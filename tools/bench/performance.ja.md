@@ -5554,3 +5554,17 @@ taskset -c 3 python3 blob_sync.py "${CARGO_TARGET_DIR:-target}/release/examples"
 python3 plot_blob_sync.py
 taskset -c 3 python3 blob_trace.py "${CARGO_TARGET_DIR:-target}/release/examples" measurements/trace406.csv
 ~~~
+
+### 407. 追記と固定長セグメントの比較
+
+[コード](https://github.com/YoshiakiNishimura/persist-collections/commit/9879e17)・[生データ](measurements/blob407.csv)。
+Claudeの提案で406節の仮説を検討。両者ともPipelinedRedo、上限256キー・論理1 MiB、RedoSync::Data。405節のCPU・同一入力・計測範囲で先行順を均等化。12組で2,304件の同期更新。通常終了24件と途中終了24件を開き直し全バイト一致。各列は試行統計の中央値。
+
+|配置|件/s [最小–最大]|p50 / p95 / 最大 µs|末尾反映 ms|wchar / write_bytes KiB毎件|
+|---|---:|---:|---:|---:|
+|Append|699 [608–954]|1243 / 1793 / 2418|4.81|14.72 / 18.75|
+|Fixed|754 [646–865]|1160 / 1651 / 2005|6.62|18.76 / 22.79|
+
+![配置別の処理量](measurements/blob407.svg)
+
+同一入力の速度比中央値は1.04倍、Fixedが9/12組で優位。固定長方式は未使用領域をゼロで識別するためログを2倍長に符号化し、疎ファイルを使う。物理ブロックを事前確保せず、符号化も異なるためファイル長だけの効果は特定できない。書込量と末尾反映時間も増え、既定変更は見送った。405節のblob_commit.pyとplot_blob_commit.pyに末尾引数layoutを追加し出力名をblob407.csvにすると再現可能。ベンチのみ変更、Clippy通過。
