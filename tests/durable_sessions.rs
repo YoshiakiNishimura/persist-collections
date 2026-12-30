@@ -5495,6 +5495,14 @@ fn borrowed_ranges_copy_only_owned_snapshot_results() -> io::Result<()> {
                 (8193, u64::MAX),
             ] {
                 let rows = s.range_binary(&a, &b)?;
+                #[cfg(unix)]
+                {
+                    assert!(s.configure_aligned_reads(8192, 8192));
+                    assert_eq!(
+                        rows,
+                        s.range_binary_with_boundary(&a, &b, 4096.try_into().unwrap())?
+                    );
+                }
                 assert_eq!(rows, s.range(&a, &b)?);
                 if a == 160 {
                     retained = rows;
@@ -5684,6 +5692,12 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
         (usize::MAX, usize::MAX, false),
     ] {
         assert_eq!(session.configure_aligned_reads(size, cap), ok);
+        for (a, b) in [(0, 511), (223, 270), (511, 512), (7, 6)] {
+            assert_eq!(
+                session.range_binary_with_boundary(&a, &b, unit)?,
+                reference.range_binary(&a, &b)?
+            );
+        }
         for i in [0, 511, 255, 256, 24, 190, 512, 1, 255, 0] {
             assert_eq!(session.get_binary(&i, unit)?, reference.get(&i)?);
         }

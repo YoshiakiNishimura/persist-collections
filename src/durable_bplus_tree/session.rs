@@ -2094,6 +2094,28 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
         first: &K,
         last: &K,
     ) -> io::Result<Vec<(K, crate::BinaryValue)>> {
+        self.range_binary_inner(first, last, None)
+    }
+
+    /// As range_binary, using the configured aligned first read on Unix.
+    /// Use the physical layout boundary for the prefix hint. Misaligned
+    /// pages retain the small prefix, and mappings bypass the buffer.
+    #[cfg(unix)]
+    pub fn range_binary_with_boundary(
+        &mut self,
+        first: &K,
+        last: &K,
+        boundary: std::num::NonZeroU64,
+    ) -> io::Result<Vec<(K, crate::BinaryValue)>> {
+        self.range_binary_inner(first, last, Some(boundary))
+    }
+
+    fn range_binary_inner(
+        &mut self,
+        first: &K,
+        last: &K,
+        boundary: Option<std::num::NonZeroU64>,
+    ) -> io::Result<Vec<(K, crate::BinaryValue)>> {
         if first > last || self.state.root.is_none() {
             return Ok(Vec::new());
         }
@@ -2109,7 +2131,7 @@ impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate
             self.descend_decoded::<512, _>(
                 resume.as_ref(),
                 usize::MAX,
-                None,
+                boundary,
                 |_| false,
                 |_, page| match page {
                     Page::Branch(children) => range_child(children, first, last, &mut siblings),

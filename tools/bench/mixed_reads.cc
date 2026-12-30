@@ -49,6 +49,39 @@ template<class Query> void pairs(Clock::time_point open,uint32_t seed, Query que
         return;
     }
     vector<array<uint64_t,3>> samples;
+    if(getenv("RANGE_SWEEP")){
+        const auto initial=seed;
+        const uint64_t widths[]={1,8,32,128,0};
+        for(int pass=0;pass<2;pass++){
+            seed=initial;samples.clear();
+            for(int j=0;j<512;j++){
+                seed=seed*1664525u+1013904223u;
+                auto first=(uint64_t(seed)*(count_rows-127))>>32;
+                for(int i=0;i<5;i++){
+                    auto code=widths[(i+j)%5],n=code?code:32;
+                    auto lo=key(first),hi=key(first+n-1);
+                    auto t=Clock::now();
+                    Rows rows;
+                    if(code)rows=query(lo,hi,n);
+                    else{
+                        rows.reserve(32);
+                        for(auto id=first;id<first+n;id++){
+                            auto k=key(id);
+                            auto point=query(k,k,1);
+                            if(point.size()!=1)throw runtime_error("point count");
+                            rows.push_back(move(point.front()));
+                        }
+                    }
+                    auto ns=chrono::duration_cast<chrono::nanoseconds>(Clock::now()-t).count();
+                    samples.push_back({code,first,uint64_t(ns)});
+                    if(rows.size()!=n)throw runtime_error("range count");
+                    for(size_t k=0;k<n;k++)if(rows[k]!=make_pair(key(first+k),value(first+k)))throw runtime_error("bad row");
+                }
+            }
+        }
+        for(auto [n,k,t]:samples)cout<<n<<','<<k<<','<<t<<'\n';
+        return;
+    }
     samples.reserve(8192);
     for(int pass=0;pass<2;pass++){
         samples.clear();

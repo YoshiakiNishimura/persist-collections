@@ -80,6 +80,41 @@ fn pairs(
         }
         return Ok(());
     }
+    if env::var_os("RANGE_SWEEP").is_some() {
+        let mut samples = Vec::new();
+        let initial = seed;
+        for _ in 0..2 {
+            samples.clear();
+            seed = initial;
+            for j in 0..512 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let first = (u64::from(seed) * (count - 127)) >> 32;
+                let mut widths = [1u64, 8, 32, 128, 0];
+                widths.rotate_left(j % 5);
+                for code in widths {
+                    let n = if code == 0 { 32 } else { code };
+                    let lo = first.to_be_bytes();
+                    let hi = (n > 1).then(|| (first + n - 1).to_be_bytes());
+                    let t = Instant::now();
+                    let rows = if code == 0 {
+                        let mut rows = Vec::with_capacity(32);
+                        for id in first..first + n {
+                            rows.extend(query(id.to_be_bytes(), None)?);
+                        }
+                        rows
+                    } else {
+                        query(lo, hi)?
+                    };
+                    samples.push((code, first, t.elapsed().as_nanos()));
+                    assert!(rows.into_iter().eq((first..first + n).map(row)));
+                }
+            }
+        }
+        for (code, k, t) in samples {
+            println!("{code},{k},{t}");
+        }
+        return Ok(());
+    }
     let mut samples = Vec::with_capacity(8192);
     for _ in 0..2 {
         samples.clear();
@@ -355,6 +390,8 @@ fn main() -> Result<()> {
                             .collect()),
                     });
                 }
+                #[cfg(unix)]
+                let aligned = env::var_os("RANGE_ALIGNED").is_some();
                 let borrowed = args[1].contains("borrow");
                 let point = borrowed || args[1].contains("point");
                 // SAFETY: sysconf reads a system constant, no pointer arguments.
@@ -412,6 +449,12 @@ fn main() -> Result<()> {
                         .unwrap()
                         .0,
                     )]),
+                    #[cfg(unix)]
+                    Some(last) if aligned => Ok(view
+                        .range_binary_with_boundary(&k, &last, unit)?
+                        .into_iter()
+                        .map(|(k, v)| (k, v.0))
+                        .collect()),
                     Some(last) => Ok((if borrowed {
                         view.range_binary(&k, &last)?
                     } else {

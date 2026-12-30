@@ -5294,3 +5294,20 @@ theorem heatReadsExact {α : Type} (decode : List UInt8 → α)
     simp only [heatTrace, List.map_cons, ih]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- On the same ordered leaf trace the initial read size can vary per
+    record. Decoding and selecting rows preserves order and multiplicity. -/
+theorem alignedRangeExact {α : Type} (decode : List UInt8 → List α)
+    (keep : α → Bool) (trace : List BatchRead) (windowSize : BatchRead → Nat) :
+    trace.flatMap (fun r => (decode (bufferedPayload r.payload.length (windowSize r)
+      (r.payload ++ r.tail))).filter keep) =
+    (trace.flatMap (fun r => decode r.payload)).filter keep := by
+  induction trace with
+  | nil => rfl
+  | cons r rest ih =>
+    simp only [List.flatMap_cons, bufferedPayloadExact, List.filter_append] at ih ⊢
+    rw [ih]
+
+end PersistCollections.BPlusTree.Cow.Sessions
