@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="315" font-family="sans-serif" fill="#16324c">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="28" font-size="19">8192 lookups · median elapsed ms including preparation · 12 trials per bar</text>
+<text x="20" y="65">cold</text>
+<text x="20" y="95">merged</text><rect x="100" y="79" width="71.80855226666667" height="20" fill="#50769b"/><text x="179.80855226666665" y="95">1077</text>
+<text x="20" y="138">planned</text><rect x="100" y="122" width="66.0166582" height="20" fill="#50769b"/><text x="174.0166582" y="138">990</text>
+<text x="20" y="181">pipeline</text><rect x="100" y="165" width="71.97683763333335" height="20" fill="#037b72"/><text x="179.97683763333333" y="181">1080</text>
+<text x="420" y="65">forward</text>
+<text x="420" y="95">merged</text><rect x="500" y="79" width="17.333864366666667" height="20" fill="#50769b"/><text x="525.3338643666667" y="95">260</text>
+<text x="420" y="138">planned</text><rect x="500" y="122" width="13.8455847" height="20" fill="#50769b"/><text x="521.8455847" y="138">208</text>
+<text x="420" y="181">pipeline</text><rect x="500" y="165" width="14.195911766666665" height="20" fill="#037b72"/><text x="522.1959117666667" y="181">213</text>
+</svg>
