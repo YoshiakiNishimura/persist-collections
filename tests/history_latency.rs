@@ -1200,3 +1200,86 @@ fn inline_cost() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "release: overlapping readers and equal-work history drains"]
+fn staggered_pins() -> io::Result<()> {
+    use persist_collections::HistoryGcStrategy::Watermark;
+    const CAP: u64 = 8;
+    const BLOCK: u64 = 2 * CAP;
+    const OVERLAP: usize = 4;
+    let plan = std::env::var("GC_PLAN").unwrap_or_else(|_| "paced".into());
+    let mut gate = persist_collections::HistoryThrottle::new(BLOCK);
+    let dir = tempfile::tempdir()?;
+    let open = || DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1);
+    let mut writer = open()?;
+    let gc = open()?;
+    let mut readers = (0..16).map(|_| open()).collect::<io::Result<Vec<_>>>()?;
+    let mut pins = std::collections::VecDeque::new();
+    let mut samples = Vec::new();
+    let (mut value, mut removed) = (0, 0);
+    let start = Instant::now();
+    for reader in &mut readers {
+        reader.refresh()?;
+        let mut tx = reader.begin_transaction(VersionHistory, CachePolicy::Disabled)?;
+        assert_eq!(tx.get(&0)?, (value != 0).then_some(value));
+        pins.push_back((value, tx));
+        for _ in 0..BLOCK {
+            let step = Instant::now();
+            value += 1;
+            let mut batch = writer.begin_write();
+            batch.put(0, value);
+            batch.commit()?;
+            let sweep = || gc.collect_history_paced(Watermark, 0, CAP);
+            let t = Instant::now();
+            let stat = match plan.as_str() {
+                "paced" => Some(sweep()?),
+                "selective" => Some(gc.collect_watermark_selective(0, CAP)?),
+                "throttle" => gate.tick(sweep)?,
+                _ => panic!("unknown GC_PLAN"),
+            };
+            let cost = t.elapsed().as_nanos();
+            let oldest = pins.front().unwrap().0;
+            let ran = stat.is_some();
+            if let Some(s) = stat {
+                assert_eq!(s.oldest_active, Some(oldest));
+                assert!(s.files_removed <= CAP);
+                removed += s.files_removed;
+                assert!(removed <= oldest);
+            }
+            samples.push((
+                value,
+                step.elapsed().as_nanos(),
+                cost,
+                ran,
+                value - removed,
+                oldest - removed,
+            ));
+        }
+        if pins.len() == OVERLAP {
+            let (v, mut tx) = pins.pop_front().unwrap();
+            assert_eq!(tx.get(&0)?, (v != 0).then_some(v));
+            assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            gate.reset();
+        }
+    }
+    for (v, mut tx) in pins {
+        assert_eq!(tx.get(&0)?, Some(v));
+        assert_eq!(tx.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
+    let drain = Instant::now();
+    while removed < value {
+        let s = gc.collect_history_paced(Watermark, 0, CAP)?;
+        assert!((1..=CAP).contains(&s.files_removed));
+        removed += s.files_removed;
+    }
+    let elapsed = start.elapsed().as_nanos();
+    let tail = drain.elapsed().as_nanos();
+    assert_eq!(removed, value);
+    assert_eq!(std::fs::read_dir(dir.path().join("history"))?.count(), 0);
+    assert_eq!(open()?.get(&0)?, Some(value));
+    for (i, step, cost, ran, live, debt) in samples {
+        println!("sample,{i},{step},{cost},{ran},{live},{debt},{elapsed},{tail}");
+    }
+    Ok(())
+}
