@@ -10,6 +10,8 @@ if coalesce:
     stem = "measurements/atomic423"
 if sys.argv[1:] == ["capacity"]:
     stem = "measurements/atomic425"
+if sys.argv[1:] == ["bounded"]:
+    stem = "measurements/atomic426"
 with open(stem+".csv") as f:
     rows = list(csv.DictReader(f))
 plans = ["dense","full","sqlite","redb","rocksdb","lmdb"]
@@ -19,6 +21,8 @@ if coalesce:
     plans[:2] = ["full","coalesce"]
 if sys.argv[1:] == ["capacity"]:
     plans[:2] = ["coalesce","capacity"]
+if sys.argv[1:] == ["bounded"]:
+    plans[:2] = ["drain","bounded"]
 series = []
 for width in (4,8):
     for plan in plans:
@@ -44,6 +48,6 @@ with open(stem+".svg","w") as f:
     print('<svg xmlns="http://www.w3.org/2000/svg" width="720" height="510" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="16" y="25">Atomic 4 KiB values/s · batch width 4 and 8 · variable checkpoints</text>',file=f)
     for i,(width,plan,rate) in enumerate(series):
         y = 40+36*i+18*(i//len(plans))
-        color = "#107462" if plan in ("dense","full","pipeline","coalesce","capacity") else "#41678a"
+        color = "#107462" if plan in ("bounded","drain","dense","full","pipeline","coalesce","capacity") else "#41678a"
         print(f'<text x="16" y="{y+18}">{width} / {plan}</text><rect x="140" y="{y}" width="{rate*scale}" height="24" fill="{color}"/><text x="636" y="{y+18}">{rate:.0f}</text>',file=f)
     print("</svg>",file=f)

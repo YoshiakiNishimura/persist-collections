@@ -87,7 +87,7 @@ fn main() -> io::Result<()> {
         let background = matches!(plan, "spare" | "half" | "full");
         let successor = background && epoch + 1 < epochs;
         let hint = match plan {
-            "pipeline" | "capacity" => {
+            "pipeline" | "capacity" | "bounded" | "drain" => {
                 if epoch == 0 {
                     db.prime_empty_fixed(&mut scratch)?;
                     if epochs > 1 {
@@ -150,7 +150,13 @@ fn main() -> io::Result<()> {
             }
         }
         let t = Instant::now();
-        let actual = if plan == "capacity" && epoch + 1 < epochs {
+        if matches!(plan, "bounded" | "drain") && epoch + 1 == epochs {
+            let retained =
+                db.close_with_replay_budget(if plan == "bounded" { cap / 8 } else { 0 })?;
+            stats.push((hint, retained, prime, t.elapsed().as_nanos(), times));
+            break;
+        }
+        let actual = if matches!(plan, "capacity" | "bounded" | "drain") && epoch + 1 < epochs {
             0
         } else if coalesce && epoch + 1 < epochs {
             prepare_next = db.checkpoint_if(|_, bytes| bytes >= cap / 4)?;

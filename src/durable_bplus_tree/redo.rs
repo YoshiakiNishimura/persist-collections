@@ -1626,6 +1626,23 @@ impl<
         Ok(true)
     }
 
+    /// Close after joining all workers, leaving at most this many logical
+    /// encoded bytes in the synced active log for replay. Returns the
+    /// retained byte count. Zero requests a full checkpoint. The budget
+    /// excludes fixed padding and does not bound open latency or file size.
+    /// Keep the whole directory, including logs, for recovery. On any error
+    /// reopen to resolve the outcome. This never changes put barriers.
+    pub fn close_with_replay_budget(mut self, budget: u64) -> io::Result<u64> {
+        self.active.ready()?;
+        self.finish()?;
+        let (_, bytes) = self.active.pending_usage()?;
+        if bytes > budget {
+            self.active.checkpoint()?;
+            return Ok(0);
+        }
+        Ok(bytes)
+    }
+
     /// Join the previous publication and publish all remaining writes.
     pub fn checkpoint(&mut self) -> io::Result<()> {
         self.active.ready()?;
@@ -2112,6 +2129,44 @@ fn fixed_reader_boundaries() -> io::Result<()> {
                 .kind(),
             io::ErrorKind::Other
         );
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn bounded_close_replays_after_publication() -> io::Result<()> {
+    for layout in [RedoLayout::Fixed, RedoLayout::Append] {
+        for keep in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let open = || {
+                PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+                    dir.path(),
+                    17,
+                    RedoLimits {
+                        keys: 4,
+                        bytes: 512,
+                    },
+                    RedoSync::Data,
+                    layout,
+                )
+            };
+            let mut db = open()?;
+            db.put(1, 10)?;
+            assert!(db.start_checkpoint()?);
+            db.put_atomic(vec![(1, 11), (2, 22)])?;
+            let bytes = db.active.end;
+            let retained = db.close_with_replay_budget(if keep { bytes } else { bytes - 1 })?;
+            assert_eq!(retained, if keep { bytes } else { 0 });
+            let db = open()?;
+            assert_eq!(db.active.end, retained);
+            assert_eq!(
+                db.read_session(CachePolicy::Disabled)?.range(&1, &2)?,
+                vec![(1, 11), (2, 22)]
+            );
+            assert_eq!(db.close_with_replay_budget(0)?, 0);
+            assert_eq!(open()?.active.end, 0);
+        }
     }
     Ok(())
 }

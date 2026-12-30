@@ -3845,3 +3845,22 @@ theorem checkpointScheduleIndependent (s : Values) (a b : List (List Change × B
       (hintedRecovery s b later pb rb hb).symm)
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Successful close, after the previous worker has joined. The size input
+    counts encoded logical bytes of the active frames, excluding padding. -/
+theorem boundedClose (s : Values) (sealed active later : List Change)
+    (encoded budget : Nat) :
+    let base := run s (grouped sealed)
+    let retained := if encoded > budget then 0 else encoded
+    let tree := if encoded > budget then run base (grouped active) else base
+    let log := if encoded > budget then [] else active
+    retained ≤ budget ∧ run tree (log ++ later) = run s (sealed ++ active ++ later) := by
+  have step (a : Values) (xs ys : List Change) :
+      run a (xs ++ ys) = run (run a xs) ys := List.foldl_append
+  by_cases h : encoded > budget
+  · simp [h, grouped_eq, step]
+  · simp [h, grouped_eq, step, Nat.le_of_not_gt h]
+
+end PersistCollections.BPlusTree.Cow.Sessions
