@@ -1,5 +1,25 @@
 import CowHistory
 
+private theorem natSumAppend (a b : List Nat) : (a ++ b).sum = a.sum + b.sum := by
+  induction a with
+  | nil => simp
+  | cons x xs ih => simp [ih, Nat.add_assoc]
+
+private theorem divMonotone {a b k : Nat} (h : a ≤ b) : a / k ≤ b / k := by
+  by_cases hk : k = 0
+  · simp [hk]
+  exact (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero hk)).mpr
+    (Nat.le_trans (Nat.div_mul_le_self a k) h)
+
+private theorem takeAcross {α : Type} (a b : List α) (n : Nat) :
+    (a ++ b).take n = a.take n ++ b.take (n - a.length) := by
+  induction a generalizing n with
+  | nil => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => simp
+    | succ n => simp [ih]
+
 namespace PersistCollections.BPlusTree.Cow.Sessions
 -- Leaf keys are ordered. A hit stays at the front for repeated probes.
 def seekRows {V : Type} (k : Nat) (rows : List (Nat × V)) :=
@@ -1120,7 +1140,7 @@ theorem overlayRun (k : Nat) (base : Values) (xs : List Change) :
   | cons e rest ih =>
     change _ = run (put base e) rest k
     rw [← ih, overlayAt]
-    cases overlayAt k rest <;> simp [put, eq_comm]
+    cases overlayAt k rest <;> simp [Option.orElse,put, eq_comm]
     split <;> rfl
 
 theorem pipelineRead (k : Nat) (base : Values) (older newer : List Change) :
@@ -2167,9 +2187,11 @@ theorem ahead (s : Values) (xs : List Change) (d : Change)
 theorem mergeRun (s : Values) (b ds : List Change) (hb : Sorted b) :
     run s (merge b ds) = run (run s b) ds := by
   fun_induction merge b ds generalizing s with
-  | case1 => rfl
-  | case2 => rfl
+  | case1 => rw [merge]; rfl
+  | case2 => rw [merge]; rfl
   | case3 x xs d ds h ih =>
+    rw [merge]
+    simp only [h, ↓reduceIte]
     exact ih (put s x) (List.pairwise_cons.mp hb).2
   | case4 x xs d ds h lt ih =>
     have lower : ∀ y ∈ x::xs, d.1 < y.1 := by
@@ -2177,6 +2199,8 @@ theorem mergeRun (s : Values) (b ds : List Change) (hb : Sorted b) :
       rcases List.mem_cons.mp hy with rfl|mem
       · exact lt
       · exact Nat.lt_trans lt ((List.pairwise_cons.mp hb).1 y mem)
+    rw [merge]
+    simp only [h,lt, ↓reduceIte]
     change run (put s d) _ = run (put (run s (x::xs)) d) ds
     rw [ih _ hb, ahead _ _ _ lower]
   | case5 x xs d ds h h' ih =>
@@ -2186,19 +2210,25 @@ theorem mergeRun (s : Values) (b ds : List Change) (hb : Sorted b) :
       funext k
       simp only [put, eq]
       split <;> rfl
+    rw [merge]
+    simp only [h,h', ↓reduceIte]
     change run (put s d) _ = run (put (run (put s x) xs) d) ds
     rw [ih _ (List.pairwise_cons.mp hb).2, ← ahead _ _ _ lower, overwrite]
 
 theorem member (b ds : List Change) (e : Change) (h : e ∈ merge b ds) :
     e ∈ b ∨ e ∈ ds := by
-  fun_induction merge b ds <;> grind
+  fun_induction merge b ds <;> rw [merge] at h <;> try simp only [*, ↓reduceIte] at h
+  all_goals try simp only [List.mem_cons] at *
+  all_goals grind
 
 theorem ordered (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
     Sorted (merge b ds) := by
   fun_induction merge b ds with
-  | case1 => exact hd
-  | case2 => exact hb
+  | case1 => rw [merge]; exact hd
+  | case2 => rw [merge]; exact hb
   | case3 x xs d ds h ih =>
+    rw [merge]
+    simp only [h, ↓reduceIte]
     refine List.pairwise_cons.mpr ⟨?_,ih (List.pairwise_cons.mp hb).2 hd⟩
     intro e he
     rcases member _ _ _ he with mem|mem
@@ -2207,6 +2237,8 @@ theorem ordered (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
     · exact h
     exact Nat.lt_trans h ((List.pairwise_cons.mp hd).1 e mem)
   | case4 x xs d ds h lt ih =>
+    rw [merge]
+    simp only [h,lt, ↓reduceIte]
     refine List.pairwise_cons.mpr ⟨?_,ih hb (List.pairwise_cons.mp hd).2⟩
     intro e he
     rcases member _ _ _ he with mem|mem
@@ -2215,6 +2247,8 @@ theorem ordered (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
       exact Nat.lt_trans lt ((List.pairwise_cons.mp hb).1 e mem)
     exact (List.pairwise_cons.mp hd).1 e mem
   | case5 x xs d ds h h' ih =>
+    rw [merge]
+    simp only [h,h', ↓reduceIte]
     refine List.pairwise_cons.mpr ⟨?_,ih (List.pairwise_cons.mp hb).2 (List.pairwise_cons.mp hd).2⟩
     intro e he
     rcases member _ _ _ he with mem|mem
@@ -2279,7 +2313,7 @@ termination_by b ds => b.length + ds.length
 
 theorem streamExact (accept : Change → Bool) (b ds : List Change) :
     stream accept b ds = deliver accept (merge b ds) := by
-  fun_induction merge b ds <;> rw [stream] <;> simp_all [deliver] <;> grind
+  fun_induction merge b ds <;> rw [stream, merge] <;> simp only [*, ↓reduceIte, deliver]
 
 theorem streamComplete (b ds : List Change) :
     stream (fun _ => true) b ds = emit (merge b ds) := by
@@ -2340,7 +2374,8 @@ theorem foldStream (step : Acc → Change → Acc) (a : Acc) (b ds : List Change
       unfold push
       split <;> simp_all
   rw [streamComplete, ← drain]
-  fun_induction merge b ds generalizing a <;> rw [reduce] <;> simp_all <;> grind
+  clear drain
+  fun_induction merge b ds generalizing a <;> rw [reduce, merge] <;> simp only [*, ↓reduceIte,List.foldl_cons]
 
 -- The physical interval representation is supplied by the range reader.
 -- Compare with enumerating that same interval into a materialized vector.
@@ -2534,7 +2569,7 @@ theorem noIntervalHits (qs : List (RangeCommand A)) (cold : adjacentReuse qs = f
     induction xs generalizing x with
     | nil =>
       simp [adjacentReuse] at cold
-      simp [intervalMiss]
+      simp [intervalMiss,Option.orElse]
       grind
     | cons y ys ih =>
       change adjacentReuse (x :: y :: (ys ++ q::right)) = false at cold
@@ -3265,7 +3300,7 @@ theorem retireRoot {file : PageFile} {lim : Limit} (front back : Pool) (root : F
     Good file lim (front ++ back) ∧
     used (front ++ back) + root.charge = used (front ++ root :: back) := by
   have size : used (front ++ back) + root.charge = used (front ++ root :: back) := by
-    simp [used, List.sum_append]
+    simp [used, natSumAppend]
     omega
   obtain ⟨count, bytes, sound⟩ := valid
   refine ⟨⟨?_, by omega, ?_⟩, size⟩
@@ -3364,7 +3399,7 @@ def sampleScale (bytes total count reserve : Nat) :=
 theorem samplePlacementOrder (dense padded total count reserve : Nat)
     (h : dense ≤ padded) :
     sampleScale dense total count reserve ≤ sampleScale padded total count reserve :=
-  Nat.add_le_add_right (Nat.div_le_div_right (Nat.add_le_add_right (Nat.mul_le_mul_right total h) _)) _
+  Nat.add_le_add_right (divMonotone (Nat.add_le_add_right (Nat.mul_le_mul_right total h) _)) _
 
 theorem sampleScaleBudget (bytes total count reserve budget : Nat)
     (h : 0 < count) (r : reserve ≤ budget) :
@@ -3825,7 +3860,11 @@ theorem paddingOrExact (xs : List UInt8) (acc : UInt8) :
 theorem paddingBlocksExact (blocks : List (List UInt8)) :
     (∀ b ∈ blocks, b.foldl (· ||| ·) 0 = 0) ↔ ∀ x ∈ blocks.flatten, x = 0 := by
   simp only [paddingOrExact, true_and, List.mem_flatten]
-  grind
+  constructor
+  · rintro h x ⟨b,mem,hx⟩
+    exact h b mem x hx
+  · intro h b mem x hx
+    exact h x ⟨b,mem,hx⟩
 
 end PersistCollections.BPlusTree.Cow.Sessions
 
@@ -3904,7 +3943,7 @@ theorem fillLiveExact (lim : Limit) (pool frames : Pool)
   | cons f fs ih =>
     have count : pool.length < lim.pages := by simp at pages; omega
     have size : used pool + f.charge ≤ lim.bytes := by
-      simp [used] at bytes ⊢
+      simp [used,natSumAppend] at bytes ⊢
       omega
     have keep : enqueue lim f pool = pool ++ [f] := by
       cases pool with
@@ -4232,7 +4271,7 @@ theorem leafSpanOnePage (tail size unit : Nat) (u : 0 < unit)
     start / unit = (start + size - 1) / unit := by
   let start := tail + leafGap tail size unit
   have room : start % unit + size ≤ unit := (leafContained tail size unit u s).2.1 fits
-  have low : start / unit ≤ (start + size - 1) / unit := Nat.div_le_div_right (by omega)
+  have low : start / unit ≤ (start + size - 1) / unit := divMonotone (by omega)
   have high : (start + size - 1) / unit < start / unit + 1 := by
     rw [Nat.div_lt_iff_lt_mul u, Nat.add_mul, Nat.one_mul, Nat.mul_comm (start / unit)]
     have splitStart := Nat.div_add_mod start unit
@@ -4350,7 +4389,7 @@ theorem cappedHintsExact (runs : List (Nat × Nat)) (budget : Nat) :
     rw [cappedHints]
     change List.range' a _ ++ _ =
       (List.range' a (b-a) ++ hintPages rs).take budget
-    rw [ih, List.take_append, List.length_range', takeHintRange]
+    rw [ih, takeAcross, List.length_range', takeHintRange]
     rw [show budget - min (b-a) budget = budget - (b-a) by omega]
 
 theorem cappedHintsBound (runs : List (Nat × Nat)) (budget : Nat)
@@ -4529,7 +4568,7 @@ theorem sameTag (all : Bool) (xs : List Nat) :
 theorem finishPrefix (n : Nat) (seen rest : List Nat) :
     (seen.length + rest.length, seen.take n ++ rest.take (n - (seen.take n).length)) =
     ((seen ++ rest).length, (seen ++ rest).take n) := by
-  rw [List.length_append, List.take_append, List.length_take]
+  rw [List.length_append, takeAcross, List.length_take]
   have h : n - min n seen.length = n - seen.length := by omega
   rw [h]
 
@@ -5025,7 +5064,7 @@ theorem keepBranches (lim : Limit) (leaf : Frame) (leaves branches : Pool)
     refine ⟨[], ?_⟩
     cases branches with
     | nil => rfl
-    | cons b bs => simp only [List.nil_append, enqueue, ite_eq_left (And.intro slots space)]
+    | cons b bs => rw [List.nil_append, enqueue, if_pos ⟨slots,space⟩]
   | cons l ls ih =>
     rw [List.cons_append, enqueue]
     split
@@ -5049,7 +5088,7 @@ theorem priorityGood {file : PageFile} {lim : Limit} (leaves branches : Pool)
   refine ⟨?_, ?_, ?_⟩
   · simp at count ⊢
     omega
-  · simp [used, List.sum_append] at bytes ⊢
+  · simp [used, natSumAppend] at bytes ⊢
     omega
   · intro f mem
     apply sound
@@ -5673,6 +5712,7 @@ theorem checkedExact (q first limit : Nat) (xs : List (Nat × V)) (complete : Bo
     if complete && decide (0 < xs.length ∧ xs.length ≤ limit) &&
         ordered (fun k => decide (k = first)) xs then some (lookup q xs) else none := by
   rw [leafExact]
-  cases complete <;> simp <;> split <;> simp_all <;> omega
+  generalize (complete && decide (0 < xs.length ∧ xs.length ≤ limit)) = valid
+  cases valid <;> simp
 
 end PersistCollections.BPlusTree.Cow.Sessions.StreamLeaf

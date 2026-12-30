@@ -2218,14 +2218,22 @@ fn first_anchor_replaces_empty_image_and_ignores_staging_files() -> io::Result<(
     let open = || DurableBPlusTree::<u64, u64, crate::Postcard>::open(dir.path(), 42);
     assert_eq!(open()?.generation(), 0);
     ensure_anchor(dir.path(), 0)?;
+    // Windows replacement requires the destination handle to be closed.
+    // Check the old inode through a retained descriptor only on Unix.
+    assert_eq!(fs::read(&path)?, [0; ANCHOR_BYTES]);
+    #[cfg(unix)]
     let mut empty = File::open(&path)?;
     fs::write(page_path(dir.path(), 0), [0; 17])?;
     let mut tree = open()?;
     assert_eq!(tree.generation(), 0);
     tree.load_sorted(0, [(7, 42)])?;
-    let mut original = Vec::new();
-    empty.read_to_end(&mut original)?;
-    assert_eq!(original, [0; ANCHOR_BYTES]);
+    #[cfg(unix)]
+    {
+        let mut original = Vec::new();
+        empty.read_to_end(&mut original)?;
+        assert_eq!(original, [0; ANCHOR_BYTES]);
+    }
+    assert_ne!(fs::read(&path)?, [0; ANCHOR_BYTES]);
     assert_eq!(open()?.generation(), 1);
     let mut broken = fs::read(&path)?;
     broken[ANCHOR_SLOT_BYTES + 52] ^= 1;
