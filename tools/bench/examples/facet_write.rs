@@ -245,6 +245,10 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?
         .unwrap_or(0);
     assert!(base <= u32::MAX as u64 - 864);
+    let bounded = std::env::var_os("PC_BODY_BOUND").is_some();
+    if bounded {
+        assert!(branch.is_some() && !clock);
+    }
     let drift = std::env::var_os("PC_SHIFT_HISTORY").is_some();
     if drift {
         assert!(clock || branch.is_some());
@@ -345,16 +349,28 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             registration::Store::new(db, prior_policy, retain)
         };
+        if bounded {
+            w.seed_body_end(base);
+        }
         let mut fifo = if clock || branch.is_some() {
             assert!(retain > 0);
             if clock {
                 w.second_chance();
             }
-            Some(registration::Store::new(
-                cached.take().unwrap(),
-                prior_policy,
-                retain,
-            ))
+            let other = cached.take().unwrap();
+            Some(if bounded {
+                let kib = branch.unwrap();
+                registration::Store::new(
+                    other,
+                    CachePolicy::Branches {
+                        pages: kib / 4,
+                        bytes: kib * 1024,
+                    },
+                    2000 - kib,
+                )
+            } else {
+                registration::Store::new(other, prior_policy, retain)
+            })
         } else {
             None
         };
@@ -521,7 +537,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        let label = if branch.is_some() {
+        let label = if bounded {
+            match e {
+                "redo" => "bounded",
+                "cached" => "branch",
+                _ => e,
+            }
+        } else if branch.is_some() {
             match e {
                 "redo" => "branch",
                 "cached" => "fifo",
@@ -557,6 +579,7 @@ mod registration {
         values: BTreeMap<u64, (Vec<u8>, u8)>,
         clock: bool,
         failed: bool,
+        body_end: Option<u64>,
     }
     #[test]
     fn full_rotation_resets_hits_and_evicts_one() -> io::Result<()> {
@@ -593,8 +616,14 @@ mod registration {
                 order: VecDeque::new(),
                 values: BTreeMap::new(),
                 failed: false,
+                body_end: None,
                 clock: false,
             }
+        }
+        // Only for the known seed 0..end created by this experiment.
+        // An arbitrary reopen starts without a bound.
+        pub(super) fn seed_body_end(&mut self, end: u64) {
+            self.body_end = Some(end);
         }
         pub(super) fn second_chance(&mut self) {
             self.clock = true;
@@ -635,6 +664,10 @@ mod registration {
         }
         pub(super) fn register(&mut self, rows: Vec<Row>) -> io::Result<()> {
             self.ready()?;
+            if let Some(end) = &mut self.body_end {
+                // Widen before the attempt; a conservative overestimate is safe.
+                *end = (*end).max(rows[0].0.saturating_add(1));
+            }
             let candidate = (self.slots > 0).then(|| rows[0].clone());
             let result = record_with(&mut self.db, rows, self.policy);
             if result.is_err() {
@@ -646,6 +679,9 @@ mod registration {
         }
         pub(super) fn get(&mut self, k: u64) -> io::Result<Option<Vec<u8>>> {
             self.ready()?;
+            if k < REQUEST && self.body_end.is_some_and(|end| k >= end) {
+                return Ok(None);
+            }
             if let Some((v, hits)) = self.values.get_mut(&k) {
                 if self.clock {
                     *hits = (*hits + 1).min(2);
@@ -700,5 +736,28 @@ fn retained_bodies_survive_eviction_but_not_failed_registration() -> io::Result<
     let mut reopened = registration::Store::new(open()?, CachePolicy::Disabled, 2);
     assert_eq!(reopened.get(3)?, Some(item(3).remove(0).1));
     assert_eq!(reopened.get(4)?, None);
+    Ok(())
+}
+
+#[test]
+fn bound_handles_holes_request_keys_and_reopen() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || Redo::open(dir.path(), 1);
+    let mut store = registration::Store::new(open()?, CachePolicy::Disabled, 1);
+    store.seed_body_end(0);
+    assert_eq!(store.get(0)?, None);
+    store.register(item(7))?;
+    assert_eq!(store.get(8)?, None);
+    assert_eq!(store.get(3)?, None);
+    assert_eq!(store.get(REQUEST + 7)?, Some(7u64.to_le_bytes().to_vec()));
+    store.register(item(3))?;
+    store.register(item(8))?;
+    store.checkpoint()?;
+    for k in [3, 7, 8] {
+        assert_eq!(store.get(k)?, Some(item(k).remove(0).1));
+    }
+    drop(store);
+    let mut db = registration::Store::new(open()?, CachePolicy::Disabled, 0);
+    assert_eq!(db.get(8)?, Some(item(8).remove(0).1));
     Ok(())
 }

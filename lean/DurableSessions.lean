@@ -4727,3 +4727,28 @@ theorem seededTraceRange (base cycle offset word : Nat) (hb : 144 ≤ base)
   exact Nat.mul_lt_mul_of_pos_right hw (by omega)
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+/-- The exclusive end bounds only the item namespace. Higher namespaces
+    remain searchable, including request markers and posting keys. -/
+def bodyBound (s : Values) (limit stop : Nat) : Prop :=
+  ∀ k, k < limit → stop ≤ k → s k = none
+
+theorem bodyBoundUpdate (s : Values) (limit stop id : Nat) (v : String)
+    (rest : List Change) (ok : bodyBound s limit stop)
+    (other : ∀ k ∈ rest.map Prod.fst, limit ≤ k) :
+    bodyBound (run s ((id, some v) :: rest)) limit (max stop (id+1)) := by
+  intro k lo hi
+  change run (put s (id, some v)) rest k = none
+  have outside : k ∉ rest.map Prod.fst := fun h => (Nat.not_le.mpr lo) (other k h)
+  rw [requestPreserved _ _ _ outside]
+  simp [put, show k ≠ id by omega, ok k lo (by omega)]
+
+theorem bodyBoundRead (s : Values) (limit stop k : Nat) (ok : bodyBound s limit stop) :
+    (if k < limit ∧ stop ≤ k then none else s k) = s k := by
+  split
+  · exact (ok k (by omega) (by omega)).symm
+  · rfl
+
+end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
