@@ -703,7 +703,7 @@ mod controller_transition_tests {
 /// period. Use one controller per comparable stream of pinned reads.
 /// Probe batches execute real requests. No cache residency oracle is needed.
 #[derive(Debug, Clone)]
-pub struct AdaptivePrefetch {
+pub struct PairedLatency {
     controller: Controller<bool>,
     period: u64,
     position: u64,
@@ -711,7 +711,10 @@ pub struct AdaptivePrefetch {
     first: Option<u64>,
     switch_ns_per_key: u64,
 }
-impl AdaptivePrefetch {
+/// Compatibility name for callers comparing reads with and without prefetch.
+pub type AdaptivePrefetch = PairedLatency;
+
+impl PairedLatency {
     /// Each period needs two probes and at least one exploitation batch.
     pub fn new(initial: bool, period: u64, switch_ns_per_key: u64) -> Option<Self> {
         if period < 3 {
@@ -731,8 +734,16 @@ impl AdaptivePrefetch {
     pub fn active(&self) -> bool {
         self.controller.active()
     }
+    /// Reset after a workload change, discarding partial pairs.
+    pub fn restart(&mut self) {
+        *self = Self::new(false, self.period, self.switch_ns_per_key).expect("valid period");
+    }
     /// Whether to call ReadSession::prefetch_keys before the next batch.
     pub fn should_hint(&self) -> bool {
+        self.use_alternative()
+    }
+    /// Select the next probe or the incumbent between probes.
+    pub fn use_alternative(&self) -> bool {
         match self.position {
             0 => self.reverse,
             1 => !self.reverse,

@@ -253,6 +253,47 @@ impl<K: Copy + Ord + DeserializeOwned> MappedLeafIndex<'_, K> {
     }
 }
 
+impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
+    /// Compare positioned reads with a mapping already pinned by map_committed.
+    /// Supply a separate controller per stream and start with false. Only mark
+    /// batches warm after observing residency or warming the working set.
+    /// Cold batches and absent mappings reset the controller to positioned.
+    /// The returned flag identifies the path selected, including probe batches.
+    /// This never creates a mapping. Its safety contract remains in effect
+    /// through positioned batches until use_positioned_reads or session drop.
+    pub fn adaptive_binary_batch(
+        &mut self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        warm: bool,
+        controller: &mut crate::adaptive::PairedLatency,
+    ) -> io::Result<(Vec<Option<crate::BinaryValue>>, bool)> {
+        let Some(count) = std::num::NonZeroUsize::new(keys.len()) else {
+            return Ok((Vec::new(), false));
+        };
+        let eligible = warm && self.pages.as_ref().is_some_and(|r| r.mapping.is_some());
+        if !eligible {
+            controller.restart();
+        }
+        let mapped = eligible && controller.use_alternative();
+        let start = std::time::Instant::now();
+        let saved = if mapped {
+            None
+        } else {
+            self.pages.as_mut().and_then(|r| r.mapping.take())
+        };
+        let result = self.get_binary_batch(keys, unit, BinaryBatch::Direct);
+        if let Some(mapping) = saved {
+            self.pages.as_mut().expect("pinned reader").mapping = Some(mapping);
+        }
+        let rows = result?;
+        if eligible {
+            controller.observe(count, start.elapsed());
+        }
+        Ok((rows, mapped))
+    }
+}
+
 #[cfg(test)]
 mod access_tests {
     use super::*;

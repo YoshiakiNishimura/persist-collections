@@ -5247,3 +5247,27 @@ theorem alignedDecodeExact {α : Type} (decode : List UInt8 → α)
   rw [bufferedPayloadExact, bufferedPayloadExact]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A successful pinned read after the header has been validated. -/
+structure BatchRead where
+  payload : List UInt8
+  tail : List UInt8
+  first : Nat
+  warm : Bool
+  pinned : Bool
+  probe : Bool
+
+def batchPayload (r : BatchRead) : List UInt8 :=
+  if r.warm && r.pinned && r.probe then
+    (r.payload ++ r.tail).take r.payload.length
+  else bufferedPayload r.payload.length r.first (r.payload ++ r.tail)
+
+theorem pairedReadsExact {α : Type} (decode : List UInt8 → α)
+    (trace : List BatchRead) :
+    trace.map (fun r => decode (batchPayload r)) =
+    trace.map (fun r => decode r.payload) := by
+  simp only [batchPayload, List.take_left, bufferedPayloadExact, ite_self]
+
+end PersistCollections.BPlusTree.Cow.Sessions

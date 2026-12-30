@@ -5690,3 +5690,45 @@ fn aligned_reads_preserve_snapshot_and_fallback() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+#[test]
+fn adaptive_batch_reuses_only_an_existing_mapping() -> io::Result<()> {
+    use persist_collections::{AccessPattern, BinaryValue, adaptive::PairedLatency};
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..512).map(|i| (i, BinaryValue(vec![i as u8; 1024]))))?;
+    let mut s = db.read_session(CachePolicy::Disabled)?;
+    assert!(s.configure_aligned_reads(8192, 8192));
+    let keys = [0, 511, 512, 511, 23];
+    let expected = keys
+        .iter()
+        .map(|k| s.get(k))
+        .collect::<io::Result<Vec<_>>>()?;
+    let unit = 4096.try_into().unwrap();
+    let mut control = PairedLatency::new(true, 4, 0).unwrap();
+    assert_eq!(
+        s.adaptive_binary_batch(&keys, unit, true, &mut control)?,
+        (expected.clone(), false)
+    );
+    assert!(!control.active());
+    // SAFETY: the private tree remains unchanged throughout this session.
+    unsafe {
+        s.map_committed(AccessPattern::Random)?;
+    }
+    for _ in 0..4 {
+        for warm in [false, true, true, true, true, true, true] {
+            let chosen = warm && control.use_alternative();
+            let (values, mapped) = s.adaptive_binary_batch(&keys, unit, warm, &mut control)?;
+            assert_eq!(values, expected);
+            assert_eq!(mapped, chosen);
+            s.advise_mapping(AccessPattern::Random)?;
+        }
+    }
+    s.use_positioned_reads();
+    assert_eq!(
+        s.adaptive_binary_batch(&keys, unit, true, &mut control)?,
+        (expected, false)
+    );
+    Ok(())
+}

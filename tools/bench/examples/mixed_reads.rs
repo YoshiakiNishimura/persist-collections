@@ -224,6 +224,56 @@ fn main() -> Result<()> {
                     return Err("mapped trial requires Linux mmap".into());
                 }
                 #[cfg(target_os = "linux")]
+                if let Ok(batch) = env::var("PAIRED_BATCH") {
+                    use persist_collections::adaptive::PairedLatency;
+                    let mut control =
+                        PairedLatency::new(false, env::var("PAIRED_PERIOD")?.parse()?, 0).unwrap();
+                    let unit = env::var("PAIRED_UNIT")?.parse()?;
+                    let batch: usize = batch.parse()?;
+                    let auto = env::var_os("PAIRED_AUTO").is_some();
+                    let mut keys: Vec<_> = (0..32768u64)
+                        .map(|i| (i + u64::from(seed)).to_be_bytes())
+                        .collect();
+                    let mut rng = seed;
+                    for i in (1..keys.len()).rev() {
+                        rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                        keys.swap(i, ((u64::from(rng) * (i + 1) as u64) >> 32) as usize);
+                    }
+                    for phase in 0..3 {
+                        let before = counters()?;
+                        let mut elapsed = 0;
+                        let mut mapped = 0;
+                        for group in keys.chunks(batch) {
+                            let t = Instant::now();
+                            let (rows, path) = if auto {
+                                view.adaptive_binary_batch(group, unit, phase > 0, &mut control)?
+                            } else {
+                                (
+                                    view.get_binary_batch(
+                                        group,
+                                        unit,
+                                        persist_collections::BinaryBatch::Direct,
+                                    )?,
+                                    args[1].starts_with("mapped"),
+                                )
+                            };
+                            elapsed += t.elapsed().as_nanos();
+                            mapped += usize::from(path);
+                            assert_eq!(rows.len(), group.len());
+                            for (k, v) in group.iter().zip(rows) {
+                                assert_eq!(v.unwrap().0, row(u64::from_be_bytes(*k)).1);
+                            }
+                        }
+                        let after = counters()?;
+                        println!(
+                            "{phase},{elapsed},{mapped},{},{}",
+                            after[0] - before[0],
+                            after[1] - before[1]
+                        );
+                    }
+                    return Ok(());
+                }
+                #[cfg(target_os = "linux")]
                 if args[1] == "mapped_leaf" {
                     let profile = args.len() > 5;
                     let before = if profile { counters()? } else { [0; 3] };
