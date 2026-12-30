@@ -6301,3 +6301,38 @@ taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" measurements/encod
 taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit434.csv full expected
 python3 plot_mixed_atomic.py measurements/encoding434
 ~~~
+
+### 435. 直前に確定したログの符号化倍率から予備ログの準備量を決める
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/8e914b4) · [全30条件の中央値・範囲・遅延・出力](measurements/skew435.csv) · [操作ごとの圧縮CSVと出力ブロック](measurements/skew435/) · [強制終了](measurements/exit435.csv)
+
+![固定予測と自動予測の混合速度](measurements/skew435.svg)
+
+PipelinedRedo::predict_escaped_spares は自動切替時に直前のログの書き込み位置と論理長を取得する。容量をL、物理長をP、論理長をNとし、2バイト単位の準備量を min(L, ceil(L×P/(2×N))) とする。観測できないときは設定した初期値を使う。準備済みの次のログには手を加えず、その次から反映。論理容量、最大物理長、確定応答、復旧規則は共通で、予測状態は永続化しない。
+
+Claudeの提案を受け、WSL ext4、CPU 3、releaseで更新値の分布を5通りにした。初期1 MiBは均一乱数。136回の8値同期更新と各72検索、各条件12組。固定側と予測側の初期倍率はともに129/128。50%は偶数位置、99%はバッチ先頭から指定割合を上書きし、残りは乱数。切替条件は68バッチ後に均一から99%ゼロへ変更。全360試行で検索ごとの値と再開時全件が一致した。
+
+|更新値|固定 値/s|予測 値/s|予測が速い組|LMDB|redb|RocksDB|SQLite|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|均一|107799|105822|5/12|69710|84068|59162|21481|
+|50%ゼロ|45046|48234|10/12|61299|84964|52011|20310|
+|99%ゼロ|73203|77777|7/12|68513|84165|54947|22462|
+|99% FF|15955|17520|10/12|13923|23895|13729|5135|
+|途中切替|18796|19252|6/12|14457|23995|14182|4984|
+
+同じ分布内で実行順を交代した。分布ごとにまとめて実行したため、後半のFFと途中切替では全製品で大幅な低速化が重なっている。行間の差をデータ分布だけでは説明できない。
+
+99%ゼロでは予測側の同期更新中央値が953→726 µs、p99は2.15→3.76 ms、出力ブロック中央値は41,544→49,576。均一では混合速度が1.8%低下した。出力量や遅い更新を優先する場合に不利なため選択制とした。
+
+ログ切替前後に更新値を偏らせた別試験でもプロセス終了24回すべてで復旧内容が一致。Lean scaledPrefixBound、escapedPadded、scaledSpareReplay で準備上限とゼロ初期化中断後の完全な符号列の復元を確認。実際の長さ取得と同期済みバイト保持が前提。新しいRust予測器の抽出や速度の保証は含まない。 Rustの関連試験とClippyを通過し、既存のAeneas対象の再抽出結果も一致した。
+
+427節のビルド後に実行する。公開した生データは操作別CSVのみgzip圧縮している。
+
+~~~sh
+bin="$CARGO_TARGET_DIR/release/examples"
+for mode in zero uniform half ff switch; do
+  taskset -c 3 python3 mixed_atomic.py "$bin" "$TMPDIR/blob427" "$TMPDIR/${mode}435.csv" skew "$mode"
+done
+python3 plot_skew.py "$TMPDIR" measurements/skew435
+taskset -c 3 python3 rotation_exit.py "$bin/forecast" measurements/exit435.csv expected predict
+~~~

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="420"><rect width="100%" height="100%" fill="white"/><text x="14" y="24">Mixed values/s · fixed estimate vs measured expansion</text>
+<text x="370" y="49" fill="#536891">fixed</text>
+<text x="15" y="91">uniform</text>
+<rect x="110" y="65" height="22" width="490.0" fill="#536891"/><text x="610.0" y="81">107,799</text>
+<text x="15" y="160">half</text>
+<rect x="110" y="134" height="22" width="204.75644486498018" fill="#536891"/><text x="324.75644486498015" y="150">45,046</text>
+<text x="15" y="229">zero</text>
+<rect x="110" y="203" height="22" width="332.7439957699051" fill="#536891"/><text x="452.7439957699051" y="219">73,203</text>
+<text x="15" y="298">ff</text>
+<rect x="110" y="272" height="22" width="72.52340003154018" fill="#536891"/><text x="192.52340003154018" y="288">15,955</text>
+<text x="15" y="367">switch</text>
+<rect x="110" y="341" height="22" width="85.43715618883292" fill="#536891"/><text x="205.43715618883292" y="357">18,796</text>
+<text x="508" y="49" fill="#008269">adaptive</text>
+<rect x="110" y="91" height="22" width="481.0135530014193" fill="#008269"/><text x="601.0135530014193" y="107">105,822</text>
+<rect x="110" y="160" height="22" width="219.2474883811538" fill="#008269"/><text x="339.2474883811538" y="176">48,234</text>
+<rect x="110" y="229" height="22" width="353.5350977281793" fill="#008269"/><text x="473.5350977281793" y="245">77,777</text>
+<rect x="110" y="298" height="22" width="79.6371023849943" fill="#008269"/><text x="199.6371023849943" y="314">17,520</text>
+<rect x="110" y="367" height="22" width="87.50990268926428" fill="#008269"/><text x="207.50990268926427" y="383">19,252</text>
+</svg>
