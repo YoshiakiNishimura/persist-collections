@@ -6067,3 +6067,33 @@ g++ -std=c++20 -O3 -Wall -Wextra -Werror -I/tmp/pc265/usr/include blob_patch.cc 
 taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" measurements/mixed427.csv
 python3 plot_mixed_atomic.py measurements/mixed427
 ~~~
+
+### 428. 確定済みの探索経路を先にキャッシュする
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/d3f2e5b) · [操作別生データ](measurements/mixed428.csv)
+
+![準備時間を含む混合負荷](measurements/mixed428.svg)
+
+ReadSession::warm_path は指定キーの候補葉まで通常の検証とキャッシュ登録を行い、値の複製を省く。PipelinedRedo::warm_lookup_paths は新しい読み取り用キャッシュの準備が成功した後に交換する。先行版の反映中は拒否する。確定した本体のみを読み、以後の参照では未反映の更新を優先する。交換中は旧キャッシュ分もメモリを使う。
+
+427節と同じWSL ext4、CPU 3、release、12組。warmは投入後に既知の256キーを昇順で指定。将来の検索列は使わない。両方とも1 MiB・256ページ上限。全176,256検索と72回の再開結果が一致した。
+
+|方式|混合値/s 中央値 [範囲]|検索 p50/p99 µs|8値同期更新 p50/p99 µs|
+|---|---:|---:|---:|
+|cached|80954 [42390–92651]|0.30/15.33|594/4777|
+|warm|79551 [60235–97839]|0.29/11.18|589/4014|
+|LMDB|69561 [56078–75209]|0.44/2.24|1021/2612|
+|redb|73055 [55336–84732]|1.04/3.77|866/3064|
+|RocksDB|54421 [26631–68832]|1.32/6.60|1296/4631|
+|SQLite|20307 [12231–22724]|6.25/48.87|3123/9522|
+
+検索p99は各方式29,376件の合算で27%短縮。試行別でも12組中11組で短縮。検索時間合計の中央値は1.92→1.29 ms。一方ログ準備を含む準備時間は2.71→3.39 msで、混合速度では4組だけ改善した。短い試行で事前準備を回収できるとは限らず、既定では無効。Claudeと検討した容量競合の有無はこの比較だけでは判定できない。
+
+Lean warmedPathsExactでは同じ不変のページ列に任意の事前参照を追加してもキャッシュを介した解決結果が一致することを確認。経路の生成や実際のRustキャッシュ実装は抽出対象外。Rustでは空の木、欠番、更新優先、反映中の拒否と反映後の再取得を検査。ライブラリ310件、関連統合テスト、Clippy通過。既存Aeneas対象は再抽出一致。
+
+427節のビルド後に実行する。
+
+~~~sh
+taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" measurements/mixed428.csv warm
+python3 plot_mixed_atomic.py measurements/mixed428
+~~~
