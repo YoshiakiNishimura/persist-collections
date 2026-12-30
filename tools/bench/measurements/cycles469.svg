@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-family="sans-serif" fill="#18364b">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="34" font-size="20">Absent lookup p99 (µs) · last two cycles · 1728 reads per bar</text>
+<text x="20" y="70" font-weight="bold">Shifting window</text>
+<text x="20" y="100">SQLite</text><rect x="182" y="84" width="41.01615061853432" height="20" fill="#536578"/><text x="233.0161506185343" y="100">4.24</text>
+<text x="20" y="132">PC branch only</text><rect x="182" y="116" width="535.0" height="20" fill="#a85b28"/><text x="727.0" y="132">55.29</text>
+<text x="20" y="164">PC + upper bound</text><rect x="182" y="148" width="0.5902300513636692" height="20" fill="#007567"/><text x="192.59023005136368" y="164">0.06</text>
+<text x="20" y="219" font-weight="bold">Uniform history</text>
+<text x="20" y="249">SQLite</text><rect x="182" y="233" width="27.8956268537944" height="20" fill="#536578"/><text x="219.8956268537944" y="249">2.88</text>
+<text x="20" y="281">PC branch only</text><rect x="182" y="265" width="315.8021051870071" height="20" fill="#a85b28"/><text x="507.8021051870071" y="281">32.64</text>
+<text x="20" y="313">PC + upper bound</text><rect x="182" y="297" width="0.5031469290313246" height="20" fill="#007567"/><text x="192.50314692903132" y="313">0.05</text>
+</svg>
