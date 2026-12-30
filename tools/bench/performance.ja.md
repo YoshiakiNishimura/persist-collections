@@ -6039,3 +6039,31 @@ Lean boundedCloseで先行反映完了後の残量上限と再生結果を証明
 taskset -c 3 python3 atomic_epochs.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob417" measurements/atomic426.csv bounded
 python3 plot_atomic_epochs.py bounded
 ~~~
+
+### 427. 同期一括更新と直後の点検索を交互に行う5製品比較
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/a6e05a9) · [操作別生データ](measurements/mixed427.csv)
+
+![混合負荷の値数毎秒](measurements/mixed427.svg)
+
+Claudeと検討し、同一シードの操作列、同期確定、各読み取り時点の正解を固定した。WSL ext4、CPU 3、release、単一クライアント。初期256値×4 KiB。8値を一括同期更新してから一様ランダムに72回、独立に所有バイト列を取得。34回繰り返し、計272書込値＋2448読取値を測定時間で割った。毎秒のトランザクション数とは異なる。12組で順序を入れ替え、全176,256検索と72回の再開後の全バイトを参照画像と照合した。
+
+|方式|値/s 中央値 [範囲]|get p50/p99 µs|一括更新 p50/p99 µs|検索合計中央値 ms|
+|---|---:|---:|---:|---:|
+|pc reuse|67670 [62853–73765]|4.65/24.61|564/3736|9.67|
+|pc cached|84755 [68900–89860]|0.26/14.50|553/3928|1.72|
+|LMDB|68872 [43193–76372]|0.45/2.24|1025/4036|1.31|
+|redb|77493 [54287–91253]|1.03/3.48|822/3638|2.81|
+|RocksDB|53614 [48469–66595]|1.29/6.10|1332/2068|3.92|
+|SQLite|20668 [17950–22724]|5.10/49.77|3161/5367|21.42|
+
+両pc構成は426節のboundedと所有者のlookup_reusedを使用。reuseはデコード済みページ保持を無効化、cachedは初期画像相当の1 MiB・256ページを上限に保持して切替時も引き継ぐ。全12組でcachedの混合速度が改善した。一方、検索p99はLMDBの約6.5倍。一括更新p99も改善していない。小さい画像で総メモリ上限は統一していない。比較対象は各アダプターの設定に限る。計時は操作ごとで照合と初期投入を除き、pcはログ準備と終了も含む。分位点は全試行の操作をまとめて算出。
+
+ライブラリ変更なし。Rustテスト、比較用Clippy、既存のLean上の読み取り・公開・復旧証明とAeneas再抽出一致を確認。比較ドライバーは証明対象外。
+
+~~~sh
+cargo build --release --locked --example forecast --example blob_patch
+g++ -std=c++20 -O3 -Wall -Wextra -Werror -I/tmp/pc265/usr/include blob_patch.cc -lrocksdb /tmp/pc265/usr/lib/x86_64-linux-gnu/liblmdb.a -pthread -o "$TMPDIR/blob427"
+taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" measurements/mixed427.csv
+python3 plot_mixed_atomic.py measurements/mixed427
+~~~
