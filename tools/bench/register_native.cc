@@ -148,6 +148,9 @@ struct Lmdb {
     }
     void close(){mdb_env_close(env);}
 };
+#ifdef REGISTER_THREADS
+extern "C" void queue_run(void*, bool(*)(void*,size_t,size_t),size_t,size_t,size_t);
+#endif
 template<class Store> void run(const char* path,const vector<Tx>& data,bool verify){
     auto start_open=Clock::now();
     Store db(path,!verify);
@@ -166,6 +169,18 @@ template<class Store> void run(const char* path,const vector<Tx>& data,bool veri
         auto env=getenv("REGISTER_WIDTH");
         size_t n=env?stoul(env):1;
         require(n && data.size()%n==0);
+#ifdef REGISTER_THREADS
+        if(auto clients=getenv("REGISTER_CLIENTS")){
+            struct Owner { Store& db; const vector<Tx>& rows; } owner{db,data};
+            queue_run(&owner, [](void* ptr,size_t i,size_t j) noexcept {
+                auto& o=*static_cast<Owner*>(ptr);
+                if(i>=j || j>o.rows.size()) return false;
+                try {return o.db.put(o.rows.data()+i,j-i);}
+                catch(...) {return false;}
+            }, data.size(),stoul(clients),n);
+            abort();
+        }
+#endif
         if(getenv("REGISTER_FIFO")){
             vector<long long> ends;
             ends.reserve(data.size()/n);
