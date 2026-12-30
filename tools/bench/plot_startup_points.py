@@ -5,9 +5,10 @@ from statistics import median, quantiles
 
 schemas = sys.argv[1:]==["497"]
 leaf = sys.argv[1:]==['493']
-optimized = sys.argv[1:]==['496']
+units = sys.argv[1:]==['498']
+optimized = units or sys.argv[1:]==['496']
 n = 8 if optimized else 6
-name = 'register497' if schemas else 'register496' if optimized else 'register493' if leaf else 'register492'
+name = 'register498' if units else 'register497' if schemas else 'register496' if optimized else 'register493' if leaf else 'register492'
 base = Path(__file__).parent/'measurements'
 with (base/(name+'.csv')).open() as f:
     rows = list(csv.DictReader(f))
@@ -22,6 +23,11 @@ if optimized:
     plans = {'pc':'PC · original','point_branch':'PC · positioned',
              'mapped_point_branch':'PC · mmap','sqlite':'SQLite',
              'lmdb':'LMDB','lmdb_random':'LMDB · random','redb':'redb','rocksdb':'RocksDB'}
+if units:
+    plans = {'pc':'PC · original','sql_rowid_2':'SQLite · 8 KiB'}
+    for key,label in [('pos','PC read'),('map','PC mmap')]:
+        for factor in (1,2,4):
+            plans[f'{key}_{factor}']=f'{label} · {4*factor} KiB'
 if schemas:
     assert all(r['resident']=='0' for r in rows)
     plans = {'pc':'PC · original','point_branch':'PC · positioned',
@@ -47,6 +53,8 @@ if optimized:
     svg[-1] = svg[-1].replace('12 processes','16 processes')
 if schemas:
     svg[-2] = svg[-2].replace('Startup + random point reads','SQLite layout vs PC · cold reads')
+if units:
+    svg[-2] = svg[-2].replace('Startup + random point reads','Aligned leaf budgets vs SQLite')
 data = []
 for i,(plan,label) in enumerate(plans.items()):
     sample = [r for r in rows if r['engine']==plan]
@@ -71,6 +79,8 @@ for j,title in enumerate(['1 key','32 keys','1,024 keys']):
     for i,row in enumerate(data):
         y = 115+i*47
         color = '#007d73' if (i%2 if leaf else i<(3 if optimized else 2)) else '#527ba0'
+        if units:
+            color = ['#527ba0','#b75b39','#007d73','#007d73','#007d73','#505ba1','#505ba1','#505ba1'][i]
         svg.append(f'<rect x="{x}" y="{y}" width="{row[j]*scale}" height="22" fill="{color}"/>')
         svg.append(f'<text x="{x+row[j]*scale+6}" y="{y+17}">{row[j]:,.2f}</text>')
 (base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

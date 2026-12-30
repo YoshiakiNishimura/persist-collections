@@ -249,6 +249,12 @@ fn main() -> Result<()> {
                     let mut prev = None;
                     let mut leaves = 0;
                     let mut crossing = 0;
+                    let boundary = env::var("MIXED_LEAF_BYTES")
+                        .ok()
+                        .map(|x| x.parse::<std::num::NonZeroU64>())
+                        .transpose()?;
+                    let mut total = 0;
+                    let mut branches = 0;
                     for id in 0..row_count() {
                         let span = std::cell::Cell::new(None);
                         let (k, v) = row(id);
@@ -262,11 +268,20 @@ fn main() -> Result<()> {
                                 assert!(last.end <= r.start);
                             }
                             leaves += 1;
-                            crossing += u64::from(r.start / unit != (r.end - 1) / unit);
+                            let alignment = boundary.unwrap_or(unit);
+                            if id == 0 {
+                                branches = view.stats().pages;
+                            }
+                            total += r.end - r.start;
+                            crossing += u64::from(r.start / alignment != (r.end - 1) / alignment);
                             prev = Some(r);
                         }
                     }
-                    println!("{leaves},{crossing}");
+                    if boundary.is_some() {
+                        println!("{leaves},{crossing},{total},{branches}");
+                    } else {
+                        println!("{leaves},{crossing}");
+                    }
                     return Ok(());
                 }
                 pairs(open, seed, |k, end| match end {

@@ -13,7 +13,8 @@ import sys
 import tempfile
 
 rust, native, dest, *opts = sys.argv[1:]
-assert opts in ([],["--optimized"],["--sqlite"])
+assert opts in ([],["--optimized"],["--sqlite"],["--units"])
+units_test = opts==["--units"]
 schemas = opts==["--sqlite"]
 optimized = bool(opts)
 plans = ['pc','sqlite','lmdb','redb','rocksdb','mapped_point_branch']
@@ -21,6 +22,8 @@ if optimized:
     plans[5:] = ['point_branch','mapped_point_branch','lmdb_random']
 if schemas:
     plans = ['point_branch','sql_without_1','sql_rowid_1','sql_without_2','sql_rowid_2','pc']
+if units_test:
+    plans = ['pc','sql_rowid_2','pos_1','pos_2','pos_4','map_1','map_2','map_4']
 n = len(plans)
 env = dict(os.environ, MIXED_LARGE='1', STARTUP_POINTS='1')
 
@@ -39,9 +42,13 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
             if layout=='rowid':
                 settings['STARTUP_ROWID']='1'
             engine='sqlite'
+        factor = 1
+        if units_test and engine.startswith(('pos_','map_')):
+            factor = int(engine[-1])
+            engine = 'point_branch' if engine.startswith('pos') else 'mapped_point_branch'
         if optimized and engine.endswith('branch'):
-            store = 'predict'
-            settings.update(MIXED_LEAF_BYTES=str(mmap.PAGESIZE),MIXED_PREDICT='1',
+            store = 'predict'+str(factor)
+            settings.update(MIXED_LEAF_BYTES=str(mmap.PAGESIZE*factor),MIXED_PREDICT='1',
                             MIXED_PADDING='full',MIXED_RANDOM_IO='1')
         if engine=='lmdb_random':
             engine = store = 'lmdb'
@@ -75,10 +82,21 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                 out.seek(0)
                 return out.read(),size,cached,usage.ru_maxrss
         return subprocess.check_output(args,env=settings,timeout=180),size,cached,0
-    for engine in plans[:6 if optimized else 5]:
+    for engine in plans[:5 if units_test else 6 if optimized else 5]:
         print('load',engine,flush=True)
         run(engine,0)
-    if schemas:
+    if units_test:
+        with open(dest+'.leaves','x') as out:
+            stats = csv.writer(out,lineterminator='\n')
+            stats.writerow(['bytes','leaves','crossing','encoded_bytes','first_cached_branches'])
+            for factor in (1,2,4):
+                unit = factor*mmap.PAGESIZE
+                audit = dict(env,MIXED_LEAF_BYTES=str(unit),MIXED_AUDIT='1')
+                line = subprocess.check_output([rust,'point_branch',Path(root)/('predict'+str(factor)),'1','1'],env=audit,timeout=180)
+                counts = list(map(int,line.split(b',')))
+                assert len(counts)==4 and counts[1]==0
+                stats.writerow([unit,*counts])
+    if schemas or units_test:
         with open(dest+'.layout','x') as out:
             stats = csv.writer(out,lineterminator='\n')
             stats.writerow(['engine','page_size','freelist','object','type','pages','payload','unused'])
