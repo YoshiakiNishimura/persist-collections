@@ -87,6 +87,29 @@ impl Store for Pc {
         Ok(true)
     }
 }
+type Pipeline = persist_collections::PipelinedRedo<[u8; 8], BinaryValue, Postcard>;
+impl Store for Pipeline {
+    fn ranges(&mut self, _: &[Tx]) -> Result<()> {
+        Err("registration-only pipeline".into())
+    }
+    fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>> {
+        Ok(self.lookup_reused(CachePolicy::Disabled)?(key)?.map(|x| x.0))
+    }
+    fn put(&mut self, rows: &[Tx]) -> Result<bool> {
+        for row in rows {
+            if self.get(&row[0].0)?.is_some() || self.get(&row[1].0)?.is_some() {
+                return Ok(false);
+            }
+        }
+        self.put_atomic(
+            rows.iter()
+                .flatten()
+                .map(|(k, v)| (*k, BinaryValue(v.clone())))
+                .collect(),
+        )?;
+        Ok(true)
+    }
+}
 impl Store for Connection {
     fn drain(&mut self) -> Result<()> {
         let busy: i64 = self.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
@@ -300,6 +323,35 @@ fn main() -> Result<()> {
             )
         }
         "pc" => run(Pc::open(dir, 1)?, &data, verify, start),
+        "append" | "fixed" | "primed" | "primed_sync" => {
+            use persist_collections::{RedoLayout, RedoLimits, RedoSync};
+            let mode = args[1].as_str();
+            let mut db = Pipeline::open_with_layout(
+                dir,
+                1,
+                RedoLimits {
+                    keys: n * 8 + 1,
+                    bytes: (n * 2048) as u64,
+                },
+                if mode == "primed_sync" {
+                    RedoSync::FileOnWrite
+                } else {
+                    RedoSync::Data
+                },
+                if mode == "append" {
+                    RedoLayout::Append
+                } else {
+                    RedoLayout::Fixed
+                },
+            )?;
+            if !verify && mode.starts_with("primed") {
+                db.prime_empty_fixed(&mut vec![0; 65536])?;
+            }
+            if !verify {
+                eprintln!("{}", start.elapsed().as_nanos());
+            }
+            run(db, &data, verify, start)
+        }
         "sqlite" => {
             let db = Connection::open(file)?;
             if !verify {
