@@ -5980,3 +5980,34 @@ LeanのpaddingOrExactとpaddingBlocksExactで各ブロックのOR検査と全バ
 ~~~sh
 taskset -c 3 python3 checkpoint_reopen.py "$TMPDIR/old424" measurements/reopen424.csv "$TMPDIR/new424"
 ~~~
+
+### 425. 容量による自動切替と最終反映だけで運転する場合
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ec49989) · [更新](measurements/atomic425.csv) · [同期](measurements/sync425.csv) · [再開](measurements/reopen425.csv)
+
+![同期一括更新の比較](measurements/atomic425.svg)
+
+423節と同じWSL ext4、CPU 3、release、初期1 MiB、各試行272値、4 KiB/値。順序を入れ替え12組、計144試行で全件再開照合。capacityは既存のPipelinedRedoで予備ログを先に準備し、任意の反映を省くベンチ用構成。論理1 MiBの上限でグループ単位に自動交代し、前ログを並行反映。最後は必ず反映完了まで計時。ライブラリ既定値は不変。各エンジンの内部保守と終了処理の負担は同一ではない。
+
+|方式|幅4 値/s 中央値 [範囲]|幅8 値/s 中央値 [範囲]|幅8 put p50/p99 µs|
+|---|---:|---:|---:|
+|pc coalesce|4480 [2640–5373]|6334 [4157–7270]|618/4458|
+|pc capacity|5404 [2542–6401]|7434 [5051–8224]|656/2740|
+|SQLite|1401 [1140–1641]|2834 [1968–3255]|2880/6383|
+|redb|5295 [4509–5740]|8602 [7313–9787]|817/2562|
+|RocksDB|3286 [2333–4052]|6102 [4844–7814]|1246/2111|
+|LMDB|3912 [1939–4529]|7080 [4093–8787]|1019/4372|
+
+capacityの対coalesce倍率中央値は幅4で1.174倍（9/12勝）、幅8で1.180倍（10/12勝）。幅8の明示反映合計中央値14.59→8.83 ms、出力ブロック26460→17112。自動切替はput時間に含む。CSVのpublishedは明示反映だけを数える。最大RSS中央値5.32→6.51 MiB。第3区間確定直後の強制終了24試行は全件一致、再開中央値8.35→9.51 ms。電源断は未測定。
+
+Claudeの提案で同期を別試行で追跡。幅8の4組すべてでログのfdatasyncは34回のまま。初期化込みのfsyncはログ7→6、本体12→10、ディレクトリ6→4。反映を減らしても各バッチの同期は残る。追跡時の時間には計測負荷と並列区間があるため実行時間への寄与率は未確定。
+
+LeanのcheckpointScheduleIndependentで同じ変更列を異なる位置で区切っても復旧結果が一致することを確認。公開後の回収と確定済みログ保持が前提。Rust関連テスト、Clippy、既存Aeneas対象の再抽出一致を確認。ベンチ側の制御は抽出対象外。
+
+~~~sh
+bin="$CARGO_TARGET_DIR/release/examples"
+taskset -c 3 python3 atomic_epochs.py "$bin" "$TMPDIR/blob417" measurements/atomic425.csv capacity
+python3 plot_atomic_epochs.py capacity
+CAPACITY=1 taskset -c 3 python3 checkpoint_reopen.py "$bin/forecast" measurements/reopen425.csv
+taskset -c 3 python3 trace_checkpoint.py "$bin/forecast" /tmp/pc265/usr/bin/strace measurements/sync425.csv
+~~~
