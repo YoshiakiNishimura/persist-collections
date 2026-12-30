@@ -11,21 +11,36 @@ import tempfile
 import time
 from arena_residency import resident
 
-exe, dest = sys.argv[1:]
+exe, dest, *options = sys.argv[1:]
+assert options in ([],['--placement'])
+placement = bool(options)
 env = dict(os.environ, MIXED_LARGE='1', STARTUP_POINTS='1', MIXED_RANDOM_IO='1')
-env.pop('MIXED_LEAF_BYTES', None)
-plans = [(limit, mode) for limit in (0,mmap.PAGESIZE)
-         for mode in ('pc','point_branch','mapped_point_branch')]
+for key in ('MIXED_LEAF_BYTES','MIXED_PADDING','MIXED_AUDIT'):
+    env.pop(key,None)
+layouts = ('packed','16','8','full') if placement else (0,mmap.PAGESIZE)
+modes = ('point_branch','mapped_point_branch') if placement else ('pc','point_branch','mapped_point_branch')
+audit = {}
+plans = [(limit, mode) for limit in layouts for mode in modes]
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w = csv.writer(f,lineterminator='\n')
     w.writerow(['trial','position','budget','mode','file_bytes','resident','open_ns',
-                'first_ns','sum32_ns','sum1024_ns','input_blocks','major','trace_sha256'])
-    for limit in (0,mmap.PAGESIZE):
+                'first_ns','sum32_ns','sum1024_ns','input_blocks','major','trace_sha256']+(['leaves','crossing','minor','p50_ns','p99_ns','unit'] if placement else []))
+    for limit in layouts:
         path = Path(root)/str(limit)
         path.mkdir()
         load = dict(env,MIXED_LEAF_BYTES=str(limit)) if limit else env
+        if placement:
+            load = dict(env,MIXED_LEAF_BYTES=str(mmap.PAGESIZE),MIXED_PADDING=limit)
         subprocess.run([exe,'pc',path,'0','1'],env=load,check=True,timeout=180)
-    for trial in range(12):
+        if placement:
+            counts = subprocess.check_output([exe,'point_branch',path,'1','1'],
+                                             env=dict(env,MIXED_AUDIT='1'),timeout=180)
+            audit[limit] = list(map(int,counts.split(b',')))
+            print(limit,audit[limit],flush=True)
+            assert audit[limit][0]==audit['packed'][0]
+            if limit=='full':
+                assert audit[limit][1]==0
+    for trial in range(2*len(plans)):
         i = trial%len(plans)
         order = plans[i:]+plans[:i]
         if trial>=len(plans):
@@ -60,7 +75,11 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                 expected = keys
             assert keys==expected
             trace = hashlib.sha256(str(keys).encode()).hexdigest()
+            extra = []
+            if placement:
+                ordered = sorted(ns)
+                extra = audit[limit]+[after.ru_minflt-before.ru_minflt,ordered[511],ordered[1013],mmap.PAGESIZE]
             w.writerow([trial,j,limit,mode,arena.stat().st_size,remaining,setup,ns[0],sum(ns[:32]),sum(ns),
-                        after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,trace])
+                        after.ru_inblock-before.ru_inblock,after.ru_majflt-before.ru_majflt,trace]+extra)
             f.flush()
             print(trial,limit,mode,sum(ns)//1000000,flush=True)

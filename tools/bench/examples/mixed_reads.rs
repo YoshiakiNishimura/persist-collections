@@ -110,6 +110,18 @@ fn main() -> Result<()> {
             if seed == 0 {
                 let entries = input.map(|(k, v)| (k, BinaryValue(v)));
                 if let Some(limit) = env::var_os("MIXED_LEAF_BYTES") {
+                    if let Ok(policy) = env::var("MIXED_PADDING") {
+                        let unit = limit.to_str().ok_or("bad unit")?.parse()?;
+                        db = match policy.as_str() {
+                            "full" => db.with_leaf_boundary(Some(unit)),
+                            "packed" => db,
+                            divisor => {
+                                let d: std::num::NonZeroU32 = divisor.parse()?;
+                                let cap = row_count() * 1024 / u64::from(d.get());
+                                db.with_leaf_padding_budget(unit, d, cap)
+                            }
+                        };
+                    }
                     db.load_sorted_with_leaf_budget(
                         0,
                         entries,
@@ -228,6 +240,30 @@ fn main() -> Result<()> {
                     libc::sysconf(libc::_SC_PAGESIZE)
                 })?)
                 .unwrap();
+                if env::var_os("MIXED_AUDIT").is_some() {
+                    let mut prev = None;
+                    let mut leaves = 0;
+                    let mut crossing = 0;
+                    for id in 0..row_count() {
+                        let span = std::cell::Cell::new(None);
+                        let (k, v) = row(id);
+                        let got = view
+                            .get_binary_with_span(&k, unit, |r| span.set(Some(r)))?
+                            .unwrap();
+                        assert_eq!(got.0, v);
+                        let r = span.take().ok_or("no leaf span")?;
+                        if prev.as_ref() != Some(&r) {
+                            if let Some(last) = prev {
+                                assert!(last.end <= r.start);
+                            }
+                            leaves += 1;
+                            crossing += u64::from(r.start / unit != (r.end - 1) / unit);
+                            prev = Some(r);
+                        }
+                    }
+                    println!("{leaves},{crossing}");
+                    return Ok(());
+                }
                 pairs(open, seed, |k, end| match end {
                     None => Ok(vec![(
                         k,
