@@ -267,6 +267,10 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(0);
     assert!(base <= u32::MAX as u64 - 864);
     let decode = std::env::var_os("PC_COMPARE_DECODE").is_some();
+    let mapped = std::env::var_os("PC_MAP_BASE").is_some();
+    if mapped {
+        assert!(decode);
+    }
     let bounded = std::env::var_os("PC_BODY_BOUND").is_some();
     if decode {
         assert!(bounded && cfg!(feature = "binary-probe"));
@@ -407,6 +411,16 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         };
         if decode {
             fifo.as_mut().unwrap().seed_body_end(base);
+            #[cfg(feature = "binary-probe")]
+            if mapped {
+                fifo.as_mut().unwrap().borrow_leaves(
+                    std::num::NonZeroU64::new(std::env::var("PC_PAGE_UNIT")?.parse()?).unwrap(),
+                );
+                assert_eq!(
+                    c.query_row("PRAGMA mmap_size", [], |r| r.get::<_, i64>(0))?,
+                    0
+                );
+            }
         }
         let mut observed = Vec::with_capacity(288);
         for cycle in 0..6 {
@@ -448,6 +462,17 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 let now = Instant::now();
                 if e == "redo" {
                     w.checkpoint()?;
+                    if mapped {
+                        log.push((run, e, cycle, "checkpoint", 0, now.elapsed().as_nanos()));
+                        let setup = Instant::now();
+                        // SAFETY: fresh private temp directory, exclusive writer. The only
+                        // base mutation is checkpoint, which drops the retained pin first.
+                        unsafe {
+                            w.map_private()?;
+                        }
+                        log.push((run, e, cycle, "map", 0, setup.elapsed().as_nanos()));
+                        continue;
+                    }
                 } else if e == "cached" {
                     if let Some(f) = &mut fifo {
                         f.checkpoint()?;
@@ -532,6 +557,11 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 stats.push((trial, cycle, st));
             }
         }
+        if mapped {
+            let start = Instant::now();
+            w.release();
+            log.push((run, "redo", 5, "release", 0, start.elapsed().as_nanos()));
+        }
         drop(fifo);
         drop(cached);
         drop(w);
@@ -563,7 +593,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (t, e, c, o, i, n) in log {
-        let label = if decode {
+        let label = if mapped {
+            match e {
+                "redo" => "mapped",
+                "cached" => "positioned",
+                _ => e,
+            }
+        } else if decode {
             match e {
                 "redo" => "borrow",
                 "cached" => "owned",
@@ -749,6 +785,17 @@ mod registration {
                 self.invalidate();
             }
             result
+        }
+        pub(super) unsafe fn map_private(&mut self) -> io::Result<()> {
+            self.ready()?;
+            // SAFETY: caller excludes external writes to this generation.
+            unsafe {
+                self.db
+                    .map_lookup(self.policy, persist_collections::AccessPattern::Random)
+            }
+        }
+        pub(super) fn release(&mut self) {
+            self.db.release_lookup();
         }
         pub(super) fn warm_reader(
             &mut self,

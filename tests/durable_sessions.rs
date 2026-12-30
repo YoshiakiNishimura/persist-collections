@@ -5200,3 +5200,36 @@ fn binary_redo_reads_prefer_pending_across_checkpoints() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(feature = "mmap")]
+#[test]
+fn borrowed_redo_mapping_tracks_each_publication() -> io::Result<()> {
+    use persist_collections::{AccessPattern, BinaryValue, RedoTree};
+    let dir = tempfile::tempdir()?;
+    let mut db = RedoTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    let policy = CachePolicy::Branches {
+        pages: 8,
+        bytes: 32768,
+    };
+    let unit = std::num::NonZeroU64::new(4096).unwrap();
+    db.load_sorted((0..128).map(|k| (k, BinaryValue(vec![0; 1024]))))?;
+    for version in 0..3u8 {
+        // SAFETY: this private store has one writer; checkpoint drops the pin.
+        unsafe {
+            db.map_lookup(policy, AccessPattern::Random)?;
+        }
+        let get = |db: &mut RedoTree<u64, BinaryValue, Postcard>, key| {
+            db.lookup_binary_reused(policy, unit)?(&key)
+        };
+        assert_eq!(get(&mut db, 42)?, Some(BinaryValue(vec![version; 1024])));
+        assert_eq!(get(&mut db, 999)?, None);
+        db.put_atomic(vec![(42, BinaryValue(vec![version + 1; 1024]))])?;
+        assert_eq!(
+            get(&mut db, 42)?,
+            Some(BinaryValue(vec![version + 1; 1024]))
+        );
+        db.checkpoint()?;
+        assert!(db.retained_stats().is_none());
+    }
+    Ok(())
+}

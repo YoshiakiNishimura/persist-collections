@@ -4775,3 +4775,21 @@ theorem binaryRedoRead {A : Type} (base : Values) (pending : List Change)
   | some _ => rfl
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Compose pinned prefix reads with the validated leaf decoder and Redo.
+    The base path is needed only for a key absent from the live overlay. -/
+theorem mappedRedoRead {A : Type} (file suffix : PageFile) (lim : Limit)
+    (path : List (Address × Pool)) (valid : ∀ x ∈ path, Good file lim x.2)
+    (leaf : List (Option DiskPage) → List A) (copy : A → String)
+    (slot : Option Nat) (base : Values) (pending : List Change) (k : Nat)
+    (route : overlayAt k pending = none →
+      slot.bind (fun i => ((leaf (path.map (fun x => file[x.1]?.join))).map copy)[i]?) = base k) :
+    let rows := leaf (path.map (fun x => readAt ((file ++ suffix).take file.length) x.2 x.1))
+    (overlayAt k pending).getD ((slot.bind (fun i => rows[i]?)).map copy) =
+      run base pending k := by
+  rw [frozenMappingExact file suffix lim path valid leaf]
+  exact binaryRedoRead base pending k _ copy slot route
+
+end PersistCollections.BPlusTree.Cow.Sessions

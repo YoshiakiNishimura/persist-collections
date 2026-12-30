@@ -10,21 +10,22 @@ base = Path(__file__).parent / 'measurements'
 branch = '--branch' in sys.argv
 bounded = '--bound' in sys.argv
 decode = '--decode' in sys.argv
-run = 470 if decode else 469 if bounded else 468 if branch else 467
+mapped = '--mapped' in sys.argv
+run = 471 if mapped else 470 if decode else 469 if bounded else 468 if branch else 467
 data = defaultdict(list)
 with gzip.open(base/f'cycles{run}.csv.gz', 'rt') as src:
     for r in csv.DictReader(src):
         a = data[int(r['trial']), int(r['cycle']), r['engine'], r['operation']]
         assert int(r['index']) == len(a)
         a.append(int(r['ns']))
-assert len(data) == 12*6*3*5
+assert len(data) == 12*6*3*5 + (84 if mapped else 0)
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-family="sans-serif" fill="#18364b">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="20" y="34" font-size="20">Historical lookup p99 (µs) · last two cycles · 1728 reads per bar</text>']
 bars = []
 for mode, name in enumerate(['Shifting window', 'Uniform history']):
     runs = [r for r in range(12) if (r+r//2)%2 == mode]
-    for i, engine in enumerate(['sqlite','owned','borrow'] if decode else ['sqlite', 'branch', 'bounded'] if bounded else ['sqlite', 'fifo', 'branch' if branch else 'clock']):
+    for i, engine in enumerate(['sqlite','positioned','mapped'] if mapped else ['sqlite','owned','borrow'] if decode else ['sqlite', 'branch', 'bounded'] if bounded else ['sqlite', 'fifo', 'branch' if branch else 'clock']):
         rates, reads, old = [], [], []
         breakdown = defaultdict(int)
         for r in runs:
@@ -42,6 +43,17 @@ for mode, name in enumerate(['Shifting window', 'Uniform history']):
                     else:
                         query += sum(times)
                         breakdown[op] += sum(times)
+                if engine == 'mapped' and c >= 4:
+                    for op in (['map','release'] if c == 5 else ['map']):
+                        cost, = data[r,c,engine,op]
+                        query += cost
+                        breakdown[op] += cost
+            # Independently sum the measured cycles, including every auxiliary
+            # cost exactly once. Never charge setup from the warmup cycles.
+            expected = sum(sum(v) for (trial,cycle,arm,op), v in data.items()
+                           if trial == r and cycle in (4,5) and arm == engine
+                           and op not in ('commit','checkpoint'))
+            assert query == expected
             rates.append(288e9/write)
             reads.append(query/2e6)
         old.sort()
@@ -61,6 +73,8 @@ for mode,name,i,p99 in bars:
         label = ['SQLite','PC branch only','PC + upper bound'][i]
     if decode:
         label = ['SQLite','PC owned','PC borrowed'][i]
+    if mapped:
+        label = ['SQLite','PC positioned','PC mapped'][i]
     w = p99*535/peak
     svg.append(f'<text x="20" y="{y}">{label}</text><rect x="182" y="{y-16}" width="{w}" height="20" fill="{color}"/><text x="{192+w}" y="{y}">{p99:.2f}</text>')
 if bounded:
