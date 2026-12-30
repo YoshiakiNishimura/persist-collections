@@ -1,4 +1,4 @@
-"""Three verified point passes per fresh, swap-free memory cgroup."""
+"""Repeated verified point passes per fresh, swap-free memory cgroup."""
 import csv
 import hashlib
 import mmap
@@ -12,9 +12,11 @@ import time
 from private_cache import evict
 
 rust,native,dest,*options=sys.argv[1:]
-shadow=options in (["--shadow"],["--replay-shadow"])
+phase=options in (["--repeat-first"],["--repeat-last"])
+passes=6 if phase else 3
+shadow=phase or options in (["--shadow"],["--replay-shadow"])
 admission=shadow or options in (['--second'],['--replay-second'])
-independent=options in (['--shadow'],['--independent'],['--second'])
+independent=phase or options in (['--shadow'],['--independent'],['--second'])
 layout=independent or options==["--layout"]
 limit=64*2**20
 unit=2*mmap.PAGESIZE
@@ -83,6 +85,9 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') a
         seed=528+i
         rng=random.Random(seed)
         ids=rng.choices(population,weights,k=count*(3 if independent else 1))
+        if phase:
+            replay=rng.choices(population,weights,k=count)*3
+            ids=replay+ids if options==["--repeat-first"] else ids+replay
         trace.write_text(''.join(f'{v}\n' for v in ids))
         digest=hashlib.sha256(trace.read_bytes()).hexdigest()
         offset=i%len(plans)
@@ -100,11 +105,11 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d,open(dest,'x') a
             args=['systemd-run','--user','--quiet','--pipe','--wait','-p',f'MemoryMax={limit}',
                   '-p','MemorySwapMax=0','bash','-c',wrapper,'probe',str(limit),'taskset','-c','2-3',*cmd]
             lines=subprocess.check_output(args,text=True,timeout=240).splitlines()
-            assert len(lines)==3*count+6 and lines[0].startswith('open,'),lines[-7:]
+            assert len(lines)==passes*count+6 and lines[0].startswith('open,'),lines[-7:]
             setup=int(lines[0].split(',')[1])
             counters=list(map(int,lines[-4:]+[lines[-5]]))
             assert counters[2]==0
-            for j in range(3):
+            for j in range(passes):
                 keys,ns=zip(*(map(int,l.split(',')) for l in lines[1+j*count:1+(j+1)*count]))
                 assert list(keys)==(ids[j*count:(j+1)*count] if independent else ids)
                 ns=sorted(ns)
