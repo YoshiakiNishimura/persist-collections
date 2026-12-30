@@ -7628,3 +7628,24 @@ WSL ext4、CPU 2–3、単一読者。各方式12回、順序を回転・反転�
 1件では位置指定が最短。1,024件では RocksDB の約2倍の時間と約7倍の入力。mmap では major fault 中央値4,793回。次は葉サイズと読み方を分けて測る。今回は計測器だけを変更し、ライブラリとLean・Aeneas対象は491節のまま。Rust例の Clippy とテストビルド通過（例の単体テストは0件）。
 
 再現は485節と同じ release と C++17 -O3 の実行ファイルを使い、WSL側 TMPDIR で taskset -c 2-3 python3 startup_points.py Rust実行ファイル C++実行ファイル measurements/register492.csv（新規出力）、python3 plot_startup_points.py。
+
+## 493. ランダム点検索で葉のバイト予算をOSページサイズに合わせる
+
+[計測実装](https://github.com/YoshiakiNishimura/persist-collections/commit/f898832) · [72試行](measurements/register493.csv)
+
+| 読み方 | 葉予算 | 準備＋1,024件 ms 中央値（四分位範囲） | 検索件/s | 入力 MiB | major fault |
+|---|---|---:|---:|---:|---:|
+| 位置指定・全ページキャッシュ | 既定 | 358.66（315–486） | 2,646 | 19.55 | 0 |
+| 同上 | OSページ | 261.94（232–295） | 3,835 | 7.59 | 0 |
+| 位置指定・枝のみ | 既定 | 349.66（316–480） | 2,510 | 19.55 | 0 |
+| 同上 | OSページ | 263.86（250–284） | 3,795 | 7.58 | 0 |
+| mmap・枝のみ | 既定 | 676.87（656–758） | 1,403 | 18.73 | 4,793 |
+| 同上 | OSページ | 262.44（241–311） | 3,460 | 7.06 | 1,806 |
+
+![葉予算と読み方別の起動直後の点検索](measurements/register493.svg)
+
+Claude の提案に沿い全方式に Random を指定。Linux の mmap.PAGESIZE（今回4,096バイト）を load_sorted_with_leaf_budget に渡した。葉の開始位置は詰めたまま。ページファイルは271,460,013から274,282,237バイトへ約1.04%増えた。位置指定・全ページで時間は27%短縮、mmap で61%短縮。mmap のフォールト減少と整合するが、木の高さやファイル配置も変わり得る。更新・範囲検索への効果は未測定。既定値は維持した。
+
+492節の全キー列と照合し各回1,024件の値を検算。WSL ext4、CPU 2–3、各12回、順序を回転・反転。各プロセス前に専用ファイルを同期し DONTNEED、主ページファイルの常駐ゼロを mincore で全回確認。ホストキャッシュは制御外。集計は492節と同じ。先読み指定と実行時期が異なるため492節との直接比較は避ける。
+
+再現は492節のRust release例とWSL側 TMPDIR で taskset -c 2-3 python3 -B leaf_points.py Rust実行ファイル measurements/register493.csv（新規出力）、python3 plot_startup_points.py 493。例の Clippy・テストビルドと関連統合151件通過、4件無効。計測器のみ変更。491節からライブラリ・Lean・検証対象に差分なし。既存Aeneas再抽出物の一致を再確認した。
