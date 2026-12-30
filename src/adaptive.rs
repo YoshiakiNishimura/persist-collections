@@ -807,3 +807,86 @@ fn paired_prefetch_tracks_inversions() {
         assert_eq!(c.active(), expected);
     }
 }
+
+/// Per-thread evidence for paired reads. Silence is a heuristic, never a
+/// guarantee of residency. Use one instance per stream of comparable batches.
+#[cfg(target_os = "linux")]
+pub struct ReadHeat {
+    required: std::num::NonZeroUsize,
+    quiet: usize,
+    pub(crate) controller: PairedLatency,
+}
+
+#[cfg(target_os = "linux")]
+impl ReadHeat {
+    /// Require this many consecutive completed batches without attributed I/O.
+    pub fn new(
+        required: std::num::NonZeroUsize,
+        period: u64,
+        switch_ns_per_key: u64,
+    ) -> Option<Self> {
+        Some(Self {
+            required,
+            quiet: 0,
+            controller: PairedLatency::new(false, period, switch_ns_per_key)?,
+        })
+    }
+    pub fn warm(&self) -> bool {
+        self.quiet >= self.required.get()
+    }
+    /// Discard observations after a stream or working-set change.
+    pub fn reset(&mut self) {
+        self.quiet = 0;
+        self.controller.restart();
+    }
+    /// Linux thread-local storage input bytes and major faults. Missing procfs
+    /// or an unparseable thread name makes the observation unavailable.
+    pub fn sample() -> Option<(u64, u64)> {
+        let io = std::fs::read_to_string("/proc/thread-self/io").ok()?;
+        let bytes = io
+            .lines()
+            .find_map(|s| s.strip_prefix("read_bytes:"))?
+            .trim()
+            .parse()
+            .ok()?;
+        let stat = std::fs::read_to_string("/proc/thread-self/stat").ok()?;
+        // comm may itself contain spaces and ')'. Field 3 follows the last ')'.
+        let faults = stat
+            .rsplit_once(')')?
+            .1
+            .split_ascii_whitespace()
+            .nth(9)?
+            .parse()
+            .ok()?;
+        Some((bytes, faults))
+    }
+    pub(crate) fn complete(&mut self, before: Option<(u64, u64)>, after: Option<(u64, u64)>) {
+        if before.is_some() && before == after {
+            self.quiet = self.quiet.saturating_add(1);
+        } else {
+            self.reset();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn heat_requires_consecutive_complete_observations() {
+    let mut heat = ReadHeat::new(2.try_into().unwrap(), 4, 0).unwrap();
+    let x = Some((100, 9));
+    for y in [None, Some((100, 10)), Some((101, 9)), Some((0, 0))] {
+        assert!(!heat.warm());
+        heat.complete(x, x);
+        assert!(!heat.warm());
+        heat.complete(x, x);
+        assert!(heat.warm());
+        heat.complete(x, y);
+        assert!(!heat.warm());
+    }
+    heat.complete(None, None);
+    heat.complete(x, x);
+    assert!(!heat.warm());
+    heat.reset();
+    heat.complete(x, x);
+    assert!(!heat.warm());
+}

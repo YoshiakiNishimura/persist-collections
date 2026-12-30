@@ -5271,3 +5271,26 @@ theorem pairedReadsExact {α : Type} (decode : List UInt8 → α)
   simp only [batchPayload, List.take_left, bufferedPayloadExact, ite_self]
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- True denotes an available pair of unchanged counters. A failed or
+    unavailable observation discards the previous run of quiet batches. -/
+def heatTrace (required : Nat) : Nat → List (BatchRead × Bool) → List BatchRead
+  | _, [] => []
+  | quiet, (r, silent) :: rest =>
+    { r with warm := decide (required ≤ quiet) } ::
+      heatTrace required (if silent && r.pinned then quiet + 1 else 0) rest
+
+theorem heatReadsExact {α : Type} (decode : List UInt8 → α)
+    (required quiet : Nat) (events : List (BatchRead × Bool)) :
+    (heatTrace required quiet events).map (fun r => decode (batchPayload r)) =
+    events.map (fun e => decode e.1.payload) := by
+  rw [pairedReadsExact]
+  induction events generalizing quiet with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨r, s⟩ := e
+    simp only [heatTrace, List.map_cons, ih]
+
+end PersistCollections.BPlusTree.Cow.Sessions

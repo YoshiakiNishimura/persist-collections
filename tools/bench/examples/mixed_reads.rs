@@ -231,6 +231,14 @@ fn main() -> Result<()> {
                     let unit = env::var("PAIRED_UNIT")?.parse()?;
                     let batch: usize = batch.parse()?;
                     let auto = env::var_os("PAIRED_AUTO").is_some();
+                    let measured = env::var_os("PAIRED_OBSERVED").is_some();
+                    let extended = env::var_os("PAIRED_SHIFT").is_some();
+                    let mut heat = persist_collections::adaptive::ReadHeat::new(
+                        2.try_into().unwrap(),
+                        env::var("PAIRED_PERIOD")?.parse()?,
+                        0,
+                    )
+                    .unwrap();
                     let mut keys: Vec<_> = (0..32768u64)
                         .map(|i| (i + u64::from(seed)).to_be_bytes())
                         .collect();
@@ -239,14 +247,28 @@ fn main() -> Result<()> {
                         rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
                         keys.swap(i, ((u64::from(rng) * (i + 1) as u64) >> 32) as usize);
                     }
-                    for phase in 0..3 {
+                    for phase in 0..if extended { 5 } else { 3 } {
+                        if phase == 3 {
+                            for k in &mut keys {
+                                *k = (u64::from_be_bytes(*k) + row_count() / 2).to_be_bytes();
+                            }
+                        }
+                        let mut warm = 0;
                         let before = counters()?;
                         let mut elapsed = 0;
                         let mut mapped = 0;
                         for group in keys.chunks(batch) {
                             let t = Instant::now();
-                            let (rows, path) = if auto {
-                                view.adaptive_binary_batch(group, unit, phase > 0, &mut control)?
+                            let (rows, path) = if measured {
+                                warm += usize::from(heat.warm());
+                                view.observed_binary_batch(group, unit, &mut heat)?
+                            } else if auto {
+                                view.adaptive_binary_batch(
+                                    group,
+                                    unit,
+                                    phase != 0 && phase != 3,
+                                    &mut control,
+                                )?
                             } else {
                                 (
                                     view.get_binary_batch(
@@ -266,9 +288,14 @@ fn main() -> Result<()> {
                         }
                         let after = counters()?;
                         println!(
-                            "{phase},{elapsed},{mapped},{},{}",
+                            "{phase},{elapsed},{mapped},{},{}{}",
                             after[0] - before[0],
-                            after[1] - before[1]
+                            after[1] - before[1],
+                            if extended {
+                                format!(",{warm}")
+                            } else {
+                                String::new()
+                            }
                         );
                     }
                     return Ok(());

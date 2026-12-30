@@ -5725,7 +5725,17 @@ fn adaptive_batch_reuses_only_an_existing_mapping() -> io::Result<()> {
             s.advise_mapping(AccessPattern::Random)?;
         }
     }
+    let mut heat =
+        persist_collections::adaptive::ReadHeat::new(1.try_into().unwrap(), 4, 0).unwrap();
+    for _ in 0..8 {
+        let (rows, _) = s.observed_binary_batch(&keys, unit, &mut heat)?;
+        assert_eq!(rows, expected);
+    }
+    heat.reset();
+    assert!(!s.observed_binary_batch(&keys, unit, &mut heat)?.1);
     s.use_positioned_reads();
+    assert!(!s.observed_binary_batch(&keys, unit, &mut heat)?.1);
+    assert!(!heat.warm());
     assert_eq!(
         s.adaptive_binary_batch(&keys, unit, true, &mut control)?,
         (expected, false)

@@ -254,6 +254,38 @@ impl<K: Copy + Ord + DeserializeOwned> MappedLeafIndex<'_, K> {
 }
 
 impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {
+    /// Automatically gate adaptive_binary_batch with Linux I/O observations.
+    /// An already pinned immutable mapping is required for mapped probes.
+    /// Counter changes affect the following batch. Reset heat before a known
+    /// workload change. Empty batches contribute no evidence.
+    pub fn observed_binary_batch(
+        &mut self,
+        keys: &[K],
+        unit: std::num::NonZeroU64,
+        heat: &mut crate::adaptive::ReadHeat,
+    ) -> io::Result<(Vec<Option<crate::BinaryValue>>, bool)> {
+        if keys.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        if !self.pages.as_ref().is_some_and(|r| r.mapping.is_some()) {
+            heat.reset();
+            return self.adaptive_binary_batch(keys, unit, false, &mut heat.controller);
+        }
+        let before = crate::adaptive::ReadHeat::sample();
+        let result = self.adaptive_binary_batch(
+            keys,
+            unit,
+            before.is_some() && heat.warm(),
+            &mut heat.controller,
+        );
+        if result.is_ok() {
+            heat.complete(before, crate::adaptive::ReadHeat::sample());
+        } else {
+            heat.reset();
+        }
+        result
+    }
+
     /// Compare positioned reads with a mapping already pinned by map_committed.
     /// Supply a separate controller per stream and start with false. Only mark
     /// batches warm after observing residency or warming the working set.
