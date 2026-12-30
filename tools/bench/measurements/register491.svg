@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="465" viewBox="0 0 900 465">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="26" y="38" font-size="21">Cold leaf index build · 256 MiB of values</text>
+<text x="26" y="66" font-size="15">Median milliseconds · 20 fresh readers per policy · all switch to random for queries</text>
+<text x="26" y="112" font-weight="bold">Original · 1 extent</text>
+<text x="26" y="149">normal</text>
+<rect x="165" y="130" width="540.0" height="26" fill="#527da8"/>
+<text x="720.0" y="149">148.79 ms</text>
+<text x="26" y="193">sequential</text>
+<rect x="165" y="174" width="537.0669767441578" height="26" fill="#008675"/>
+<text x="717.0669767441578" y="193">147.98 ms</text>
+<text x="26" y="306" font-weight="bold">Fragmented · 1,036 extents</text>
+<text x="26" y="343">normal</text>
+<rect x="165" y="324" width="474.6887757544748" height="26" fill="#527da8"/>
+<text x="654.6887757544748" y="343">130.79 ms</text>
+<text x="26" y="387">sequential</text>
+<rect x="165" y="368" width="530.1036968381247" height="26" fill="#008675"/>
+<text x="710.1036968381247" y="387">146.06 ms</text>
+</g></svg>
