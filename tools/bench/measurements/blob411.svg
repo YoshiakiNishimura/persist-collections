@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="400" font-family="sans-serif"> <rect width="100%" height="100%" fill="white"/> <text x="15" y="26">Puts per checkpoint · median puts/s including all preparation and checkpoints</text>
+<text x="16" y="63">8 / append</text><rect x="150" y="45" width="153.6330172717042" height="24" fill="#676576"/><text x="625" y="63">578</text>
+<text x="16" y="99">8 / prefix</text><rect x="150" y="81" width="198.90848843357963" height="24" fill="#547496"/><text x="625" y="99">749</text>
+<text x="16" y="135">8 / dense</text><rect x="150" y="117" width="167.04313155561883" height="24" fill="#087864"/><text x="625" y="135">629</text>
+<text x="16" y="183">32 / append</text><rect x="150" y="165" width="205.28082282803388" height="24" fill="#676576"/><text x="625" y="183">773</text>
+<text x="16" y="219">32 / prefix</text><rect x="150" y="201" width="347.07285653539805" height="24" fill="#547496"/><text x="625" y="219">1307</text>
+<text x="16" y="255">32 / dense</text><rect x="150" y="237" width="340.1557471775643" height="24" fill="#087864"/><text x="625" y="255">1281</text>
+<text x="16" y="303">96 / append</text><rect x="150" y="285" width="221.67322135985626" height="24" fill="#676576"/><text x="625" y="303">835</text>
+<text x="16" y="339">96 / prefix</text><rect x="150" y="321" width="450.0" height="24" fill="#547496"/><text x="625" y="339">1694</text>
+<text x="16" y="375">96 / dense</text><rect x="150" y="357" width="401.4508688530204" height="24" fill="#087864"/><text x="625" y="375">1511</text>
+</svg>
