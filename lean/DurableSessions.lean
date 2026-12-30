@@ -2186,7 +2186,7 @@ theorem ahead (s : Values) (xs : List Change) (d : Change)
 
 theorem mergeRun (s : Values) (b ds : List Change) (hb : Sorted b) :
     run s (merge b ds) = run (run s b) ds := by
-  fun_induction merge b ds generalizing s with
+  induction b, ds using merge.induct generalizing s with
   | case1 => rw [merge]; rfl
   | case2 => rw [merge]; rfl
   | case3 x xs d ds h ih =>
@@ -2217,13 +2217,13 @@ theorem mergeRun (s : Values) (b ds : List Change) (hb : Sorted b) :
 
 theorem member (b ds : List Change) (e : Change) (h : e ∈ merge b ds) :
     e ∈ b ∨ e ∈ ds := by
-  fun_induction merge b ds <;> rw [merge] at h <;> try simp only [*, ↓reduceIte] at h
+  induction b, ds using merge.induct <;> rw [merge] at h <;> try simp only [*, ↓reduceIte] at h
   all_goals try simp only [List.mem_cons] at *
   all_goals grind
 
 theorem ordered (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
     Sorted (merge b ds) := by
-  fun_induction merge b ds with
+  induction b, ds using merge.induct with
   | case1 => rw [merge]; exact hd
   | case2 => rw [merge]; exact hb
   | case3 x xs d ds h ih =>
@@ -2313,7 +2313,7 @@ termination_by b ds => b.length + ds.length
 
 theorem streamExact (accept : Change → Bool) (b ds : List Change) :
     stream accept b ds = deliver accept (merge b ds) := by
-  fun_induction merge b ds <;> rw [stream, merge] <;> simp only [*, ↓reduceIte, deliver]
+  induction b, ds using merge.induct <;> rw [stream, merge] <;> simp only [*, ↓reduceIte, deliver]
 
 theorem streamComplete (b ds : List Change) :
     stream (fun _ => true) b ds = emit (merge b ds) := by
@@ -2375,7 +2375,7 @@ theorem foldStream (step : Acc → Change → Acc) (a : Acc) (b ds : List Change
       split <;> simp_all
   rw [streamComplete, ← drain]
   clear drain
-  fun_induction merge b ds generalizing a <;> rw [reduce, merge] <;> simp only [*, ↓reduceIte,List.foldl_cons]
+  induction b, ds using merge.induct generalizing a <;> rw [reduce, merge] <;> simp only [*, ↓reduceIte,List.foldl_cons]
 
 -- The physical interval representation is supplied by the range reader.
 -- Compare with enumerating that same interval into a materialized vector.

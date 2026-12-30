@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 type Tree = DurableBPlusTree<u64, u64, Postcard>;
-const OPS: usize = 160;
+const RETRY_LIMIT: usize = 160;
 const KEYS: usize = 64;
 const ROUNDS: usize = 4;
 type Reply = mpsc::SyncSender<io::Result<u64>>;
@@ -17,18 +17,26 @@ fn run_op(c: &mut impl ConcurrencyContract<u64, u64>, key: u64, read: bool) -> i
     }
     c.update(key, |n| Some(n.unwrap_or_default() + 1))
 }
-// Ten operations per block, two blocks form a balanced hot/cold pair.
+// Ten operations per block (100 for 99% reads), two blocks form a balanced hot/cold pair.
 fn op(i: usize, id: usize, n: usize, reads: usize, hot: usize) -> (u64, bool) {
-    let slot = (i + id * 3) % 10;
-    let shared = hot == 100 || (hot == 50 && (i / 10 + id + slot) % 2 == 0);
+    let period = if reads == 99 { 100 } else { 10 };
+    let slot = (i + id * 3) % period;
+    let shared = hot == 100 || (hot == 50 && (i / period + id + slot) % 2 == 0);
     let key = if shared {
         0
     } else {
         1 + id + n * (i % ((KEYS - 1) / n))
     };
-    (key as u64, slot < reads / 10)
+    (key as u64, slot < reads * period / 100)
 }
-fn trial(mode: usize, n: usize, hot: usize, reads: usize, round: usize) -> io::Result<()> {
+fn trial(
+    mode: usize,
+    n: usize,
+    hot: usize,
+    reads: usize,
+    round: usize,
+    ops: usize,
+) -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let open = || Tree::open(dir.path(), 1);
     let mut tree = open()?;
@@ -61,11 +69,11 @@ fn trial(mode: usize, n: usize, hot: usize, reads: usize, round: usize) -> io::R
             let mut mvcc = Mvcc(open().expect("open benchmark handle"));
             workers.push(scope.spawn(move || -> io::Result<_> {
                 let (send, done) = mpsc::sync_channel(1);
-                let mut times = Vec::with_capacity(OPS / n);
+                let mut times = Vec::with_capacity(ops / n);
                 let mut retries = 0;
                 barrier.wait();
                 barrier.wait();
-                for i in 0..OPS / n {
+                for i in 0..ops / n {
                     let (k, read) = op(i, id, n, reads, hot);
                     let t = Instant::now();
                     match mode {
@@ -90,7 +98,7 @@ fn trial(mode: usize, n: usize, hot: usize, reads: usize, round: usize) -> io::R
                                     Ok(_) => break,
                                     Err(e)
                                         if e.kind() == io::ErrorKind::WouldBlock
-                                            && attempts < OPS =>
+                                            && attempts < RETRY_LIMIT =>
                                     {
                                         attempts += 1;
                                         retries += 1;
@@ -121,7 +129,7 @@ fn trial(mode: usize, n: usize, hot: usize, reads: usize, round: usize) -> io::R
     let check = open()?;
     let mut expected = [0u64; KEYS];
     for id in 0..n {
-        for i in 0..OPS / n {
+        for i in 0..ops / n {
             let (k, read) = op(i, id, n, reads, hot);
             if !read {
                 expected[k as usize] += 1;
@@ -141,12 +149,18 @@ fn trial(mode: usize, n: usize, hot: usize, reads: usize, round: usize) -> io::R
     Ok(())
 }
 fn main() -> io::Result<()> {
+    let extended = std::env::args().any(|v| v == "--read-heavy");
+    let mixes: &[(usize, usize)] = if extended {
+        &[(99, 1600), (100, 16000)]
+    } else {
+        &[(0, 160), (50, 160), (90, 160), (100, 160)]
+    };
     for round in 0..ROUNDS {
         for n in [1, 4, 8] {
             for hot in [0, 50, 100] {
-                for reads in [0, 50, 90, 100] {
+                for &(reads, ops) in mixes {
                     for i in 0..4 {
-                        trial((round + i) % 4, n, hot, reads, round)?;
+                        trial((round + i) % 4, n, hot, reads, round, ops)?;
                     }
                 }
             }

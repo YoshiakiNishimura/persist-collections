@@ -1,6 +1,7 @@
 # Concurrency contracts for durable point updates
 
 [日本語](#日本語)
+[Mixed read/write results · 読み書き混在時の比較](mixed-contracts.md)
 
 Use a generic function to select the caller's synchronization contract at compile time.
 The result is the generation of the committed COW root. Returning None removes the key.
