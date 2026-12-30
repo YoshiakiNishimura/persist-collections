@@ -459,6 +459,15 @@ fn observed_heat_stays_bound_to_the_published_file() -> io::Result<()> {
     assert_eq!(v.observed_pivot(&h, unit, unit)?, 0);
     v.observe_binary(&0, unit, &mut h)?;
     assert_eq!(v.observed_pivot(&h, 4.try_into().unwrap(), unit)?, 0);
+    let end = v.page_file_len();
+    assert_eq!(v.warm_correction(&h, unit, 0, 1, 7)?, Some(0..7));
+    assert_eq!(
+        v.warm_correction(&h, unit, 0, 1, u64::MAX)?,
+        Some(0..end.div_ceil(2))
+    );
+    assert_eq!(v.warm_correction(&h, unit, 1, end - 1, 7)?, None);
+    assert_eq!(v.warm_correction(&h, unit, 1, end, 7)?, Some(0..7));
+    assert_eq!(v.warm_correction(&h, unit, u64::MAX, 1, 0)?, None);
     drop(v);
     let same = tree.read_session(CachePolicy::Disabled)?;
     assert_eq!(
@@ -467,6 +476,7 @@ fn observed_heat_stays_bound_to_the_published_file() -> io::Result<()> {
     );
     let mut foreign = create(other.path())?.read_session(CachePolicy::Disabled)?;
     assert_eq!(foreign.observed_pivot(&h, unit, unit)?, 0);
+    assert_eq!(foreign.warm_correction(&h, unit, 0, 1, 7)?, None);
     foreign.observe_binary(&0, unit, &mut h)?;
     assert_eq!(h.samples(), 3);
     let mut tx = tree.begin_write();

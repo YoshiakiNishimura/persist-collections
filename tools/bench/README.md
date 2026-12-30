@@ -674,3 +674,19 @@ This experiment uses ten equal byte bins, 128 prior lookups and 128 KiB
 alignment. All arms perform the same training, including the two fixed
 controls. Evaluation uses separate draws. The prior can be stale even
 with the same physical file. No automatic warming occurs on open.
+
+### Check a corrective read against history only
+
+The online arm gathers a separate ten-bin profile on the first 128
+evaluation requests. It calls warm_correction once with the actual pivot
+and a caller-supplied byte limit for both the at-risk extent and the read
+budget. Only this experiment executes a suggested range synchronously
+inside request 128. The library planner does not read page data.
+max_ns records the worst probe latency including this work, across both
+passes. extra_ns includes planning even if the result was empty.
+
+```sh
+cargo build --locked --release --example cold
+python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" online.csv 3 256 --online 8388608
+python3 -B plot_leaf_heat.py online.csv online.svg --online
+```

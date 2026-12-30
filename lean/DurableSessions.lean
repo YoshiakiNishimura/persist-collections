@@ -3462,3 +3462,27 @@ theorem observedCoverage (capacity : Nat) (positive : 0 < capacity)
   rotatedCoverage capacity positive _ published
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+def correctionBytes (distance risk budget first last : Nat) :=
+  if distance < risk then min budget (last - first) else 0
+
+theorem correctionBound (distance risk budget first last : Nat) (h : first ≤ last) :
+    let n := correctionBytes distance risk budget first last
+    n ≤ budget ∧ first + n ≤ last ∧ (risk ≤ distance → n = 0) := by
+  unfold correctionBytes
+  split <;> simp <;> omega
+
+theorem correctionReads (file suffix : PageFile) (capacity : Nat) (positive : 0 < capacity)
+    (distance risk budget first last i : Nat) (h : first ≤ last) (e : last ≤ file.length)
+    (hit : i ∈ warmOffsets capacity positive first
+      (correctionBytes distance risk budget first last)) :
+    (file ++ suffix)[i]? = file[i]? := by
+  have b := (correctionBound distance risk budget first last h).2.1
+  apply warmRangeReads file suffix capacity positive first
+    (correctionBytes distance risk budget first last)
+  rw [Nat.min_eq_left (by omega)]
+  exact hit
+
+end PersistCollections.BPlusTree.Cow.Sessions

@@ -3076,29 +3076,78 @@ impl<K, V, F> ReadSession<K, V, F> {
         minimum: std::num::NonZeroU64,
         unit: std::num::NonZeroU64,
     ) -> io::Result<u64> {
-        use std::os::unix::fs::MetadataExt;
+        let Some(i) = self.majority_bin(heat, minimum)? else {
+            return Ok(0);
+        };
         let end = self.page_file_len();
-        if heat.samples < minimum.get()
-            || heat.version != (self.state.generation, self.state.manifest, end)
-        {
-            return Ok(0);
-        }
-        let (Some(reader), Some(file)) = (&self.pages, &heat.file) else {
-            return Ok(0);
-        };
-        let a = reader.file.metadata()?;
-        let b = file.metadata()?;
-        if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
-            return Ok(0);
-        }
-        let Some(i) = heat.bins.iter().position(|n| *n > heat.samples / 2) else {
-            return Ok(0);
-        };
         if i + 1 == heat.bins.len() {
             return Ok(0);
         }
         let cut = (u128::from(end) * (i + 1) as u128 / heat.bins.len() as u128) as u64;
         Ok(cut - cut % unit)
+    }
+
+    /// Plan a corrective read after a rotated full warmup. No I/O on
+    /// page data. If the new majority bin starts in the first `at_risk`
+    /// bytes read (potential eviction victims), suggest its leading
+    /// bytes, capped by `budget`. Neither argument guarantees residency.
+    /// The caller schedules warm_range separately and controls retries.
+    pub fn warm_correction(
+        &self,
+        heat: &LeafHeat,
+        minimum: std::num::NonZeroU64,
+        pivot: u64,
+        at_risk: u64,
+        budget: u64,
+    ) -> io::Result<Option<std::ops::Range<u64>>> {
+        if budget == 0 || at_risk == 0 {
+            return Ok(None);
+        }
+        let Some(i) = self.majority_bin(heat, minimum)? else {
+            return Ok(None);
+        };
+        let end = self.page_file_len();
+        // Invert floor(offset * bins / end) using ceiling division.
+        let edge =
+            |n: usize| (u128::from(end) * n as u128).div_ceil(heat.bins.len() as u128) as u64;
+        let start = edge(i);
+        let cut = pivot.min(end);
+        let distance = if start >= cut {
+            start - cut
+        } else {
+            end - cut + start
+        };
+        if distance >= at_risk {
+            return Ok(None);
+        }
+        let len = budget.min(edge(i + 1) - start);
+        Ok((len > 0).then_some(start..start + len))
+    }
+
+    fn majority_bin(
+        &self,
+        heat: &LeafHeat,
+        minimum: std::num::NonZeroU64,
+    ) -> io::Result<Option<usize>> {
+        use std::os::unix::fs::MetadataExt;
+        let end = self.page_file_len();
+        if heat.samples < minimum.get()
+            || heat.version != (self.state.generation, self.state.manifest, end)
+        {
+            return Ok(None);
+        }
+        let (Some(reader), Some(file)) = (&self.pages, &heat.file) else {
+            return Ok(None);
+        };
+        let a = reader.file.metadata()?;
+        let b = file.metadata()?;
+        if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+            return Ok(None);
+        }
+        let Some(i) = heat.bins.iter().position(|n| *n > heat.samples / 2) else {
+            return Ok(None);
+        };
+        Ok(Some(i))
     }
 }
 

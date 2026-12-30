@@ -230,6 +230,7 @@ fn main() -> Result<()> {
                     bytes: 4 << 20,
                 }
             })?;
+            let mut initial_cut = 0;
             if let Ok(width) = std::env::var("PC_WARM_SCRATCH") {
                 let started = Instant::now();
                 let mut scratch = vec![0; width.parse()?];
@@ -263,7 +264,8 @@ fn main() -> Result<()> {
                     );
                 }
                 let bytes = if let Some(pivot) = &rotate {
-                    view.warm_rotated(pivot.parse()?, &mut scratch)?
+                    initial_cut = pivot.parse()?;
+                    view.warm_rotated(initial_cut, &mut scratch)?
                 } else if let Ok(costs) = std::env::var("PC_WARM_COSTS") {
                     let field = |i: usize| -> Result<u64> {
                         Ok(costs
@@ -576,6 +578,38 @@ fn main() -> Result<()> {
                         );
                     }
                 }
+                return Ok(());
+            }
+            if let Ok(limit) = std::env::var("PC_CORRECTION") {
+                let limit: u64 = limit.parse()?;
+                let mut heat = view.leaf_heat(10.try_into()?)?;
+                let mut requests = 0;
+                let mut spent = 0;
+                let mut fetched = 0;
+                let mut worst = 0;
+                probe(open, |k| {
+                    let start = Instant::now();
+                    requests += 1;
+                    let v = if limit > 0 && requests <= 128 {
+                        view.observe_binary(&k, unit, &mut heat)?
+                    } else {
+                        view.get_binary(&k, unit)?
+                    };
+                    if limit > 0 && requests == 128 {
+                        let t = Instant::now();
+                        if let Some(range) =
+                            view.warm_correction(&heat, 128.try_into()?, initial_cut, limit, limit)?
+                        {
+                            let mut buf = vec![0; std::env::var("PC_WARM_SCRATCH")?.parse()?];
+                            fetched =
+                                view.warm_range(range.start, range.end - range.start, &mut buf)?;
+                        }
+                        spent = t.elapsed().as_nanos();
+                    }
+                    worst = worst.max(start.elapsed().as_nanos());
+                    Ok(v.unwrap().0)
+                })?;
+                println!("{fetched},{spent},{worst}");
                 return Ok(());
             }
             if std::env::var_os("PC_BORROW").is_some() {
