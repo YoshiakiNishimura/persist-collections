@@ -5800,3 +5800,29 @@ cargo build --locked --release --example blob_commit --example blob_patch
 taskset -c 3 python3 blob_groups.py "${CARGO_TARGET_DIR:-target}/release/examples" "$TMPDIR/blob" measurements/blob417.csv
 python3 plot_blob_groups.py
 ~~~
+
+### 418. 独立した更新を一つのログバッファに直接エンコード
+
+[実装と証明](https://github.com/YoshiakiNishimura/persist-collections/commit/bd81cbe)・[全試行](measurements/encode418.csv)。
+417節の独立更新で、各レコードごとに一時バッファを作り直して結合する処理を削減。連続バッファ上にヘッダーと末尾CRCの領域を確保し、全件のサイズとキー制限を検証してから各フレームのオフセットを確定する。失敗時は公開前にバッファを破棄。既存の同期・応答・グループの復旧単位は維持した。
+
+Claudeと検討し、旧方式をテスト専用に残した。同一プロセスで旧・新の順番を交替。WSL CPU 3、release、Postcard BinaryValue、初回を除く12組。計測はログフレーム作成のみでファイルI/Oと固定長への物理変換は除外。各試行で16 Bは65,536件、4 KiBは8,192件を指定幅で分割。時間はグループあたりの平均経過時間の中央値、倍率は試行ごとの比の中央値。
+
+|値×件数|旧 ns|新 ns [最小–最大]|倍率・勝数|
+|---|---:|---:|---:|
+|16 B × 4|456|299 [293–352]|1.52・12/12|
+|16 B × 8|944|576 [565–626]|1.63・12/12|
+|16 B × 64|7295|3905 [3815–4302]|1.85・12/12|
+|4 KiB × 4|32102|31061 [30380–33244]|1.03・11/12|
+|4 KiB × 8|65045|62710 [60610–66932]|1.04・10/12|
+|4 KiB × 64|520747|494182 [484258–510644]|1.05・12/12|
+
+![連続バッファでのグループ作成速度](measurements/encode418.svg)
+
+小さい値で効果が大きい。4 KiB×8件での短縮は約2.3 µsに留まり、417節の同期時間の差は説明できない。次の切り分け対象はCRC計算。Rustで重複キー・制限・交代有無を含め旧方式とバイト列・エラーを照合。ライブラリ304件成功、関連統合テストとClippy通過。LeanのRedoFrames.sameBytesはフレーム長の契約の下で、個別結合と予約済みスライス方式のオフセット・出力列一致を証明。RustのアロケータやCRC実装は証明対象外。既存Aeneas対象は再抽出一致。
+
+リポジトリ直下で次を実行し、cpuで始まる行のうち試行1〜12を集計する。図はtools/benchでplot_encoding.pyを実行して再生成する。
+
+~~~sh
+taskset -c 3 cargo test --locked --release --all-features --lib group_encoding -- --include-ignored --nocapture --test-threads=1
+~~~

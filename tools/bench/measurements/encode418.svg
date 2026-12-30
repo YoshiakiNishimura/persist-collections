@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="340" font-family="sans-serif"><rect width="100%" height="100%" fill="white"/><text x="12" y="26">Redo group preparation · paired speedup over separate buffers</text>
+<text x="12" y="66">16 B × 4</text><rect x="152" y="48" height="23" width="335.36852096414674" fill="#116857"/><text x="622" y="66">1.52×</text>
+<text x="12" y="113">16 B × 8</text><rect x="152" y="95" height="23" width="359.38351371070155" fill="#116857"/><text x="622" y="113">1.63×</text>
+<text x="12" y="160">16 B × 64</text><rect x="152" y="142" height="23" width="407.9486912942937" fill="#116857"/><text x="622" y="160">1.85×</text>
+<text x="12" y="207">4096 B × 4</text><rect x="152" y="189" height="23" width="225.89099036017487" fill="#116857"/><text x="622" y="207">1.03×</text>
+<text x="12" y="254">4096 B × 8</text><rect x="152" y="236" height="23" width="229.29935344549196" fill="#116857"/><text x="622" y="254">1.04×</text>
+<text x="12" y="301">4096 B × 64</text><rect x="152" y="283" height="23" width="231.64241736527543" fill="#116857"/><text x="622" y="301">1.05×</text>
+<path d="M372 42v272" stroke="#d89200" stroke-width="2"/></svg>
