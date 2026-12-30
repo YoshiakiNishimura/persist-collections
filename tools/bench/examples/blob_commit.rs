@@ -121,17 +121,19 @@ fn main() -> io::Result<()> {
     db.seed(&buf[..total], size)?;
     let mut times = Vec::new();
     let before = counters()?;
-    let prime = if args[1] == "dense" {
-        let Storage::Pipeline(tree) = &mut db else {
-            unreachable!()
-        };
-        let t = Instant::now();
-        tree.prime_empty_fixed(&mut vec![0; size])?;
-        t.elapsed().as_nanos()
-    } else {
-        0
-    };
-    for row in buf[total..].chunks_exact(8 + size) {
+    let period: usize = args.get(6).map_or(usize::MAX, |s| s.parse().unwrap());
+    let mut prime = 0;
+    let mut drain = 0;
+    let mut updates = buf[total..].chunks_exact(8 + size).peekable();
+    while let Some(row) = updates.next() {
+        if times.len().is_multiple_of(period) && args[1] == "dense" {
+            let Storage::Pipeline(tree) = &mut db else {
+                unreachable!()
+            };
+            let t = Instant::now();
+            tree.prime_empty_fixed(&mut vec![0; size])?;
+            prime += t.elapsed().as_nanos();
+        }
         let key = u64::from_le_bytes(row[..8].try_into().unwrap());
         let t = Instant::now();
         db.put(key, &row[8..])?;
@@ -139,18 +141,16 @@ fn main() -> io::Result<()> {
         if stop == times.len() {
             std::process::exit(73);
         }
+        if times.len().is_multiple_of(period) || updates.peek().is_none() {
+            let t = Instant::now();
+            match &mut db {
+                Storage::Pipeline(tree) => tree.checkpoint()?,
+                Storage::Logged(tree) => tree.checkpoint()?,
+                Storage::Cow(_) => continue,
+            }
+            drain += t.elapsed().as_nanos();
+        }
     }
-    let drain = if let Storage::Pipeline(tree) = &mut db {
-        let t = Instant::now();
-        tree.checkpoint()?;
-        t.elapsed().as_nanos()
-    } else if let Storage::Logged(tree) = &mut db {
-        let t = Instant::now();
-        tree.checkpoint()?;
-        t.elapsed().as_nanos()
-    } else {
-        0
-    };
     let after = counters()?;
     println!(
         "{drain},{},{},{prime}",
