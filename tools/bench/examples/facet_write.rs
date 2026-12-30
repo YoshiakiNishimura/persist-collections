@@ -267,7 +267,11 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(0);
     assert!(base <= u32::MAX as u64 - 864);
     let decode = std::env::var_os("PC_COMPARE_DECODE").is_some();
+    let eager = std::env::var_os("PC_EAGER_BASE").is_some();
     let mapped = std::env::var_os("PC_MAP_BASE").is_some();
+    if eager {
+        assert!(mapped);
+    }
     if mapped {
         assert!(decode);
     }
@@ -476,6 +480,13 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                 } else if e == "cached" {
                     if let Some(f) = &mut fifo {
                         f.checkpoint()?;
+                        if eager {
+                            log.push((run, e, cycle, "checkpoint", 0, now.elapsed().as_nanos()));
+                            let open = Instant::now();
+                            f.prepare()?;
+                            log.push((run, e, cycle, "open", 0, open.elapsed().as_nanos()));
+                            continue;
+                        }
                     } else {
                         cached.as_mut().unwrap().checkpoint()?;
                     }
@@ -551,13 +562,24 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            if eager {
+                for &e in order {
+                    let start = Instant::now();
+                    match e {
+                        "redo" => w.release(),
+                        "cached" => fifo.as_mut().unwrap().release(),
+                        _ => continue,
+                    }
+                    log.push((run, e, cycle, "release", 0, start.elapsed().as_nanos()));
+                }
+            }
             if let Some(db) = &cached {
                 let st = db.retained_stats().unwrap();
                 assert!(st.bytes <= budget && st.pages <= budget / 4096);
                 stats.push((trial, cycle, st));
             }
         }
-        if mapped {
+        if mapped && !eager {
             let start = Instant::now();
             w.release();
             log.push((run, "redo", 5, "release", 0, start.elapsed().as_nanos()));
@@ -793,6 +815,10 @@ mod registration {
                 self.db
                     .map_lookup(self.policy, persist_collections::AccessPattern::Random)
             }
+        }
+        pub(super) fn prepare(&mut self) -> io::Result<()> {
+            self.ready()?;
+            self.db.prepare_lookup(self.policy)
         }
         pub(super) fn release(&mut self) {
             self.db.release_lookup();

@@ -758,6 +758,16 @@ impl<
         })
     }
 
+    /// Open a fresh positioned base session before a lookup group, even
+    /// if every key will hit the overlay. This replaces any retained mapping
+    /// or cached pages. Publication and policy changes still release the pin.
+    pub fn prepare_lookup(&mut self, policy: CachePolicy) -> io::Result<()> {
+        self.ready()?;
+        let session = self.tree.read_session(policy)?;
+        self.retained = Some(Box::new((policy, session)));
+        Ok(())
+    }
+
     /// Install a fresh, read-only mapping for lookup_reused with this policy.
     /// The mapping is scoped to the current base version. Base publication,
     /// release_lookup or a policy change discards it. Later sessions use

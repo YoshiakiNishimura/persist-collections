@@ -4793,3 +4793,16 @@ theorem mappedRedoRead {A : Type} (file suffix : PageFile) (lim : Limit)
   exact binaryRedoRead base pending k _ copy slot route
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Retained
+
+/-- Explicit setup and teardown around any group preserve subsequent reads,
+    even when publications occur inside or after the group. -/
+theorem eagerGroup (base : Values) (before group after : List Action) (key : Nat) :
+    let read := fun (s : State) => (overlayAt key s.pending).getD (s.cached.getD s.base key)
+    read ((before ++ [Action.retain] ++ group ++ [Action.release] ++ after).foldl step ⟨base, [], none⟩) =
+      read ((before ++ group ++ after).foldl step ⟨base, [], none⟩) := by
+  apply independent
+  simp [List.filter_append, logicalOnly]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Retained

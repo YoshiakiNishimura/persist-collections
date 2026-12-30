@@ -10,15 +10,16 @@ base = Path(__file__).parent / 'measurements'
 branch = '--branch' in sys.argv
 bounded = '--bound' in sys.argv
 decode = '--decode' in sys.argv
-mapped = '--mapped' in sys.argv
-run = 471 if mapped else 470 if decode else 469 if bounded else 468 if branch else 467
+eager = '--eager' in sys.argv
+mapped = eager or '--mapped' in sys.argv
+run = 472 if eager else 471 if mapped else 470 if decode else 469 if bounded else 468 if branch else 467
 data = defaultdict(list)
 with gzip.open(base/f'cycles{run}.csv.gz', 'rt') as src:
     for r in csv.DictReader(src):
         a = data[int(r['trial']), int(r['cycle']), r['engine'], r['operation']]
         assert int(r['index']) == len(a)
         a.append(int(r['ns']))
-assert len(data) == 12*6*3*5 + (84 if mapped else 0)
+assert len(data) == 12*6*3*5 + (288 if eager else 84 if mapped else 0)
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="830" height="365" font-family="sans-serif" fill="#18364b">',
        '<rect width="100%" height="100%" fill="white"/>',
        '<text x="20" y="34" font-size="20">Historical lookup p99 (µs) · last two cycles · 1728 reads per bar</text>']
@@ -43,8 +44,14 @@ for mode, name in enumerate(['Shifting window', 'Uniform history']):
                     else:
                         query += sum(times)
                         breakdown[op] += sum(times)
-                if engine == 'mapped' and c >= 4:
-                    for op in (['map','release'] if c == 5 else ['map']):
+                if eager and engine != 'sqlite':
+                    costs = ['map' if engine == 'mapped' else 'open', 'release']
+                elif engine == 'mapped':
+                    costs = ['map','release'] if c == 5 else ['map']
+                else:
+                    costs = []
+                if c >= 4:
+                    for op in costs:
                         cost, = data[r,c,engine,op]
                         query += cost
                         breakdown[op] += cost

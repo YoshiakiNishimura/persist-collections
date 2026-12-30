@@ -5233,3 +5233,29 @@ fn borrowed_redo_mapping_tracks_each_publication() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn eager_lookup_replaces_old_session_and_respects_pending() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = persist_collections::RedoTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    let p = CachePolicy::All {
+        pages: 8,
+        bytes: 4096,
+    };
+    db.load_sorted((0..128).map(|k| (k, k)))?;
+    db.prepare_lookup(p)?;
+    assert!(db.retained_stats().is_some());
+    assert_eq!(db.lookup_reused(p)?(&12)?, Some(12));
+    db.put_atomic(vec![(12, 42)])?;
+    db.prepare_lookup(p)?;
+    let fresh = db.retained_stats().unwrap();
+    assert_eq!(db.lookup_reused(p)?(&12)?, Some(42));
+    assert_eq!(db.retained_stats(), Some(fresh));
+    db.checkpoint()?;
+    assert!(db.retained_stats().is_none());
+    db.prepare_lookup(p)?;
+    assert_eq!(db.lookup_reused(p)?(&12)?, Some(42));
+    db.release_lookup();
+    assert!(db.retained_stats().is_none());
+    Ok(())
+}
