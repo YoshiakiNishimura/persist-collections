@@ -1,10 +1,12 @@
 """Summarize process setup plus cumulative point calls, in ms."""
-import csv
+import csv, sys
 from pathlib import Path
 from statistics import median, quantiles
 
+leaf = sys.argv[1:]==['493']
+name = 'register493' if leaf else 'register492'
 base = Path(__file__).parent/'measurements'
-with (base/'register492.csv').open() as f:
+with (base/(name+'.csv')).open() as f:
     rows = list(csv.DictReader(f))
 assert len(rows)==72
 for i in range(12):
@@ -12,10 +14,21 @@ for i in range(12):
     assert len(trace)==6 and len({r['trace_sha256'] for r in trace})==1
 plans = {'pc':'PC · positioned','mapped_point_branch':'PC · mmap','sqlite':'SQLite',
          'lmdb':'LMDB','redb':'redb','rocksdb':'RocksDB'}
+if leaf:
+    with (base/'register492.csv').open() as f:
+        previous = {r['trial']:r['trace_sha256'] for r in csv.DictReader(f)}
+    assert all(previous[r['trial']]==r['trace_sha256'] and r['resident']=='0' for r in rows)
+    for r in rows:
+        r['engine'] = r['mode']+r['budget']
+    plans = {mode+limit:label+' · '+size for mode,label in
+             [('pc','All'),('point_branch','Branch'),('mapped_point_branch','Map')]
+             for limit,size in [('0','default'),('4096','4 KiB')]}
 svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="990" height="408">',
        '<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">',
        '<text x="18" y="34" font-size="22">Startup + random point reads · 256 MiB payload</text>',
        '<text x="18" y="62">Median ms over 12 processes per plan · independent scales · shorter is faster</text>']
+if leaf:
+    svg[-2] = svg[-2].replace('Startup + random point reads','Leaf budget + random I/O')
 data = []
 for i,(plan,label) in enumerate(plans.items()):
     sample = [r for r in rows if r['engine']==plan]
@@ -35,7 +48,7 @@ for j,title in enumerate(['1 key','32 keys','1,024 keys']):
     scale = 168/max(row[j] for row in data)
     for i,row in enumerate(data):
         y = 115+i*47
-        color = '#007d73' if i<2 else '#527ba0'
+        color = '#007d73' if (i%2 if leaf else i<2) else '#527ba0'
         svg.append(f'<rect x="{x}" y="{y}" width="{row[j]*scale}" height="22" fill="{color}"/>')
         svg.append(f'<text x="{x+row[j]*scale+6}" y="{y+17}">{row[j]:,.2f}</text>')
-(base/'register492.svg').write_text('\n'.join(svg+['</g></svg>']))
+(base/(name+'.svg')).write_text('\n'.join(svg+['</g></svg>']))

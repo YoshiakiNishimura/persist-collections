@@ -1,6 +1,6 @@
 """Linux: evict only a private synthetic arena before each fresh reader."""
 import csv
-import ctypes
+from arena_residency import resident
 import hashlib
 import mmap
 import os
@@ -15,18 +15,6 @@ import tempfile
 exe,dest,*opts=sys.argv[1:]
 assert opts in ([], ["--fragmented"])
 env=dict(os.environ,MIXED_LARGE='1')
-libc=ctypes.CDLL(None,use_errno=True)
-libc.mincore.argtypes=(ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p)
-libc.mincore.restype=ctypes.c_int
-
-def resident(fd):
-    with mmap.mmap(fd,0,access=mmap.ACCESS_COPY) as m:
-        flags=(ctypes.c_ubyte*((len(m)+mmap.PAGESIZE-1)//mmap.PAGESIZE))()
-        ptr=ctypes.addressof(ctypes.c_char.from_buffer(m))
-        if libc.mincore(ptr,len(m),flags):
-            raise OSError(ctypes.get_errno(),'mincore')
-        return sum(x&1 for x in flags)
-
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root,open(dest,'x') as f:
     w=csv.writer(f,lineterminator='\n')
     w.writerow(['trial','position','pattern','resident_before','resident_after','build_ns','index_bytes',

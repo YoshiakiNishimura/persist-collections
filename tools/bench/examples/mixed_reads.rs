@@ -102,12 +102,22 @@ fn main() -> Result<()> {
         | "mapped"
         | "branch"
         | "mapped_branch"
+        | "point_branch"
         | "mapped_point_branch"
         | "mapped_borrow_branch"
         | "borrow_branch" => {
             let mut db = DurableBPlusTree::<Key, BinaryValue, Postcard>::open(dir, 1)?;
             if seed == 0 {
-                db.load_sorted(0, input.map(|(k, v)| (k, BinaryValue(v))))?;
+                let entries = input.map(|(k, v)| (k, BinaryValue(v)));
+                if let Some(limit) = env::var_os("MIXED_LEAF_BYTES") {
+                    db.load_sorted_with_leaf_budget(
+                        0,
+                        entries,
+                        limit.to_str().ok_or("invalid budget")?.parse()?,
+                    )?;
+                } else {
+                    db.load_sorted(0, entries)?;
+                }
             } else {
                 let eviction = if args[1] != "fifo" {
                     PageEviction::BranchPriority
@@ -129,6 +139,10 @@ fn main() -> Result<()> {
                     }
                 };
                 let mut view = db.read_session_with_eviction(policy, eviction)?;
+                #[cfg(target_os = "linux")]
+                if env::var_os("MIXED_RANDOM_IO").is_some() {
+                    view.advise_access(persist_collections::AccessPattern::Random)?;
+                }
                 #[cfg(target_os = "linux")]
                 let access = {
                     use persist_collections::AccessPattern;
