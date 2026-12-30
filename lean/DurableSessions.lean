@@ -4449,3 +4449,68 @@ theorem batchScatter {K V : Type} {n : Nat}
   rw [stable, inverse]
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Postings
+
+/-- Natural ranks encode the total display order, with ID breaking ties. -/
+def combine (all : Bool) : List Nat → List Nat → List Nat
+  | [], ys => if all then [] else ys
+  | x :: xs, [] => if all then [] else x :: xs
+  | x :: xs, y :: ys =>
+    if x = y then x :: combine all xs ys
+    else if x < y then
+      let tail := combine all xs (y :: ys)
+      if all then tail else x :: tail
+    else
+      let tail := combine all (x :: xs) ys
+      if all then tail else y :: tail
+termination_by xs ys => xs.length + ys.length
+
+theorem lowerLeft (all : Bool) (x : Nat) (xs ys : List Nat)
+    (h : ∀ y ∈ ys, x < y) :
+    combine all (x :: xs) ys =
+      if all then combine all xs ys else x :: combine all xs ys := by
+  cases ys with
+  | nil => cases xs <;> cases all <;> simp [combine]
+  | cons y ys =>
+    have lt := h y (by simp)
+    rw [combine]
+    simp [Nat.ne_of_lt lt, lt]
+
+theorem lowerRight (all : Bool) (y : Nat) (xs ys : List Nat)
+    (h : ∀ x ∈ xs, y < x) :
+    combine all xs (y :: ys) =
+      if all then combine all xs ys else y :: combine all xs ys := by
+  cases xs with
+  | nil => cases all <;> simp [combine]
+  | cons x xs =>
+    have lt := h x (by simp)
+    rw [combine]
+    simp [Ne.symm (Nat.ne_of_lt lt), Nat.not_lt.mpr (Nat.le_of_lt lt)]
+
+theorem combineExact (all : Bool) (p q : Nat → Bool) (xs : List Nat)
+    (ordered : xs.Pairwise (· < ·)) :
+    combine all (xs.filter p) (xs.filter q) =
+    xs.filter (fun x => if all then p x && q x else p x || q x) := by
+  induction xs with
+  | nil => simp [combine]
+  | cons x xs ih =>
+    obtain ⟨lt, sorted⟩ := List.pairwise_cons.mp ordered
+    have left := lowerLeft all x (xs.filter p) (xs.filter q)
+      (fun y hy => lt y (List.mem_filter.mp hy).1)
+    have right := lowerRight all x (xs.filter p) (xs.filter q)
+      (fun y hy => lt y (List.mem_filter.mp hy).1)
+    have both : combine all (x :: xs.filter p) (x :: xs.filter q) =
+        x :: combine all (xs.filter p) (xs.filter q) := by rw [combine]; simp
+    specialize ih sorted
+    cases all <;> cases hp : p x <;> cases hq : q x <;>
+      simp [List.filter_cons, hp, hq, left, right, both, ih]
+
+theorem prefixExact (all : Bool) (p q : Nat → Bool) (xs : List Nat)
+    (ordered : xs.Pairwise (· < ·)) (n : Nat) :
+    let hits := combine all (xs.filter p) (xs.filter q)
+    let expected := xs.filter (fun x => if all then p x && q x else p x || q x)
+    (hits.length, hits.take n) = (expected.length, expected.take n) := by
+  rw [combineExact all p q xs ordered]
+
+end PersistCollections.BPlusTree.Cow.Sessions.Postings
