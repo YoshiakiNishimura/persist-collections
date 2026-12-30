@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="410" viewBox="0 0 850 410">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Reopen + 34 reads (ms) · 30 trials per arm</text>
+<text x="24" y="60" font-size="14">Bars = median · dots = p95 · blue = clean close · orange = SIGKILL after last batch</text>
+<text x="24" y="108">LMDB</text>
+<rect x="190" y="83" width="1.7333018802608937" height="18" fill="#5389b7"/>
+<circle cx="192.95188753677715" cy="92" r="3" fill="#172e42"/>
+<text x="206.95188753677715" y="97">0.107 / 0.183</text>
+<rect x="190" y="106" width="1.591202952882248" height="18" fill="#d66b34"/>
+<circle cx="192.0161924474814" cy="115" r="3" fill="#172e42"/>
+<text x="206.0161924474814" y="120">0.099 / 0.125</text>
+<text x="24" y="170">SQLite</text>
+<rect x="190" y="145" width="10.003638600508673" height="18" fill="#5389b7"/>
+<circle cx="212.5035024041377" cy="154" r="3" fill="#172e42"/>
+<text x="226.5035024041377" y="159">0.620 / 1.394</text>
+<rect x="190" y="168" width="19.20616010092563" height="18" fill="#d66b34"/>
+<circle cx="210.9547540174965" cy="177" r="3" fill="#172e42"/>
+<text x="224.9547540174965" y="182">1.190 / 1.298</text>
+<text x="24" y="232">persist-collections</text>
+<rect x="190" y="207" width="55.30565462958639" height="18" fill="#5389b7"/>
+<circle cx="304.64290332587257" cy="216" r="3" fill="#172e42"/>
+<text x="318.64290332587257" y="221">3.427 / 7.103</text>
+<rect x="190" y="230" width="33.36402763663165" height="18" fill="#d66b34"/>
+<circle cx="232.03881652566912" cy="239" r="3" fill="#172e42"/>
+<text x="246.03881652566912" y="244">2.067 / 2.605</text>
+<text x="24" y="294">redb</text>
+<rect x="190" y="269" width="18.29129284578085" height="18" fill="#5389b7"/>
+<circle cx="236.8659838249435" cy="278" r="3" fill="#172e42"/>
+<text x="250.8659838249435" y="283">1.133 / 2.904</text>
+<rect x="190" y="292" width="56.30190456873444" height="18" fill="#d66b34"/>
+<circle cx="259.6928542918853" cy="301" r="3" fill="#172e42"/>
+<text x="273.6928542918853" y="306">3.488 / 4.318</text>
+<text x="24" y="356">RocksDB</text>
+<rect x="190" y="331" width="322.6496276058549" height="18" fill="#5389b7"/>
+<circle cx="561.1374307350052" cy="340" r="3" fill="#172e42"/>
+<text x="575.1374307350052" y="345">19.991 / 22.996</text>
+<rect x="190" y="354" width="305.98936963444766" height="18" fill="#d66b34"/>
+<circle cx="680.0" cy="363" r="3" fill="#172e42"/>
+<text x="694.0" y="368">18.959 / 30.361</text>
+</g></svg>
