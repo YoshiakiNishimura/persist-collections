@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="990" height="502">
+<rect width="100%" height="100%" fill="#f7fafc"/><g font-family="sans-serif" fill="#162f45">
+<text x="18" y="34" font-size="22">Startup + random point reads · 256 MiB payload</text>
+<text x="18" y="62">Median ms over 16 processes per plan · independent scales · shorter is faster</text>
+<text x="18" y="132">PC · original</text>
+<text x="18" y="179">PC · positioned</text>
+<text x="18" y="226">PC · mmap</text>
+<text x="18" y="273">SQLite</text>
+<text x="18" y="320">LMDB</text>
+<text x="18" y="367">LMDB · random</text>
+<text x="18" y="414">redb</text>
+<text x="18" y="461">RocksDB</text>
+<text x="174" y="98" font-weight="bold">1 key</text>
+<rect x="174" y="115" width="6.957099632619894" height="22" fill="#007d73"/>
+<text x="186.9570996326199" y="132">1.33</text>
+<rect x="174" y="162" width="6.480047869746043" height="22" fill="#007d73"/>
+<text x="186.48004786974604" y="179">1.24</text>
+<rect x="174" y="209" width="7.6050388082802005" height="22" fill="#007d73"/>
+<text x="187.6050388082802" y="226">1.45</text>
+<rect x="174" y="256" width="24.402416185505874" height="22" fill="#527ba0"/>
+<text x="204.40241618550587" y="273">4.67</text>
+<rect x="174" y="303" width="82.65158946629704" height="22" fill="#527ba0"/>
+<text x="262.651589466297" y="320">15.81</text>
+<rect x="174" y="350" width="8.17174281205008" height="22" fill="#527ba0"/>
+<text x="188.17174281205007" y="367">1.56</text>
+<rect x="174" y="397" width="21.930722960037446" height="22" fill="#527ba0"/>
+<text x="201.93072296003746" y="414">4.19</text>
+<rect x="174" y="444" width="168.0" height="22" fill="#527ba0"/>
+<text x="348.0" y="461">32.13</text>
+<text x="444" y="98" font-weight="bold">32 keys</text>
+<rect x="444" y="115" width="22.46242971984762" height="22" fill="#007d73"/>
+<text x="472.4624297198476" y="132">14.81</text>
+<rect x="444" y="162" width="18.671363112319444" height="22" fill="#007d73"/>
+<text x="468.67136311231945" y="179">12.31</text>
+<rect x="444" y="209" width="20.11674206234493" height="22" fill="#007d73"/>
+<text x="470.11674206234494" y="226">13.26</text>
+<rect x="444" y="256" width="121.4449823058526" height="22" fill="#527ba0"/>
+<text x="571.4449823058526" y="273">80.07</text>
+<rect x="444" y="303" width="168.0" height="22" fill="#527ba0"/>
+<text x="618.0" y="320">110.76</text>
+<rect x="444" y="350" width="16.288403036994968" height="22" fill="#527ba0"/>
+<text x="466.28840303699496" y="367">10.74</text>
+<rect x="444" y="397" width="23.830752765670383" height="22" fill="#527ba0"/>
+<text x="473.83075276567035" y="414">15.71</text>
+<rect x="444" y="444" width="57.773254023037474" height="22" fill="#527ba0"/>
+<text x="507.77325402303745" y="461">38.09</text>
+<text x="714" y="98" font-weight="bold">1,024 keys</text>
+<rect x="714" y="115" width="40.49531192140199" height="22" fill="#007d73"/>
+<text x="760.4953119214019" y="132">355.68</text>
+<rect x="714" y="162" width="21.74196846150175" height="22" fill="#007d73"/>
+<text x="741.7419684615018" y="179">190.97</text>
+<rect x="714" y="209" width="23.269793536225" height="22" fill="#007d73"/>
+<text x="743.269793536225" y="226">204.39</text>
+<rect x="714" y="256" width="168.0" height="22" fill="#527ba0"/>
+<text x="888.0" y="273">1,475.60</text>
+<rect x="714" y="303" width="23.88332472828252" height="22" fill="#527ba0"/>
+<text x="743.8833247282826" y="320">209.78</text>
+<rect x="714" y="350" width="22.986361573015763" height="22" fill="#527ba0"/>
+<text x="742.9863615730158" y="367">201.90</text>
+<rect x="714" y="397" width="28.355950538110132" height="22" fill="#527ba0"/>
+<text x="748.3559505381102" y="414">249.06</text>
+<rect x="714" y="444" width="23.689258926779065" height="22" fill="#527ba0"/>
+<text x="743.6892589267791" y="461">208.07</text>
+</g></svg>
