@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" font-family="sans-serif" fill="#142f44">
+<rect width="100%" height="100%" fill="white"/>
+<text x="20" y="30" font-size="20">Exact count and latest 32 · queries/s · warm · 256 per bar</text>
+<text x="20" y="70">all · sqlite</text><rect x="150" y="53" width="194.59764575846506" height="21" fill="#536578"/><text x="352.5976457584651" y="70">4,328</text>
+<text x="20" y="111">all · concat</text><rect x="150" y="94" width="379.65748599636476" height="21" fill="#477eab"/><text x="537.6574859963648" y="111">8,444</text>
+<text x="20" y="152">all · merge</text><rect x="150" y="135" width="421.9502580620731" height="21" fill="#116599"/><text x="579.9502580620731" y="152">9,384</text>
+<text x="20" y="193">all · stream</text><rect x="150" y="176" width="533.7243599944507" height="21" fill="#007567"/><text x="691.7243599944507" y="193">11,870</text>
+<text x="20" y="247">any · sqlite</text><rect x="150" y="230" width="145.12754913562702" height="21" fill="#536578"/><text x="303.127549135627" y="247">3,228</text>
+<text x="20" y="288">any · concat</text><rect x="150" y="271" width="382.38487003670514" height="21" fill="#477eab"/><text x="540.3848700367051" y="288">8,504</text>
+<text x="20" y="329">any · merge</text><rect x="150" y="312" width="419.73924617228914" height="21" fill="#116599"/><text x="577.7392461722891" y="329">9,335</text>
+<text x="20" y="370">any · stream</text><rect x="150" y="353" width="550.0" height="21" fill="#007567"/><text x="708.0" y="370">12,232</text>
+</svg>
