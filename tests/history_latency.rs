@@ -1243,6 +1243,14 @@ fn staggered_pins() -> io::Result<()> {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_else(|_| vec![BLOCK; epochs]);
+    if plan == "interval" {
+        release = persist_collections::HistoryReleaseGate::for_release_interval(
+            CAP.try_into().unwrap(),
+            (*gaps.iter().max().unwrap()).try_into().unwrap(),
+            (*gaps.iter().min().unwrap()).try_into().unwrap(),
+        )
+        .expect("insufficient collection capacity");
+    }
     assert_eq!(gaps.len(), epochs);
     assert!(gaps.iter().all(|&gap| gap > 0));
     assert_eq!(gaps.iter().sum::<u64>(), BLOCK * epochs as u64);
@@ -1278,7 +1286,7 @@ fn staggered_pins() -> io::Result<()> {
                 "selective" => Some(gc.collect_watermark_selective(0, CAP)?),
                 "throttle" => gate.tick(sweep)?,
                 "full" => gate.tick(|| ramp.collect(&gc, Watermark, 0))?,
-                "wake" | "miss" => release.tick(|| ramp.collect(&gc, Watermark, 0))?,
+                "wake" | "miss" | "interval" => release.tick(|| ramp.collect(&gc, Watermark, 0))?,
                 _ => panic!("unknown GC_PLAN"),
             };
             let cost = t.elapsed().as_nanos();

@@ -5478,3 +5478,45 @@ theorem jitterReleaseBound (limit batch peak : Nat) (events : List (Nat × Nat �
       omega
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- Rust uses a checked subtraction and positive u64 inputs. The rounded
+-- quotient is at most the burst, so the intermediate addition fits too.
+def intervalSkips (batch burst ticks : Nat) : Option Nat :=
+  let need := (burst-1) / batch + 1
+  if need ≤ ticks then some (ticks-need) else none
+
+theorem intervalFits (batch burst : Nat) (positive : 0 < burst) :
+    (burst-1) / batch + 1 ≤ burst := by
+  have := Nat.div_le_self (burst-1) batch
+  omega
+
+-- A successful plan is the greatest safe skip count. None means that even
+-- sweeping on every tick cannot cover the maximum release in time.
+theorem intervalOptimal (batch burst ticks skips : Nat)
+    (b : 0 < batch) (d : 0 < burst) :
+    (∃ limit, intervalSkips batch burst ticks = some limit ∧ skips ≤ limit) ↔
+      burst ≤ (ticks-skips) * batch := by
+  have eq := Nat.div_lt_iff_lt_mul (x := burst-1) (y := ticks-skips) b
+  unfold intervalSkips
+  dsimp
+  generalize (burst-1) / batch = q at *
+  split <;> simp <;> omega
+
+theorem intervalSafe (batch burst ticks limit : Nat)
+    (b : 0 < batch) (d : 0 < burst) (selected : intervalSkips batch burst ticks = some limit)
+    (events : List (Nat × Nat × Bool))
+    (bounds : ∀ e ∈ events, e.1 ≤ burst ∧ ticks ≤ e.2.1) :
+    releaseBounds limit batch burst 0 events := by
+  have safe := (intervalOptimal batch burst ticks limit b d).mp ⟨limit, selected, Nat.le_refl _⟩
+  apply jitterReleaseBound
+  · intro e he
+    obtain ⟨files, gap⟩ := bounds e he
+    apply Nat.le_trans (Nat.le_trans files safe)
+    apply Nat.mul_le_mul_right
+    split <;> omega
+  · intro e he
+    exact Nat.le_trans (bounds e he).1 (Nat.le_add_right _ _)
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

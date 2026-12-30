@@ -1376,6 +1376,31 @@ impl HistoryReleaseGate {
         }
     }
 
+    /// Choose the largest skip limit that leaves enough sweep opportunities
+    /// even if every wake notification is lost. Returns None if sweeping on
+    /// every tick could not cover the specified burst.
+    ///
+    /// Start with no backlog. At most `max_release` files become eligible at
+    /// once, with at least `min_ticks` calls to tick before the next release.
+    /// Each due sweep must succeed and remove min(batch, eligible) files.
+    /// Include other work consuming this budget in the burst estimate.
+    /// These are workload assumptions, not a wall-clock or storage guarantee.
+    /// Keep ticking while idle. This never changes which files can be deleted.
+    pub fn for_release_interval(
+        batch: std::num::NonZeroU64,
+        max_release: std::num::NonZeroU64,
+        min_ticks: std::num::NonZeroU64,
+    ) -> Option<Self> {
+        // Round up without overflowing even when max_release == u64::MAX.
+        let required = (max_release.get() - 1) / batch + 1;
+        Some(Self::new(batch, min_ticks.get().checked_sub(required)?))
+    }
+
+    /// Maximum consecutive ticks that can skip an optional sweep.
+    pub fn max_skips(&self) -> u64 {
+        self.max_skips
+    }
+
     /// Coalesce notifications. Call after a reader releases its pin, when
     /// storage pressure rises or after changing the retention policy.
     pub fn wake(&mut self) {
@@ -1397,6 +1422,44 @@ impl HistoryReleaseGate {
             self.remaining = self.max_skips;
         }
         Ok(Some(stats))
+    }
+}
+
+#[test]
+fn release_interval_handles_lost_wakes_and_integer_limits() {
+    use std::num::NonZeroU64 as Nz;
+    let make = |batch, burst, ticks| {
+        HistoryReleaseGate::for_release_interval(
+            Nz::new(batch).unwrap(),
+            Nz::new(burst).unwrap(),
+            Nz::new(ticks).unwrap(),
+        )
+    };
+    assert!(make(8, 25, 3).is_none());
+    assert_eq!(make(8, 24, 3).unwrap().max_skips(), 0);
+    assert_eq!(make(1, u64::MAX, u64::MAX).unwrap().max_skips(), 0);
+    assert_eq!(
+        make(u64::MAX, u64::MAX, u64::MAX).unwrap().max_skips(),
+        u64::MAX - 1
+    );
+    for burst in 1..=24 {
+        let mut gate = make(8, burst, 8).unwrap();
+        gate.tick(|| Ok(HistoryGc::default())).unwrap();
+        let skips = gate.max_skips();
+        assert!(8 * (8 - skips) >= burst && 8 * (7 - skips) < burst);
+        let mut debt = burst;
+        for _ in 0..8 {
+            gate.tick(|| {
+                let files_removed = debt.min(8);
+                debt -= files_removed;
+                Ok(HistoryGc {
+                    files_removed,
+                    ..Default::default()
+                })
+            })
+            .unwrap();
+        }
+        assert_eq!(debt, 0);
     }
 }
 
