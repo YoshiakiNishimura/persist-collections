@@ -1003,6 +1003,8 @@ pub use redo::{
     PipelinedRedo, RedoLayerCache, RedoLayout, RedoLimits, RedoReadSession, RedoRecovery, RedoSync,
     RedoTree, SharedRedoReadSession,
 };
+#[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
+pub use session::MappedBinaryIndex;
 #[cfg(target_os = "linux")]
 pub use session::{RedoUpdateInbox, RedoUpdates};
 mod session;

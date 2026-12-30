@@ -11,10 +11,14 @@ base=Path(__file__).parent/'measurements'
 run=sys.argv[1]
 groups=defaultdict(list)
 totals=defaultdict(int)
+builds={}
 with gzip.open(base/f'register{run}.csv.gz','rt') as f:
-    for t,j,e,b,n,k,ns in csv.reader(f):
+    for t,j,e,b,n,k,ns,*extra in csv.reader(f):
         if t=='trial':
             continue
+        if extra and extra[0]:
+            build,size=map(int,extra)
+            assert builds.setdefault((int(b),int(t)),(build,size))==(build,size)
         groups[e,int(b),int(n)].append(int(ns))
         totals[e,int(b),int(t)]+=int(ns)
 names=dict(pc='PC branch priority',fifo='PC FIFO',sqlite='SQLite',redb='redb',lmdb='LMDB',rocksdb='RocksDB')
@@ -25,6 +29,16 @@ if run=='487':
     del names['fifo'],names['pc']
     names.update(mapped_branch='Map owned',mapped_point_branch='Map borrow get',
                  mapped_borrow_branch='Map borrow both',branch='Read owned',borrow_branch='Read borrow both')
+if run=='488':
+    del names['fifo'],names['pc']
+    names.update(mapped_index='Mapped index',mapped_borrow_branch='Borrow per read')
+    for b in (1,32):
+        costs=[builds[b,t][0] for t in range(10)]
+        indexed=sum(totals['mapped_index',b,t] for t in range(10))
+        borrowed=sum(totals['mapped_borrow_branch',b,t] for t in range(10))
+        print('build',b,median(costs)/1e6,min(costs)/1e6,max(costs)/1e6,
+              {builds[b,t][1] for t in range(10)},round(81920e9/(indexed+sum(costs))),
+              ceil(8192*sum(costs)/(borrowed-indexed)) if borrowed>indexed else None)
 def stats(e,b):
     times=[totals[e,b,t] for t in range(10)]
     rates=[8192e9/t for t in times]
@@ -47,7 +61,7 @@ for j,(budget,rows) in enumerate(results.items()):
     for i,(v,e) in enumerate(rows):
         print(budget,e,*v)
         top=126+44*i
-        color='#00ae98' if e in ('pc','mapped_borrow_branch') else '#8fb5d9'
+        color='#00ae98' if e in ('pc','mapped_index' if run=='488' else 'mapped_borrow_branch') else '#8fb5d9'
         w=v[0]*scale
         svg.extend([f'<text x="{x}" y="{top+17}">{names[e]}</text>',
                     f'<rect x="{x+155}" y="{top}" width="{w}" height="24" fill="{color}"/>',

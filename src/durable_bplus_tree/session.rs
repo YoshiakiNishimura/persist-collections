@@ -238,6 +238,20 @@ fn prefix_len(
     }) as usize
 }
 
+#[cfg(all(feature = "mmap", target_os = "linux"))]
+fn mapped_payload(map: &[u8], end: u64, address: u64) -> io::Result<&[u8]> {
+    let offset = usize::try_from(address).map_err(|_| invalid("page offset"))?;
+    let bytes = map.get(offset..).ok_or_else(|| invalid("page offset"))?;
+    let header = bytes
+        .first_chunk::<4>()
+        .ok_or_else(|| invalid("short page header"))?;
+    let len = u32::from_le_bytes(*header);
+    validate_record_length(address, end, len)?;
+    bytes
+        .get(4..4 + len as usize)
+        .ok_or_else(|| invalid("short mapped record"))
+}
+
 // Existing small-record read window shared by session and checkpoint reads.
 pub(super) const SMALL_RECORD_WINDOW: usize = 512;
 impl<F: SnapshotFormat> PageReader<F> {
@@ -263,15 +277,8 @@ impl<F: SnapshotFormat> PageReader<F> {
         }
         #[cfg(all(feature = "mmap", target_os = "linux"))]
         if let Some(map) = &self.mapping {
-            let offset = usize::try_from(link.address).map_err(|_| invalid("page offset"))?;
-            let bytes = map.get(offset..).ok_or_else(|| invalid("page offset"))?;
-            let header = bytes
-                .first_chunk::<4>()
-                .ok_or_else(|| invalid("short page header"))?;
-            let len = u32::from_le_bytes(*header);
-            validate_record_length(link.address, self.end, len)?;
-            let end = 4 + len as usize;
-            return Ok((decode(&bytes[4..end])?, end));
+            let payload = mapped_payload(map, self.end, link.address)?;
+            return Ok((decode(payload)?, size_of::<u32>() + payload.len()));
         }
         #[cfg(unix)]
         {
@@ -1873,6 +1880,11 @@ pub enum BinaryBatch<'a> {
         controller: &'a mut crate::adaptive::AdaptivePrefetch,
     },
 }
+
+#[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
+mod binary_index;
+#[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
+pub use binary_index::MappedBinaryIndex;
 
 #[cfg(feature = "postcard")]
 impl<K: Clone + Ord + DeserializeOwned> ReadSession<K, crate::BinaryValue, crate::Postcard> {

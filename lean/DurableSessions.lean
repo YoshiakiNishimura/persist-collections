@@ -5076,3 +5076,28 @@ theorem copyLeafRanges {A B : Type} (pages : List (List A × Nat × Nat)) (copy 
   simp only [copyLeafRange]
 
 end PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Overlay
+
+/-- Flatten validated leaves in traversal order once. Restriction on that
+    index preserves the original per-leaf order and multiplicities. -/
+theorem mappedRange {A : Type} (pages : List (List A)) (keep : A → Bool) :
+    pages.flatten.filter keep = pages.flatMap (fun page => page.filter keep) := by
+  induction pages with
+  | nil => rfl
+  | cons p ps ih => simp only [List.flatten_cons, List.filter_append, List.flatMap_cons, ih]
+
+theorem mappedPoint {A : Type} (pages : List (List A)) (matchesKey : A → Bool) :
+    pages.flatten.find? matchesKey =
+      pages.findSome? (fun page => page.find? matchesKey) := by
+  induction pages with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [List.flatten_cons, List.find?_append, ih, List.findSome?_cons]
+    cases p.find? matchesKey <;> rfl
+
+theorem mappedBudget (count stride budget : Nat) (pos : 0 < stride) :
+    count ≤ budget / stride ↔ count * stride ≤ budget :=
+  Nat.le_div_iff_mul_le pos
+
+end PersistCollections.BPlusTree.Cow.Sessions.Overlay

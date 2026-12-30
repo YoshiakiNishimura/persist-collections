@@ -43,6 +43,7 @@ fn main() -> Result<()> {
     match args[1].as_str() {
         "pc"
         | "fifo"
+        | "mapped_index"
         | "mapped"
         | "branch"
         | "mapped_branch"
@@ -59,7 +60,9 @@ fn main() -> Result<()> {
                     PageEviction::Fifo
                 };
                 let branches = args[1].ends_with("branch");
-                let policy = if branches {
+                let policy = if args[1] == "mapped_index" {
+                    CachePolicy::Disabled
+                } else if branches {
                     CachePolicy::Branches {
                         pages: usize::MAX,
                         bytes: budget,
@@ -80,6 +83,23 @@ fn main() -> Result<()> {
                     }
                     #[cfg(not(target_os = "linux"))]
                     return Err("mapped trial requires Linux mmap".into());
+                }
+                #[cfg(target_os = "linux")]
+                if args[1] == "mapped_index" {
+                    let start = Instant::now();
+                    let index = view
+                        .mapped_binary_index(budget)?
+                        .ok_or("index budget exceeded")?;
+                    let elapsed = start.elapsed().as_nanos();
+                    println!("index,{elapsed},{}", index.reserved_bytes());
+                    return pairs(seed, |k, end| match end {
+                        None => Ok(vec![(k, index.get(&k).unwrap().to_vec())]),
+                        Some(last) => Ok(index
+                            .range(&k, &last)
+                            .iter()
+                            .map(|&(k, v)| (k, v.to_vec()))
+                            .collect()),
+                    });
                 }
                 let borrowed = args[1].contains("borrow");
                 let point = borrowed || args[1].contains("point");

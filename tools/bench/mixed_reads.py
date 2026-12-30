@@ -7,11 +7,11 @@ import sys
 import tempfile
 
 rust,native,dest,*options=sys.argv[1:]
-assert options in ([],["--mapped"],["--borrow"])
+assert options in ([],["--mapped"],["--borrow"],["--index"])
 plans=['pc','sqlite','lmdb','redb','rocksdb']
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w=csv.writer(f,lineterminator='\n')
-    w.writerow(['trial','position','engine','budget_mib','width','start','ns'])
+    w.writerow(['trial','position','engine','budget_mib','width','start','ns']+(['index_ns','index_bytes'] if options==['--index'] else []))
     def run(engine,seed,budget):
         exe=native if engine in ('rocksdb','lmdb') else rust
         path=Path(root)/(engine if engine in plans else 'pc')
@@ -31,17 +31,27 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
                     engines=['pc','mapped','branch','mapped_branch']
                     if options==['--borrow']:
                         engines=['mapped_branch','mapped_point_branch','mapped_borrow_branch','branch','borrow_branch']
-                    off=t%len(engines)
+                    if options==['--index']:
+                        engines=['mapped_borrow_branch','mapped_index']
+                    off=0 if options==['--index'] else t%len(engines)
                     engines=engines[off:]+engines[:off]
                 if (t+budget)%2:
                     engines.reverse()
                 for engine in engines:
                     print(t,engine,budget,flush=True)
                     result=run(engine,485+t,budget)
-                    rows=[tuple(map(int,l.split(b','))) for l in result.splitlines()]
+                    lines=result.splitlines()
+                    extra=[]
+                    if options==['--index']:
+                        extra=['','']
+                        if engine=='mapped_index':
+                            header=lines.pop(0).split(b',')
+                            assert header[0]==b'index'
+                            extra=list(map(int,header[1:]))
+                    rows=[tuple(map(int,l.split(b','))) for l in lines]
                     trace=[(n,k) for n,k,ns in rows]
                     if ref is None:
                         ref=trace
                     assert trace==ref and [n for n,k in trace]==[1,32]*4096
-                    w.writerows([t,j,engine,budget,*row] for row in rows)
+                    w.writerows([t,j,engine,budget,*row,*extra] for row in rows)
                     f.flush()

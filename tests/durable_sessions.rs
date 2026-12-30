@@ -5507,3 +5507,62 @@ fn borrowed_ranges_copy_only_owned_snapshot_results() -> io::Result<()> {
     assert!(retained.into_iter().eq((80..=128).map(row)));
     Ok(())
 }
+
+#[cfg(all(target_os = "linux", feature = "mmap"))]
+#[test]
+fn borrowed_index_is_bounded_sorted_and_pinned() -> io::Result<()> {
+    use persist_collections::{AccessPattern, BinaryValue};
+    let dir = tempfile::tempdir()?;
+    let mut tree = DurableBPlusTree::<u64, BinaryValue, Postcard>::open(dir.path(), 1)?;
+    let empty = tree.read_session(CachePolicy::Disabled)?;
+    assert!(empty.mapped_binary_index(0)?.unwrap().get(&0).is_none());
+    drop(empty);
+    let row = |i: u64| {
+        (
+            2 * i,
+            BinaryValue(vec![i as u8; if i % 7 == 0 { 0 } else { 1024 }]),
+        )
+    };
+    tree.load_sorted(0, (0..2048).map(row))?;
+    let mut s = tree.read_session(CachePolicy::Disabled)?;
+    let budget = 2048 * size_of::<(u64, &[u8])>();
+    assert!(s.mapped_binary_index(budget).is_err());
+    // SAFETY: the test exclusively owns the store and only appends via
+    // the pinned tree protocol until the mapping drops.
+    unsafe {
+        s.map_committed(AccessPattern::Random)?;
+    }
+    assert!(s.mapped_binary_index(budget - 1)?.is_none());
+    let index = s.mapped_binary_index(budget)?.unwrap();
+    assert_eq!(index.reserved_bytes(), budget);
+    for i in 0..2048 {
+        assert_eq!(index.get(&(i * 2)), Some(row(i).1.0.as_slice()));
+        assert_eq!(index.get(&(i * 2 + 1)), None);
+    }
+    for (a, b) in [
+        (1, 0),
+        (3, 3),
+        (62, 64),
+        (127, 4088),
+        (4094, u64::MAX),
+        (0, u64::MAX),
+    ] {
+        let mut expected = tree.read_session(CachePolicy::Disabled)?;
+        assert!(
+            index
+                .range(&a, &b)
+                .iter()
+                .map(|&(k, v)| (k, BinaryValue(v.to_vec())))
+                .eq(expected.range(&a, &b)?)
+        );
+    }
+    let mut tx = tree.begin_snapshot_write(CachePolicy::Disabled)?;
+    tx.put(2, BinaryValue(vec![55]));
+    tx.commit()?;
+    assert_eq!(index.get(&2), Some(row(1).1.0.as_slice()));
+    assert_eq!(
+        tree.read_session(CachePolicy::Disabled)?.get(&2)?,
+        Some(BinaryValue(vec![55]))
+    );
+    Ok(())
+}
