@@ -4423,7 +4423,9 @@ fn transaction_history_layout_preserves_conflicts() -> io::Result<()> {
 fn certify_point_groups_and_reject_skew() -> io::Result<()> {
     use persist_collections::CowTransactions;
     use std::time::Duration;
-    for case in 0..4 {
+    for mode in 0..8 {
+        let case = mode % 4;
+        let ceiling = if mode < 4 { 0 } else { u64::MAX };
         let dir = tempfile::tempdir()?;
         let open = || Tree::open(dir.path(), 1);
         open()?.load_sorted(0, [(1, 1), (2, 2)])?;
@@ -4459,7 +4461,10 @@ fn certify_point_groups_and_reject_skew() -> io::Result<()> {
             rx.serve(
                 2.try_into().unwrap(),
                 Duration::from_secs(10),
-                Some(4096.try_into().unwrap()),
+                persist_collections::HistoryPlacement::Inline {
+                    limit: 4096.try_into().unwrap(),
+                    ceiling,
+                },
             )
         });
         let (p, q) = std::thread::scope(|scope| {
@@ -4479,6 +4484,7 @@ fn certify_point_groups_and_reject_skew() -> io::Result<()> {
         }
         let db = open()?;
         assert_eq!(db.generation(), 2);
+        assert_eq!(dir.path().join("history/1.delta").exists(), ceiling == 0);
         let first = results[0].is_ok();
         let expected = match (case, first) {
             (0, _) => vec![(1, 11)],

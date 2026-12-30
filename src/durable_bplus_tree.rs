@@ -972,8 +972,8 @@ where
 
 mod history;
 pub use history::{
-    AdaptiveHistoryGc, HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy, HistoryRamp,
-    HistoryReleaseGate, HistorySample, HistoryThrottle,
+    AdaptiveHistoryGc, HistoryDecision, HistoryGc, HistoryGcPolicy, HistoryGcStrategy,
+    HistoryPlacement, HistoryRamp, HistoryReleaseGate, HistorySample, HistoryThrottle,
 };
 #[cfg(target_os = "linux")]
 mod redo;

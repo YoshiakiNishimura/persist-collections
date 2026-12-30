@@ -4173,3 +4173,24 @@ theorem fitsHistoryRead (prior payload index footer suffix : List UInt8)
   exact read
 
 end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection
+
+-- State can change at every publication, even for identical segments.
+-- No assumption that placements are a function of the segment alone.
+theorem groupPlacementTrace {State : Type}
+    (encode : Segment → List UInt8 × List UInt8)
+    (decode : List UInt8 × List UInt8 → Segment)
+    (roundtrip : ∀ x, decode (encode x) = x)
+    (inside : State → Segment → Bool) (prior : State → List UInt8)
+    (footer : List UInt8) (size : footer.length = 52)
+    (trace : List (State × Segment)) :
+    trace.map (fun (st, seg) => placed encode decode (inside st) (prior st) footer seg) =
+      trace.map Prod.snd := by
+  apply List.map_congr_left
+  rintro ⟨st, seg⟩ _
+  have read := inlineExact (prior st) (encode seg).1 (encode seg).2 footer [] size
+  simp only [List.append_nil, size] at read
+  simp only [placed, read, ite_self, roundtrip]
+
+end PersistCollections.BPlusTree.Cow.Sessions.MVCC.Collection

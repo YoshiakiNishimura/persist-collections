@@ -175,7 +175,7 @@ impl<
         self,
         limit: NonZeroUsize,
         window: Duration,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
     ) -> io::Result<()> {
         self.serve_with(
             limit,
@@ -192,7 +192,7 @@ impl<
         limit: NonZeroUsize,
         window: CertificationWindow,
         notify: ConflictReply,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
     ) -> io::Result<()> {
         self.serve_inner::<false>(limit, window, notify, inline, || 0)
             .map(|_| ())
@@ -208,7 +208,7 @@ impl<
         limit: NonZeroUsize,
         window: CertificationWindow,
         notify: ConflictReply,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
         blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
         self.serve_inner::<true>(limit, window, notify, inline, blocked)
@@ -219,9 +219,10 @@ impl<
         limit: NonZeroUsize,
         window: CertificationWindow,
         notify: ConflictReply,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
         mut blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
+        let placement = inline.into();
         let mut previous = None;
         let mut gathering = Duration::ZERO;
         let mut rejected = Vec::new();
@@ -301,7 +302,7 @@ impl<
                     tree.state.clone(),
                     generation,
                     |pages, state, journal| {
-                        journal.inline_limit(inline.map(|n| (n, u64::MAX)));
+                        journal.inline_limit(placement.bounds());
                         apply_changes(pages, state, journal, merged, budget)
                     },
                 )

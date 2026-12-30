@@ -6,6 +6,43 @@ mod adaptive;
 pub use adaptive::{AdaptiveHistoryGc, HistoryDecision, HistorySample};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Placement of a whole publication's history when readers are pinned.
+/// Inline entries require PCDELTA2 support from every reader. Larger or
+/// multi-block changes fall back to sidecars. This is not a disk quota.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HistoryPlacement {
+    /// Keep PCDELTA1 compatibility.
+    #[default]
+    Sidecar,
+    /// Bound encoded payload plus index by `limit` and the absolute end
+    /// including the footer by `ceiling` in bytes within the current arena.
+    Inline {
+        limit: std::num::NonZeroUsize,
+        ceiling: u64,
+    },
+}
+
+impl From<Option<std::num::NonZeroUsize>> for HistoryPlacement {
+    fn from(value: Option<std::num::NonZeroUsize>) -> Self {
+        match value {
+            Some(limit) => Self::Inline {
+                limit,
+                ceiling: u64::MAX,
+            },
+            None => Self::Sidecar,
+        }
+    }
+}
+
+impl HistoryPlacement {
+    pub(super) fn bounds(self) -> Option<(std::num::NonZeroUsize, u64)> {
+        match self {
+            Self::Sidecar => None,
+            Self::Inline { limit, ceiling } => Some((limit, ceiling)),
+        }
+    }
+}
+
 const MAGIC: &[u8; 8] = b"PCDELTA1";
 const INLINE_MAGIC: &[u8; 8] = b"PCDELTA2";
 const FOOTER: usize = 52;

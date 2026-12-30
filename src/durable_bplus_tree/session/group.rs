@@ -90,6 +90,17 @@ impl<K: Clone + Ord + DeserializeOwned + Serialize, V: DeserializeOwned + Serial
         limit: NonZeroUsize,
         window: Duration,
     ) -> io::Result<()> {
+        self.serve_history(tree, limit, window, crate::HistoryPlacement::Sidecar)
+    }
+
+    /// As serve, choosing history placement once per consumer.
+    pub fn serve_history<F: SnapshotFormat>(
+        self,
+        tree: &mut DurableBPlusTree<K, V, F>,
+        limit: NonZeroUsize,
+        window: Duration,
+        placement: crate::HistoryPlacement,
+    ) -> io::Result<()> {
         let mut pending = None;
         let mut replies = Vec::new();
         while let Some((key, value, reply)) = pending.take().or_else(|| self.0.recv().ok()) {
@@ -112,7 +123,7 @@ impl<K: Clone + Ord + DeserializeOwned + Serialize, V: DeserializeOwned + Serial
             for r in &mut replies {
                 r.attempted = true;
             }
-            match batch.commit() {
+            match batch.commit_with_history(placement) {
                 Ok(generation) => {
                     for r in replies.drain(..) {
                         let _ = r.tx.send(Ok(generation));
@@ -232,12 +243,13 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         self.serve_history(tree, limit, window, Some(bytes), transform)
     }
 
-    fn serve_history<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
+    /// As serve, choosing the placement of each complete group's history.
+    pub fn serve_history<V: Clone + Serialize + DeserializeOwned, F: SnapshotFormat>(
         self,
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        bytes: Option<NonZeroUsize>,
+        bytes: impl Into<crate::HistoryPlacement>,
         transform: impl Fn(Option<V>, A) -> (V, R),
     ) -> io::Result<()> {
         self.serve_core(tree, limit, window, bytes, |batch, key, arg| {
@@ -250,7 +262,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        bytes: Option<NonZeroUsize>,
+        bytes: impl Into<crate::HistoryPlacement>,
         stage: impl Fn(&mut super::WriteBatch<'_, K, V, F>, &K, A) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
         self.serve_state(
@@ -267,7 +279,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        bytes: Option<NonZeroUsize>,
+        bytes: impl Into<crate::HistoryPlacement>,
         mut stage: impl FnMut(
             &mut S,
             &mut super::WriteBatch<'_, K, V, F>,
@@ -276,6 +288,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             Option<&[Update<K, A, R>]>,
         ) -> io::Result<(V, R)>,
     ) -> io::Result<()> {
+        let placement = bytes.into();
         let mut replies = Vec::new();
         let mut buffered = Vec::new();
         while let Ok(first) = self.0.recv() {
@@ -314,10 +327,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             for (r, _) in &mut replies {
                 r.attempted = true;
             }
-            let committed = match bytes {
-                Some(cap) => batch.commit_inline_history(cap),
-                None => batch.commit(),
-            };
+            let committed = batch.commit_with_history(placement);
             match committed {
                 Ok(g) => {
                     for (reply, result) in replies.drain(..) {
@@ -571,7 +581,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
         read_ahead_bytes: usize,
         summary: S,
     ) -> io::Result<()> {
@@ -596,7 +606,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
         planner: &mut SummaryPlanner,
         summary: S,
     ) -> io::Result<()> {
@@ -724,7 +734,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
         read_ahead_bytes: usize,
         fold: impl RangeFold<K, V, A, Reply = R>,
     ) -> io::Result<()> {
@@ -749,7 +759,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowRangeUpdateInbox<K,
         tree: &mut DurableBPlusTree<K, V, F>,
         limit: NonZeroUsize,
         window: Duration,
-        inline: Option<NonZeroUsize>,
+        inline: impl Into<crate::HistoryPlacement>,
         transform: impl Fn(&K, Vec<(K, V)>, A) -> (V, R),
     ) -> io::Result<()> {
         self.0
@@ -1763,6 +1773,83 @@ mod tests {
         assert_eq!(
             Tree::open(dir.path(), 1)?.range(&0, &3)?,
             [(1, 273), (2, 5)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "release: fixed ready groups with a live history reader"]
+    fn grouped_placement() -> io::Result<()> {
+        const GROUPS: usize = 96;
+        const WIDTH: usize = 4;
+        let dir = tempfile::tempdir()?;
+        let mut tree = Tree::open(dir.path(), 1)?;
+        let mut reader = Tree::open(dir.path(), 1)?;
+        let mut pin = reader.begin_transaction(
+            crate::ConcurrencyControl::VersionHistory,
+            crate::CachePolicy::Disabled,
+        )?;
+        assert_eq!(pin.get(&0)?, None);
+        let (tx, rx) = CowUpdates::channel(GROUPS * WIDTH);
+        let replies: Vec<_> = (0..GROUPS * WIDTH)
+            .map(|i| command(&tx, (i % WIDTH) as u64, 1))
+            .collect();
+        drop(tx);
+        let ceiling = std::env::var("GROUP_CEILING")
+            .ok()
+            .map(|s| s.parse::<u64>().unwrap());
+        let placement = match ceiling {
+            None => crate::HistoryPlacement::Sidecar,
+            Some(ceiling) => crate::HistoryPlacement::Inline {
+                limit: 1024.try_into().unwrap(),
+                ceiling,
+            },
+        };
+        let mut times = Vec::with_capacity(GROUPS);
+        let start = Instant::now();
+        rx.serve_history(
+            &mut tree,
+            WIDTH.try_into().unwrap(),
+            Duration::ZERO,
+            placement,
+            |v, d| {
+                let next = v.unwrap_or(0) + d;
+                (next, next)
+            },
+        )?;
+        let service = start.elapsed();
+        for (i, r) in replies.into_iter().enumerate() {
+            let g = (i / WIDTH + 1) as u64;
+            assert_eq!(r.recv().unwrap()?, (g, g));
+        }
+        assert_eq!(pin.get(&0)?, None);
+        assert_eq!(pin.commit().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let stats = tree.collect_history_with(
+            crate::HistoryGcStrategy::Watermark,
+            crate::HistoryGcPolicy::Eager,
+        )?;
+        let total = start.elapsed();
+        let db = Tree::open(dir.path(), 1)?;
+        assert_eq!(db.generation(), GROUPS as u64);
+        for k in 0..WIDTH {
+            assert_eq!(db.get(&(k as u64))?, Some(GROUPS as u64));
+        }
+        let data = std::fs::read(dir.path().join("pages.0"))?;
+        let marker = b"PCDELTA2";
+        for (i, w) in data.windows(marker.len()).enumerate() {
+            if w == marker {
+                times.push(i + marker.len());
+            }
+        }
+        assert_eq!(stats.files_removed as usize + times.len(), GROUPS);
+        assert!(times.iter().all(|&end| end as u64 <= ceiling.unwrap_or(0)));
+        println!(
+            "placement,{},{},{},{},{}",
+            service.as_nanos(),
+            total.as_nanos(),
+            data.len(),
+            stats.files_removed,
+            times.get(GROUPS / 2 - 1).unwrap_or(&0)
         );
         Ok(())
     }

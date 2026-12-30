@@ -1833,6 +1833,11 @@ where
         self.commit_with_buffer(None, Some((limit, ceiling)))
     }
 
+    /// Choose history placement for this publication without changing the barrier.
+    pub fn commit_with_history(self, placement: crate::HistoryPlacement) -> io::Result<u64> {
+        self.commit_with_buffer(None, placement.bounds())
+    }
+
     fn commit_with_buffer(
         self,
         bytes: Option<std::num::NonZeroUsize>,
@@ -2172,6 +2177,11 @@ where
         ceiling: u64,
     ) -> io::Result<u64> {
         self.commit_history(Some((limit, ceiling)))
+    }
+
+    /// Choose history placement without changing transaction validation.
+    pub fn commit_with_history(self, placement: crate::HistoryPlacement) -> io::Result<u64> {
+        self.commit_history(placement.bounds())
     }
 
     fn commit_history(self, inline: Option<(std::num::NonZeroUsize, u64)>) -> io::Result<u64> {
