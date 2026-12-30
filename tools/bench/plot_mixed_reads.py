@@ -18,6 +18,9 @@ with gzip.open(base/f'register{run}.csv.gz','rt') as f:
         groups[e,int(b),int(n)].append(int(ns))
         totals[e,int(b),int(t)]+=int(ns)
 names=dict(pc='PC branch priority',fifo='PC FIFO',sqlite='SQLite',redb='redb',lmdb='LMDB',rocksdb='RocksDB')
+if run=='486':
+    del names['fifo']
+    names.update(mapped='PC mmap',branch='PC branches',mapped_branch='PC mmap branch')
 def stats(e,b):
     times=[totals[e,b,t] for t in range(10)]
     rates=[8192e9/t for t in times]
@@ -30,7 +33,7 @@ def stats(e,b):
 
 results={b:sorted([(stats(e,b),e) for e in names],reverse=True) for b in (1,32)}
 scale=295/max(v[0] for rows in results.values() for v,e in rows)
-svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="420" viewBox="0 0 1160 420">',
+svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="520" viewBox="0 0 1160 520">',
      '<rect width="100%" height="100%" fill="#f7fafc"/>',
      '<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Mixed reads / second · 32 MiB of values · 1 lookup + 1 ordered scan of 32 rows</text>',
      '<text x="24" y="63" font-size="14">10 warm trials · requested engine budgets exclude OS cache · LMDB uses OS cache in both panels</text>']

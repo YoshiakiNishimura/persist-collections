@@ -41,23 +41,39 @@ fn main() -> Result<()> {
     let budget = args[4].parse::<usize>()? << 20;
     let input = (0..ROWS).map(row);
     match args[1].as_str() {
-        "pc" | "fifo" => {
+        "pc" | "fifo" | "mapped" | "branch" | "mapped_branch" => {
             let mut db = DurableBPlusTree::<Key, BinaryValue, Postcard>::open(dir, 1)?;
             if seed == 0 {
                 db.load_sorted(0, input.map(|(k, v)| (k, BinaryValue(v))))?;
             } else {
-                let eviction = if args[1] == "pc" {
+                let eviction = if args[1] != "fifo" {
                     PageEviction::BranchPriority
                 } else {
                     PageEviction::Fifo
                 };
-                let mut view = db.read_session_with_eviction(
+                let branches = args[1].ends_with("branch");
+                let policy = if branches {
+                    CachePolicy::Branches {
+                        pages: usize::MAX,
+                        bytes: budget,
+                    }
+                } else {
                     CachePolicy::All {
                         pages: usize::MAX,
                         bytes: budget,
-                    },
-                    eviction,
-                )?;
+                    }
+                };
+                let mut view = db.read_session_with_eviction(policy, eviction)?;
+                if args[1].starts_with("mapped") {
+                    // SAFETY: mixed_reads.py owns each private temporary store.
+                    // Its sole writer exited before any read-only trials.
+                    #[cfg(target_os = "linux")]
+                    unsafe {
+                        view.map_committed(persist_collections::AccessPattern::Random)?;
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    return Err("mapped trial requires Linux mmap".into());
+                }
                 pairs(seed, |k, end| match end {
                     None => Ok(vec![(k, view.get(&k)?.unwrap().0)]),
                     Some(last) => Ok(view

@@ -6,14 +6,15 @@ import subprocess
 import sys
 import tempfile
 
-rust,native,dest=sys.argv[1:]
+rust,native,dest,*options=sys.argv[1:]
+assert options in ([],["--mapped"])
 plans=['pc','sqlite','lmdb','redb','rocksdb']
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x') as f:
     w=csv.writer(f,lineterminator='\n')
     w.writerow(['trial','position','engine','budget_mib','width','start','ns'])
     def run(engine,seed,budget):
         exe=native if engine in ('rocksdb','lmdb') else rust
-        path=Path(root)/('pc' if engine=='fifo' else engine)
+        path=Path(root)/(engine if engine in plans else 'pc')
         path.mkdir(exist_ok=True)
         return subprocess.check_output([exe,engine,path,str(seed),str(budget)],timeout=180)
     for engine in plans:
@@ -26,6 +27,10 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as root, open(dest,'x
         for j,e in enumerate(order):
             for budget in ([1,32] if t%2==0 else [32,1]):
                 engines=['pc','fifo'] if e=='pc' else [e]
+                if options and e=='pc':
+                    engines=['pc','mapped','branch','mapped_branch']
+                    off=t%4
+                    engines=engines[off:]+engines[:off]
                 if (t+budget)%2:
                     engines.reverse()
                 for engine in engines:
