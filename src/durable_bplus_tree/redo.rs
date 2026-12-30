@@ -306,6 +306,7 @@ impl<
             return Err(invalid("existing redo exceeds byte limit"));
         }
         let mut decoded = Vec::new();
+        let mut buffered;
         let mut cursor;
         let (reader, end, used): (&mut dyn Read, u64, u64) = if layout != RedoLayout::Append {
             let (bytes, used) = if layout == RedoLayout::Escaped {
@@ -321,13 +322,17 @@ impl<
             cursor = decoded.as_slice();
             (&mut cursor, end, used)
         } else {
-            (&mut log, length, length)
+            // Coalesce adjacent small frames. The verified position, not
+            // the read-ahead cursor, determines the final truncation/seek.
+            buffered = std::io::BufReader::new(&mut log);
+            (&mut buffered, length, length)
         };
         if !base.try_exists()? && used != 0 {
             return Err(invalid("missing redo base"));
         }
         let tree = DurableBPlusTree::open(base, schema)?;
         let mut pending = BTreeMap::new();
+        let mut frame = Vec::new();
         let mut pos = 0;
         while end - pos >= HEADER as u64 {
             let mut h = [0; HEADER];
@@ -348,11 +353,12 @@ impl<
             if end - pos < size {
                 break;
             }
-            let mut payload = vec![0; n];
-            reader.read_exact(&mut payload)?;
-            let mut checksum = [0; 4];
-            reader.read_exact(&mut checksum)?;
-            if crc32(&payload) != read_u32(&checksum) {
+            // Read the payload and its CRC together. Keep the allocation
+            // across frames, but never expose stale bytes to the decoder.
+            frame.resize(n + 4, 0);
+            reader.read_exact(&mut frame)?;
+            let (payload, checksum) = frame.split_at(n);
+            if crc32(payload) != read_u32(checksum) {
                 return Err(invalid("invalid redo checksum"));
             }
             // pending remains private to open until every frame validates.
@@ -365,7 +371,7 @@ impl<
                 Ok(())
             };
             if atomic {
-                let mut body = payload.as_slice();
+                let mut body = payload;
                 let count = take_batch_u32(&mut body)?;
                 if count == 0 || count > body.len() / 4 {
                     return Err(invalid("invalid atomic redo count"));
@@ -382,7 +388,7 @@ impl<
                     return Err(invalid("trailing atomic redo bytes"));
                 }
             } else {
-                apply(&payload)?;
+                apply(payload)?;
             }
             pos += size;
         }

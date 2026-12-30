@@ -4877,3 +4877,17 @@ theorem acknowledgedReads (s : Values) (logs : List (List Change))
   exact congrArg (fun state : Values => keys.map state) h
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- A complete payload+CRC read split at the validated length exposes
+    exactly the original byte slices, regardless of buffered lookahead. -/
+theorem coalescedFrame (payload crc ahead : List UInt8) (size : crc.length = 4) :
+    let bytes := (payload ++ crc ++ ahead).take (payload.length + 4)
+    (bytes.take payload.length, bytes.drop payload.length,
+      (payload ++ crc ++ ahead).drop (payload.length + 4)) = (payload, crc, ahead) := by
+  have len : payload.length + 4 = (payload ++ crc).length := by simp [size]
+  rw [len]
+  simp only [List.take_left, List.drop_left]
+
+end PersistCollections.BPlusTree.Cow.Sessions
