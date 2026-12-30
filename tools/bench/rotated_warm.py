@@ -10,7 +10,8 @@ import tempfile
 from private_cache import evict
 
 exe, output, cpu, cap = sys.argv[1:5]
-online = sys.argv[5:6]==["--online"] and len(sys.argv)==7
+reserve = sys.argv[5:6]==["--reserve"] and len(sys.argv)==7
+online = reserve or sys.argv[5:6]==["--online"] and len(sys.argv)==7
 learn = online or sys.argv[5:]==["--learn"]
 limit = int(cap) << 20
 page = os.sysconf("SC_PAGE_SIZE")
@@ -41,13 +42,14 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output,"
     trace = Path(tmp)/"keys"
     settings.update(PC_WARM_SCRATCH=str(width), PC_BAND=str(band), PC_POINT_TRACE=str(trace))
     out = csv.writer(stream,lineterminator="\n")
-    out.writerow("round,hot,plan,cap,band,bytes,sha256,warm_ns,pages,missing,low_missing,high_missing,open_ns,open_io,count,read_ns,p99_ns,io_bytes,total_ns".split(",") + (["training","predicted","sample_ns","prior_hash"] if learn else []) + (["extra_bytes","extra_ns","max_ns"] if online else []))
+    out.writerow("round,hot,plan,cap,band,bytes,sha256,warm_ns,pages,missing,low_missing,high_missing,open_ns,open_io,count,read_ns,p99_ns,io_bytes,total_ns".split(",") + (["training","predicted","sample_ns","prior_hash"] if learn else []) + (["extra_bytes","extra_ns","max_ns"] if online else []) + (["minor","major"] if reserve else []))
     for seed in range(12):
         rng=random.Random((402 if online else 399)+seed)
         hot=rows//10
         keys=[rng.randrange(hot) if rng.randrange(10) else rng.randrange(hot,rows)
               for _ in range(2*count)]
         scenarios = ("low","high","low-high","high-low") if learn else ("low","high")
+        if reserve: scenarios = ("high-low",)
         for side in scenarios[::1 if seed%2 else -1]:
             if learn:
                 prior = Path(tmp)/"prior"
@@ -61,10 +63,18 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output,"
             if learn:
                 from itertools import permutations
                 modes = list(permutations(("auto","rotate","online") if online else ("forward","rotate","auto")))[seed%6]
+            if reserve:
+                modes=("auto","rotate","online","reclaim")
+                modes=modes[seed%4:]+modes[:seed%4]
+                if (seed//4)%2: modes=modes[::-1]
             for mode in modes:
                 if evict(db)[3]: raise RuntimeError("eviction failed")
-                if online: settings["PC_CORRECTION"]=sys.argv[6] if mode=="online" else "0"
-                settings["PC_ROTATE"]="auto" if mode in ("online","auto") else str(band if mode=="rotate" else 0)
+                if online: settings["PC_CORRECTION"]=sys.argv[6] if mode in ("online","reclaim") else "0"
+                if reserve:
+                    settings["PC_FAULT_PROBE"]="1"
+                    settings.pop("PC_RECLAIM_PROBE",None)
+                    if mode=="reclaim": settings["PC_RECLAIM_PROBE"]="1"
+                settings["PC_ROTATE"]="auto" if mode in ("online","auto","reclaim") else str(band if mode=="rotate" else 0)
                 cmd=["systemd-run","--user","--quiet","--pipe","--wait","-p",f"MemoryMax={limit}",
                      "-p","MemorySwapMax=0","taskset","-c",cpu,"bash","-c",wrapper,"probe",str(limit),
                      "/usr/bin/env",*[f"{k}={v}" for k,v in settings.items()],exe,"pc",db,"profile"]
@@ -73,7 +83,9 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp, open(output,"
                 if learn:
                     extra = lines.pop(0).split(",")+[hashlib.sha256(prior.read_bytes()).hexdigest()]
                     assert int(extra[0])==128
+                if reserve: faults = lines.pop(5).split(",")
                 if online: extra += lines.pop(5).split(",")
+                if reserve: extra += faults
                 warm,resident,opened,first,second,total,oom=lines
                 touched,ns=map(int,warm.split(","))
                 assert touched==length and int(total)>ns and oom=="0"

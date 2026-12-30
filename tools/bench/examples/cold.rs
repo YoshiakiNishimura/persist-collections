@@ -587,6 +587,8 @@ fn main() -> Result<()> {
                 let mut spent = 0;
                 let mut fetched = 0;
                 let mut worst = 0;
+                let reserve = std::env::var_os("PC_RECLAIM_PROBE").is_some();
+                let before_faults = faults();
                 probe(open, |k| {
                     let start = Instant::now();
                     requests += 1;
@@ -601,6 +603,31 @@ fn main() -> Result<()> {
                             view.warm_correction(&heat, 128.try_into()?, initial_cut, limit, limit)?
                         {
                             let mut buf = vec![0; std::env::var("PC_WARM_SCRATCH")?.parse()?];
+                            if reserve {
+                                // Only in the private, fully synced, immutable benchmark.
+                                // Middle pages are outside both hot regions for this trace.
+                                let files =
+                                    std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+                                let path = files
+                                    .iter()
+                                    .find(|f| {
+                                        f.file_name().as_encoded_bytes().starts_with(b"pages.")
+                                    })
+                                    .ok_or("missing page file")?
+                                    .path();
+                                let file = std::fs::File::open(path)?;
+                                let offset = (view.page_file_len() / 2 / unit) * unit.get();
+                                let len = range.end - range.start;
+                                assert!(
+                                    offset >= range.end && offset + len <= view.page_file_len()
+                                );
+                                rustix::fs::fadvise(
+                                    &file,
+                                    offset,
+                                    std::num::NonZeroU64::new(len),
+                                    rustix::fs::Advice::DontNeed,
+                                )?;
+                            }
                             fetched =
                                 view.warm_range(range.start, range.end - range.start, &mut buf)?;
                         }
@@ -609,6 +636,14 @@ fn main() -> Result<()> {
                     worst = worst.max(start.elapsed().as_nanos());
                     Ok(v.unwrap().0)
                 })?;
+                if std::env::var_os("PC_FAULT_PROBE").is_some() {
+                    let after = faults();
+                    println!(
+                        "{},{}",
+                        after.0 - before_faults.0,
+                        after.1 - before_faults.1
+                    );
+                }
                 println!("{fetched},{spent},{worst}");
                 return Ok(());
             }

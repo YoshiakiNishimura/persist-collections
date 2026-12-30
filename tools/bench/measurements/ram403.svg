@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" font-family="sans-serif" fill="#18344a"><rect width="100%" height="100%" fill="white"/><text x="15" y="25">Median end-to-end time (ms)</text>
+<text x="15" y="65">256 / auto</text><rect x="155" y="49" width="510.323975" height="20" fill="#00766a"/><text x="675.323975" y="65">510.3</text>
+<text x="15" y="109">256 / rotate</text><rect x="155" y="93" width="175.708045" height="20" fill="#00766a"/><text x="340.70804499999997" y="109">175.7</text>
+<text x="15" y="153">256 / online</text><rect x="155" y="137" width="530.808666" height="20" fill="#00766a"/><text x="695.808666" y="153">530.8</text>
+<text x="15" y="197">256 / reclaim</text><rect x="155" y="181" width="203.48416300000002" height="20" fill="#00766a"/><text x="368.484163" y="197">203.5</text>
+<text x="15" y="241">272 / auto</text><rect x="155" y="225" width="151.854672" height="20" fill="#00766a"/><text x="316.854672" y="241">151.9</text>
+<text x="15" y="285">272 / rotate</text><rect x="155" y="269" width="162.8891665" height="20" fill="#00766a"/><text x="327.8891665" y="285">162.9</text>
+<text x="15" y="329">272 / online</text><rect x="155" y="313" width="165.068433" height="20" fill="#00766a"/><text x="330.068433" y="329">165.1</text>
+<text x="15" y="373">272 / reclaim</text><rect x="155" y="357" width="157.452179" height="20" fill="#00766a"/><text x="322.452179" y="373">157.5</text>
+</svg>
