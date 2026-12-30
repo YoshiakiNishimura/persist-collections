@@ -454,3 +454,71 @@ fn atomic_replay_every_physical_cut() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn explicit_checkpoint_exit() -> io::Result<()> {
+    use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
+    let _driver = DRIVER.lock().unwrap();
+    let open = |dir: &std::path::Path| {
+        PipelinedRedo::<u64, u64, Postcard>::open_with_layout(
+            dir,
+            23,
+            RedoLimits {
+                keys: 8,
+                bytes: 4096,
+            },
+            RedoSync::Data,
+            RedoLayout::Fixed,
+        )
+    };
+    if let Some(path) = std::env::var_os("PC_EXPLICIT_EXIT") {
+        let mut db = open(std::path::Path::new(&path))?;
+        let stage = std::env::var("PC_EXPLICIT_STAGE").unwrap();
+        assert!(!db.start_checkpoint()?);
+        db.start_fixed_preparation(4096, vec![1; 31])?;
+        for i in 1..=4 {
+            db.put_atomic(vec![(0, i), (i, 10 * i)])?;
+            assert!(db.start_checkpoint_preparing_fixed(4096, vec![255; 31])?);
+        }
+        if stage == "start" {
+            std::process::exit(42);
+        }
+        db.put_atomic(vec![(0, 5), (5, 50)])?;
+        let mut view = db.read_session(CachePolicy::Disabled)?;
+        assert_eq!(view.get(&0)?, Some(5));
+        if stage == "join" {
+            db.wait_for_preparation()?;
+        }
+        if stage == "final" {
+            assert!(db.start_checkpoint()?);
+            db.checkpoint()?;
+        }
+        std::process::exit(42);
+    }
+    for stage in ["start", "active", "join", "final"] {
+        let d = tempfile::tempdir()?;
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", "explicit_checkpoint_exit"])
+            .env("PC_EXPLICIT_EXIT", d.path())
+            .env("PC_EXPLICIT_STAGE", stage)
+            .status()?;
+        assert_eq!(status.code(), Some(42));
+        let files = std::fs::read_dir(d.path())?.collect::<Result<Vec<_>, _>>()?;
+        let count = files
+            .iter()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("segment-"))
+            .count();
+        assert!((1..=2).contains(&count));
+        let mut db = open(d.path())?;
+        let n = if stage == "start" { 4 } else { 5 };
+        let mut expected = vec![(0, n)];
+        expected.extend((1..=n).map(|i| (i, 10 * i)));
+        assert_eq!(
+            db.read_session(CachePolicy::Disabled)?.range(&0, &6)?,
+            expected
+        );
+        db.put(6, 60)?;
+        db.checkpoint()?;
+    }
+    Ok(())
+}

@@ -77,9 +77,19 @@ fn main() -> io::Result<()> {
     for (epoch, count) in counts.into_iter().enumerate() {
         let mut times = Vec::with_capacity(count);
         let t = Instant::now();
+        let pipeline = plan == "pipeline";
         let background = matches!(plan, "spare" | "half" | "full");
         let successor = background && epoch + 1 < epochs;
         let hint = match plan {
+            "pipeline" => {
+                if epoch == 0 {
+                    db.prime_empty_fixed(&mut scratch)?;
+                    if epochs > 1 {
+                        db.start_fixed_preparation(cap, vec![0; size])?;
+                    }
+                }
+                cap
+            }
             "spare" | "half" | "full" => {
                 let next = match plan {
                     "spare" => 0,
@@ -125,7 +135,14 @@ fn main() -> io::Result<()> {
             }
         }
         let t = Instant::now();
-        let actual = if successor {
+        let actual = if pipeline && epoch + 1 < epochs {
+            if epoch + 2 < epochs {
+                assert!(db.start_checkpoint_preparing_fixed(cap, vec![0; size])?);
+            } else {
+                assert!(db.start_checkpoint()?);
+            }
+            0
+        } else if successor {
             assert!(db.checkpoint_prepared()?);
             0 // no forecast sample on prepared handoff
         } else if matches!(plan, "peak" | "warm_peak") {

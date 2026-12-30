@@ -7,9 +7,11 @@ import subprocess
 import sys
 import tempfile
 
-rust, native, dest = sys.argv[1:]
+rust, native, dest, *opts = sys.argv[1:]
 size, total = 4096, 1 << 20
 plans = ["dense", "full", "sqlite", "redb", "rocksdb", "lmdb"]
+if opts == ["pipeline"]:
+    plans[0] = "pipeline"
 with open(dest, "w") as f:
     out = csv.writer(f,lineterminator="\n")
     out.writerow("seed,position,plan,width,epoch,op,key,ns,prime_ns,checkpoint_ns,blocks".split(","))
@@ -28,7 +30,7 @@ with open(dest, "w") as f:
         order = [0,1,5,2,4,3]
         for position,i in enumerate(order if seed<6 else reversed(order)):
             plan = plans[(i+seed)%6]
-            pc = plan in ("dense","full")
+            pc = plan in ("pipeline","dense","full")
             for width in (4,8)[::1 if seed%2 else -1]:
                 data = bytearray(initial)
                 seq = []

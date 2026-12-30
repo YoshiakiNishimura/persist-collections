@@ -3734,3 +3734,38 @@ theorem atomicPipelineRecovery (s : Values) (sealed active batch later : List Ch
   exact congrArg some h
 
 end PersistCollections.BPlusTree.Cow.Sessions
+
+namespace PersistCollections.BPlusTree.Cow.Sessions
+
+/-- Each explicit rotation joins the previous publication before
+    sealing another segment. A crash can interrupt only the final pair. -/
+def joinedPublications (base : Values) : List (List Change) → Values
+  | [] => base
+  | log :: more => joinedPublications (run base (grouped log)) more
+
+theorem joinedPublicationsExact (base : Values) (logs : List (List Change)) :
+    joinedPublications base logs = run base logs.flatten := by
+  induction logs generalizing base with
+  | nil => rfl
+  | cons log logs ih =>
+    rw [joinedPublications, ih, grouped_eq, List.flatten_cons]
+    exact List.foldl_append.symm
+
+theorem explicitCheckpointRecovery (s : Values) (logs : List (List Change))
+    (sealed live later : List Change) (first : Nat) (published removed spare : Bool)
+    (commit : removed = true → published = true)
+    (barrier : spare = true → removed = true) :
+    let base := joinedPublications s logs
+    let root := if published then run base (grouped sealed) else base
+    let recovered := if spare then run root (grouped live)
+                     else run root ((if removed then [] else sealed) ++ live)
+    (epochNames first removed spare).length ≤ 2 ∧
+    run recovered later = run s (logs.flatten ++ (sealed ++ live ++ later)) := by
+  refine ⟨?_, ?_⟩
+  · rcases preparedEpochs first removed spare barrier with h | h | h <;> simp [h]
+  · have h := preparedRecovery (joinedPublications s logs) sealed live later
+      published removed spare commit barrier
+    rw [h, joinedPublicationsExact]
+    exact List.foldl_append.symm
+
+end PersistCollections.BPlusTree.Cow.Sessions

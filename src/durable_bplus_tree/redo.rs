@@ -1158,6 +1158,11 @@ impl<
         logical_bytes: u64,
         scratch: Vec<u8>,
     ) -> io::Result<()> {
+        self.validate_fixed_preparation(logical_bytes, &scratch)?;
+        self.start_worker(Some((logical_bytes, scratch)))
+    }
+
+    fn validate_fixed_preparation(&self, logical_bytes: u64, scratch: &[u8]) -> io::Result<()> {
         self.active.ready()?;
         if self.active.layout != RedoLayout::Fixed
             || logical_bytes > self.active.limits.bytes
@@ -1168,7 +1173,7 @@ impl<
                 "invalid fixed successor prefix or buffer",
             ));
         }
-        self.start_worker(Some((logical_bytes, scratch)))
+        Ok(())
     }
 
     fn start_worker(&mut self, prefix: Option<(u64, Vec<u8>)>) -> io::Result<()> {
@@ -1250,7 +1255,42 @@ impl<
         Ok(previous)
     }
 
+    /// Seal the active segment and publish it on the worker while new
+    /// puts use the successor. Joins earlier work first. False means the
+    /// active log was empty. Success reports scheduling, not publication.
+    /// Call wait_for_preparation to join, or checkpoint to also drain new puts.
+    /// Reopen after worker failure. No further spare is requested by this call.
+    pub fn start_checkpoint(&mut self) -> io::Result<bool> {
+        self.start_publication(None)
+    }
+
+    /// Like start_checkpoint, but after durable retirement also prepare a
+    /// fresh Fixed spare for the following rotation. The prefix is in
+    /// logical bytes. Seed the first spare with start_fixed_preparation.
+    pub fn start_checkpoint_preparing_fixed(
+        &mut self,
+        logical_bytes: u64,
+        scratch: Vec<u8>,
+    ) -> io::Result<bool> {
+        self.validate_fixed_preparation(logical_bytes, &scratch)?;
+        self.start_publication(Some((logical_bytes, scratch)))
+    }
+
+    fn start_publication(&mut self, prefix: Option<(u64, Vec<u8>)>) -> io::Result<bool> {
+        self.active.ready()?;
+        if self.active.end == 0 {
+            self.finish()?;
+            return Ok(false);
+        }
+        self.rotate_with(prefix.is_some(), prefix)?;
+        Ok(true)
+    }
+
     fn rotate(&mut self) -> io::Result<()> {
+        self.rotate_with(self.prepare, None)
+    }
+
+    fn rotate_with(&mut self, prepare: bool, prefix: Option<(u64, Vec<u8>)>) -> io::Result<()> {
         let previous = self.finish()?;
         let next = self
             .epoch
@@ -1316,7 +1356,6 @@ impl<
                 true,
             )?
         };
-        let prepare = self.prepare;
         let dir = self.dir.clone();
         let sealed = layout.path(&dir, self.epoch);
         let mut old = std::mem::replace(&mut self.active, newer);
@@ -1334,7 +1373,7 @@ impl<
             // filesystem reorders unrelated directory updates.
             sync_directory(&dir)?;
             if prepare && let Some(epoch) = next.checked_add(1) {
-                return Self::prepare_file(&dir, epoch, layout, sync, capacity, prime, None)
+                return Self::prepare_file(&dir, epoch, layout, sync, capacity, prime, prefix)
                     .map(Some);
             }
             Ok(None)
@@ -1952,5 +1991,44 @@ fn atomic_preflight_and_corrupt_lengths() -> io::Result<()> {
     let err = db.put_atomic(vec![(1, 99)]).unwrap_err();
     assert!(err.get_ref().unwrap().is::<crate::SaveOutcomeUnknown>());
     assert!(db.put(2, 0).is_err());
+    Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn failed_successor_worker_stops_publication() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        PipelinedRedo::<u64, u64, crate::Postcard>::open_with_layout(
+            dir.path(),
+            17,
+            RedoLimits {
+                keys: 4,
+                bytes: 512,
+            },
+            RedoSync::Data,
+            RedoLayout::Fixed,
+        )
+    };
+    let mut db = open()?;
+    db.put_atomic(vec![(1, 10), (2, 20)])?;
+    assert!(
+        db.start_checkpoint_preparing_fixed(513, vec![0; 32])
+            .is_err()
+    );
+    // Simulate a conflicting exclusive creation after the old log retires.
+    let obstruction = RedoLayout::Fixed.path(dir.path(), 2);
+    File::create_new(&obstruction)?;
+    assert!(db.start_checkpoint_preparing_fixed(512, vec![0; 32])?);
+    assert!(db.wait_for_preparation().is_err());
+    assert!(db.put(1, 0).is_err());
+    assert!(db.start_checkpoint().is_err());
+    drop(db);
+    fs::remove_file(obstruction)?;
+    let db = open()?;
+    assert_eq!(
+        db.read_session(CachePolicy::Disabled)?.range(&1, &2)?,
+        vec![(1, 10), (2, 20)]
+    );
     Ok(())
 }
