@@ -6097,3 +6097,44 @@ Lean warmedPathsExactでは同じ不変のページ列に任意の事前参照�
 taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" measurements/mixed428.csv warm
 python3 plot_mixed_atomic.py measurements/mixed428
 ~~~
+
+### 429. 値の合計とページの保存サイズの差で起きる追い出し
+
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/2185b68) · [通常測定](measurements/fit429.csv) · [診断](measurements/diag429.csv) · [検索ごとのカウンタ差分](measurements/diag429.csv.detail.csv)
+
+![検索p99](measurements/fit429-tail.svg)
+![混合速度](measurements/fit429.svg)
+
+初期画像は1,048,576 B。これをページ予算にすると全ページの計上額1,049,729 Bに1,153 B足りない。warmは全キーを先読みしてもページ単位の追い出しが発生する。fitは初期投入直後の本体の末尾位置1,049,745 Bを予算とする。上限の増分は1,169 B。ページ数上限は共通で256。実メモリ使用量とは異なり、更新後のファイルには不要ページも含まれるため、常時この値に追従する設定にはしていない。
+
+Claudeと検討し、通常測定とは別にlookup_statsで現行・反映中の読み取りビューのカウンタを各検索直後に取得した。各方式29,376検索、うち12,759件はページを参照せず更新分で解決した。ミスはデコード済みキャッシュにないことを表し、物理ディスク読み出しの回数は未測定。
+
+|事前準備|予算|ミスを含む検索|検索中の追い出し|
+|---|---|---:|---:|
+|なし|値合計|531|352|
+|あり|値合計|383|387|
+|なし|本体末尾|191|0|
+|あり|本体末尾|0|0|
+
+428節と同じWSL ext4、CPU 3、release、12組。通常測定の検索p99は10組で短縮。試行別p99の範囲はwarm 1.28–15.07 µs、fit 1.12–1.77 µs。混合速度は5組で改善し中央値は1.4%低下。効果は主に検索遅延のばらつきに表れた。
+
+|方式|混合値/s 中央値 [範囲]|検索 p50/p99 µs|8値同期更新 p50/p99 µs|
+|---|---:|---:|---:|
+|warm|81004 [69232–87850]|0.29/12.58|563/3855|
+|fit|79871 [55896–92658]|0.32/1.43|593/4114|
+|LMDB|67977 [57917–76412]|0.44/2.08|996/2592|
+|redb|74504 [66797–85321]|1.06/3.93|849/2624|
+|RocksDB|54314 [49244–57762]|1.45/6.75|1309/2084|
+|SQLite|21036 [18571–22831]|6.88/47.26|3054/4624|
+
+通常と診断の計120試行で各検索と再開後全件が一致。Lean lookupBudgetsEqualで同じページ列に対して予算と事前参照を変えても内容が一致することを確認。Rustライブラリ310件、関連統合テスト、Clippy通過。既存Aeneas対象は再抽出一致。新しい観測APIや速度は証明対象外。
+
+427節のビルド後に実行する。
+
+~~~sh
+for mode in diag fit; do
+  taskset -c 3 python3 mixed_atomic.py "$CARGO_TARGET_DIR/release/examples" "$TMPDIR/blob427" "measurements/${mode}429.csv" "$mode"
+done
+python3 plot_mixed_atomic.py measurements/fit429
+python3 plot_probe_tail.py measurements/fit429 measurements/diag429.csv.detail.csv
+~~~

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="310"><rect width="100%" height="100%" fill="white"/><text x="12" y="25">Point read p99 · µs · 29,376 reads per plan · lower is better</text>
+<text x="12" y="62">warm</text><rect x="100" y="45" width="111.8163351671604" height="23" fill="#137970"/><text x="535" y="62">12.58</text>
+<text x="12" y="102">fit</text><rect x="100" y="85" width="12.726195514176894" height="23" fill="#137970"/><text x="535" y="102">1.43</text>
+<text x="12" y="142">lmdb</text><rect x="100" y="125" width="18.511637748624633" height="23" fill="#4b5e7a"/><text x="535" y="142">2.08</text>
+<text x="12" y="182">redb</text><rect x="100" y="165" width="34.881506559458316" height="23" fill="#4b5e7a"/><text x="535" y="182">3.92</text>
+<text x="12" y="222">rocksdb</text><rect x="100" y="205" width="60.00507829030892" height="23" fill="#4b5e7a"/><text x="535" y="222">6.75</text>
+<text x="12" y="262">sqlite</text><rect x="100" y="245" width="420.00000000000006" height="23" fill="#4b5e7a"/><text x="535" y="262">47.26</text>
+</svg>
