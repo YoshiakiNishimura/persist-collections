@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="550" viewBox="0 0 850 550">
+<rect width="100%" height="100%" fill="#f7fafc"/>
+<g font-family="sans-serif" fill="#172e42"><text x="24" y="34" font-size="20">Median reopen + 34 reads (ms) · 15 observations per bar</text>
+<text x="24" y="60" font-size="14">Records per commit / exit / reopen order · blue = baseline · green = buffered replay</text>
+<text x="24" y="108">one / kill / #1</text>
+<rect x="190" y="83" width="319.8104" height="18" fill="#86acd0"/>
+<text x="519.8104000000001" y="97">2.284</text>
+<rect x="190" y="104" width="289.75884" height="18" fill="#00ae98"/>
+<text x="489.75884" y="118">2.070</text>
+<text x="24" y="165">one / kill / #2</text>
+<rect x="190" y="140" width="198.32315999999997" height="18" fill="#86acd0"/>
+<text x="398.32316" y="154">1.417</text>
+<rect x="190" y="161" width="152.68064" height="18" fill="#00ae98"/>
+<text x="352.68064000000004" y="175">1.091</text>
+<text x="24" y="222">one / close / #1</text>
+<rect x="190" y="197" width="386.65283999999997" height="18" fill="#86acd0"/>
+<text x="586.65284" y="211">2.762</text>
+<rect x="190" y="218" width="311.53948" height="18" fill="#00ae98"/>
+<text x="511.53948" y="232">2.225</text>
+<text x="24" y="279">one / close / #2</text>
+<rect x="190" y="254" width="209.25282" height="18" fill="#86acd0"/>
+<text x="409.25282000000004" y="268">1.495</text>
+<rect x="190" y="275" width="158.62742" height="18" fill="#00ae98"/>
+<text x="358.62742000000003" y="289">1.133</text>
+<text x="24" y="336">eight / kill / #1</text>
+<rect x="190" y="311" width="276.98804" height="18" fill="#86acd0"/>
+<text x="476.98804" y="325">1.978</text>
+<rect x="190" y="332" width="286.89864" height="18" fill="#00ae98"/>
+<text x="486.89864" y="346">2.049</text>
+<text x="24" y="393">eight / kill / #2</text>
+<rect x="190" y="368" width="156.6236" height="18" fill="#86acd0"/>
+<text x="356.6236" y="382">1.119</text>
+<rect x="190" y="389" width="157.58064" height="18" fill="#00ae98"/>
+<text x="357.58064" y="403">1.126</text>
+<text x="24" y="450">eight / close / #1</text>
+<rect x="190" y="425" width="531.27298" height="18" fill="#86acd0"/>
+<text x="731.27298" y="439">3.795</text>
+<rect x="190" y="446" width="343.54908" height="18" fill="#00ae98"/>
+<text x="543.54908" y="460">2.454</text>
+<text x="24" y="507">eight / close / #2</text>
+<rect x="190" y="482" width="167.41368" height="18" fill="#86acd0"/>
+<text x="367.41368" y="496">1.196</text>
+<rect x="190" y="503" width="198.3912" height="18" fill="#00ae98"/>
+<text x="398.3912" y="517">1.417</text>
+</g></svg>
