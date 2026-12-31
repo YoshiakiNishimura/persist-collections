@@ -114,7 +114,7 @@ cargo build --locked --release --example five --target-dir "$TMPDIR/build"
 g++ -std=c++20 -O3 -Wall -Wextra -Werror five_native.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
 rust="$TMPDIR/build/release/examples/five"
 python3 five.py "$rust" "$TMPDIR/native" results-five.csv
-python3 five_plot.py results-five.csv
+cargo run --release --bin lab -- chart five results-five.csv results-five.svg
 python3 five.py "$rust" "$TMPDIR/native" calls-five.csv --trace
 python3 five_sync.py "$rust" > sync-pc.csv
 ```
@@ -331,7 +331,7 @@ parameters as production defaults.
 Rebuild the release five example and the five_native.cc adapter. Run
 point_mix.py with the Rust executable, native executable, output CSV
 and skew as the final argument. Save as measurements/points378.csv and
-run plot_points.py skew. TMPDIR must be on the Linux filesystem.
+run `lab chart points-skew`. TMPDIR must be on the Linux filesystem.
 Each round uses the same write sequence for all widths. The first read
 always checks the just-written key. Subsequent cycles also sample earlier
 writes (with replacement) at positions 2, 12, 22, etc. Remaining draws
@@ -359,7 +359,7 @@ then python3 -B plot_spare_io.py. Use a native Linux TMPDIR. The opt-in
 PipelinedRedo::with_fixed_priming applies only to future fixed spares
 created by preparation. It does not change existing files or disable sync.
 
-Run point_mix.py and plot_points.py with prime instead of skew to compare
+Run point_mix.py with prime instead of skew and `lab chart points-prime` to compare
 the move configuration against the identical one with fixed-spare priming,
 plus four other engines. Use measurements/points382.csv. Run point_rotation.py
 with that CSV to compare the first four batches after each of the second
@@ -392,7 +392,7 @@ immediate readback, but the batch timer and counter deltas include it.
 ### Classify the recorded point-read tails
 
 Run point_classes.py with the absolute release five binary and
-measurements/classes385.csv, then plot_classes.py. Set TMPDIR to native
+measurements/classes385.csv, then `lab chart classes`. Set TMPDIR to native
 Linux and pin the runner to CPUs 0–7. This replays fresh and retag traces
 on separate private databases. No timing from the replay is used. The
 class strings join to measurements/cache384.csv by plan, round, width,
@@ -403,7 +403,8 @@ batch's hit/miss totals must match the original run and every overlay
 answer must match the independently replayed current or sealed keys.
 
 Run miss_profile.py measurements/misses386.csv on CPUs 0–7 using the
-private target and TMPDIR setup from Rotation timing, then plot_misses.py.
+private target and TMPDIR setup from Rotation timing, then
+`lab chart misses`.
 The temporary source copy times miss stages. Its timing overhead and thread
 scheduling make the numbers diagnostic. The plot checks every miss against
 the class labels from the separate replay and includes only lookup points
@@ -411,8 +412,8 @@ that needed at least one uncached page.
 
 ### Mapped frozen redo views
 
-Use mapping as the final argument to point_mix.py and plot_points.py,
-writing measurements/points387.csv. Both Rust arms reuse decoded pages
+Use mapping as the final argument to point_mix.py, writing
+measurements/points387.csv, then run `lab chart points-mapping`. Both Rust arms reuse decoded pages
 and prime fixed spares. Only mapping uses unsafe with_frozen_mapping with
 random advice. The harness exclusively owns the private DB directory.
 The mapping is installed at rotation, before starting the publication
@@ -459,7 +460,7 @@ The summary checks that the whole file exceeds the cap.
 ```sh
 python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
   prefix.csv 256 4096 3 --bounded-prefix
-python3 -B plot_bounded_prefix.py prefix.csv prefix.svg
+cargo run --release --bin lab -- chart bounded-prefix prefix.csv prefix.svg
 ```
 
 ### Reverse the hot keys
@@ -475,7 +476,7 @@ across arbitrary trees or compactions.
 ```sh
 python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
   reverse.csv 256 4096 3 --reverse-range
-python3 -B plot_bounded_prefix.py reverse.csv reverse.svg --reverse-range
+cargo run --release --bin lab -- chart bounded-prefix-reverse reverse.csv reverse.svg
 ```
 
 ### Compare physical packing under preload
@@ -565,7 +566,7 @@ Choose the block size with respect to correlation and rare records.
 cargo build --release --locked --example layout_sample
 taskset -c 3 "${CARGO_TARGET_DIR:-target}/release/examples/layout_sample" \
   "$(getconf PAGESIZE)" >sample.csv
-python3 -B plot_layout_sample.py sample.csv sample.svg
+cargo run --release --bin lab -- chart layout-sample sample.csv sample.svg
 ```
 
 Set TMPDIR to native storage. Actual sizes are published page lengths
@@ -586,7 +587,7 @@ Leave the option empty for codecs without such a component.
 ```sh
 taskset -c 3 "${CARGO_TARGET_DIR:-target}/release/examples/layout_sample" \
   "$(getconf PAGESIZE)" --payload >payload.csv
-python3 -B plot_layout_sample.py payload.csv payload.svg
+cargo run --release --bin lab -- chart layout-sample payload.csv payload.svg
 ```
 
 ### Five-engine dense layout and advice controls
@@ -657,7 +658,7 @@ Use the same Linux build and private TMPDIR as the rotation test.
 
 ```sh
 python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" heat.csv 3 256 --learn
-python3 -B plot_leaf_heat.py heat.csv heat.svg
+cargo run --release --bin lab -- chart leaf-heat heat.csv heat.svg
 ```
 
 For Unix Postcard binary reads, create a histogram with
@@ -688,7 +689,7 @@ passes. extra_ns includes planning even if the result was empty.
 ```sh
 cargo build --locked --release --example cold
 python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" online.csv 3 256 --online 8388608
-python3 -B plot_leaf_heat.py online.csv online.svg --online
+cargo run --release --bin lab -- chart leaf-heat-online online.csv online.svg
 ```
 
 ### Synchronous patches to a binary object
@@ -701,7 +702,7 @@ each arm. Do not pass an existing database to the adapters.
 cargo build --locked --release --example blob_patch
 g++ -std=c++20 -O3 -Wall -Wextra -Werror blob_patch.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/blob"
 taskset -c 3 python3 -B blob_patch.py "${CARGO_TARGET_DIR:-target}/release/examples/blob_patch" "$TMPDIR/blob" blob.csv
-python3 -B plot_blob_patch.py blob.csv blob.svg
+cargo run --release --bin lab -- chart blob-patch blob.csv blob.svg
 ```
 
 The object is one 1 MiB value or 256 independent 4 KiB values. Each

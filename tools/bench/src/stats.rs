@@ -42,6 +42,39 @@ pub fn sum(values: impl IntoIterator<Item = f64>) -> f64 {
     fold(values, 0.0, |total, x| total + x)
 }
 
+/// `sum(values)` of floats as CPython 3.12 and later compute it: Neumaier
+/// compensated summation, which adds the accumulated rounding error back at
+/// the end. The archive was drawn with it, so a sum of many measurements can
+/// differ from [`sum`] in the last digit.
+pub fn sum_compensated(values: impl IntoIterator<Item = f64>) -> f64 {
+    let (total, lost) = fold(values, (0.0f64, 0.0f64), |(total, lost), x| {
+        let next = total + x;
+        let error = if total.abs() >= x.abs() {
+            (total - next) + x
+        } else {
+            (x - next) + total
+        };
+        (next, lost + error)
+    });
+    // An overflowed sum keeps its infinity rather than becoming NaN.
+    if lost != 0.0 && lost.is_finite() {
+        total + lost
+    } else {
+        total
+    }
+}
+
+/// `max(values)` of floats. An empty input gives negative infinity; callers
+/// check the shape of their table first.
+pub fn largest(values: impl IntoIterator<Item = f64>) -> f64 {
+    fold(values, f64::NEG_INFINITY, f64::max)
+}
+
+/// `min(values)` of floats. An empty input gives positive infinity.
+pub fn smallest(values: impl IntoIterator<Item = f64>) -> f64 {
+    fold(values, f64::INFINITY, f64::min)
+}
+
 /// `statistics.mean` of integers: the exact sum divided once.
 pub fn mean_int(values: impl IntoIterator<Item = i64>) -> f64 {
     let (total, count) = fold(values, (0i128, 0u64), |(total, count), x| {
@@ -83,6 +116,15 @@ mod tests {
         assert_eq!(median_int([1, 2]), Num::Float(1.5));
         assert_eq!(median_int([1, 3]).to_string(), "2.0");
         assert_eq!(mean_int([1, 2, 4]), 7.0 / 3.0);
+        // Each expected value is what CPython 3.14 returns for the same list.
+        let mixed = [0.1, 0.2, 0.3, 1e16, 1.0, -1e16, 0.7];
+        assert_eq!(sum_compensated(mixed), 2.3);
+        assert_eq!(sum(mixed), 0.7);
+        assert_eq!(sum_compensated([0.1; 10]), 1.0);
+        assert_eq!(sum([0.1; 10]), 0.9999999999999999);
+        assert_eq!(sum_compensated([1e308, 1e308, -1e308]), f64::INFINITY);
+        assert_eq!(largest([1.0, 3.0, 2.0]), 3.0);
+        assert_eq!(smallest([1.0, 3.0, 2.0]), 1.0);
         let ascending: Vec<u32> = (1..=200).collect();
         // (99*len-1)//100 and (len*99-1)//100 in the archived scripts.
         assert_eq!(nearest_rank(&ascending, 99, 100), 198);
