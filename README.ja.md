@@ -33,6 +33,8 @@ cargo run --release --example inventory -- ./stock list
 
 `session.range_limit(&low, &high, n)?` は固定した版からキー順に最大 n 件を取得します。同じセッションで件数を増やして再検索しても、途中で別の書き手が新版を公開しても、取得済みの先頭部分は変わりません。
 
+`build_covering_index` で検索に必要な項目を持つ索引を作れます。地域と主キーなどを複合キーにすると、同じ地域の行を区別できます。元の行、索引、件数を一緒に公開してください。B+木の版を固定したセッションで `try_fold_covered_range` を使うと、両端を含む範囲を索引だけで集計し、キー順と件数を確認できます。件数が一致しても古い値は検出できないため、移行時には元の行との照合か再構築が必要です。
+
 `begin_snapshot_write(policy)` は固定した版に自分の `put`・`remove` を重ねて読みます。`begin_write()` は未変更の値を読むたびに世代を検査します。どちらも `commit()` でまとめて公開し、破棄やロールバックで未確定の変更を捨てます。確定処理は排他制御され、別キーでも世代が変われば競合します。競合時は `refresh()` 後に読み取りと判断からやり直します。I/Oエラーで結果不明なら再オープンし、処理済み記録を確認してください。[在庫移動の例](examples/inventory.rs)と[APIテスト](tests/durable_sessions.rs)を参照してください。
 
 Linux の単一所有者向け `RedoTree` は事前の読み取りに依存しない put を同期確定できます。専用ディレクトリを用意し、`open_bounded` で保留キー数とログのバイト数に上限を設けます。更新前に `let mut view = db.read_session(CachePolicy::Disabled)?;` を取得すれば、put やチェックポイントの後も `view.get(&key)?` と `view.range(&low, &high)?` は取得時の版を参照します。各ビューが基底ページを固定し、保留キーと値を複製するため、同時に保持する数も別途管理してください。更新と並行しない点検索なら `lookup` で保留分を借用できます。

@@ -291,4 +291,33 @@ theorem pinned_prefix_consistent (q : Interval) (depth : Nat) (root : Page)
       boundedVisit_eq_prefix q depth root small valid, List.take_take, Nat.min_eq_left le]
 
 
+-- The reader compares the pinned count with the number of projected
+-- entries. Key order comes from the valid tree traversal.
+def checkedCoverFold {V A : Type} (step : A → V → A) :
+    Nat → A → List V → Option A
+  | 0, acc, [] => some acc
+  | n + 1, acc, v :: vs => checkedCoverFold step n (step acc v) vs
+  | _, _, _ => none
+
+theorem checkedCoverFold_eq {V A : Type} (step : A → V → A)
+    (n : Nat) (acc : A) (vs : List V) :
+    checkedCoverFold step n acc vs =
+      if n = vs.length then some (vs.foldl step acc) else none := by
+  induction vs generalizing n acc with
+  | nil => cases n <;> simp [checkedCoverFold]
+  | cons v vs ih => cases n <;> simp [checkedCoverFold, ih]
+
+-- The secondary entries must be the projection of the base rows in
+-- index order. The count alone cannot establish this correspondence.
+theorem covering_range_fold {V A : Type} (q : Interval) (depth : Nat) (root : Page)
+    (valid : Valid depth root) (project : Row → V) (step : A → V → A)
+    (initial : A) (n : Nat) (entries : List V)
+    (covers : entries = (visit q depth root).map project) :
+    checkedCoverFold step n initial entries =
+      let rows := rangeRows (flatten depth root) q
+      if n = rows.length then some (rows.foldl (fun a r => step a (project r)) initial)
+      else none := by
+  rw [checkedCoverFold_eq, covers, visit_eq_rangeRows q depth root valid]
+  simp [List.foldl_map]
+
 end PersistCollections.BPlusTree

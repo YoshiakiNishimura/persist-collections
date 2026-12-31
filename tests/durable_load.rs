@@ -240,3 +240,56 @@ fn bounded_scan_matches_prefix_across_splits() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn covering_range_keeps_ties_and_the_pinned_version() -> io::Result<()> {
+    use persist_collections::{CachePolicy, build_covering_index};
+    let rows = (0..1025u64).rev().map(|i| (i % 3, i, i * 2));
+    let index = build_covering_index(rows, |(group, id, amount)| Ok(((group, id), amount)))?;
+    assert_eq!(
+        build_covering_index([1, 1], |id| Ok((id, id)))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<(u64, u64), u64, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, index)?;
+    let mut view = db.read_session(CachePolicy::Disabled)?;
+    db.publish(db.generation(), [MapChange::Remove { key: (1, 1) }])?;
+    let (lo, hi) = ((1, 0), (1, u64::MAX));
+    let expected = (1..1025u64).step_by(3).map(|i| i * 2).collect::<Vec<_>>();
+    let n = expected.len() as u64;
+    let collect = |out: &mut Vec<u64>, _: &(u64, u64), value| {
+        out.push(value);
+        Ok(())
+    };
+    assert_eq!(
+        view.try_fold_covered_range(&lo, &hi, n, Vec::new(), collect)?,
+        expected
+    );
+    for bad in [n - 1, n + 1] {
+        assert_eq!(
+            view.try_fold_covered_range(&lo, &hi, bad, Vec::new(), collect)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    assert_eq!(
+        view.try_fold_covered_range(&hi, &lo, 0, 7, |_, _, _| unreachable!())?,
+        7
+    );
+    assert_eq!(
+        view.try_fold_covered_range(&lo, &hi, n, (), |_, _, _| Err(io::Error::other("stop")))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Other
+    );
+    let mut next = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(
+        next.try_fold_covered_range(&lo, &hi, n - 1, Vec::new(), collect)?,
+        expected[1..]
+    );
+    Ok(())
+}

@@ -66,7 +66,9 @@ pub use durable_bplus_tree::{
 };
 #[cfg(all(feature = "postcard", feature = "mmap", target_os = "linux"))]
 pub use durable_bplus_tree::{IndexAccess, MappedBinaryIndex, MappedLeafIndex};
+mod covering;
 pub mod egraph;
+pub use covering::build_covering_index;
 mod folding;
 mod hash_index;
 mod incremental;

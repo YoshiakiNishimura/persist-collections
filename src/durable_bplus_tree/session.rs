@@ -1424,6 +1424,51 @@ where
         Ok(rows)
     }
 
+    /// Fold an inclusive covering index range from the pinned generation.
+    ///
+    /// Read the expected entry count from the same session. Bounds, strict
+    /// key order and cardinality are checked, not agreement with base rows.
+    /// Only the previous key and accumulator are retained between callbacks.
+    /// On error the accumulator is discarded. External callback side effects
+    /// cannot be rolled back, so keep the reducer free of such effects.
+    pub fn try_fold_covered_range<A>(
+        &mut self,
+        first: &K,
+        last: &K,
+        expected: u64,
+        mut initial: A,
+        mut step: impl FnMut(&mut A, &K, V) -> io::Result<()>,
+    ) -> io::Result<A> {
+        let mut remaining = expected;
+        let mut previous = None;
+        if first <= last {
+            self.try_visit_range(first, last, |key, value| {
+                if &key < first
+                    || &key > last
+                    || previous.as_ref().is_some_and(|prior| prior >= &key)
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid covering index order",
+                    ));
+                }
+                remaining = remaining.checked_sub(1).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "excess covering index rows")
+                })?;
+                step(&mut initial, &key, value)?;
+                previous = Some(key);
+                Ok(())
+            })?;
+        }
+        if remaining != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "missing covering index rows",
+            ));
+        }
+        Ok(initial)
+    }
+
     /// Deliver an inclusive range in key order from this pinned generation.
     /// Retains the traversal path and a 16 KiB read window, not the result.
     /// A callback or read error stops the scan. Earlier callback effects
