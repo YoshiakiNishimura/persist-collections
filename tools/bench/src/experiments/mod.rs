@@ -13,13 +13,16 @@ use std::{
 
 pub mod checked;
 pub mod cold;
+pub mod confined;
 pub mod history;
 pub mod insert;
 pub mod instrumented;
 pub mod miss_profile;
 pub mod periodic_release;
 pub mod pin_cycles;
+pub mod pressure;
 pub mod rolling_pins;
+pub mod rotated_warm;
 pub mod rotation_profile;
 pub mod soak;
 
@@ -80,7 +83,9 @@ pub const ALL: &[Entry] = &[
     miss_profile::ENTRY,
     periodic_release::ENTRY,
     pin_cycles::ENTRY,
+    pressure::ENTRY,
     rolling_pins::ENTRY,
+    rotated_warm::ENTRY,
     rotation_profile::ENTRY,
     soak::ENTRY,
 ];

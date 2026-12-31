@@ -134,7 +134,7 @@ Choose a CPU allowed by your current affinity. The example uses CPU 3.
 export TMPDIR="$(mktemp -d "$HOME/pc-ram.XXXXXX")"
 cargo build --locked --release --example cold --target-dir "$TMPDIR/build"
 g++ -std=c++20 -O3 cold.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   ram.csv 64,256 32768 3 --five-capacity
 python3 -B plot_ram_io.py ram.csv
 python3 -B size_reads.py ram.csv --qps 10000 --p99-us 300
@@ -161,7 +161,7 @@ Use the same binaries and working directory as above. To reproduce the
 64 MiB comparison, run the following commands.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   locality.csv 64 32768 3 --locality
 python3 -B plot_ram_io.py locality.csv
 python3 -B size_reads.py locality.csv --qps 20000 --p99-us 250
@@ -183,7 +183,7 @@ two hot-key traces as --locality. The native binary argument is retained
 for CLI compatibility. Only the Rust engine participates here.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   values.csv 64 32768 3 --value-cache
 python3 -B plot_ram_io.py values.csv
 ```
@@ -220,7 +220,7 @@ Use the same release binaries, Linux cgroup setup and native temporary directory
 as above. Run the phase experiment separately from other benchmarks.
 
 ```sh
-python3 -B pressure.py "$CARGO_TARGET_DIR/release/examples/cold" "$native" /tmp/ram368.csv 64 32768 3 --phase-cache
+cargo run --locked --release --bin lab -- run pressure "$CARGO_TARGET_DIR/release/examples/cold" "$native" /tmp/ram368.csv 64 32768 3 --phase-cache
 python3 -B plot_ram_io.py /tmp/ram368.csv
 ```
 
@@ -285,7 +285,9 @@ and produce a table and SVG (Python 3.11+). Each two-row pair repeats
 the same process totals. Count those times once. The timer starts inside
 the pinned cgroup helper before enumerating files, includes optional cat,
 engine process creation, both verified passes and shutdown, and excludes
-database creation, eviction, systemd setup and Python helper startup.
+database creation, eviction, systemd setup and helper startup. The helper
+is the timed_probe program of this crate. The runner expects it beside lab,
+so build both first with cargo build --locked --release --bins.
 Preload reads all database files, not just reachable pages. The OS decides
 how long to keep them. Neither measurement evicts the host page cache.
 
@@ -444,7 +446,7 @@ from bytes requested. Look at read_bytes during searches and max_events
 for the whole group. DB opening and preload are outside search timing.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   ram.csv 256,384,512 4096 3 --preload-sweep
 python3 -B plot_preload_sweep.py ram.csv ram.svg
 ```
@@ -458,7 +460,7 @@ This fraction is an experimental setting. Launch and exit are timed.
 The summary checks that the whole file exceeds the cap.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" - \
   prefix.csv 256 4096 3 --bounded-prefix
 python3 -B plot_bounded_prefix.py prefix.csv prefix.svg
 ```
@@ -474,7 +476,7 @@ before layout permutation and reflection. Offsets do not identify keys
 across arbitrary trees or compactions.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" - \
   reverse.csv 256 4096 3 --reverse-range
 python3 -B plot_bounded_prefix.py reverse.csv reverse.svg --reverse-range
 ```
@@ -486,7 +488,7 @@ with random advice. Each layout has its own sorted bulk load. Only mapped
 uses OS-page boundary padding. Both keep the same leaf byte budget.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" - \
   packing.csv 256,288,384 4096 3 --packing
 python3 -B plot_preload_sweep.py packing.csv packing.svg --packing
 ```
@@ -501,7 +503,7 @@ memory needs. A separate load per automatic budget verifies actual
 database length before each trial. Search keys have fresh seeds.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" - \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" - \
   placement.csv 256,288,384 4096 3 --placement
 python3 -B plot_preload_sweep.py placement.csv placement.svg --placement
 ```
@@ -536,7 +538,7 @@ sample uncertainty.
 ```sh
 cold="$TMPDIR/build/release/examples/cold"
 "$cold" pc - estimate 4096 "$(getconf PAGESIZE)" 4194304
-python3 -B pressure.py "$cold" - sample.csv 256,288,384 4096 3 --sampled 4096 4194304
+cargo run --locked --release --bin lab -- run pressure "$cold" - sample.csv 256,288,384 4096 3 --sampled 4096 4194304
 python3 -B plot_preload_sweep.py sample.csv sample.svg --placement
 ```
 
@@ -602,7 +604,7 @@ the reader is live, repeated on both CSV rows. It is neither peak memory
 nor a measure of all cgroup charges.
 
 ```sh
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   advice.csv 256,272 4096 3 --advice
 python3 -B plot_preload_sweep.py advice.csv advice.svg --advice
 ```
@@ -628,7 +630,7 @@ to the two passes. Startup counters repeat.
 
 ```sh
 cargo build --locked --release --example cold
-python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" rotate.csv 3 256
+cargo run --locked --release --bin lab -- run rotated-warm "${CARGO_TARGET_DIR:-target}/release/examples/cold" rotate.csv 3 256
 python3 -B plot_rotated_warm.py rotate.csv rotate.svg
 ```
 
@@ -647,7 +649,7 @@ Neither this nor the forward arm measures a cold start without preload.
 
 ```sh
 g++ -std=c++20 -O3 -Wall -Wextra -Werror preload_order.cc -o "$TMPDIR/order"
-python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
+cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   order.csv 256 4096 3 --orders "$TMPDIR/order"
 python3 -B plot_preload_order.py order.csv order.svg
 ```
@@ -657,7 +659,7 @@ python3 -B plot_preload_order.py order.csv order.svg
 Use the same Linux build and private TMPDIR as the rotation test.
 
 ```sh
-python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" heat.csv 3 256 --learn
+cargo run --locked --release --bin lab -- run rotated-warm "${CARGO_TARGET_DIR:-target}/release/examples/cold" heat.csv 3 256 --learn
 python3 -B plot_leaf_heat.py heat.csv heat.svg
 ```
 
@@ -688,7 +690,7 @@ passes. extra_ns includes planning even if the result was empty.
 
 ```sh
 cargo build --locked --release --example cold
-python3 -B rotated_warm.py "${CARGO_TARGET_DIR:-target}/release/examples/cold" online.csv 3 256 --online 8388608
+cargo run --locked --release --bin lab -- run rotated-warm "${CARGO_TARGET_DIR:-target}/release/examples/cold" online.csv 3 256 --online 8388608
 python3 -B plot_leaf_heat.py online.csv online.svg --online
 ```
 
