@@ -1,0 +1,266 @@
+//! Every pinned scan path must return the rows of an ordered-map model for the
+//! same generation, whatever the read-ahead window: the range call, the pushed
+//! visitor behind unary plans, the pull cursor and both sides of a merge join.
+#![cfg(feature = "postcard")]
+use persist_collections::{
+    Auto, CachePolicy, DurableBPlusTree, LeafDensity, MapChange, Postcard, ReadSession,
+    logical::typed::{ScanEstimate, try_scan_with_window},
+};
+use std::{collections::BTreeMap, io};
+
+type Tree = DurableBPlusTree<u64, u64, Postcard>;
+type Pin = ReadSession<u64, u64, Postcard>;
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+const WINDOWS: [usize; 8] = [0, 1, 7, 100, 513, 4096, 16 * 1024, 1 << 20];
+
+fn agree(pin: &mut Pin, model: &BTreeMap<u64, u64>, lo: u64, hi: u64) -> io::Result<usize> {
+    let expected: Vec<(u64, u64)> = if lo <= hi {
+        model.range(lo..=hi).map(|(k, v)| (*k, *v)).collect()
+    } else {
+        Vec::new()
+    };
+    assert_eq!(pin.range(&lo, &hi)?, expected, "range {lo}..={hi}");
+    let evens = expected.iter().filter(|(k, _)| k % 2 == 0).count();
+    let joined: Vec<_> = expected.iter().map(|(k, v)| (*k, (*v, *v))).collect();
+    for w in WINDOWS {
+        let tag = format!("{lo}..={hi} window {w}");
+        // Unary plans push rows through the visitor.
+        assert_eq!(
+            try_scan_with_window(pin, lo, hi, w).try_execute()?,
+            expected,
+            "visit {tag}"
+        );
+        assert_eq!(
+            try_scan_with_window(pin, lo, hi, w)
+                .restrict(|(k, _)| k % 2 == 0)
+                .try_count()?,
+            evens,
+            "visit+restrict {tag}"
+        );
+        // The pull cursor serves both sides of a merge.
+        assert_eq!(
+            pin.cursor_with_window(lo, hi, w)
+                .collect::<io::Result<Vec<_>>>()?,
+            expected,
+            "cursor {tag}"
+        );
+        assert_eq!(
+            try_scan_with_window(pin, lo, hi, w)
+                .merge_join(try_scan_with_window(pin, lo, hi, w))
+                .try_execute()?,
+            joined,
+            "merge {tag}"
+        );
+    }
+    Ok(expected.len())
+}
+
+fn ranges(rng: &mut Rng, model: &BTreeMap<u64, u64>, span: u64) -> Vec<(u64, u64)> {
+    let mut out = vec![
+        (0, u64::MAX),
+        (0, 0),
+        (u64::MAX, u64::MAX),
+        (5, 3),
+        (span, span * 2),
+    ];
+    if let (Some((&min, _)), Some((&max, _))) = (model.first_key_value(), model.last_key_value()) {
+        out.extend([
+            (min, min),
+            (max, max),
+            (min, max),
+            (max, min),
+            (max + 1, u64::MAX),
+        ]);
+        out.push((min.saturating_sub(1), min));
+    }
+    for _ in 0..40 {
+        let a = rng.below(span + 10);
+        let len = match rng.below(4) {
+            0 => 0,
+            1 => rng.below(8),
+            2 => rng.below(300),
+            _ => rng.below(span + 10),
+        };
+        out.push((a, a.saturating_add(len)));
+    }
+    out
+}
+
+#[test]
+fn every_pinned_path_matches_the_model_across_generations() -> io::Result<()> {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    for (seed_rows, span) in [(0u64, 50u64), (1, 50), (40, 200), (5000, 20_000)] {
+        let dir = tempfile::tempdir()?;
+        let mut db = Tree::open(dir.path(), 1)?;
+        let mut model = BTreeMap::new();
+        // Sparse keys leave gaps for later inserts between existing rows.
+        let load: Vec<(u64, u64)> = (0..seed_rows).map(|i| (i * 3 + 1, i % 11)).collect();
+        model.extend(load.iter().copied());
+        let mut generation = db.load_sorted(0, load)?;
+        let mut pins: Vec<(Pin, BTreeMap<u64, u64>)> = Vec::new();
+        let mut checked = 0;
+        for round in 0..6 {
+            let mut pin = db.read_session(CachePolicy::Disabled)?;
+            assert_eq!(pin.generation(), generation);
+            for (lo, hi) in ranges(&mut rng, &model, span) {
+                checked += agree(&mut pin, &model, lo, hi)?;
+            }
+            pins.push((pin, model.clone()));
+            // Scatter updates so later generations interleave old and new leaves.
+            let mut changes = Vec::new();
+            for _ in 0..(20 + round * 30) {
+                let key = rng.below(span);
+                if rng.below(3) == 0 {
+                    if model.remove(&key).is_some() {
+                        changes.push(MapChange::Remove { key });
+                    }
+                } else {
+                    let value = rng.below(1000);
+                    model.insert(key, value);
+                    changes.push(MapChange::Associate { key, value });
+                }
+            }
+            if !changes.is_empty() {
+                generation = db.publish(generation, changes)?;
+            }
+        }
+        // Old pins still answer from their own generation after later publications.
+        for (pin, old) in &mut pins {
+            for (lo, hi) in ranges(&mut rng, old, span) {
+                checked += agree(pin, old, lo, hi)?;
+            }
+        }
+        assert!(seed_rows == 0 || checked > 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn estimates_never_change_rows() -> io::Result<()> {
+    let mut rng = Rng(7);
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let model: BTreeMap<u64, u64> = (0..3000).map(|k| (k * 2, k % 13)).collect();
+    db.load_sorted(0, model.iter().map(|(k, v)| (*k, *v)))?;
+    let pin = db.read_session(CachePolicy::Disabled)?;
+    for _ in 0..200 {
+        let unit = 1 + rng.below(5000) as usize;
+        let prior = 1 + rng.below(400) as usize;
+        let density = LeafDensity::new(unit.try_into().unwrap(), prior.try_into().unwrap());
+        let estimate = ScanEstimate {
+            rows: match rng.below(4) {
+                0 => 0,
+                1 => usize::MAX,
+                _ => rng.below(10_000) as usize,
+            },
+            break_even_rows: rng.below(200) as usize,
+            budget: match rng.below(4) {
+                0 => 0,
+                1 => usize::MAX / 2,
+                _ => rng.below(1 << 20) as usize,
+            },
+            density: &density,
+        };
+        let window = Auto.scan_window(pin.generation(), estimate);
+        assert!(window <= estimate.budget);
+        assert_eq!(window % unit, 0);
+        let lo = rng.below(6100);
+        let hi = lo + rng.below(700);
+        let expected: Vec<_> = model.range(lo..=hi).map(|(k, v)| (*k, *v)).collect();
+        assert_eq!(
+            Auto.try_scan(&pin, lo, hi, estimate).try_execute()?,
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "mmap", target_os = "linux"))]
+#[test]
+fn mapped_pins_match_the_model() -> io::Result<()> {
+    use persist_collections::AccessPattern;
+    let mut rng = Rng(99);
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let mut model: BTreeMap<u64, u64> = (0..4000).map(|k| (k * 3, k % 17)).collect();
+    let mut generation = db.load_sorted(0, model.iter().map(|(k, v)| (*k, *v)))?;
+    for _ in 0..3 {
+        let mut changes = Vec::new();
+        for _ in 0..80 {
+            let (key, value) = (rng.below(12_000), rng.below(1000));
+            model.insert(key, value);
+            changes.push(MapChange::Associate { key, value });
+        }
+        generation = db.publish(generation, changes)?;
+    }
+    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    // SAFETY: the temporary directory has no other writer while the pin lives.
+    unsafe { pin.map_committed(AccessPattern::Random)? };
+    for (lo, hi) in ranges(&mut rng, &model, 12_000) {
+        agree(&mut pin, &model, lo, hi)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "release timing sweep over read-ahead windows"]
+fn sweep_windows() -> io::Result<()> {
+    use std::time::Instant;
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..131_072u64).map(|k| (k, k % 97)))?;
+    let pin = db.read_session(CachePolicy::Disabled)?;
+    let windows = [
+        0usize,
+        1 << 10,
+        1 << 12,
+        1 << 14,
+        1 << 16,
+        1 << 18,
+        1 << 20,
+        1 << 22,
+    ];
+    for (lo, hi) in [
+        (1234u64, 1265u64),
+        (1000, 1255),
+        (1000, 3047),
+        (0, 16_383),
+        (0, 131_071),
+    ] {
+        let mut samples = vec![Vec::new(); windows.len()];
+        for round in 0..47 {
+            for (i, w) in windows.iter().enumerate() {
+                let start = Instant::now();
+                let sum =
+                    try_scan_with_window(&pin, lo, hi, *w).try_fold(0, |s, (k, v)| s + k + v)?;
+                let t = start.elapsed().as_nanos();
+                std::hint::black_box(sum);
+                if round >= 7 {
+                    samples[i].push(t);
+                }
+            }
+        }
+        let med: Vec<_> = samples
+            .iter_mut()
+            .map(|v| {
+                v.sort();
+                v[v.len() / 2]
+            })
+            .collect();
+        println!("rows={} median ns by window {:?}", hi - lo + 1, med);
+    }
+    Ok(())
+}
