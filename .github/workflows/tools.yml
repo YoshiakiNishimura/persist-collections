@@ -37,3 +37,24 @@ jobs:
       - run: cargo +stable test --locked --manifest-path tools/proof-map/Cargo.toml
       - name: Fail if docs/proof-map.md no longer matches the sources
         run: cargo +stable run --locked --manifest-path tools/proof-map/Cargo.toml -- --check
+
+  bench:
+    name: Measurement tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The same pin as scripts/check.sh.
+      LINT_TOOLCHAIN: 1.100.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$LINT_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --no-self-update
+      - run: cargo +"$LINT_TOOLCHAIN" fmt --check
+        working-directory: tools/bench
+      - name: Reject warnings in the shared library, the lab programs and their tests
+        run: cargo +"$LINT_TOOLCHAIN" clippy --locked --lib --bins --tests -- -D warnings
+        working-directory: tools/bench
+      # Rebuilds every archived chart from its CSV and compares it with the archived SVG.
+      - run: cargo +stable test --locked --lib --bins --tests
+        working-directory: tools/bench
