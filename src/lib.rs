@@ -197,6 +197,13 @@ pub trait SnapshotFormat {
         Self::decode(bytes)
     }
 
+    /// Decode from a slice and advance it by the bytes consumed on success.
+    /// Wrappers use this to detect unread payloads, including for formats
+    /// whose ordinary decoder accepts a prefix. Preserve reader validation.
+    fn decode_advancing<T: DeserializeOwned>(bytes: &mut &[u8]) -> io::Result<T> {
+        Self::decode(bytes)
+    }
+
     fn decode<T: DeserializeOwned>(reader: impl Read) -> io::Result<T>;
     fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()>;
 }
@@ -210,6 +217,10 @@ pub trait SnapshotFormat {
 pub struct BufferedFormat<F>(PhantomData<fn() -> F>);
 
 impl<F: SnapshotFormat> SnapshotFormat for BufferedFormat<F> {
+    fn decode_advancing<T: DeserializeOwned>(bytes: &mut &[u8]) -> io::Result<T> {
+        F::decode_advancing(bytes)
+    }
+
     fn append_element<T: Serialize>(out: &mut Vec<u8>, value: &T) -> io::Result<bool> {
         F::append_element(out, value)
     }
@@ -325,6 +336,13 @@ impl Postcard {
 
 #[cfg(feature = "postcard")]
 impl SnapshotFormat for Postcard {
+    fn decode_advancing<T: DeserializeOwned>(bytes: &mut &[u8]) -> io::Result<T> {
+        // body rejects any remainder before we report full consumption.
+        let value = Self::decode_slice(bytes)?;
+        *bytes = &[];
+        Ok(value)
+    }
+
     fn append_element<T: Serialize>(out: &mut Vec<u8>, value: &T) -> io::Result<bool> {
         postcard::to_io(value, out).map_err(io::Error::other)?;
         Ok(true)

@@ -20,7 +20,7 @@ impl<F: SnapshotFormat, T: DeserializeOwned> DecodeBody for Body<'_, F, T> {
 
     fn parse(self) -> io::Result<(T, bool)> {
         let mut payload = self.0;
-        let value = F::decode(&mut payload)?;
+        let value = F::decode_advancing(&mut payload)?;
         Ok((value, payload.is_empty()))
     }
 
@@ -33,16 +33,17 @@ impl<F: SnapshotFormat, T: DeserializeOwned> DecodeBody for Body<'_, F, T> {
     }
 }
 
-impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
-    fn decode<T: DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
+impl<F: SnapshotFormat> Checked<F> {
+    fn header(mut reader: impl Read) -> io::Result<()> {
         let mut header = [0; HEADER.len()];
         reader.read_exact(&mut header)?;
         if &header != HEADER {
             return Err(invalid("invalid checksummed snapshot header or version"));
         }
+        Ok(())
+    }
 
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes)?;
+    fn verified<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
         let (payload, trailer) = bytes
             .split_last_chunk::<4>()
             .ok_or_else(|| invalid("missing snapshot checksum"))?;
@@ -50,6 +51,26 @@ impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
             Body::<F, T>(payload, PhantomData),
             crc32fast::hash(payload) == u32::from_le_bytes(*trailer),
         )
+    }
+}
+
+impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
+    fn decode_slice<T: DeserializeOwned>(mut bytes: &[u8]) -> io::Result<T> {
+        Self::header(&mut bytes)?;
+        Self::verified(bytes)
+    }
+
+    fn decode_advancing<T: DeserializeOwned>(bytes: &mut &[u8]) -> io::Result<T> {
+        let value = Self::decode_slice(bytes)?;
+        *bytes = &[];
+        Ok(value)
+    }
+
+    fn decode<T: DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
+        Self::header(&mut reader)?;
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes)?;
+        Self::verified(&bytes)
     }
 
     fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()> {
@@ -203,4 +224,64 @@ fn coalesced_postcard_matches_streaming_and_stops_at_errors() -> io::Result<()> 
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "postcard"))]
+#[test]
+fn checked_slice_agrees_with_stream_and_checks_consumption() -> io::Result<()> {
+    use crate::Postcard;
+    type Format = Checked<Postcard>;
+    let rows = vec!["one".to_owned(), "二".to_owned(), "one".to_owned()];
+    let mut bytes = Vec::new();
+    Format::encode(&mut bytes, &rows)?;
+    let mut input = bytes.as_slice();
+    assert_eq!(Format::decode_advancing::<Vec<String>>(&mut input)?, rows);
+    assert!(input.is_empty());
+    let compare = |data: &[u8]| {
+        let stream = Format::decode::<Vec<String>>(data).map_err(|e| e.kind());
+        let slice = Format::decode_slice::<Vec<String>>(data).map_err(|e| e.kind());
+        assert_eq!(stream, slice);
+        assert!(slice.is_err());
+    };
+    for end in 0..bytes.len() {
+        compare(&bytes[..end]);
+    }
+    for index in 0..bytes.len() {
+        bytes[index] ^= 1;
+        compare(&bytes);
+        bytes[index] ^= 1;
+    }
+    bytes.truncate(bytes.len() - 4);
+    bytes.push(0);
+    bytes.extend_from_slice(&crc32fast::hash(&bytes[HEADER.len()..]).to_le_bytes());
+    compare(&bytes);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn checked_slice_rejects_unread_bytes_even_with_valid_crc() {
+    struct Prefix;
+    impl SnapshotFormat for Prefix {
+        fn decode<T: DeserializeOwned>(mut reader: impl Read) -> io::Result<T> {
+            let mut byte = [0];
+            reader.read_exact(&mut byte)?;
+            T::deserialize(
+                serde::de::value::U8Deserializer::<serde::de::value::Error>::new(byte[0]),
+            )
+            .map_err(io::Error::other)
+        }
+        fn encode<T: Serialize + ?Sized>(_: impl Write, _: &T) -> io::Result<()> {
+            unreachable!()
+        }
+    }
+    let mut bytes = HEADER.to_vec();
+    bytes.extend([1, 2]);
+    bytes.extend(crc32fast::hash(&[1, 2]).to_le_bytes());
+    for error in [
+        Checked::<Prefix>::decode::<u8>(&bytes[..]),
+        Checked::<Prefix>::decode_slice::<u8>(&bytes),
+    ] {
+        assert_eq!(error.unwrap_err().to_string(), "trailing snapshot payload");
+    }
 }
