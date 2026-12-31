@@ -27,7 +27,7 @@ fn mixed_history_matches_full_recomputation() -> io::Result<()> {
         let n = values.len();
         let v = ((seed >> 32) % 11) as i32 - 5;
         let pos = (seed >> 16) as usize;
-        if n == 0 || (seed % 3 == 0 && n < 100) {
+        if n == 0 || (seed.is_multiple_of(3) && n < 100) {
             let at = pos % (n + 1);
             lo.insert(at, v)?;
             hi.insert(at, v)?;

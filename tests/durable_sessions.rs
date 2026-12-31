@@ -5533,7 +5533,7 @@ fn borrowed_index_is_bounded_sorted_and_pinned() -> io::Result<()> {
     let row = |i: u64| {
         (
             2 * i,
-            BinaryValue(vec![i as u8; if i % 7 == 0 { 0 } else { 1024 }]),
+            BinaryValue(vec![i as u8; if i.is_multiple_of(7) { 0 } else { 1024 }]),
         )
     };
     tree.load_sorted(0, (0..2048).map(row))?;

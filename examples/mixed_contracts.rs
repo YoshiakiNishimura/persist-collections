@@ -21,7 +21,7 @@ fn run_op(c: &mut impl ConcurrencyContract<u64, u64>, key: u64, read: bool) -> i
 fn op(i: usize, id: usize, n: usize, reads: usize, hot: usize) -> (u64, bool) {
     let period = if reads == 99 { 100 } else { 10 };
     let slot = (i + id * 3) % period;
-    let shared = hot == 100 || (hot == 50 && (i / period + id + slot) % 2 == 0);
+    let shared = hot == 100 || (hot == 50 && (i / period + id + slot).is_multiple_of(2));
     let key = if shared {
         0
     } else {
