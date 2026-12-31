@@ -2,6 +2,56 @@
 
 [日本語](README.ja.md) · [Performance charts (Japanese)](tools/bench/performance.ja.md) · [Value representation](docs/value-representation.md) · [Concurrency contracts](docs/concurrency-contract.md)
 
+## Why this project exists
+
+**Model persistence as mappings between sets. Extend the available operations according to the properties of those sets.**
+
+### 1. Which operations does a set admit?
+
+Let `A` be the set of finite order sequences. Each order contains a customer ID and an amount. The current sequence is one element `a ∈ A`. Two identical purchases count twice.
+
+The starting form is a self-map `A → A`. Closure alone gives us no reason to implement one. Appending an order matters because the next report must include that purchase. A variable-length sequence supports append. A fixed-length array supports replacement at an existing position while preserving its length.
+
+### 2. What useful result can a mapping produce?
+
+When the properties permit it, we can map `A → B`. Let `B` be the set of finite maps from customers with orders to their totals. Group orders by customer ID and add the amounts in each group.
+
+```rust
+use persist_collections::{Auto, PushBack, apply, logical::typed::scan};
+
+let mut orders = vec![(7_u32, 300_u32), (2, 500)];
+apply(&mut orders, PushBack((7, 300)))?;
+
+let totals = scan(&orders)
+    .map(|(_, order)| *order)
+    .group_by(|order| order.0)
+    .fold_groups(0_u64, |sum, (_, amount)| sum + u64::from(amount));
+
+let result = Auto.optimize(&totals).execute();
+assert_eq!(result, [(2, 500), (7, 600)]);
+assert_eq!(result, totals.execute());
+# Ok::<(), std::io::Error>(())
+```
+
+Here `apply` updates the order sequence. Then `map` discards positions, `group_by` partitions orders by customer and `fold_groups` sums each group. Mathematically, partitioning needs an equivalence relation. This Rust API also requires `Ord` and emits totals in ascending customer ID order. The example assumes the sums fit the numeric type.
+
+**No general inverse is required.** The total of 600 for customer 7 is useful even though it cannot distinguish two orders for 300 from one for 600. At each step, the properties of the output determine what we can do next. Each customer now has a unique total. We can filter totals by amount. Finding the last purchase requires the original sequence.
+
+### 3. Why focus on databases now?
+
+Record orders, select matching ones, compute totals and make the required data available after a restart. A database lets us test which properties enable each operation and what must survive a change of implementation.
+
+| Question | How this project addresses it |
+| --- | --- |
+| Which operations are available? | [Type metadata](src/shape.rs) describes properties. [Operation traits](src/operations.rs) express requirements. For example, interval selection with `restrict` requires `OrderedAddresses`. |
+| How do operations compose? | [Typed plans](src/logical/typed.rs) combine selection, mapping, joins, grouping and aggregation. [The Lean theorem optimized_eq](verification/lean/TypedPlan.lean) proves agreement with direct evaluation in the model. |
+| Which execution strategy should we choose? | Check results on the same version, compare candidates using [statistics](src/statistics.rs) and [cost estimates](src/optimizer.rs), then [measure](tools/bench/performance.ja.md). |
+| What must survive a restart? | [Cross-backend tests](tests/record_store.rs) and [fault models](lean/CowRecovery.lean) check what can be recovered after a commit. |
+
+If the contract promises to retain orders, recovering only totals fails that contract. Another application may need to keep just the totals. **Specify the set, the properties to preserve and the faults to tolerate** before choosing a storage strategy. Rust's `apply` alone operates in memory. Retaining an old version and recovering a committed version after restart are distinct guarantees.
+
+## Using the Rust library
+
 Version 0.1 provides a Rust library and a CLI for a single collection of small records. The CLI supports `insert`, `list`, `delete`, `backup`, and `restore`. Errors are written to standard error and return a nonzero exit status.
 
 Choose the data structure, storage backend, and file format separately. `Stored<C, B>` pairs a value with a backend. Use `get()` and `get_mut()` to access the original Rust type.

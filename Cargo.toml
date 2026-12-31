@@ -2,7 +2,7 @@
 name = "persist-collections"
 version = "0.1.0"
 edition = "2024"
-description = "Standard Rust collections with selectable snapshot formats"
+description = "Property-driven operations on collections with selectable persistence and database strategies"
 license = "MIT"
 repository = "https://github.com/YoshiakiNishimura/persist-collections"
 readme = "README.md"
