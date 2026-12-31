@@ -7,7 +7,7 @@
 //! | workload | [`workload`] | seed and parameters to a key sequence |
 //! | schedule | [`schedule`] | arms and rounds to an ordered list of trials |
 //! | execution | [`process`], [`host`] | one trial to the raw output of a child |
-//! | observation | [`process`], [`host`] | counters read before and after a child |
+//! | observation | [`process`], [`host`], [`strace`] | counters read before and after a child |
 //! | aggregation | [`stats`] | rows to grouped summaries |
 //! | output | [`table`] | rows to CSV |
 //! | chart | [`svg`], [`charts`] | CSV to SVG and a Markdown table |
@@ -27,6 +27,7 @@ pub mod pyfmt;
 pub mod pyrandom;
 pub mod schedule;
 pub mod stats;
+pub mod strace;
 pub mod svg;
 pub mod table;
 pub mod workload;
