@@ -45,6 +45,8 @@ an example program that called `open` and `publish` at that commit.
 
 - The redo log (`RedoTree`, Linux only), history deltas and pin files of the
   durable tree, and replicated stores have no fixtures.
+- On Windows the log of `wal-checkpoint` keeps its entries from before the
+  checkpoint, so the test compares only the end of that file there.
 - Keys and values are `u64` and `String` only.
 - Both commits are from the first month of the project. A fixture from each
   release will say more once releases exist.

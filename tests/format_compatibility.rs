@@ -236,11 +236,18 @@ fn the_current_writer_reproduces_the_bytes_of_e787f40() -> io::Result<()> {
                 "{name}"
             );
             for (file, bytes) in &expected {
+                // Only Unix empties the log at a checkpoint. Elsewhere the old
+                // entries stay in the file and replay skips them by sequence.
+                if cfg!(not(unix)) && matches!(kind, Kind::WalCheckpoint) && file == "changes.wal" {
+                    assert!(written[file].ends_with(bytes), "{name}/{file}");
+                    continue;
+                }
                 assert!(
                     written[file] == *bytes,
                     "{name}/{file} differs from the fixture"
                 );
             }
+            assert_eq!(list(kind, format, &store), kind.expected().0, "{name}");
         }
     }
     Ok(())
