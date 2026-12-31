@@ -6,7 +6,17 @@
 //! every chart whose inputs are archived and compares bytes.
 use crate::table::Table;
 
+pub mod parts;
+pub mod prefault;
+pub mod preload_order;
+pub mod preload_sweep;
+pub mod ram_io;
+pub mod rotated_warm;
 pub mod rotation;
+pub mod rotation_cache;
+pub mod rotation_io;
+pub mod spare_io;
+pub mod startup;
 
 /// What a chart function returns.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -35,7 +45,22 @@ pub struct Entry {
 }
 
 /// Every chart, by the name given on the command line.
-pub const ALL: &[Entry] = &[rotation::ENTRY];
+pub const ALL: &[Entry] = &[
+    rotation::ENTRY,
+    prefault::ENTRY,
+    preload_order::ENTRY,
+    preload_sweep::ENGINES,
+    preload_sweep::PACKING,
+    preload_sweep::PLACEMENT,
+    preload_sweep::ADVICE,
+    preload_sweep::CROSSED,
+    ram_io::ENTRY,
+    rotated_warm::ENTRY,
+    rotation_cache::ENTRY,
+    rotation_io::ENTRY,
+    spare_io::ENTRY,
+    startup::ENTRY,
+];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
     ALL.iter().find(|entry| entry.name == name)
