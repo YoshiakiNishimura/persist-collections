@@ -30,5 +30,9 @@ Clippy warnings for all features and targets, and rustdoc warnings. It does not 
 
 The script pins its toolchain (Rust 1.100.0) and installs it through rustup when missing.
 Change the pin deliberately after checking new lints with `LINT_TOOLCHAIN=stable ./scripts/check.sh`.
-Runtime tests follow stable. The pin does not set a minimum Rust version or change the
-nightly used for extraction.
+Runtime tests follow stable. The pin does not change the nightly used for extraction.
+
+`rust-version` in Cargo.toml is the minimum supported Rust version (1.91, the first
+release with `Path::with_added_extension`). The script builds all targets with exactly
+that release, and Clippy uses the same field to reject newer standard library APIs.
+Raise it in Cargo.toml when a change needs a newer release.

@@ -6,6 +6,9 @@ description = "Property-driven operations on collections with selectable persist
 license = "MIT"
 repository = "https://github.com/YoshiakiNishimura/persist-collections"
 readme = "README.md"
+rust-version = "1.91"
+# Proof sources, benchmarks and repository tooling are not needed to build or test the crate.
+exclude = ["/verification", "/lean", "/tools", "/scripts", "/.github", "/CLAUDE.md"]
 
 [features]
 mmap = ["dep:memmap2"]

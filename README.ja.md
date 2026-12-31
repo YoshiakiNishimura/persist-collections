@@ -279,7 +279,7 @@ worker.join().expect("GC thread panicked")?;
 
 ## はじめ方
 
-最近の安定版RustとCargoを使ってください。使用例はRust 1.93.1で検証しました。CLIを試すには、リポジトリを取得して実行します。
+Rust 1.91以降とCargoを使ってください。使用例はRust 1.93.1で検証しました。CLIを試すには、リポジトリを取得して実行します。
 
 ```sh
 git clone https://github.com/YoshiakiNishimura/persist-collections.git

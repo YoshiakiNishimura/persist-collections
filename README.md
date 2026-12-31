@@ -279,7 +279,7 @@ RAW, WAR and WAW describe order, not necessarily anomalies. Both value strategie
 
 ## Get started
 
-Use a recent stable Rust toolchain with Cargo. The examples were verified with Rust 1.93.1. To try the CLI, clone the repository and run:
+Use Rust 1.91 or later with Cargo. The examples were verified with Rust 1.93.1. To try the CLI, clone the repository and run:
 
 ```sh
 git clone https://github.com/YoshiakiNishimura/persist-collections.git
