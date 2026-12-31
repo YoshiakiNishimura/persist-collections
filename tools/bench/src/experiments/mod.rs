@@ -14,9 +14,12 @@ use std::{
 pub mod checked;
 pub mod history;
 pub mod insert;
+pub mod instrumented;
+pub mod miss_profile;
 pub mod periodic_release;
 pub mod pin_cycles;
 pub mod rolling_pins;
+pub mod rotation_profile;
 pub mod soak;
 
 /// The two executables that implement the compared engines. The pure-Rust
@@ -72,9 +75,11 @@ pub struct Entry {
 /// Every driver, by the name given on the command line.
 pub const ALL: &[Entry] = &[
     insert::ENTRY,
+    miss_profile::ENTRY,
     periodic_release::ENTRY,
     pin_cycles::ENTRY,
     rolling_pins::ENTRY,
+    rotation_profile::ENTRY,
     soak::ENTRY,
 ];
 

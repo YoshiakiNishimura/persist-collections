@@ -342,13 +342,13 @@ Width 1 is a read-your-write test, not an independent random read.
 
 Set TMPDIR to a native Linux working directory and CARGO_TARGET_DIR to
 a separate absolute build directory for the instrumented binary. From
-tools/bench run taskset -c 0-7 python3 -B rotation_profile.py measurements/rotation379.csv
+tools/bench run taskset -c 0-7 cargo run --locked --release --bin lab -- run rotation-profile measurements/rotation379.csv
 then python3 -B plot_rotation.py. The profiler modifies only a temporary
 source copy and checks marker uniqueness. Timings are writer-side elapsed
 intervals. The helper emits a line after the rotating append, outside the
 last interval. Use the original binary for end-to-end results.
 
-Pass split after the output path to rotation_profile.py for per-put
+Pass split after the output path of rotation-profile for per-put
 write_all and sync_data intervals. Use measurements/rotation380.csv
 and plot_rotation_io.py. Markers are emitted after the append; the split
 build is diagnostic only. Do not compare its wall time to a normal build.
@@ -402,7 +402,8 @@ decoded-page cache miss. This assumes deterministic cache routing. Each
 batch's hit/miss totals must match the original run and every overlay
 answer must match the independently replayed current or sealed keys.
 
-Run miss_profile.py measurements/misses386.csv on CPUs 0–7 using the
+Run cargo run --locked --release --bin lab -- run miss-profile
+measurements/misses386.csv on CPUs 0–7 using the
 private target and TMPDIR setup from Rotation timing, then plot_misses.py.
 The temporary source copy times miss stages. Its timing overhead and thread
 scheduling make the numbers diagnostic. The plot checks every miss against
