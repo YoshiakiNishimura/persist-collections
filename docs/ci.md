@@ -65,3 +65,25 @@ on the schedule or manually, so they cannot block ordinary development:
   minimums declared in Cargo.toml sufficient
 
 Dependabot proposes action and Cargo updates weekly.
+
+## Stored formats and damaged input
+
+Two integration tests run with the ordinary `cargo test`.
+
+- `tests/format_compatibility.rs` reads stores that earlier commits wrote and
+  checks that the same operations still produce the same bytes.
+  [`tests/fixtures/README.md`](../tests/fixtures/README.md) explains what to do
+  when a format changes on purpose.
+- `tests/corrupt_input.rs` mutates valid snapshots, command-line stores and
+  durable B+ trees with a fixed seed. A decoder may reject the input, but it must
+  not panic, and a format with a checksum must not return rows that were never
+  stored. The default takes a few seconds. For a longer search, raise the
+  number of random mutations per input:
+
+```sh
+CORRUPT_INPUT_CASES=1500 cargo test --release --test corrupt_input
+```
+
+Page records of a durable B+ tree carry no checksum of their own. With `Json`,
+`MessagePack` or `Postcard` a changed value inside a page can decode without an
+error. `Checked<F>` detects it.
