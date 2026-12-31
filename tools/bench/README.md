@@ -713,3 +713,35 @@ Each synchronous update is timed separately, excluding load, teardown
 and full byte verification in a new process. Output blocks are Linux
 ru_oublock deltas over the writer lifetime including load and close,
 repeated on each row. They do not measure SSD writes.
+
+## Ordered range folds
+
+[Sections 333–336](performance.ja.md) compare four writers performing 256
+updates at three interval widths. The Rust driver launches a fresh process
+and temporary directory per trial. It needs Linux and GNU timeout for
+measurement. The plot command only reads numeric CSV and writes SVG and a
+Markdown table. Both commands require fresh output paths.
+
+From tools/bench, reproduce the archived figures or run a new comparison.
+
+```sh
+cargo test --locked --release --example range_fold
+cargo build --locked --release --example contend --example range_fold
+driver=target/release/examples/range_fold
+"$driver" plot fold measurements/fold333.csv /tmp/fold333-replay.svg
+"$driver" measure fold /tmp/new-fold.csv
+"$driver" plot fold /tmp/new-fold.csv /tmp/new-fold.svg
+```
+
+| Mode | Section | Comparison | Trials |
+| --- | ---: | --- | ---: |
+| fold | 333 | Materialization, direct fold, read-ahead | 54 |
+| gather | 334 | Group formation and drain timing | 54 |
+| summary | 335 | Reuse of aggregate results | 48 |
+| plan | 336 | Scan, incremental and automatic selection | 108 |
+
+The historical settings use a 180 µs certification window (zero for
+drain), 16 KiB read-ahead for buffered folds, and a probe interval of 16 groups
+for auto. These are experiment parameters. The inline history limit comes
+from the host page size. Timing includes the workload measured by contend.
+The replay test checks the archived CSV order and exact SVG bytes.

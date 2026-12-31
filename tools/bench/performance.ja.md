@@ -3648,11 +3648,11 @@ WSL2 ext4、CPU 0–7、release、初版を保持した4人が同じ全区間を
 |65,536|direct|236 (230–241)|1.13×|31.12|256|
 |65,536|ahead|425 (389–437)|2.04×|15.23|256|
 
-![集計更新の速度と公開回数](measurements/fold333.svg)・[全54試行](measurements/fold333.csv)・[測定](range_fold.py)・[作図](plot_range_fold.py)
+![集計更新の速度と公開回数](measurements/fold333.svg)・[全54試行](measurements/fold333.csv)・[測定と作図](examples/range_fold.rs)
 
 4,096行の先読み付きは3.90倍。走査が速くなって同じ組に入りやすくなり、公開回数も減った。65,536行では全方式で256回公開し、先読み付きが2.04倍。先読みなしではこの幅の p99 が悪化した。現在は先頭の依頼を処理中も待機時間を消費するため、長い走査では同期を共有できない。
 
-Lean の foldStream と foldGroups で逐次集計と全行を列挙してからの左畳み込みが一致し、組分けによらず同じ最終状態と返答列を得ることを示した。入力の区間表現と純粋な関数が前提。Rust は順序依存の集計、空区間、先行挿入の観測、パニック時の未公開確認を含む対象417件成功、22除外。既存 Aeneas カーネルの再抽出一致。再現は range_fold.py に release 版 contend と出力先 CSV を渡す。
+Lean の foldStream と foldGroups で逐次集計と全行を列挙してからの左畳み込みが一致し、組分けによらず同じ最終状態と返答列を得ることを示した。入力の区間表現と純粋な関数が前提。Rust は順序依存の集計、空区間、先行挿入の観測、パニック時の未公開確認を含む対象417件成功、22除外。既存 Aeneas カーネルの再抽出一致。再現は [Rust 版の手順](README.md#ordered-range-folds) の fold を使う。
 
 ### 334. 範囲処理の前にグループを形成する
 
@@ -3672,7 +3672,7 @@ Lean の foldStream と foldGroups で逐次集計と全行を列挙してから
 |65,536|drain|676 (633–727)|1.68×|8.77|117|
 |65,536|before|892 (767–913)|2.16×|8.71|64|
 
-![グループ形成時点と公開回数](measurements/fold334.svg)・[54試行](measurements/fold334.csv)・[測定](range_fold.py)・[作図](plot_range_fold.py)。§333 の両スクリプトで末尾引数に gather を追加。
+![グループ形成時点と公開回数](measurements/fold334.svg)・[54試行](measurements/fold334.csv)・[測定と作図](examples/range_fold.rs)。§333 の手順の fold を gather に変更する。
 
 65,536行では before が公開回数を256から64に減らし、p99 を17.57から8.71 msに短縮。4行では drain が小さな組に分かれて低速だった。先に集める場合、先頭の依頼も後続の処理を待つ。180 µs は収集用の設定値で、応答時間の保証ではない。
 
@@ -3695,7 +3695,7 @@ Lean の gatherFIFO・gatherBound・gatherFoldSerial で、到着数を任意に
 |65,536|before|867 (758–921)|1.00×|6.00|64|256|
 |65,536|summary|1569 (1467–1809)|1.86×|4.17|64|64|
 
-![集計再利用と走査回数](measurements/fold335.svg)・[48試行](measurements/fold335.csv)・[測定](range_fold.py)・[作図](plot_range_fold.py)。§333 の両スクリプトで末尾引数に summary を追加。
+![集計再利用と走査回数](measurements/fold335.svg)・[48試行](measurements/fold335.csv)・[測定と作図](examples/range_fold.rs)。§333 の手順の fold を summary に変更する。
 
 65,536行で全走査が256回から64回に減り、更新速度は1.86倍。4行では0.89倍で p99 も悪化した。対象の点検索と増分更新にもコストがあり、短い区間への一律適用は避ける。今回の負荷は同じ区間が連続するため、区間が頻繁に変わる場合の効果は未測定。
 
@@ -3721,7 +3721,7 @@ Lean の incrementalRangeExact と summaryGroup は置換則の成立を仮定�
 |65,536|delta|1551 (1285–1703)|1.70×|4.49|64|64|64|0|
 |65,536|auto|1486 (1198–1617)|1.74×|5.03|64|79|59|1|
 
-![集計方式と全走査回数](measurements/fold336.svg)・[108試行](measurements/fold336.csv)・[測定](range_fold.py)・[作図](plot_range_fold.py)。§333 の両スクリプトに末尾引数 plan を追加。
+![集計方式と全走査回数](measurements/fold336.svg)・[108試行](measurements/fold336.csv)・[測定と作図](examples/range_fold.rs)。§333 の手順の fold を plan に変更する。
 
 65,536行では auto が scan の883件/秒から1,486件/秒に改善。固定 delta の1,551件/秒には届かなかった。4行は各方式の変動幅が重なり、auto は採用変更が中央値5回で、小さな時間差に反応している可能性がある。今回は一定の区間を繰り返した測定。負荷変化への追従時間や選択の最適性は保証しない。
 
