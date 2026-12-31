@@ -1,0 +1,39 @@
+name: Tools
+
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'tools/**'
+      - '!tools/bench/performance.ja.md'
+      # Inputs of the proof map.
+      - 'src/**'
+      - 'proof-kernel/src/**'
+      - 'lean/**'
+      - 'verification/lean/**'
+      - 'docs/**'
+      - 'README*.md'
+      - '.github/workflows/tools.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof-map:
+    name: Proof map is current
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo +stable test --locked --manifest-path tools/proof-map/Cargo.toml
+      - name: Fail if docs/proof-map.md no longer matches the sources
+        run: cargo +stable run --locked --manifest-path tools/proof-map/Cargo.toml -- --check
