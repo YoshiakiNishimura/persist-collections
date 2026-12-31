@@ -13,6 +13,10 @@ where
         + AssociateKey
         + RemoveKey,
 {
+    assert_eq!(
+        <M as persist_collections::CollectionShape>::SHAPE.order,
+        persist_collections::IterationOrder::AscendingKey
+    );
     let empty = M::default();
     let mut map = empty.clone();
     let mut expected = BTreeMap::new();

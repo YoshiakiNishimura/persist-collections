@@ -13,3 +13,4 @@ Each workflow also runs when its own YAML changes. Changes confined to docs/ or
 tools/bench/ skip these checks. All three workflows can be run manually from Actions.
 Before a release or after platform-specific filesystem changes, open Persistence tests,
 select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
+Linux also checks the library without defaults and with postcard plus checksum, then tests durable sessions and bulk loading with all features including mmap.

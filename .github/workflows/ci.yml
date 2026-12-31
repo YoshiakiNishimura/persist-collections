@@ -57,3 +57,9 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo +stable test --locked
+      - name: Check minimal features and mapped sessions
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable check --locked --lib --no-default-features
+          cargo +stable check --locked --lib --no-default-features --features postcard,checksum
+          cargo +stable test --locked --all-features --test durable_sessions --test durable_load

@@ -6,6 +6,8 @@
 
 **永続性を集合から集合への写像として捉え、集合が持つ性質に応じて、使える操作を拡張する。** これが persist-collections の出発点です。
 
+注文を保存するなら、再起動後も同じ注文を重複も含めて読み出せる必要があります。顧客別合計だけを保存するなら、同じ合計を読み出せれば目的を満たせます。そこで、どの集合のどの性質を、どの障害の後まで保つかを先に決めます。
+
 ### 1. 集合を定義すると、何ができるか
 
 顧客 ID と金額の組を到着順に並べた注文列を考えます。取り得る注文列すべての集合を `A` とします。ある時点の注文列はその一要素 `a ∈ A` です。同じ顧客が同額の注文を二度出せば、二件として扱います。
@@ -27,9 +29,10 @@ let totals = scan(&orders)
     .group_by(|order| order.0)
     .fold_groups(0_u64, |sum, (_, amount)| sum + u64::from(amount));
 
-let result = Auto.optimize(&totals).execute();
-assert_eq!(result, [(2, 500), (7, 600)]);
-assert_eq!(result, totals.execute());
+let result = Auto.optimize(&totals).execute_ordered();
+assert_eq!(result.get(&7), Some(&600));
+assert_eq!(result.as_slice(), [(2, 500), (7, 600)]);
+assert_eq!(result.as_slice(), totals.execute());
 # Ok::<(), std::io::Error>(())
 ```
 
@@ -46,9 +49,32 @@ assert_eq!(result, totals.execute());
 | どんな操作を許すか | [型のメタデータ](src/shape.rs)に性質を記述し、[操作のトレイト](src/operations.rs)で条件を表します。たとえば範囲を指定する `restrict` には `OrderedAddresses` が必要です。 |
 | 操作をどう合成するか | [型付き問い合わせ](src/logical/typed.rs)で選択・写像・結合・分割・集計をつなぎます。[Lean の optimized_eq](verification/lean/TypedPlan.lean) はモデル上の最適化と直接評価の一致を示します。 |
 | どの実行方法を選ぶか | 同じ版に対して結果が一致することを確かめ、[統計](src/statistics.rs)と[コスト推定](src/optimizer.rs)で候補を比較し、[実測](tools/bench/performance.ja.md)で効果を調べます。 |
-| 何を次回まで残すか | [保存・復旧方式の比較試験](tests/record_store.rs)と[障害モデル](lean/CowRecovery.lean)で、確定した状態から何を読み戻せるかを検証します。 |
+| 何を次回まで残すか | [耐久セッション](src/durable_bplus_tree/session.rs)の[実装試験](tests/durable_sessions.rs)と、版ごとの可視性・復旧を扱う[手書きのLeanモデル](lean/DurableSessions.lean)を区別します。別の[COW障害モデル](lean/CowRecovery.lean)も含め、RustのI/O経路全体の証明はしていません。 |
 
-注文列の保存を約束したなら、顧客別合計だけを復旧しても契約を満たしません。一方、集計結果だけを保存する用途もあります。**どの集合のどの性質を、どの障害の後まで保つか**を決めて初めて、保存方式の適否を判断できます。Rust の `apply` 単独はメモリ上の操作です。旧版を参照できることと、再起動後に確定版を復元できることも別々に扱います。
+Rust の `apply` 単独はメモリ上の操作です。旧版を参照できることと、再起動後に確定版を復元できることも別々に扱います。
+
+[集合操作](#共通の集合操作) → [合成と集計](src/logical/typed.rs) → [戦略の比較](#物理コストの比較) → [保存と再起動](tests/durable_load.rs)
+
+### 再起動後の注文を集計する
+
+注文IDをキー、顧客IDと金額を値とします。固定した版の両端を含む範囲を読み、正の金額だけを集計します。
+
+```rust
+# #[cfg(feature = "postcard")]
+fn report(session: &mut persist_collections::ReadSession<u64,(u32,u32),persist_collections::Postcard>) -> std::io::Result<Option<u64>> {
+    use persist_collections::logical::typed::try_scan;
+    let totals = try_scan(session, 1, 100)
+        .restrict(|(_, (_, amount))| *amount > 0)
+        .map(|(_, order)| order)
+        .group_by(|order| order.0)
+        .fold_groups(0_u64, |sum, (_, amount)| sum + u64::from(amount))
+        .try_execute_ordered()?;
+    Ok(totals.get(&7).copied())
+}
+```
+
+走査と変換は逐次処理し、グループ化で各組の注文を保持します。I/Oエラー時に途中の合計は返しません。成功時は一意な昇順キーを持つ `OrderedRows` を返し、二分探索の `get` や `totals.plan()` での再利用ができます。`restrict` はこの性質を保ち、任意の `map` では保証が外れます。現在、`Auto` の対象はメモリ上の計画です。
+
 
 ## Rust で使う
 

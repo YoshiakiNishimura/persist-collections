@@ -6,6 +6,8 @@
 
 **Model persistence as mappings between sets. Extend the available operations according to the properties of those sets.**
 
+If we retain orders, a restart must preserve each purchase, including duplicates. If we retain only customer totals, recovering those totals suffices. First specify the set, the properties to preserve and the failures they must survive.
+
 ### 1. Which operations does a set admit?
 
 Let `A` be the set of finite order sequences. Each order contains a customer ID and an amount. The current sequence is one element `a ∈ A`. Two identical purchases count twice.
@@ -27,9 +29,10 @@ let totals = scan(&orders)
     .group_by(|order| order.0)
     .fold_groups(0_u64, |sum, (_, amount)| sum + u64::from(amount));
 
-let result = Auto.optimize(&totals).execute();
-assert_eq!(result, [(2, 500), (7, 600)]);
-assert_eq!(result, totals.execute());
+let result = Auto.optimize(&totals).execute_ordered();
+assert_eq!(result.get(&7), Some(&600));
+assert_eq!(result.as_slice(), [(2, 500), (7, 600)]);
+assert_eq!(result.as_slice(), totals.execute());
 # Ok::<(), std::io::Error>(())
 ```
 
@@ -46,9 +49,32 @@ Record orders, select matching ones, compute totals and make the required data a
 | Which operations are available? | [Type metadata](src/shape.rs) describes properties. [Operation traits](src/operations.rs) express requirements. For example, interval selection with `restrict` requires `OrderedAddresses`. |
 | How do operations compose? | [Typed plans](src/logical/typed.rs) combine selection, mapping, joins, grouping and aggregation. [The Lean theorem optimized_eq](verification/lean/TypedPlan.lean) proves agreement with direct evaluation in the model. |
 | Which execution strategy should we choose? | Check results on the same version, compare candidates using [statistics](src/statistics.rs) and [cost estimates](src/optimizer.rs), then [measure](tools/bench/performance.ja.md). |
-| What must survive a restart? | [Cross-backend tests](tests/record_store.rs) and [fault models](lean/CowRecovery.lean) check what can be recovered after a commit. |
+| What must survive a restart? | [Rust session tests](tests/durable_sessions.rs) exercise the [durable reader](src/durable_bplus_tree/session.rs). [DurableSessions](lean/DurableSessions.lean) models version visibility and recovery. Both it and the separate [COW fault model](lean/CowRecovery.lean) are handwritten and do not verify the entire Rust I/O path. |
 
-If the contract promises to retain orders, recovering only totals fails that contract. Another application may need to keep just the totals. **Specify the set, the properties to preserve and the faults to tolerate** before choosing a storage strategy. Rust's `apply` alone operates in memory. Retaining an old version and recovering a committed version after restart are distinct guarantees.
+Rust's `apply` alone operates in memory. Retaining an old version and recovering a committed version after restart are distinct guarantees.
+
+[Operations](#common-collection-operations) → [Composition](src/logical/typed.rs) → [Strategy costs](#comparable-physical-costs) → [Storage and restart](tests/durable_load.rs)
+
+### Aggregate orders after reopening
+
+Use order IDs as keys and customer ID and amount as values. Read an inclusive range from one pinned version and total the positive amounts.
+
+```rust
+# #[cfg(feature = "postcard")]
+fn report(session: &mut persist_collections::ReadSession<u64,(u32,u32),persist_collections::Postcard>) -> std::io::Result<Option<u64>> {
+    use persist_collections::logical::typed::try_scan;
+    let totals = try_scan(session, 1, 100)
+        .restrict(|(_, (_, amount))| *amount > 0)
+        .map(|(_, order)| order)
+        .group_by(|order| order.0)
+        .fold_groups(0_u64, |sum, (_, amount)| sum + u64::from(amount))
+        .try_execute_ordered()?;
+    Ok(totals.get(&7).copied())
+}
+```
+
+Scanning and mapping stream rows. Grouping buffers the orders in each group. I/O errors discard partial totals. On success, `OrderedRows` retains unique ascending keys for binary search with `get` or reuse via `totals.plan()`. Filtering preserves the guarantee. An arbitrary `map` drops it. Currently `Auto` operates on in-memory plans.
+
 
 ## Using the Rust library
 

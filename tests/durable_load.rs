@@ -327,3 +327,50 @@ fn indexed_lookup_checks_identity_in_one_generation() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn pinned_groups_match_the_same_memory_version() -> io::Result<()> {
+    use persist_collections::{
+        Associate, Auto, CachePolicy, PersistentBPlusTree, apply,
+        logical::typed::{scan, try_scan},
+    };
+    let dir = tempfile::tempdir()?;
+    let rows = (0..4097u64).map(|k| (k, k % 7));
+    Tree::open(dir.path(), 1)?.load_sorted(0, rows.clone())?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    db.publish(1, [MapChange::Remove { key: 10 }])?;
+    let mut mem = PersistentBPlusTree::default();
+    for (key, value) in rows {
+        apply(&mut mem, Associate { key, value })?;
+    }
+    let q = scan(&mem)
+        .restrict(|(k, _)| (10..=4000).contains(k) && k % 2 == 0)
+        .map(|(k, v)| (k, *v))
+        .group_by(|x| x.1)
+        .fold_groups(0u64, |sum, (k, _)| sum + k);
+    let expected = Auto.optimize(&q).execute_ordered();
+    assert_eq!(expected.as_slice(), q.execute());
+    let got = try_scan(&mut pin, 10, 4000)
+        .restrict(|(k, _)| k % 2 == 0)
+        .map(|x| x)
+        .group_by(|x| x.1)
+        .fold_groups(0u64, |sum, (k, _)| sum + k)
+        .try_execute_ordered()?;
+    assert_eq!(got, expected);
+    assert_eq!(got.get(&7), None);
+    assert_eq!(
+        got.plan()
+            .restrict(|(k, _)| **k == 3)
+            .execute_ordered()
+            .get(&&3),
+        got.get(&3).as_ref()
+    );
+    assert_eq!(
+        try_scan(&mut pin, 10, 10).try_execute_ordered()?.get(&10),
+        Some(&3)
+    );
+    let mut latest = db.read_session(CachePolicy::Disabled)?;
+    assert!(try_scan(&mut latest, 10, 10).try_execute()?.is_empty());
+    Ok(())
+}

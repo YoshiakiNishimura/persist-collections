@@ -3,6 +3,8 @@
 //! optimized pipelines interleave operators instead of buffering each stage.
 //! Keys must obey the ordinary equality, ordering and hashing laws.
 pub mod attributes;
+mod fallible;
+pub use fallible::{OrderedRows, TryExpression, TryPlan, UniqueKeys, try_scan};
 pub mod modal;
 pub mod recursion;
 pub use recursion::{mu, nu};
@@ -152,8 +154,11 @@ pub fn rows<T>(xs: &[T]) -> Plan<impl Expression<Item = &T>> {
     Plan(Source(move || xs.iter()))
 }
 
-struct Projection<E, F>(E, F);
-impl<E: Expression, T, F: Fn(E::Item) -> T> Expression for Projection<E, F> {
+/// Only the per-group fold constructs a key-preserving projection.
+pub struct Projection<E, F, const KEEP: bool = false>(E, F);
+impl<E: Expression, T, F: Fn(E::Item) -> T, const KEEP: bool> Expression
+    for Projection<E, F, KEEP>
+{
     type Item = T;
     fn describe(&self, b: &mut Builder) -> usize {
         let c = self.0.describe(b);
@@ -175,7 +180,7 @@ impl<E: Expression, T, F: Fn(E::Item) -> T> Expression for Projection<E, F> {
     }
 }
 
-struct Filter<E, F>(E, F, Option<PredicateCost>);
+pub struct Filter<E, F>(E, F, Option<PredicateCost>);
 impl<E: Expression, F: Fn(&E::Item) -> bool> Expression for Filter<E, F> {
     type Item = E::Item;
     fn properties(&self) -> laws::Properties {
@@ -282,7 +287,7 @@ impl<E: Expression, A: Clone, F: Fn(A, E::Item) -> A> Expression for Reduction<E
         });
     }
 }
-struct Groups<E, F>(E, F);
+pub struct Groups<E, F>(E, F);
 impl<E: Expression, K: Ord, F: Fn(&E::Item) -> K> Expression for Groups<E, F> {
     type Item = (K, Vec<E::Item>);
     fn properties(&self) -> crate::logical::typed::laws::Properties {
@@ -341,9 +346,9 @@ impl<E: Expression> Plan<E> {
         )
     }
     pub fn map<T>(self, f: impl Fn(E::Item) -> T) -> Plan<impl Expression<Item = T>> {
-        Plan(Projection(self.0, f))
+        Plan(Projection::<_, _, false>(self.0, f))
     }
-    pub fn restrict(self, p: impl Fn(&E::Item) -> bool) -> Plan<impl Expression<Item = E::Item>> {
+    pub fn restrict<P: Fn(&E::Item) -> bool>(self, p: P) -> Plan<Filter<E, P>> {
         Plan(Filter(self.0, p, None))
     }
     /// Explicit permission to exchange adjacent independent predicates.
@@ -371,11 +376,13 @@ impl<E: Expression> Plan<E> {
         self,
         init: A,
         step: impl Fn(A, V) -> A,
-    ) -> Plan<impl Expression<Item = (K, A)>>
+    ) -> Plan<Projection<E, impl Fn((K, Vec<V>)) -> (K, A), true>>
     where
         E: Expression<Item = (K, Vec<V>)>,
     {
-        self.map(move |(k, values)| (k, crate::fold(values, init.clone(), &step)))
+        Plan(Projection(self.0, move |(k, values): (K, Vec<V>)| {
+            (k, crate::fold(values, init.clone(), &step))
+        }))
     }
     /// Stable classes in ascending key order.
     ///
@@ -386,7 +393,7 @@ impl<E: Expression> Plan<E> {
     pub fn group_by<K: Ord>(
         self,
         key: impl Fn(&E::Item) -> K,
-    ) -> Plan<impl Expression<Item = (K, Vec<E::Item>)>> {
+    ) -> Plan<Groups<E, impl Fn(&E::Item) -> K>> {
         Plan(Groups(self.0, key))
     }
 
