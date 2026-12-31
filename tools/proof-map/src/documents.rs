@@ -67,11 +67,24 @@ fn rust_path_at<'a>(text: &'a str, pos: usize, roots: &[&str]) -> Option<(&'a st
 }
 
 /// Rust paths under `roots` that stand as whole words in running text.
+///
+/// A root that follows a named directory is the tail of a longer path, such
+/// as the `src` in `tools/bench/src/x.rs`, and names a file elsewhere. A
+/// relative prefix such as `../src/x.rs` still names the production file.
 fn rust_paths<'a>(text: &'a str, roots: &[&str]) -> Vec<&'a str> {
     leftmost_matches(text, |text, pos| {
-        rust_path_at(text, pos, roots)
-            .filter(|&(_, end)| is_boundary(text, pos) && is_boundary(text, end))
+        rust_path_at(text, pos, roots).filter(|&(_, end)| {
+            is_boundary(text, pos) && is_boundary(text, end) && !inside_longer_path(text, pos)
+        })
     })
+}
+
+/// Whether the text before `pos` ends in a directory name and a slash.
+fn inside_longer_path(text: &str, pos: usize) -> bool {
+    text[..pos]
+        .strip_suffix('/')
+        .and_then(|before| before.chars().next_back())
+        .is_some_and(|c| is_word(c) || c == '-')
 }
 
 /// Rust paths that `lean/README.md` links as `](../<path>`.
@@ -290,11 +303,14 @@ not xsrc/no.rs src/no.rsx src/.rs srcs/no.rs";
     }
 
     #[test]
-    fn a_kernel_path_holds_a_production_path() {
-        // With only `src` as a root, the scan reads the tail of a kernel path.
+    fn the_tail_of_a_longer_path_is_not_a_production_path() {
+        assert!(rust_paths("proof-kernel/src/replica.rs", &PRODUCTION_ROOT).is_empty());
+        assert!(
+            rust_paths("tools/bench/src/experiments/insert.rs", &MODEL_SOURCE_ROOTS).is_empty()
+        );
         assert_eq!(
-            rust_paths("proof-kernel/src/replica.rs", &PRODUCTION_ROOT),
-            ["src/replica.rs"]
+            rust_paths("(src/replica.rs) ../src/x.rs a/src/y.rs", &PRODUCTION_ROOT),
+            ["src/replica.rs", "src/x.rs"]
         );
         assert_eq!(
             rust_paths("src/a.rs.rs src/b.rs.", &PRODUCTION_ROOT),
