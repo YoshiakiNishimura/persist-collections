@@ -365,3 +365,72 @@ mod tests {
         assert!(Faults::of_children().unwrap().since(before).minor > 0);
     }
 }
+
+/// Run a child to completion and report the peak resident set the kernel
+/// recorded for it, in KiB (`ru_maxrss`, what GNU `time -f %M` prints).
+///
+/// The counter for all children only ever grows, so the child is reaped with
+/// `wait4`, which returns the usage of that one process.
+#[cfg(unix)]
+pub fn run_with_peak(trial: &Trial) -> io::Result<(Output, u64)> {
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = trial
+        .command()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()?;
+    let mut stdout = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        pipe.read_to_string(&mut stdout)?;
+    }
+    // SAFETY: the pid is our unreaped child, the status and usage are plain
+    // integers written by the kernel, and `child` is not waited on again.
+    let (status, usage) = unsafe {
+        let mut status = 0;
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::wait4(child.id() as libc::pid_t, &mut status, 0, &mut usage) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        (ExitStatus::from_raw(status), usage)
+    };
+    let output = Output {
+        status,
+        stdout,
+        stderr: String::new(),
+    };
+    Ok((output, usage.ru_maxrss as u64))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod peak_tests {
+    use super::*;
+
+    #[test]
+    fn peak_is_reported_per_child() {
+        let (small, small_peak) = run_with_peak(&Trial::new("sh").args(["-c", "echo ok"])).unwrap();
+        assert_eq!(
+            (small.stdout.as_str(), small.status.success()),
+            ("ok\n", true)
+        );
+        // Sixty-four megabytes held in a shell variable must show in the peak
+        // of that child and not in the peak of the one before it.
+        let big = Trial::new("sh").args([
+            "-c",
+            "x=$(head -c 64000000 /dev/zero | tr '\\0' a); echo ${#x}",
+        ]);
+        let (output, big_peak) = run_with_peak(&big).unwrap();
+        assert_eq!(output.stdout, "64000000\n");
+        assert!(
+            small_peak > 0 && big_peak > small_peak + 32_000,
+            "{small_peak} {big_peak}"
+        );
+        assert!(
+            !run_with_peak(&Trial::new("sh").args(["-c", "exit 4"]))
+                .unwrap()
+                .0
+                .status
+                .success()
+        );
+    }
+}

@@ -39,7 +39,8 @@ Run from the repository root with GNU time and Python 3. Pick a directory on the
 
 ```sh
 export TMPDIR="$(mktemp -d "$HOME/pc-trial.XXXXXX")"
-sh tools/bench/run.sh
+cargo build --locked --release --manifest-path tools/bench/Cargo.toml
+tools/bench/target/release/lab run sizes
 cargo test --locked --test durable_load --example inventory
 cargo build --locked --release --example inventory
 python3 tools/bench/soak.py 10000

@@ -12,6 +12,7 @@ use std::{
 };
 
 pub mod insert;
+pub mod sizes;
 
 /// The two executables that implement the compared engines. The pure-Rust
 /// engines live in one program built from this crate's examples; RocksDB and
@@ -64,7 +65,7 @@ pub struct Entry {
 }
 
 /// Every driver, by the name given on the command line.
-pub const ALL: &[Entry] = &[insert::ENTRY];
+pub const ALL: &[Entry] = &[insert::ENTRY, sizes::ENTRY];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
     ALL.iter().find(|entry| entry.name == name)
