@@ -18,5 +18,35 @@ sha2 = "0.11"
 rustix = { version = "1", features = ["fs"] }
 
 [features]
+# Link the system RocksDB and LMDB (librocksdb, liblmdb) for the comparison
+# programs. Off by default so the crate builds without them.
+native-engines = []
 binary-probe = []
 alloc-probe = []
+
+# The compared engines' programs (src/bin/*_native). They link the system
+# RocksDB and LMDB, so they are built only with the feature.
+
+[[bin]]
+name = "five_native"
+required-features = ["native-engines"]
+
+[[bin]]
+name = "cold_native"
+required-features = ["native-engines"]
+
+[[bin]]
+name = "mixed_reads_native"
+required-features = ["native-engines"]
+
+[[bin]]
+name = "contend_native"
+required-features = ["native-engines"]
+
+[[bin]]
+name = "register_native"
+required-features = ["native-engines"]
+
+[[bin]]
+name = "blob_patch_native"
+required-features = ["native-engines"]

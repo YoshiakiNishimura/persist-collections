@@ -24,6 +24,8 @@ pub mod charts;
 pub mod experiments;
 pub mod host;
 pub mod json;
+#[cfg(feature = "native-engines")]
+pub mod native;
 pub mod platform;
 pub mod process;
 pub mod pyfmt;

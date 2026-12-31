@@ -64,3 +64,29 @@ jobs:
       # Rebuilds every archived chart from its CSV and compares it with the archived SVG.
       - run: cargo +stable test --locked --lib --bins --tests
         working-directory: tools/bench
+
+  native:
+    name: RocksDB and LMDB programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The same pin as scripts/check.sh.
+      LINT_TOOLCHAIN: 1.100.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The compared engines are the distribution's libraries, as on a measuring machine.
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y librocksdb-dev liblmdb-dev
+      - run: rustup toolchain install "$LINT_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+      - name: Reject warnings with the engine bindings and their programs enabled
+        run: cargo +"$LINT_TOOLCHAIN" clippy --locked --all-targets --features native-engines -- -D warnings
+        working-directory: tools/bench
+      - name: Build them with the minimum supported Rust version
+        run: |
+          msrv="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$msrv" --profile minimal --no-self-update
+          cargo +"$msrv" check --locked --all-targets --features native-engines --manifest-path tools/bench/Cargo.toml
+      # Runs each program against the real libraries; each checks what it reads and what it finds after reopening.
+      - run: cargo +stable test --locked --features native-engines --lib --test native_engines
+        working-directory: tools/bench

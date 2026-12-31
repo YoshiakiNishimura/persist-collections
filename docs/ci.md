@@ -29,7 +29,12 @@ The Tools workflow covers the two crates under tools/, which the library's own c
   toolchain, built with the minimum supported Rust version and tested. Its tests rebuild every
   archived chart from the archived CSV and compare the result with the archived SVG, so a change
   to a chart or to the shared formatting code cannot silently alter published figures. CI runs no
-  measurement: the drivers need a quiet machine, and some need cgroups, strace or the C++ engines.
+  measurement: the drivers need a quiet machine, and some need cgroups or strace.
+* **RocksDB and LMDB programs.** A third job installs the distribution's `librocksdb-dev` and
+  `liblmdb-dev`, lints and builds tools/bench with the `native-engines` feature, and runs each
+  comparison program against the real libraries with a small input. Each program checks every
+  value it reads and the state it finds after reopening, so this job shows that the bindings and
+  the programs work; it says nothing about speed.
 
 ## Warning gates
 
