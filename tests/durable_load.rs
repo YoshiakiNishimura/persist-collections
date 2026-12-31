@@ -374,3 +374,22 @@ fn pinned_groups_match_the_same_memory_version() -> io::Result<()> {
     assert!(try_scan(&mut latest, 10, 10).try_execute()?.is_empty());
     Ok(())
 }
+
+#[test]
+fn fallible_merge_and_reductions() -> io::Result<()> {
+    use persist_collections::{CachePolicy, logical::typed::try_scan};
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..10).map(|k| (k, k % 3)))?;
+    let mut a = db.read_session(CachePolicy::Disabled)?;
+    let mut b = db.read_session(CachePolicy::Disabled)?;
+    let q = try_scan(&mut a, 0, 6).merge_join(try_scan(&mut b, 4, 9));
+    assert!(q.properties().ascending && q.properties().unique);
+    assert_eq!(
+        q.try_execute_ordered()?.into_vec(),
+        [(4, (1, 1)), (5, (2, 2)), (6, (0, 0))]
+    );
+    assert_eq!(try_scan(&mut a, 0, 6).try_count()?, 7);
+    assert_eq!(try_scan(&mut b, 4, 9).try_fold(0, |a, (k, _)| a + k)?, 39);
+    Ok(())
+}

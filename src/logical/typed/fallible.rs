@@ -5,16 +5,11 @@ use crate::{ReadSession, SnapshotFormat};
 use serde::de::DeserializeOwned;
 use std::{collections::BTreeMap, io};
 
-mod sealed {
-    pub trait Ordered {}
-}
-/// Evidence that keys are unique and strictly increasing. A general map loses it.
-pub trait UniqueKeys: sealed::Ordered {}
-impl<E: sealed::Ordered> UniqueKeys for E {}
-impl<E, F> sealed::Ordered for Groups<E, F> {}
-impl<E: UniqueKeys, F> sealed::Ordered for Filter<E, F> {}
-impl<E: UniqueKeys, F> sealed::Ordered for Projection<E, F, true> {}
-
+use super::{
+    UniqueKeys,
+    keys::{self, sealed},
+};
+use sealed::Ordered as _;
 /// Immutable result with a proven key order. Consume it to discard the witness.
 #[derive(Debug, PartialEq, Eq)]
 pub struct OrderedRows<K, V>(Vec<(K, V)>);
@@ -37,9 +32,14 @@ impl<K: Ord, V> OrderedRows<K, V> {
     }
 }
 struct Borrowed<'a, K, V>(&'a OrderedRows<K, V>);
-impl<K, V> sealed::Ordered for Borrowed<'_, K, V> {}
+impl<K, V> sealed::Ordered for Borrowed<'_, K, V> {
+    type Proof = sealed::Strict;
+}
 impl<'a, K, V> Expression for Borrowed<'a, K, V> {
     type Item = (&'a K, &'a V);
+    fn strict_keys(&self) -> bool {
+        Self::STRICT
+    }
     fn visit(&self, _: &mut Execution, mut emit: impl FnMut(Self::Item)) {
         for (k, v) in &self.0.0 {
             emit((k, v));
@@ -71,15 +71,25 @@ impl<E: Expression + UniqueKeys> Prepared<'_, E> {
 /// Fallible counterpart of Expression. Only successful execution yields an answer.
 pub trait TryExpression {
     type Item;
+    #[doc(hidden)]
+    fn strict_keys(&self) -> bool {
+        false
+    }
     fn try_visit(&mut self, emit: impl FnMut(Self::Item)) -> io::Result<()>;
 }
 pub struct TryPlan<E>(E);
+pub type TryGroupFold<E, F> = TryPlan<Projection<E, F, true>>;
 struct Pinned<'a, K, V, F>(&'a mut ReadSession<K, V, F>, K, K);
-impl<K, V, F> sealed::Ordered for Pinned<'_, K, V, F> {}
+impl<K, V, F> sealed::Ordered for Pinned<'_, K, V, F> {
+    type Proof = sealed::Strict;
+}
 impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: SnapshotFormat>
     TryExpression for Pinned<'_, K, V, F>
 {
     type Item = (K, V);
+    fn strict_keys(&self) -> bool {
+        Self::STRICT
+    }
     fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
         let mut prior = None;
         self.0.try_visit_range(&self.1, &self.2, |k, v| {
@@ -107,6 +117,9 @@ pub fn try_scan<
 }
 impl<E: TryExpression, P: Fn(&E::Item) -> bool> TryExpression for Filter<E, P> {
     type Item = E::Item;
+    fn strict_keys(&self) -> bool {
+        self.0.strict_keys()
+    }
     fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
         self.0.try_visit(|x| {
             if (self.1)(&x) {
@@ -119,12 +132,18 @@ impl<E: TryExpression, F: Fn(E::Item) -> T, T, const KEEP: bool> TryExpression
     for Projection<E, F, KEEP>
 {
     type Item = T;
+    fn strict_keys(&self) -> bool {
+        KEEP && self.0.strict_keys()
+    }
     fn try_visit(&mut self, mut emit: impl FnMut(T)) -> io::Result<()> {
         self.0.try_visit(|x| emit((self.1)(x)))
     }
 }
 impl<E: TryExpression, K: Ord, F: Fn(&E::Item) -> K> TryExpression for Groups<E, F> {
     type Item = (K, Vec<E::Item>);
+    fn strict_keys(&self) -> bool {
+        Self::STRICT
+    }
     fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
         let mut buckets = BTreeMap::new();
         self.0
@@ -150,13 +169,26 @@ impl<E: TryExpression> TryPlan<E> {
         self,
         init: A,
         step: impl Fn(A, V) -> A,
-    ) -> TryPlan<Projection<E, impl Fn((K, Vec<V>)) -> (K, A), true>>
+    ) -> TryGroupFold<E, impl Fn(super::Group<K, V>) -> (K, A)>
     where
         E: TryExpression<Item = (K, Vec<V>)>,
     {
         TryPlan(Projection(self.0, move |(k, values): (K, Vec<V>)| {
             (k, crate::fold(values, init.clone(), &step))
         }))
+    }
+    pub fn properties(&self) -> super::laws::Properties {
+        keys::row_facts(self.0.strict_keys())
+    }
+    /// A failed traversal discards the accumulator.
+    pub fn try_fold<A>(mut self, init: A, step: impl Fn(A, E::Item) -> A) -> io::Result<A> {
+        let mut acc = Some(init);
+        self.0
+            .try_visit(|x| acc = Some(step(acc.take().unwrap(), x)))?;
+        Ok(acc.unwrap())
+    }
+    pub fn try_count(self) -> io::Result<usize> {
+        self.try_fold(0, |n, _| n + 1)
     }
     pub fn try_execute(mut self) -> io::Result<Vec<E::Item>> {
         let mut rows = Vec::new();
@@ -181,6 +213,19 @@ fn failed_input_never_returns_partial_totals() {
             Err(io::ErrorKind::UnexpectedEof.into())
         }
     }
+    assert_eq!(
+        TryPlan(Broken).try_count().unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    let left = TryPlan(Broken).group_by(|x| x.0);
+    let right = TryPlan(Broken).group_by(|x| x.0);
+    assert_eq!(
+        left.merge_join(right)
+            .try_execute_ordered()
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::UnexpectedEof
+    );
     let err = TryPlan(Broken)
         .restrict(|_| true)
         .group_by(|x| x.0)
@@ -188,4 +233,35 @@ fn failed_input_never_returns_partial_totals() {
         .try_execute_ordered()
         .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+}
+
+impl<L, R, K: Ord + Clone, A: Clone, B: Clone> TryExpression for keys::Merge<L, R>
+where
+    L: TryExpression<Item = (K, A)> + super::AscendingKeys,
+    R: TryExpression<Item = (K, B)> + super::AscendingKeys,
+{
+    type Item = (K, (A, B));
+    fn strict_keys(&self) -> bool {
+        Self::STRICT
+    }
+    fn try_visit(&mut self, emit: impl FnMut(Self::Item)) -> io::Result<()> {
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        self.0.try_visit(|x| left.push(x))?;
+        self.1.try_visit(|x| right.push(x))?;
+        keys::merge(left, right, emit);
+        Ok(())
+    }
+}
+impl<L: TryExpression + super::AscendingKeys> TryPlan<L> {
+    pub fn merge_join<R, K: Ord + Clone, A: Clone, B: Clone>(
+        self,
+        right: TryPlan<R>,
+    ) -> TryPlan<keys::Merge<L, R>>
+    where
+        L: TryExpression<Item = (K, A)>,
+        R: TryExpression<Item = (K, B)> + super::AscendingKeys,
+    {
+        TryPlan(keys::Merge(self.0, right.0))
+    }
 }

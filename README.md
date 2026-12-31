@@ -76,6 +76,27 @@ fn report(session: &mut persist_collections::ReadSession<u64,(u32,u32),persist_c
 Scanning and mapping stream rows. Grouping buffers the orders in each group. I/O errors discard partial totals. On success, `OrderedRows` retains unique ascending keys for binary search with `get` or reuse via `totals.plan()`. Filtering preserves the guarantee. An arbitrary `map` drops it. Currently `Auto` operates on in-memory plans.
 
 
+### Use output properties to choose the next operation
+
+Join totals with customer names by ID. Both inputs have strictly increasing keys, so the join needs no sort and its result supports lookup by ID.
+
+```rust
+use persist_collections::logical::typed::{rows, scan};
+let orders = [(1usize, 300u64), (0, 500), (1, 300)];
+let names = ["A", "B"];
+let totals = rows(&orders)
+    .group_by(|order| order.0)
+    .fold_groups(0u64, |sum, order| sum + order.1);
+let report = totals.merge_join(scan(&names)).execute_ordered();
+assert_eq!(report.get(&1), Some(&(600, &"B")));
+```
+
+[Key evidence](src/logical/typed/keys.rs) concerns the first component. `scan` and `range` check supported address and iteration contracts at compile time. `group_by` establishes `UniqueKeys`. Both `restrict` and `fold_groups` retain it. Strict key order implies sorted, distinct rows, so the optimizer can skip sorting and deduplication.
+
+`ascending_pairs` checks only nondecreasing keys. This permits an `AscendingKeys` merge even with descending payloads inside a run. Matching runs of m and n rows produce m × n pairs in left-major order. Both inputs are currently buffered. Durable `TryPlan` supports `merge_join`, `try_fold` and `try_count`. The caller chooses each pinned version.
+
+The [handwritten Lean model](lean/KeyEvidence.lean) proves order preservation through filtering and group folds, list equality with the join specification, and strict output order for two strict inputs over natural keys. [Rust tests](tests/key_properties.rs) also check runtime properties and optimizer decisions.
+
 ## Using the Rust library
 
 Version 0.1 provides a Rust library and a CLI for a single collection of small records. The CLI supports `insert`, `list`, `delete`, `backup`, and `restore`. Errors are written to standard error and return a nonzero exit status.

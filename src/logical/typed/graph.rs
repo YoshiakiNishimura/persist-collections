@@ -46,6 +46,7 @@ pub(super) enum Kind {
     Fold,
     Group,
     Join(bool),
+    Merge,
     Local(bool),
     Chain,
     AttributeFilter(usize),
@@ -242,6 +243,7 @@ impl Builder {
                     );
                     (pairs, n)
                 }
+                Merge => (n.saturating_mul(2), n.saturating_mul(2)),
                 Join(ordered) => {
                     let pairs = n.saturating_mul(n);
                     alt(

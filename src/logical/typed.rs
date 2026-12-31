@@ -3,8 +3,11 @@
 //! optimized pipelines interleave operators instead of buffering each stage.
 //! Keys must obey the ordinary equality, ordering and hashing laws.
 pub mod attributes;
+mod keys;
+use keys::sealed::Ordered as _;
+pub use keys::{AscendingKeys, UniqueKeys, ascending_pairs};
 mod fallible;
-pub use fallible::{OrderedRows, TryExpression, TryPlan, UniqueKeys, try_scan};
+pub use fallible::{OrderedRows, TryExpression, TryPlan, try_scan};
 pub mod modal;
 pub mod recursion;
 pub use recursion::{mu, nu};
@@ -47,8 +50,13 @@ pub trait Expression {
     fn describe(&self, b: &mut Builder) -> usize {
         b.add(Kind::Source, self.properties(), vec![])
     }
+    /// Key evidence is narrower than order or uniqueness of whole rows.
+    #[doc(hidden)]
+    fn strict_keys(&self) -> bool {
+        false
+    }
     fn properties(&self) -> laws::Properties {
-        laws::Properties::default()
+        keys::row_facts(self.strict_keys())
     }
     #[doc(hidden)]
     fn visit_where(
@@ -137,16 +145,18 @@ impl<I: IntoIterator, F: Fn() -> I> Expression for Source<F> {
 }
 
 /// Traverse the addresses and borrowed values guaranteed by Collection.
-pub fn scan<C: Collection>(c: &C) -> Plan<impl Expression<Item = (C::Address, &C::Item)>> {
-    Plan(Source(move || c.entries()))
+pub fn scan<C: Collection>(
+    c: &C,
+) -> Plan<impl Expression<Item = (C::Address, &C::Item)> + UniqueKeys> {
+    keys::addresses(c, move || c.entries())
 }
 
 /// Available only for collections with ordered addresses.
 pub fn range<C: OrderedAddresses, R: RangeBounds<C::Address> + Clone>(
     c: &C,
     bounds: R,
-) -> Plan<impl Expression<Item = (C::Address, &C::Item)>> {
-    Plan(Source(move || c.entries_in(bounds.clone())))
+) -> Plan<impl Expression<Item = (C::Address, &C::Item)> + UniqueKeys> {
+    keys::addresses(c, move || c.entries_in(bounds.clone()))
 }
 
 /// Borrow arbitrary rows, including heterogeneous tuples and non-Clone payloads.
@@ -160,6 +170,9 @@ impl<E: Expression, T, F: Fn(E::Item) -> T, const KEEP: bool> Expression
     for Projection<E, F, KEEP>
 {
     type Item = T;
+    fn strict_keys(&self) -> bool {
+        KEEP && self.0.strict_keys()
+    }
     fn describe(&self, b: &mut Builder) -> usize {
         let c = self.0.describe(b);
         b.add(Kind::Map, self.properties(), vec![c])
@@ -183,6 +196,9 @@ impl<E: Expression, T, F: Fn(E::Item) -> T, const KEEP: bool> Expression
 pub struct Filter<E, F>(E, F, Option<PredicateCost>);
 impl<E: Expression, F: Fn(&E::Item) -> bool> Expression for Filter<E, F> {
     type Item = E::Item;
+    fn strict_keys(&self) -> bool {
+        self.0.strict_keys()
+    }
     fn properties(&self) -> laws::Properties {
         laws::Properties {
             complete: false,
@@ -290,12 +306,8 @@ impl<E: Expression, A: Clone, F: Fn(A, E::Item) -> A> Expression for Reduction<E
 pub struct Groups<E, F>(E, F);
 impl<E: Expression, K: Ord, F: Fn(&E::Item) -> K> Expression for Groups<E, F> {
     type Item = (K, Vec<E::Item>);
-    fn properties(&self) -> crate::logical::typed::laws::Properties {
-        crate::logical::typed::laws::Properties {
-            ascending: true,
-            unique: true,
-            complete: false,
-        }
+    fn strict_keys(&self) -> bool {
+        Self::STRICT
     }
     fn describe(&self, b: &mut Builder) -> usize {
         let c = self.0.describe(b);
@@ -334,6 +346,8 @@ fn commuted<X: Clone, Y: Clone, K: Eq>(
     }
     buckets.into_iter().flatten().collect()
 }
+pub type Group<K, V> = (K, Vec<V>);
+pub type GroupFold<E, F> = Plan<Projection<E, F, true>>;
 impl<E: Expression> Plan<E> {
     pub fn execute(&self) -> Vec<E::Item> {
         collect(
@@ -353,11 +367,11 @@ impl<E: Expression> Plan<E> {
     }
     /// Explicit permission to exchange adjacent independent predicates.
     /// Each test must be total on every input, including rejected rows.
-    pub fn restrict_independent(
+    pub fn restrict_independent<P: Fn(&E::Item) -> bool>(
         self,
         cost: PredicateCost,
-        p: impl Fn(&E::Item) -> bool,
-    ) -> Plan<impl Expression<Item = E::Item>> {
+        p: P,
+    ) -> Plan<Filter<E, P>> {
         Plan(Filter(self.0, p, Some(cost)))
     }
     /// Ordered left fold, with exactly one output even on an empty input.
@@ -376,7 +390,7 @@ impl<E: Expression> Plan<E> {
         self,
         init: A,
         step: impl Fn(A, V) -> A,
-    ) -> Plan<Projection<E, impl Fn((K, Vec<V>)) -> (K, A), true>>
+    ) -> GroupFold<E, impl Fn(Group<K, V>) -> (K, A)>
     where
         E: Expression<Item = (K, Vec<V>)>,
     {

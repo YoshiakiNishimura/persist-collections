@@ -76,6 +76,27 @@ fn report(session: &mut persist_collections::ReadSession<u64,(u32,u32),persist_c
 走査と変換は逐次処理し、グループ化で各組の注文を保持します。I/Oエラー時に途中の合計は返しません。成功時は一意な昇順キーを持つ `OrderedRows` を返し、二分探索の `get` や `totals.plan()` での再利用ができます。`restrict` はこの性質を保ち、任意の `map` では保証が外れます。現在、`Auto` の対象はメモリ上の計画です。
 
 
+### 出力の性質から次の操作を選ぶ
+
+顧客別合計と顧客名を顧客IDで結合する例です。両方の入力でキーが一意かつ昇順なので、再整列せずに結合し、結果をIDで検索できます。
+
+```rust
+use persist_collections::logical::typed::{rows, scan};
+let orders = [(1usize, 300u64), (0, 500), (1, 300)];
+let names = ["A", "B"];
+let totals = rows(&orders)
+    .group_by(|order| order.0)
+    .fold_groups(0u64, |sum, order| sum + order.1);
+let report = totals.merge_join(scan(&names)).execute_ordered();
+assert_eq!(report.get(&1), Some(&(600, &"B")));
+```
+
+[キーの証拠](src/logical/typed/keys.rs)は組の先頭に関するものです。`scan` と `range` は対応する集合のアドレスと走査順をコンパイル時に照合します。`group_by` は `UniqueKeys` を与え、`restrict` と `fold_groups` はそれを維持します。厳密な昇順なら行全体も昇順で重複がないため、最適化器は整列と重複除去を省略できます。
+
+`ascending_pairs` はキーの非減少性だけを検査します。同じキーの値が逆順でも `AscendingKeys` による結合が可能です。左右に同じキーが m 件と n 件あれば左側の出現順を優先して m × n 件を返します。現在は両入力をメモリに展開します。耐久側の `TryPlan` でも `merge_join`、`try_fold`、`try_count` が使えます。二つの読み取り版の選択は呼び出し側が行います。
+
+[手書きのLeanモデル](lean/KeyEvidence.lean)は自然数キーについて、選択とグループ別畳み込みによる順序の維持、結合の定義とのリスト一致、両入力が厳密な昇順なら出力も厳密な昇順となることを証明します。[Rustの対応試験](tests/key_properties.rs)は実行時の性質と最適化の判断も検査します。
+
 ## Rust で使う
 
 バージョン0.1では、小規模な1コレクションを保存するRustライブラリとCLIを提供します。CLIは `insert`、`list`、`delete`、`backup`、`restore` に対応しています。エラーは標準エラー出力に表示し、終了コードは0以外になります。

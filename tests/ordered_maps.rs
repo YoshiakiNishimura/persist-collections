@@ -18,6 +18,12 @@ where
         persist_collections::IterationOrder::AscendingKey
     );
     let empty = M::default();
+    assert!(
+        persist_collections::logical::typed::scan(&empty)
+            .execute_ordered()
+            .as_slice()
+            .is_empty()
+    );
     let mut map = empty.clone();
     let mut expected = BTreeMap::new();
     for index in 0..2_000_i32 {
@@ -30,6 +36,21 @@ where
         apply(&mut map, RemoveByKey(key)).unwrap();
         expected.remove(&key);
     }
+    let ordered = persist_collections::logical::typed::scan(&map).execute_ordered();
+    let part = persist_collections::logical::typed::range(&map, 100..300).execute_ordered();
+    assert!(
+        ordered
+            .as_slice()
+            .iter()
+            .map(|(k, v)| (*k, **v))
+            .eq(expected.iter().map(|(k, v)| (*k, *v)))
+    );
+    assert!(
+        part.as_slice()
+            .iter()
+            .map(|(k, v)| (*k, **v))
+            .eq(expected.range(100..300).map(|(k, v)| (*k, *v)))
+    );
     assert!(restrict(&empty, All).next().is_none());
     assert_eq!(restrict(&map, All).count(), expected.len());
     assert_eq!(

@@ -379,6 +379,10 @@ impl<K> Default for Locality<K> {
     }
 }
 impl<K: Ord + Clone> Locality<K> {
+    /// Distinct keys and pages retained by this locality sample.
+    pub fn distinct_counts(&self) -> (usize, usize) {
+        (self.keys.len(), self.pages.len())
+    }
     #[cfg(feature = "postcard")]
     fn record(&mut self, key: &K, page: u64) {
         if self.count == u64::MAX {

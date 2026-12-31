@@ -1264,7 +1264,7 @@ where
         accepted
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "postcard"))]
     fn visit_hints(
         &self,
         keys: &[K],
