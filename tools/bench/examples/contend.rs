@@ -1,4 +1,4 @@
-//! 256 operations shared by 1, 2, 4 or 8 concurrent clients. See contend.cc and contention.py.
+//! 256 operations shared by 1, 2, 4 or 8 concurrent clients. See contend.cc and src/experiments/contention.rs.
 use persist_collections::admission;
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,

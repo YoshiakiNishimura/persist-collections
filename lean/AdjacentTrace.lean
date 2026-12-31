@@ -2,7 +2,7 @@ import Std
 
 namespace PersistCollections.Bench.AdjacentTrace
 
--- The same permutation drives both workloads in tools/bench/insert.py.
+-- The same permutation drives both workloads in tools/bench/src/experiments/insert.rs.
 def point (i : Nat) := (7919 * i + 17) % 100000
 
 theorem point_injective {i j : Nat} (hi : i < 100000) (hj : j < 100000)

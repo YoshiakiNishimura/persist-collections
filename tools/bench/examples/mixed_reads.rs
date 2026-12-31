@@ -1,4 +1,4 @@
-//! Warm single-reader comparison. Pair with mixed_reads.cc and mixed_reads.py.
+//! Warm single-reader comparison. Pair with mixed_reads.cc and src/experiments/mixed_reads.rs.
 #[cfg(feature = "alloc-probe")]
 #[path = "mixed_reads/alloc_probe.rs"]
 mod alloc_probe;

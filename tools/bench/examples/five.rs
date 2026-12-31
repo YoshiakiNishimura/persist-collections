@@ -87,7 +87,7 @@ impl Store for persist_collections::RedoTree<u64, u64, Postcard> {
         if load {
             self.load_sorted(rows)?;
             if std::env::var_os("PC_MAP_BASE").is_some() {
-                // SAFETY: mixed_groups.py owns this private temporary store,
+                // SAFETY: the mixed-groups driver owns this private temporary store,
                 // and no writer directly touches its private base.
                 unsafe {
                     self.map_lookup(
