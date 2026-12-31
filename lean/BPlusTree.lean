@@ -284,6 +284,26 @@ theorem boundedVisit_eq_prefix (q : Interval) (depth : Nat) (root : Page)
   cases depth <;> cases root <;> simp [boundedVisit, visit, budgetChunks_eq_take, List.flatMap_def]
 
 -- A larger probe on the same pinned root preserves every earlier result.
+-- Visit children right to left, consuming each child in descending order.
+def descendingVisit (q : Interval) (depth : Nat) (root : Page) (limit : Nat) : List Row :=
+  match depth, root with
+  | d + 1, .branch children =>
+    budgetChunks limit ((window q children).reverse.map (fun c => (visit q d c.2).reverse))
+  | d, page => (visit q d page).reverse.take limit
+
+private theorem reversedChunks (xs : List Child) (f : Child → List Row) :
+    (xs.reverse.map (fun c => (f c).reverse)).flatten = (xs.flatMap f).reverse := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [ih, -List.map_reverse]
+
+theorem descendingVisit_eq (q : Interval) (depth : Nat) (root : Page)
+    (limit : Nat) (valid : Valid depth root) :
+    descendingVisit q depth root limit =
+      (rangeRows (flatten depth root) q).reverse.take limit := by
+  rw [← visit_eq_rangeRows q depth root valid]
+  cases depth <;> cases root <;> simp [descendingVisit, visit, budgetChunks_eq_take, -List.map_reverse] <;> rw [reversedChunks _ (fun c => visit q _ c.2)]
+
 theorem pinned_prefix_consistent (q : Interval) (depth : Nat) (root : Page)
     (small large : Nat) (le : small ≤ large) (valid : Valid depth root) :
     (boundedVisit q depth root large).take small = boundedVisit q depth root small := by

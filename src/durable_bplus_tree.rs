@@ -1362,7 +1362,7 @@ where
     V: DeserializeOwned,
     F: SnapshotFormat,
 {
-    visit_with(
+    visit_with::<false, _, _>(
         &mut |link| pages.read_page(link),
         link,
         first,
@@ -1375,7 +1375,7 @@ where
     )
 }
 
-fn visit_with<K: Clone + Ord, V>(
+fn visit_with<const DESC: bool, K: Clone + Ord, V>(
     read: &mut impl FnMut(&Link<K>) -> io::Result<Page<K, V>>,
     link: Link<K>,
     first: &K,
@@ -1388,6 +1388,21 @@ fn visit_with<K: Clone + Ord, V>(
     }
     match read(&link)? {
         Page::Leaf(entries) => {
+            if DESC {
+                for (k, v) in entries.into_iter().rev() {
+                    if &k < first {
+                        break;
+                    }
+                    if &k <= last {
+                        emit(k, v)?;
+                        *remaining -= 1;
+                        if *remaining == 0 {
+                            break;
+                        }
+                    }
+                }
+                return Ok(());
+            }
             // Both readers validate strict leaf order in decode_page.
             // Interior leaves need only two comparisons, even for strings.
             if let (Some((lo, _)), Some((hi, _))) = (entries.first(), entries.last())
@@ -1415,11 +1430,21 @@ fn visit_with<K: Clone + Ord, V>(
         }
         Page::Branch(children) => {
             let start = child_index(&children, first);
+            if DESC {
+                let end = children.partition_point(|child| &child.first <= last);
+                for child in children.into_iter().take(end).skip(start).rev() {
+                    if *remaining == 0 {
+                        break;
+                    }
+                    visit_with::<true, _, _>(read, child, first, last, remaining, emit)?;
+                }
+                return Ok(());
+            }
             for child in children.into_iter().skip(start) {
                 if *remaining == 0 || &child.first > last {
                     break;
                 }
-                visit_with(read, child, first, last, remaining, emit)?;
+                visit_with::<false, _, _>(read, child, first, last, remaining, emit)?;
             }
         }
     }
@@ -2368,7 +2393,7 @@ mod tests {
     fn prefix_stops_before_next_leaf() {
         let mut out = vec![];
         let mut budget = 2;
-        visit_with(
+        visit_with::<false, _, _>(
             &mut |link| {
                 Ok(match link.address {
                     0 => Page::Branch(vec![
@@ -2399,6 +2424,43 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, [2, 3]);
+    }
+
+    #[test]
+    fn suffix_stops_before_previous_leaf() {
+        let mut out = vec![];
+        let mut budget = 2;
+        visit_with::<true, _, _>(
+            &mut |link| {
+                Ok(match link.address {
+                    0 => Page::Branch(vec![
+                        Link {
+                            first: 1,
+                            address: 1,
+                        },
+                        Link {
+                            first: 4,
+                            address: 2,
+                        },
+                    ]),
+                    2 => Page::Leaf(vec![(4, ()), (5, ()), (6, ())]),
+                    _ => panic!("read after limit"),
+                })
+            },
+            Link {
+                first: 1,
+                address: 0,
+            },
+            &2,
+            &9,
+            &mut budget,
+            &mut |k, _| {
+                out.push(k);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(out, [6, 5]);
     }
 
     use super::*;

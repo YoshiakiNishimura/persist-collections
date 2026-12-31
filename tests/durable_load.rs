@@ -229,6 +229,14 @@ fn bounded_scan_matches_prefix_across_splits() -> io::Result<()> {
         let all = db.range(&a, &b)?;
         let prior = pinned.range(&a, &b)?;
         for n in [0, 1, 15, 16, 17, 256, usize::MAX] {
+            assert_eq!(
+                current.range_rev_limit(&a, &b, n)?,
+                all.iter().rev().take(n).copied().collect::<Vec<_>>()
+            );
+            assert_eq!(
+                pinned.range_rev_limit(&a, &b, n)?,
+                prior.iter().rev().take(n).copied().collect::<Vec<_>>()
+            );
             assert_eq!(db.range_limit(&a, &b, n)?, all[..n.min(all.len())]);
             assert_eq!(current.range_limit(&a, &b, n)?, all[..n.min(all.len())]);
             assert_eq!(pinned.range_limit(&a, &b, n)?, prior[..n.min(prior.len())]);

@@ -1364,6 +1364,35 @@ where
         Ok(rows)
     }
 
+    /// Return up to limit rows in descending key order from the inclusive
+    /// interval [first, last] of this pinned generation. Stops at the limit.
+    /// Unvisited pages are not validated. Bypasses the point cache.
+    pub fn range_rev_limit(
+        &mut self,
+        first: &K,
+        last: &K,
+        mut limit: usize,
+    ) -> io::Result<Vec<(K, V)>> {
+        let mut rows = Vec::new();
+        if limit != 0
+            && first <= last
+            && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
+        {
+            visit_with::<true, _, _>(
+                &mut |link| reader.read_page(link),
+                root.clone(),
+                first,
+                last,
+                &mut limit,
+                &mut |k, v| {
+                    rows.push((k, v));
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(rows)
+    }
+
     /// Inclusive range using the same decoded page pool as point reads.
     /// Each visited page counts as a probe and may evict an earlier entry.
     /// Use [Self::range] to avoid this for scans without locality.
@@ -1659,7 +1688,7 @@ where
             }
             let mut descending = CACHE && matches!(self.pool.policy, CachePolicy::Branches { .. });
             let mut remaining = usize::MAX;
-            visit_with(
+            visit_with::<false, _, _>(
                 &mut |link| {
                     if !descending {
                         let page = primary.read(reader, link, secondary.as_mut())?;
