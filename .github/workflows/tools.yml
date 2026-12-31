@@ -52,9 +52,15 @@ jobs:
       - run: rustup toolchain install "$LINT_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --no-self-update
       - run: cargo +"$LINT_TOOLCHAIN" fmt --check
         working-directory: tools/bench
-      - name: Reject warnings in the shared library, the lab programs and their tests
-        run: cargo +"$LINT_TOOLCHAIN" clippy --locked --lib --bins --tests -- -D warnings
+      - name: Reject warnings in the library, the lab programs, the measured examples and the tests
+        run: cargo +"$LINT_TOOLCHAIN" clippy --locked --all-targets -- -D warnings
         working-directory: tools/bench
+      - name: Build every target with the minimum supported Rust version
+        run: |
+          msrv="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$msrv" --profile minimal --no-self-update
+          cargo +"$msrv" check --locked --all-targets --manifest-path tools/bench/Cargo.toml
+          cargo +"$msrv" check --locked --all-targets --manifest-path tools/proof-map/Cargo.toml
       # Rebuilds every archived chart from its CSV and compares it with the archived SVG.
       - run: cargo +stable test --locked --lib --bins --tests
         working-directory: tools/bench

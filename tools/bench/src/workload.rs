@@ -61,7 +61,7 @@ pub fn payload(keys: &[u64]) -> String {
 mod tests {
     use super::*;
 
-    // list(point_trace.mixed_keys(seed, width)) under CPython 3.14.
+    // Values the Python generator this function replaced produced under CPython 3.14.
     include!("workload_expected.rs");
 
     #[test]

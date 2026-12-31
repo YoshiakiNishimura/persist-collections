@@ -35,7 +35,7 @@ Each process uses a new temporary directory. The keys run from zero up to the ro
 
 ## Reproduction on Linux
 
-Run from the repository root with GNU time. Pick a directory on the filesystem being evaluated. The comparison dependencies are isolated from the library crate.
+Run from the repository root. Pick a directory on the filesystem being evaluated. The comparison dependencies are isolated from the library crate.
 
 ```sh
 export TMPDIR="$(mktemp -d "$HOME/pc-trial.XXXXXX")"
@@ -650,9 +650,9 @@ after the child exits. Preload and residency counters repeat per pass.
 Neither this nor the forward arm measures a cold start without preload.
 
 ```sh
-g++ -std=c++20 -O3 -Wall -Wextra -Werror preload_order.cc -o "$TMPDIR/order"
+cargo build --locked --release --bin preload_order
 cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
-  order.csv 256 4096 3 --orders "$TMPDIR/order"
+  order.csv 256 4096 3 --orders "$TMPDIR/build/release/preload_order"
 cargo run --release --bin lab -- chart preload-order order.csv order.svg
 ```
 

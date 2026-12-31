@@ -408,7 +408,7 @@ fn main() -> Result<()> {
                                         input,
                                         unit,
                                         unit,
-                                        bytes * (width / keys.get()) as u64,
+                                        bytes * (width / keys) as u64,
                                     );
                                     pages += plan.pages();
                                     if plan.pages() >= 2 {
