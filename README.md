@@ -97,6 +97,10 @@ assert_eq!(report.get(&1), Some(&(600, &"B")));
 
 For `join_keys`, Auto always chooses merge when the types establish ascending keys. It does not compare estimated costs or statistics. The grouped example above still materializes both inputs.
 
+Single-input plans push rows through the visitor. Merge pulls from independent cursors. Both paths validate order inside decoded leaves and compare the previous last key with the next first key. [Lean proves this boundary rule](lean/KeyEvidence.lean) for lists with natural keys. File reads and decoding are tested in Rust.
+
+`Auto.try_scan(&pin, low, high, estimate)` uses a `logical::typed::ScanEstimate` with estimated output rows, a measured read-ahead break-even count, a byte budget and a borrowed `LeafDensity`. Below the threshold it requests page reads. Otherwise it sizes the window in layout units using the density for the pin's generation, capped by the budget. Inspect the decision with `Auto.scan_window(pin.generation(), estimate)`. A stale or zero estimate never limits the rows returned.
+
 On Unix, `try_scan` uses a private 16 KiB read-ahead window per cursor for adjacent leaves. Use `try_scan_with_window(&pin, low, high, 0)` for page reads or pass a byte budget. Mapped Linux sessions use the mapping and non-Unix sessions use serialized file reads. Cursors bypass the point cache. A self-join can read the same branches twice. See the [scan comparison](docs/pinned-scans.md) for the short-range overhead and full-scan benefit.
 
 For a same-version self-join use `try_scan(&pin, 1, 100).merge_join(try_scan(&pin, 50, 150)).try_count()?`. Separate sessions can represent different versions. Each durable cursor keeps a page frontier and one leaf. With pull inputs the merge retains one matching right run plus lookahead. For unique keys that run holds at most one row. Grouping, sources without cursors and scripted execution can still buffer inputs. Use `try_fold` or `try_count` to avoid collecting the output. Both tails are checked before success. The Lean model covers reuse of equal-key runs, while Rust tests cover cursor I/O and publication during a self-join.

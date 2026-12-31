@@ -139,4 +139,26 @@ theorem cached_spec (xs : Rows A) (ys : Rows B) (hy : Sorted ys)
 theorem cached_merge (xs : Rows A) (ys : Rows B) (hx : Sorted xs) (hy : Sorted ys) :
     cached ys xs none [] = merge xs ys := by
   rw [cached_spec xs ys hy none [] (by simp), merge_eq xs ys hx hy]
+
+-- A validated nonempty prefix ends at x. The next decoded leaf starts
+-- at y. A single comparison suffices for extending the stream invariant.
+theorem leaf_boundary (pre tail : Rows A) (x y : Nat × A)
+    (left : Strict (pre ++ [x])) (right : Strict (y :: tail)) :
+    Strict ((pre ++ [x]) ++ (y :: tail)) ↔ x.1 < y.1 := by
+  constructor
+  · intro h
+    exact (List.pairwise_append.mp h).2.2 x (by simp) y (by simp)
+  · intro h
+    refine List.pairwise_append.mpr ⟨left, right, ?_⟩
+    intro a ha b hb
+    have lo : a.1 ≤ x.1 := by
+      rcases List.mem_append.mp ha with ha | ha
+      · exact Nat.le_of_lt ((List.pairwise_append.mp left).2.2 a ha x (by simp))
+      · simp at ha
+        exact ha ▸ Nat.le_refl _
+    have hi : y.1 ≤ b.1 := by
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact Nat.le_refl _
+      · exact Nat.le_of_lt ((List.pairwise_cons.mp right).1 b hb)
+    exact Nat.lt_of_le_of_lt lo (Nat.lt_of_lt_of_le h hi)
 end KeyEvidence

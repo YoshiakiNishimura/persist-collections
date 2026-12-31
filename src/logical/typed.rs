@@ -7,7 +7,9 @@ mod keys;
 use keys::sealed::Ordered as _;
 pub use keys::{AscendingKeys, UniqueKeys, ascending_pairs};
 mod fallible;
-pub use fallible::{OrderedRows, TryExpression, TryPlan, try_scan, try_scan_with_window};
+pub use fallible::{
+    OrderedRows, ScanEstimate, TryExpression, TryPlan, try_scan, try_scan_with_window,
+};
 pub mod modal;
 pub mod recursion;
 pub use recursion::{mu, nu};

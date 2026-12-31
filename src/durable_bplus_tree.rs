@@ -1085,7 +1085,7 @@ impl<F: SnapshotFormat> PageReader<F> {
     }
 
     fn read_page<K: DeserializeOwned + Ord, V: DeserializeOwned>(
-        &mut self,
+        &self,
         link: &Link<K>,
     ) -> io::Result<Page<K, V>> {
         let (_, payload) = read_record_bytes(&self.file, link.address, self.end)?;

@@ -409,6 +409,25 @@ pub struct ScanBuffers<const PREFETCH: bool = false> {
     secondary: Option<RangeWindow<false>>,
 }
 
+fn planned_window(
+    rows: usize,
+    rows_per_leaf: std::num::NonZeroUsize,
+    unit: std::num::NonZeroUsize,
+    budget: usize,
+) -> usize {
+    if rows == 0 {
+        return 0;
+    }
+    let leaves = 1 + (rows - 1).div_ceil(rows_per_leaf.get());
+    leaves.min(budget / unit) * unit.get()
+}
+
+impl LeafDensity {
+    pub(crate) fn window(&self, generation: u64, rows: usize, budget: usize) -> usize {
+        planned_window(rows, self.predict(generation), self.unit, budget)
+    }
+}
+
 impl ScanBuffers<false> {
     /// Resize the fixed read window without reallocating. Supply an estimated
     /// result count, observed rows per leaf and physical layout unit. Budget
@@ -421,12 +440,7 @@ impl ScanBuffers<false> {
         rows_per_leaf: std::num::NonZeroUsize,
         unit: std::num::NonZeroUsize,
     ) -> usize {
-        let leaves = if rows == 0 {
-            0
-        } else {
-            1 + (rows - 1).div_ceil(rows_per_leaf.get())
-        };
-        let bytes = leaves.min(self.primary_budget / unit) * unit.get();
+        let bytes = planned_window(rows, rows_per_leaf, unit, self.primary_budget);
         self.primary.initial = bytes;
         self.primary.limit = bytes;
         self.primary.boundary = std::num::NonZeroU64::new(unit.get() as u64);
@@ -669,7 +683,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
                 return PageReader::<F>::decode_page(link, payload);
             }
         }
-        reader.read_sized(link).map(|(page, _)| page)
+        reader.read_page(link)
     }
 }
 
@@ -1352,6 +1366,86 @@ where
     /// Same byte budget as the visitor, per active cursor.
     pub const DEFAULT_CURSOR_WINDOW: usize = DEFAULT_VISIT_WINDOW;
 
+    // Decoding checks nonempty pages, fences, intra-leaf order and decreasing
+    // child offsets. Compare adjacent leaves once before exposing their rows.
+    fn pinned_reader(
+        &self,
+        window_bytes: usize,
+    ) -> impl FnMut(&Link<K>) -> io::Result<Page<K, V>> + '_ {
+        #[cfg(unix)]
+        let mut window = None;
+        #[cfg(not(unix))]
+        let _ = window_bytes;
+        let mut prior: Option<K> = None;
+        move |link| {
+            let reader = self
+                .pages
+                .as_ref()
+                .ok_or_else(|| invalid("missing page file"))?;
+            #[cfg(unix)]
+            let page = {
+                let active = window.get_or_insert_with(|| {
+                    #[cfg(all(feature = "mmap", target_os = "linux"))]
+                    if reader.mapping.is_some() {
+                        return None;
+                    }
+                    if window_bytes == 0 {
+                        return None;
+                    }
+                    RangeWindow::<false>::new(window_bytes, window_bytes).ok()
+                });
+                match active {
+                    Some(w) => w.read(reader, link, None)?,
+                    None => reader.read_sized(link)?.0,
+                }
+            };
+            #[cfg(not(unix))]
+            let page = {
+                let (_, payload) = {
+                    let _guard = self
+                        .cursor_lock
+                        .lock()
+                        .map_err(|_| invalid("cursor lock"))?;
+                    read_record_bytes(&reader.file, link.address, reader.end)?
+                };
+                PageReader::<F>::decode_page(link, &payload)?
+            };
+            if let Page::Leaf(rows) = &page {
+                if prior.as_ref().is_some_and(|p| p >= &link.first) {
+                    return Err(invalid("cursor key order"));
+                }
+                prior = rows.last().map(|(k, _)| k.clone());
+            }
+            Ok(page)
+        }
+    }
+
+    pub(crate) fn visit_pinned(
+        &self,
+        first: &K,
+        last: &K,
+        window_bytes: usize,
+        mut emit: impl FnMut((K, V)),
+    ) -> io::Result<()> {
+        if first <= last
+            && let Some(root) = &self.state.root
+        {
+            let mut remaining = usize::MAX;
+            visit_with::<false, _, _>(
+                &mut self.pinned_reader(window_bytes),
+                root.clone(),
+                first,
+                last,
+                &mut remaining,
+                &mut |k, v| {
+                    emit((k, v));
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     /// Pull an inclusive interval from this exact pin. Each cursor owns its
     /// DFS frontier and one leaf. A decoding error terminates that cursor.
     /// Earlier rows are observable, so consume the whole iterator to validate
@@ -1369,10 +1463,7 @@ where
         last: K,
         window_bytes: usize,
     ) -> impl Iterator<Item = io::Result<(K, V)>> + '_ {
-        #[cfg(unix)]
-        let mut window = None;
-        #[cfg(not(unix))]
-        let _ = window_bytes;
+        let mut read = self.pinned_reader(window_bytes);
         let mut pending = Vec::new();
         if first <= last
             && let Some(root) = &self.state.root
@@ -1380,57 +1471,16 @@ where
             pending.push(root.clone());
         }
         let mut leaf = Vec::<(K, V)>::new().into_iter();
-        let mut prior: Option<K> = None;
         std::iter::from_fn(move || {
             loop {
                 if let Some((k, v)) = leaf.next() {
                     if k < first || k > last {
                         continue;
                     }
-                    if prior.as_ref().is_some_and(|p| p >= &k) {
-                        pending.clear();
-                        leaf = Vec::new().into_iter();
-                        return Some(Err(invalid("cursor key order")));
-                    }
-                    prior = Some(k.clone());
                     return Some(Ok((k, v)));
                 }
                 let link = pending.pop()?;
-                let page = (|| {
-                    let reader = self
-                        .pages
-                        .as_ref()
-                        .ok_or_else(|| invalid("missing page file"))?;
-                    #[cfg(unix)]
-                    {
-                        #[cfg(all(feature = "mmap", target_os = "linux"))]
-                        if reader.mapping.is_some() {
-                            return reader.read_sized(&link).map(|(page, _)| page);
-                        }
-                        let active = window.get_or_insert_with(|| {
-                            (window_bytes > 0)
-                                .then(|| RangeWindow::<false>::new(window_bytes, window_bytes).ok())
-                                .flatten()
-                        });
-                        match active {
-                            Some(w) => w.read(reader, &link, None),
-                            None => reader.read_sized(&link).map(|(page, _)| page),
-                        }
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        let (_, payload) = {
-                            #[cfg(not(unix))]
-                            let _guard = self
-                                .cursor_lock
-                                .lock()
-                                .map_err(|_| invalid("cursor lock"))?;
-                            read_record_bytes(&reader.file, link.address, reader.end)?
-                        };
-                        PageReader::<F>::decode_page(&link, &payload)
-                    }
-                })();
-                match page {
+                match read(&link) {
                     Err(e) => {
                         pending.clear();
                         return Some(Err(e));
@@ -4498,6 +4548,22 @@ fn stale_aligned_buffer_cannot_complete_a_truncated_record() -> io::Result<()> {
         file.set_len(bytes)?;
         let err = positioned_buffer(&file, 0, 36, &mut scratch, None, |_| Ok(())).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "postcard")]
+#[test]
+fn pinned_reader_rejects_a_repeated_valid_leaf() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, crate::Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, [(1, 10), (2, 20)])?;
+    let session = db.read_session(CachePolicy::Disabled)?;
+    let link = session.state.root.as_ref().unwrap();
+    for width in [0, DEFAULT_VISIT_WINDOW] {
+        let mut read = session.pinned_reader(width);
+        assert!(matches!(read(link)?, Page::Leaf(_)));
+        assert!(matches!(read(link), Err(e) if e.kind()==io::ErrorKind::InvalidData));
     }
     Ok(())
 }

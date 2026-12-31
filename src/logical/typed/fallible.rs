@@ -106,11 +106,8 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         self.0
             .cursor_with_window(self.1.clone(), self.2.clone(), self.3)
     }
-    fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
-        for item in self.try_pull() {
-            emit(item?);
-        }
-        Ok(())
+    fn try_visit(&mut self, emit: impl FnMut(Self::Item)) -> io::Result<()> {
+        self.0.visit_pinned(&self.1, &self.2, self.3, emit)
     }
 }
 /// Inclusive bounds in one pinned generation. The session remains borrowed
@@ -144,6 +141,45 @@ pub fn try_scan_with_window<
     window_bytes: usize,
 ) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + '_> {
     TryPlan(Pinned(session, low, high, window_bytes))
+}
+/// Estimates only affect read-ahead. Supply the first profitable row count
+/// from measurements on this workload and a per-input byte budget.
+#[derive(Clone, Copy)]
+pub struct ScanEstimate<'a> {
+    pub rows: usize,
+    pub break_even_rows: usize,
+    pub budget: usize,
+    pub density: &'a crate::LeafDensity,
+}
+impl crate::Auto {
+    pub fn scan_window(self, generation: u64, estimate: ScanEstimate<'_>) -> usize {
+        if estimate.rows < estimate.break_even_rows {
+            return 0;
+        }
+        estimate
+            .density
+            .window(generation, estimate.rows, estimate.budget)
+    }
+    /// Plan once against a pinned generation. Estimates never truncate the interval.
+    pub fn try_scan<
+        'a,
+        K: Ord + Clone + DeserializeOwned,
+        V: Clone + DeserializeOwned,
+        F: SnapshotFormat,
+    >(
+        self,
+        session: &'a ReadSession<K, V, F>,
+        low: K,
+        high: K,
+        estimate: ScanEstimate<'_>,
+    ) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + 'a> {
+        try_scan_with_window(
+            session,
+            low,
+            high,
+            self.scan_window(session.generation(), estimate),
+        )
+    }
 }
 impl<E: TryExpression, P: Fn(&E::Item) -> bool> TryExpression for Filter<E, P> {
     type Item = E::Item;

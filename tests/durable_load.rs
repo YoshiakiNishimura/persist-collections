@@ -441,8 +441,8 @@ fn compare_pinned_scans() -> io::Result<()> {
     let mut pin = db.read_session(CachePolicy::Disabled)?;
     for (lo, hi) in [(1234, 1265), (0, N - 1)] {
         let expected: u64 = (lo..=hi).map(|k| k + k % 97).sum();
-        let mut samples = [vec![], vec![], vec![], vec![], vec![]];
-        for round in 0..25 {
+        let mut samples: [Vec<u128>; 7] = std::array::from_fn(|_| Vec::new());
+        for round in 0..35 {
             for offset in 0..samples.len() {
                 let mode = (round + offset) % samples.len();
                 let start = Instant::now();
@@ -461,6 +461,21 @@ fn compare_pinned_scans() -> io::Result<()> {
                         .merge_join(try_scan_with_window(&pin, lo, hi, 0))
                         .try_fold(0, |sum, (k, (a, b))| sum + k + a + b)?,
                     2 => try_scan(&pin, lo, hi).try_fold(0, |sum, (k, v)| sum + k + v)?,
+                    5 => pin.cursor(lo, hi).try_fold(0, |sum, row| {
+                        let (k, v) = row?;
+                        Ok::<_, io::Error>(sum + k + v)
+                    })?,
+                    6 => {
+                        let mut previous = None;
+                        pin.cursor(lo, hi).try_fold(0, |sum, row| {
+                            let (k, v) = row?;
+                            if previous.is_some_and(|p| p >= k) {
+                                return Err(io::Error::other("key order"));
+                            }
+                            previous = Some(k);
+                            Ok(sum + k + v)
+                        })?
+                    }
                     _ => try_scan(&pin, lo, hi)
                         .merge_join(try_scan(&pin, lo, hi))
                         .try_fold(0, |sum, (k, (a, b))| sum + k + a + b)?,
@@ -469,25 +484,56 @@ fn compare_pinned_scans() -> io::Result<()> {
                 let ns = start.elapsed().as_nanos();
                 assert_eq!(
                     result,
-                    if mode >= 3 {
+                    if matches!(mode, 3 | 4) {
                         2 * expected - (lo..=hi).sum::<u64>()
                     } else {
                         expected
                     }
                 );
-                if round >= 5 {
+                if round >= 7 {
                     samples[mode].push(ns);
                 }
             }
         }
         eprintln!(
-            "rows={} visitor/plan0/plan/self0/self median,p95 ns {:?}",
+            "rows={} visitor/plan0/plan/self0/self/pull/recheck median,p95 ns {:?}",
             hi - lo + 1,
             samples.map(|mut v| {
                 v.sort_unstable();
-                ((v[9] + v[10]) / 2, v[18])
+                ((v[13] + v[14]) / 2, v[26])
             })
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn scan_estimates_only_change_the_window() -> io::Result<()> {
+    use persist_collections::{Auto, CachePolicy, LeafDensity, logical::typed::ScanEstimate};
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..4097).map(|k| (k, k % 7)))?;
+    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    let expected = pin.range(&17, &4080)?;
+    let density = LeafDensity::new(512.try_into().unwrap(), 32.try_into().unwrap());
+    for (rows, budget, want) in [
+        (0, 4096, 0),
+        (31, 4096, 0),
+        (32, 4096, 1024),
+        (usize::MAX, 4100, 4096),
+        (usize::MAX, 511, 0),
+    ] {
+        let estimate = ScanEstimate {
+            rows,
+            break_even_rows: 32,
+            budget,
+            density: &density,
+        };
+        assert_eq!(Auto.scan_window(pin.generation(), estimate), want);
+        let scan = || Auto.try_scan(&pin, 17, 4080, estimate);
+        assert_eq!(scan().try_execute_ordered()?.as_slice(), expected);
+        assert_eq!(scan().merge_join(scan()).try_count()?, expected.len());
+        assert_eq!(Auto.try_scan(&pin, 5, 3, estimate).try_count()?, 0);
     }
     Ok(())
 }
