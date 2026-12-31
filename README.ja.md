@@ -31,6 +31,8 @@ cargo run --release --example inventory -- ./stock list
 
 `read_session(policy)` はMVCCで読み取り開始時の版を固定します。点検索と両端を含む範囲検索が同じ版を読み、別の書き手は新版を公開できます。`locked_session(policy)` を選ぶと、破棄するまで公開を待たせます。通常の `get`・`range` とページから読み出す `root` は呼び出し中だけ共有ロックを保持します。圧縮後にファイルと終端位置が再利用されても、世代が古ければ `WouldBlock` を返します。`refresh()` 後に再試行してください。長い範囲走査中は公開が待たされるため、繰り返しの検索や書き手と並行する読み取りには `read_session` が適しています。ロック中に呼ばれるデコーダーや制約検査から同じストアへの書き込みを開始しないでください。
 
+`session.range_limit(&low, &high, n)?` は固定した版からキー順に最大 n 件を取得します。同じセッションで件数を増やして再検索しても、途中で別の書き手が新版を公開しても、取得済みの先頭部分は変わりません。
+
 `begin_snapshot_write(policy)` は固定した版に自分の `put`・`remove` を重ねて読みます。`begin_write()` は未変更の値を読むたびに世代を検査します。どちらも `commit()` でまとめて公開し、破棄やロールバックで未確定の変更を捨てます。確定処理は排他制御され、別キーでも世代が変われば競合します。競合時は `refresh()` 後に読み取りと判断からやり直します。I/Oエラーで結果不明なら再オープンし、処理済み記録を確認してください。[在庫移動の例](examples/inventory.rs)と[APIテスト](tests/durable_sessions.rs)を参照してください。
 
 Linux の単一所有者向け `RedoTree` は事前の読み取りに依存しない put を同期確定できます。専用ディレクトリを用意し、`open_bounded` で保留キー数とログのバイト数に上限を設けます。更新前に `let mut view = db.read_session(CachePolicy::Disabled)?;` を取得すれば、put やチェックポイントの後も `view.get(&key)?` と `view.range(&low, &high)?` は取得時の版を参照します。各ビューが基底ページを固定し、保留キーと値を複製するため、同時に保持する数も別途管理してください。更新と並行しない点検索なら `lookup` で保留分を借用できます。

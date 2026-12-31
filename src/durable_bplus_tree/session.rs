@@ -1347,11 +1347,19 @@ where
     /// Scan an inclusive interval from the pinned file without displacing
     /// point-lookup cache entries.
     pub fn range(&mut self, first: &K, last: &K) -> io::Result<Vec<(K, V)>> {
+        self.range_limit(first, last, usize::MAX)
+    }
+
+    /// Return at most the first `limit` entries of an inclusive range in key order.
+    /// Uses the pinned generation even after a writer publishes. Like [Self::range],
+    /// this bypasses the point cache. Pages beyond the prefix are not validated.
+    pub fn range_limit(&mut self, first: &K, last: &K, limit: usize) -> io::Result<Vec<(K, V)>> {
         let mut rows = Vec::new();
-        if first <= last
+        if limit != 0
+            && first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
         {
-            tree_visit(reader, root.clone(), first, last, usize::MAX, &mut rows)?;
+            tree_visit(reader, root.clone(), first, last, limit, &mut rows)?;
         }
         Ok(rows)
     }

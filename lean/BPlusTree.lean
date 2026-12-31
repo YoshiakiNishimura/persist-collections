@@ -283,4 +283,12 @@ theorem boundedVisit_eq_prefix (q : Interval) (depth : Nat) (root : Page)
   rw [← visit_eq_rangeRows q depth root valid]
   cases depth <;> cases root <;> simp [boundedVisit, visit, budgetChunks_eq_take, List.flatMap_def]
 
+-- A larger probe on the same pinned root preserves every earlier result.
+theorem pinned_prefix_consistent (q : Interval) (depth : Nat) (root : Page)
+    (small large : Nat) (le : small ≤ large) (valid : Valid depth root) :
+    (boundedVisit q depth root large).take small = boundedVisit q depth root small := by
+  rw [boundedVisit_eq_prefix q depth root large valid,
+      boundedVisit_eq_prefix q depth root small valid, List.take_take, Nat.min_eq_left le]
+
+
 end PersistCollections.BPlusTree

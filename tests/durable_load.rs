@@ -207,6 +207,7 @@ fn bounded_scan_matches_prefix_across_splits() -> io::Result<()> {
     let mut db = Tree::open(dir.path(), 1)?;
     db.load_sorted(0, (0..4097).map(|k| (2 * k, k)))?;
     let stale = Tree::open(dir.path(), 1)?;
+    let mut pinned = db.read_session(persist_collections::CachePolicy::Disabled)?;
     db.publish(
         db.generation(),
         [
@@ -214,6 +215,9 @@ fn bounded_scan_matches_prefix_across_splits() -> io::Result<()> {
             MapChange::Associate { key: 31, value: 7 },
         ],
     )?;
+    let mut current = db.read_session(persist_collections::CachePolicy::Disabled)?;
+    assert_eq!(pinned.range_limit(&30, &31, 1)?, [(30, 15)]);
+    assert_eq!(current.range_limit(&30, &31, 1)?, [(31, 7)]);
     for (a, b) in [
         (0, 8192),
         (31, 31),
@@ -223,8 +227,11 @@ fn bounded_scan_matches_prefix_across_splits() -> io::Result<()> {
         (15, 65),
     ] {
         let all = db.range(&a, &b)?;
+        let prior = pinned.range(&a, &b)?;
         for n in [0, 1, 15, 16, 17, 256, usize::MAX] {
             assert_eq!(db.range_limit(&a, &b, n)?, all[..n.min(all.len())]);
+            assert_eq!(current.range_limit(&a, &b, n)?, all[..n.min(all.len())]);
+            assert_eq!(pinned.range_limit(&a, &b, n)?, prior[..n.min(prior.len())]);
         }
     }
     assert_eq!(
