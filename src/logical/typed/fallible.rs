@@ -91,7 +91,13 @@ pub trait TryExpression {
 }
 pub struct TryPlan<E>(E);
 pub type TryGroupFold<E, F> = TryPlan<Projection<E, F, true>>;
-struct Pinned<'a, K, V, F>(&'a ReadSession<K, V, F>, K, K, usize);
+struct Pinned<'a, K, V, F>(
+    &'a ReadSession<K, V, F>,
+    K,
+    K,
+    usize,
+    Option<&'a mut crate::LeafDensity>,
+);
 impl<K, V, F> sealed::Ordered for Pinned<'_, K, V, F> {
     type Proof = sealed::Strict;
 }
@@ -103,11 +109,16 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         Self::STRICT
     }
     fn try_pull(&mut self) -> impl Iterator<Item = io::Result<Self::Item>> + '_ {
-        self.0
-            .cursor_with_window(self.1.clone(), self.2.clone(), self.3)
+        self.0.cursor_observing(
+            self.1.clone(),
+            self.2.clone(),
+            self.3,
+            self.4.as_deref_mut(),
+        )
     }
     fn try_visit(&mut self, emit: impl FnMut(Self::Item)) -> io::Result<()> {
-        self.0.visit_pinned(&self.1, &self.2, self.3, emit)
+        self.0
+            .visit_pinned(&self.1, &self.2, self.3, self.4.as_deref_mut(), emit)
     }
 }
 /// Inclusive bounds in one pinned generation. The session remains borrowed
@@ -140,7 +151,7 @@ pub fn try_scan_with_window<
     high: K,
     window_bytes: usize,
 ) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + '_> {
-    TryPlan(Pinned(session, low, high, window_bytes))
+    TryPlan(Pinned(session, low, high, window_bytes, None))
 }
 /// Estimates only affect read-ahead. Supply the first profitable row count
 /// from measurements on this workload and a per-input byte budget.
@@ -151,6 +162,18 @@ pub struct ScanEstimate<'a> {
     pub budget: usize,
     pub density: &'a crate::LeafDensity,
 }
+impl<'a> ScanEstimate<'a> {
+    /// Size by leaf density even for short nonempty ranges. Set
+    /// break_even_rows only when a measured crossover warrants it.
+    pub fn new(rows: usize, budget: usize, density: &'a crate::LeafDensity) -> Self {
+        Self {
+            rows,
+            break_even_rows: 0,
+            budget,
+            density,
+        }
+    }
+}
 impl crate::Auto {
     pub fn scan_window(self, generation: u64, estimate: ScanEstimate<'_>) -> usize {
         if estimate.rows < estimate.break_even_rows {
@@ -159,6 +182,29 @@ impl crate::Auto {
         estimate
             .density
             .window(generation, estimate.rows, estimate.budget)
+    }
+    /// Train the next plan on complete interior leaves after successful
+    /// exhaustion of this input. Each join side needs its own estimator.
+    /// A dropped or failed input supplies no sample.
+    pub fn try_scan_learning<
+        'a,
+        K: Ord + Clone + DeserializeOwned,
+        V: Clone + DeserializeOwned,
+        F: SnapshotFormat,
+    >(
+        self,
+        session: &'a ReadSession<K, V, F>,
+        low: K,
+        high: K,
+        rows: usize,
+        budget: usize,
+        density: &'a mut crate::LeafDensity,
+    ) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + 'a> {
+        let window = self.scan_window(
+            session.generation(),
+            ScanEstimate::new(rows, budget, density),
+        );
+        TryPlan(Pinned(session, low, high, window, Some(density)))
     }
     /// Plan once against a pinned generation. Estimates never truncate the interval.
     pub fn try_scan<

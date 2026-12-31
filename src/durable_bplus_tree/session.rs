@@ -383,6 +383,33 @@ pub struct LeafDensity {
     estimate: Option<(u64, std::num::NonZeroUsize)>,
 }
 
+// Delay one leaf so both boundary leaves are excluded. Commit only
+// when the entire range has been read without a decoding or I/O error.
+#[derive(Default)]
+struct InteriorLeaves {
+    seen: usize,
+    previous: usize,
+    total: u128,
+}
+impl InteriorLeaves {
+    fn observe(&mut self, rows: usize) {
+        if self.seen >= 2 {
+            self.total += self.previous as u128;
+        }
+        self.seen += 1;
+        self.previous = rows;
+    }
+    fn publish(&self, version: u64, density: &mut LeafDensity) {
+        if self.seen > 2 {
+            density.estimate =
+                std::num::NonZeroUsize::new((self.total / (self.seen - 2) as u128) as usize)
+                    .map(|n| (version, n));
+        } else if density.estimate.is_some_and(|e| e.0 != version) {
+            density.estimate = None;
+        }
+    }
+}
+
 impl LeafDensity {
     pub fn new(unit: std::num::NonZeroUsize, prior: std::num::NonZeroUsize) -> Self {
         Self {
@@ -1425,14 +1452,25 @@ where
         first: &K,
         last: &K,
         window_bytes: usize,
+        density: Option<&mut LeafDensity>,
         mut emit: impl FnMut((K, V)),
     ) -> io::Result<()> {
+        let mut sample = InteriorLeaves::default();
         if first <= last
             && let Some(root) = &self.state.root
         {
             let mut remaining = usize::MAX;
+            let mut read = self.pinned_reader(window_bytes);
             visit_with::<false, _, _>(
-                &mut self.pinned_reader(window_bytes),
+                &mut |link| {
+                    let page = read(link)?;
+                    if density.is_some()
+                        && let Page::Leaf(rows) = &page
+                    {
+                        sample.observe(rows.len());
+                    }
+                    Ok(page)
+                },
                 root.clone(),
                 first,
                 last,
@@ -1442,6 +1480,9 @@ where
                     Ok(())
                 },
             )?;
+        }
+        if let Some(d) = density {
+            sample.publish(self.generation(), d);
         }
         Ok(())
     }
@@ -1463,7 +1504,18 @@ where
         last: K,
         window_bytes: usize,
     ) -> impl Iterator<Item = io::Result<(K, V)>> + '_ {
+        self.cursor_observing(first, last, window_bytes, None)
+    }
+
+    pub(crate) fn cursor_observing<'a>(
+        &'a self,
+        first: K,
+        last: K,
+        window_bytes: usize,
+        mut density: Option<&'a mut LeafDensity>,
+    ) -> impl Iterator<Item = io::Result<(K, V)>> + 'a {
         let mut read = self.pinned_reader(window_bytes);
+        let mut sample = InteriorLeaves::default();
         let mut pending = Vec::new();
         if first <= last
             && let Some(root) = &self.state.root
@@ -1479,13 +1531,24 @@ where
                     }
                     return Some(Ok((k, v)));
                 }
-                let link = pending.pop()?;
+                let Some(link) = pending.pop() else {
+                    if let Some(d) = density.take() {
+                        sample.publish(self.generation(), d);
+                    }
+                    return None;
+                };
                 match read(&link) {
                     Err(e) => {
+                        density = None;
                         pending.clear();
                         return Some(Err(e));
                     }
-                    Ok(Page::Leaf(rows)) => leaf = rows.into_iter(),
+                    Ok(Page::Leaf(rows)) => {
+                        if density.is_some() {
+                            sample.observe(rows.len());
+                        }
+                        leaf = rows.into_iter();
+                    }
                     Ok(Page::Branch(children)) => {
                         if let Route::Next(next) =
                             range_child(&children, &first, &last, &mut pending)
@@ -1800,22 +1863,9 @@ where
     ) -> io::Result<usize> {
         let version = self.generation();
         let planned = buffers.plan_range(rows, density.predict(version), density.unit);
-        let mut seen = 0usize;
-        let mut prev = 0usize;
-        let mut total = 0u128;
-        self.scan_buffers::<false, true>(first, last, buffers, emit, |n| {
-            if seen >= 2 {
-                total += prev as u128;
-            }
-            seen += 1;
-            prev = n;
-        })?;
-        if seen > 2 {
-            density.estimate = std::num::NonZeroUsize::new((total / (seen - 2) as u128) as usize)
-                .map(|n| (version, n));
-        } else if density.estimate.is_some_and(|e| e.0 != version) {
-            density.estimate = None;
-        }
+        let mut sample = InteriorLeaves::default();
+        self.scan_buffers::<false, true>(first, last, buffers, emit, |n| sample.observe(n))?;
+        sample.publish(version, density);
         Ok(planned)
     }
 

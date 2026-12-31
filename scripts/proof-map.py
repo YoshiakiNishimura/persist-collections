@@ -32,7 +32,12 @@ MODELS = {
     "CowReclaim": ["src/cow_btree/maintenance.rs"],
     "CowRecovery": ["src/cow_btree.rs"],
     "CowReuse": ["src/cow_btree/maintenance.rs"],
-    "DurableSessions": ["src/durable_bplus_tree.rs", "src/durable_bplus_tree/session.rs"],
+    "DurableSessions": [
+        "src/durable_bplus_tree.rs", "src/durable_bplus_tree/session.rs",
+        "src/durable_bplus_tree/redo.rs", "src/durable_bplus_tree/history.rs",
+        "src/durable_bplus_tree/session/group.rs",
+        "src/durable_bplus_tree/session/group/transactions.rs",
+    ],
     "Integrated": ["src/cow_btree.rs", "src/cow_btree/maintenance.rs"],
     "KeyEvidence": [
         "src/logical/typed/keys.rs",
@@ -42,7 +47,7 @@ MODELS = {
     "Model": ["src/operations.rs", "src/restricted_apply.rs"],
     "Physical": ["src/cow_btree.rs", "src/checksum.rs"],
     "RestrictedApply": ["src/restricted_apply.rs"],
-    "SnapshotCapture": ["src/byte_writer.rs"],
+    "SnapshotCapture": ["src/byte_writer.rs", "src/lib.rs"],
     "ValueRepresentation": ["src/representation.rs"],
 }
 
@@ -107,6 +112,22 @@ def kernel_calls():
             if current:
                 bodies[current] = bodies.get(current, "") + line + "\n"
             depth += line.count("{") - line.count("}")
+    # Reviewed dispatch sites. Include only the specific implementation used
+    # at each caller, never every implementation of Step or Checksum.
+    replica = strip_rust_comments((ROOT / "proof-kernel/src/replica.rs").read_text())
+    for caller, receiver, trait in [
+        ("estimate", "Projection", "Step"),
+        ("select", "Select", "Step"),
+        ("open_sealed", "SplitDigest", "Checksum"),
+    ]:
+        method = re.search(
+            rf"^impl[^\n]*\b{trait}\b[^\n]* for {receiver}\b.*?^\}}",
+            replica, re.M | re.S,
+        )
+        key = ("replica", caller)
+        if not method or receiver not in bodies[key]:
+            sys.exit(f"review replica dispatch from {caller} through {receiver}")
+        bodies[key] += method.group()
     calls = {}
     for (module, name), body in bodies.items():
         body = body.split("{", 1)[1] if "{" in body else ""
@@ -202,6 +223,11 @@ def production_callers(functions, traits):
                     direct.add(("", path[0]))
                 else:
                     direct.add((path[0], path[-1]))
+        # A second use can import a function from a local module alias.
+        for local, module in imported_modules.items():
+            for stmt in re.findall(r"\buse\s+" + re.escape(local) + r"::([^;]+);", text):
+                direct.update((module, p[0]) for p, _ in expand_use(stmt) if len(p) == 1)
+
         for path in re.findall(KERNEL + r"((?:::\w+)+)", text):
             parts = path.strip(":").split("::")
             if len(parts) == 1:
@@ -327,6 +353,7 @@ def render():
     callers = production_callers(functions, traits)
     proofs = proofs_about(extracted & set(functions))
     models = model_files()
+    live = reached([k for k in functions if callers.get(k)], kernel_calls())
 
     proved_by = defaultdict(set)
     for stem, item in proofs.items():
@@ -345,7 +372,7 @@ def render():
         f"| …translated to Lean by Aeneas | {len(extracted & set(functions))} |",
         f"| …named by at least one handwritten proof file | {sum(1 for k in functions if proved_by.get(k))} |",
         f"| …called from the production crate | {sum(1 for k in functions if callers.get(k))} |",
-        f"| …reached from production only through another kernel function | {sum(1 for k in functions if not callers.get(k) and k in reached([c for c in functions if callers.get(c)], kernel_calls()))} |",
+        f"| …reached from production only through another kernel function | {sum(1 for k in functions if not callers.get(k) and k in live)} |",
         f"| Handwritten proof files in verification/lean | {len(proofs)} |",
         f"| …that name a translated kernel function | {len(about_kernel)} |",
         f"| Theorems and lemmas in verification/lean | {total_theorems} |",
@@ -381,7 +408,6 @@ def render():
     def names(keys):
         return ", ".join(f"`{m + '::' if m else ''}{n}`" for m, n in sorted(keys)) or "none"
 
-    live = reached([k for k in functions if callers.get(k)], kernel_calls())
     indirect = [k for k in functions if not callers.get(k) and k in live]
     unused = [k for k in functions if not callers.get(k) and k not in live]
     unproved = [k for k in functions if callers.get(k) and not proved_by.get(k)]
@@ -394,10 +420,10 @@ def render():
         f"- **Not reached by name from src/ ({len(unused)}):** {names(unused)}",
         f"- **Public but not translated ({len(untranslated)}):** {names(untranslated)}",
         "",
-        "A function in the third list is proved in isolation: the theorem holds for the kernel",
-        "function, but no production path names it, directly or through a top-level kernel",
-        "function. A call from a method inside the kernel is not traced, so the list can",
-        "include functions that production code does reach that way.",
+        "The third list is a review queue. The scan follows top-level calls and three reviewed",
+        "replica dispatch sites (Projection, Select and SplitDigest). Other methods and",
+        "indirect calls may be missed. Test and Lean references alone do not establish",
+        "production use. An unmatched name alone is insufficient grounds for deletion.",
         "",
         "<details><summary>Every kernel function</summary>",
         "",
@@ -445,6 +471,14 @@ def render():
         "These files define their own Lean types and functions. Nothing checks them against the",
         "Rust code. The Rust column is maintained by hand in scripts/proof-map.py, together with",
         "the files that the model or its section of lean/README.md names.",
+        "",
+        "DurableSessions includes RedoFrames.sameBytes for reserved and separate frame",
+        "assembly, groupedUpdates and redoUpdatesPrefix for batches, batchesSerial for",
+        "certified transactions, and abstract history retention. These links do not",
+        "verify the Rust filesystem, queue scheduling, or full recovery implementation.",
+        "SnapshotCapture describes accepted write prefixes and conditional publication",
+        "in the writer and its FileSnapshot caller. AdjacentTrace describes only the",
+        "permutation in tools/bench/insert.py.",
         "",
         "| Model | Theorems | Rust files it describes |",
         "| --- | ---: | --- |",

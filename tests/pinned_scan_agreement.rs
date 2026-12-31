@@ -264,3 +264,45 @@ fn sweep_windows() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn pinned_feedback_matches_on_both_paths() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let rows: Vec<_> = (0..8192).map(|i| (i, i % 13)).collect();
+    db.load_sorted(0, rows.iter().copied())?;
+    let pin = db.read_session(CachePolicy::Disabled)?;
+    let version = pin.generation();
+    let fresh = || LeafDensity::new(512.try_into().unwrap(), 1.try_into().unwrap());
+    let (mut visit, mut pull) = (fresh(), fresh());
+    assert_eq!(
+        Auto.scan_window(version, ScanEstimate::new(2, 4096, &visit)),
+        1024
+    );
+    assert_eq!(
+        Auto.try_scan_learning(&pin, 0, 8191, 0, 0, &mut visit)
+            .try_execute()?,
+        rows
+    );
+    let learned = visit.predict(version);
+    assert!(learned.get() > 1);
+    assert_eq!(visit.predict(version + 1).get(), 1);
+    assert_eq!(
+        Auto.scan_window(version, ScanEstimate::new(learned.get(), 4096, &visit)),
+        1024
+    );
+    assert_eq!(
+        Auto.try_scan_learning(&pin, 0, 8191, usize::MAX, 4096, &mut pull)
+            .merge_join(try_scan_with_window(&pin, 0, 8191, 0))
+            .try_execute()?,
+        rows.iter().map(|&(k, v)| (k, (v, v))).collect::<Vec<_>>()
+    );
+    assert_eq!(pull.predict(version), learned);
+    assert_eq!(
+        Auto.try_scan_learning(&pin, 2, 2, 1, 4096, &mut visit)
+            .try_count()?,
+        1
+    );
+    assert_eq!(visit.predict(version), learned);
+    Ok(())
+}

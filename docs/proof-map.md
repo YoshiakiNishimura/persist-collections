@@ -59,8 +59,8 @@ second from the fault model that [the recovery sections](../verification/README.
 | Public functions in the proof kernel | 204 |
 | …translated to Lean by Aeneas | 204 |
 | …named by at least one handwritten proof file | 204 |
-| …called from the production crate | 161 |
-| …reached from production only through another kernel function | 28 |
+| …called from the production crate | 162 |
+| …reached from production only through another kernel function | 38 |
 | Handwritten proof files in verification/lean | 530 |
 | …that name a translated kernel function | 348 |
 | Theorems and lemmas in verification/lean | 3428 |
@@ -84,21 +84,21 @@ a file under src/ names it.
 | [migration](../proof-kernel/src/migration.rs) | 2 | 2 | 2 | 2 | [record_store/migration.rs](../src/record_store/migration.rs) |
 | [planner](../proof-kernel/src/planner.rs) | 17 | 17 | 17 | 16 | [adaptive.rs](../src/adaptive.rs), [aggregate_plan.rs](../src/aggregate_plan.rs), [optimizer.rs](../src/optimizer.rs), [record_store.rs](../src/record_store.rs), [statistics.rs](../src/statistics.rs) |
 | [ranking](../proof-kernel/src/ranking.rs) | 3 | 3 | 3 | 2 | [ranking.rs](../src/ranking.rs) |
-| [replica](../proof-kernel/src/replica.rs) | 86 | 86 | 86 | 56 | [durable_bplus_tree/history.rs](../src/durable_bplus_tree/history.rs), [receipt_codec.rs](../src/receipt_codec.rs), [replication.rs](../src/replication.rs), [replication/optimizer.rs](../src/replication/optimizer.rs), [replication/units.rs](../src/replication/units.rs) |
+| [replica](../proof-kernel/src/replica.rs) | 86 | 86 | 86 | 57 | [durable_bplus_tree/history.rs](../src/durable_bplus_tree/history.rs), [receipt_codec.rs](../src/receipt_codec.rs), [replication.rs](../src/replication.rs), [replication/optimizer.rs](../src/replication/optimizer.rs), [replication/units.rs](../src/replication/units.rs) |
 | [sorting](../proof-kernel/src/sorting.rs) | 1 | 1 | 1 | 1 | [sorting.rs](../src/sorting.rs) |
 | [writing](../proof-kernel/src/writing.rs) | 1 | 1 | 1 | 1 | [byte_writer.rs](../src/byte_writer.rs) |
 
 ### Gaps in the extraction link
 
 - **Used by production but named by no proof file (0):** none
-- **Reached only through another kernel function (28):** `frame_end`, `reuse_gap`, `history_gc::account`, `history_gc::backoff`, `history_gc::delay`, `history_gc::per_file`, `history_gc::pin_live`, `history_gc::policy`, `history_gc::smooth`, `history_gc::stop`, `ranking::count_runs`, `replica::classify`, `replica::classify_reply`, `replica::emit_unit`, `replica::equal_len`, `replica::hold`, `replica::matched`, `replica::open_envelope`, `replica::prefer`, `replica::receipt_append`, `replica::receipt_prepend`, `replica::receipt_split`, `replica::receipt_tag`, `replica::receipt_window`, `replica::replay_window`, `replica::scale`, `replica::touched`, `replica::write_slot`
-- **Not reached by name from src/ (15):** `full_constraint_valid`, `planner::frequency_increment`, `replica::accrue`, `replica::base`, `replica::charge`, `replica::checksum_parts`, `replica::common`, `replica::failure_at`, `replica::fits`, `replica::log`, `replica::newest`, `replica::offer`, `replica::page`, `replica::patch`, `replica::whole`
+- **Reached only through another kernel function (38):** `frame_end`, `reuse_gap`, `history_gc::account`, `history_gc::backoff`, `history_gc::delay`, `history_gc::per_file`, `history_gc::pin_live`, `history_gc::policy`, `history_gc::smooth`, `history_gc::stop`, `ranking::count_runs`, `replica::accrue`, `replica::base`, `replica::charge`, `replica::checksum_parts`, `replica::classify`, `replica::classify_reply`, `replica::emit_unit`, `replica::equal_len`, `replica::fits`, `replica::hold`, `replica::log`, `replica::matched`, `replica::offer`, `replica::open_envelope`, `replica::page`, `replica::patch`, `replica::prefer`, `replica::receipt_append`, `replica::receipt_prepend`, `replica::receipt_split`, `replica::receipt_tag`, `replica::receipt_window`, `replica::replay_window`, `replica::scale`, `replica::touched`, `replica::whole`, `replica::write_slot`
+- **Not reached by name from src/ (4):** `full_constraint_valid`, `planner::frequency_increment`, `replica::common`, `replica::newest`
 - **Public but not translated (0):** none
 
-A function in the third list is proved in isolation: the theorem holds for the kernel
-function, but no production path names it, directly or through a top-level kernel
-function. A call from a method inside the kernel is not traced, so the list can
-include functions that production code does reach that way.
+The third list is a review queue. The scan follows top-level calls and three reviewed
+replica dispatch sites (Projection, Select and SplitDigest). Other methods and
+indirect calls may be missed. Test and Lean references alone do not establish
+production use. An unmatched name alone is insufficient grounds for deletion.
 
 <details><summary>Every kernel function</summary>
 
@@ -244,7 +244,7 @@ include functions that production code does reach that way.
 | `replica::encode_receipts_bounded` | yes | ReplicaReceiptLimit | receipt_codec.rs |
 | `replica::equal_len` | yes | ReplicaAdapter | none |
 | `replica::estimate` | yes | ReplicaPipeline | replication/optimizer.rs |
-| `replica::failure_at` | yes | ReplicaCallPath, ReplicaFailureSite, ReplicaPathImage | none |
+| `replica::failure_at` | yes | ReplicaCallPath, ReplicaFailureSite, ReplicaPathImage | replication.rs |
 | `replica::final_len` | yes | ReplicaFinal, ReplicaLinkRead, ReplicaPages, ReplicaRead, ReplicaSlotIO | replication.rs, replication/units.rs |
 | `replica::finish` | yes | ReplicaPipeline | replication/optimizer.rs |
 | `replica::finish_failed` | yes | ReplicaBlockedRetry, ReplicaDecodedFailure, ReplicaHandleAdapter, ReplicaHandleTrace | replication.rs |
@@ -371,6 +371,14 @@ These files define their own Lean types and functions. Nothing checks them again
 Rust code. The Rust column is maintained by hand in scripts/proof-map.py, together with
 the files that the model or its section of lean/README.md names.
 
+DurableSessions includes RedoFrames.sameBytes for reserved and separate frame
+assembly, groupedUpdates and redoUpdatesPrefix for batches, batchesSerial for
+certified transactions, and abstract history retention. These links do not
+verify the Rust filesystem, queue scheduling, or full recovery implementation.
+SnapshotCapture describes accepted write prefixes and conditional publication
+in the writer and its FileSnapshot caller. AdjacentTrace describes only the
+permutation in tools/bench/insert.py.
+
 | Model | Theorems | Rust files it describes |
 | --- | ---: | --- |
 | [AdjacentTrace](../lean/AdjacentTrace.lean) | 2 | none: the model stands alone |
@@ -384,13 +392,13 @@ the files that the model or its section of lean/README.md names.
 | [CowReclaim](../lean/CowReclaim.lean) | 14 | [cow_btree/maintenance.rs](../src/cow_btree/maintenance.rs) |
 | [CowRecovery](../lean/CowRecovery.lean) | 9 | [cow_btree.rs](../src/cow_btree.rs) |
 | [CowReuse](../lean/CowReuse.lean) | 13 | [cow_btree/maintenance.rs](../src/cow_btree/maintenance.rs) |
-| [DurableSessions](../lean/DurableSessions.lean) | 348 | [durable_bplus_tree.rs](../src/durable_bplus_tree.rs), [durable_bplus_tree/session.rs](../src/durable_bplus_tree/session.rs) |
+| [DurableSessions](../lean/DurableSessions.lean) | 348 | [durable_bplus_tree.rs](../src/durable_bplus_tree.rs), [durable_bplus_tree/history.rs](../src/durable_bplus_tree/history.rs), [durable_bplus_tree/redo.rs](../src/durable_bplus_tree/redo.rs), [durable_bplus_tree/session.rs](../src/durable_bplus_tree/session.rs), [durable_bplus_tree/session/group.rs](../src/durable_bplus_tree/session/group.rs), [durable_bplus_tree/session/group/transactions.rs](../src/durable_bplus_tree/session/group/transactions.rs) |
 | [Integrated](../lean/Integrated.lean) | 12 | [cow_btree.rs](../src/cow_btree.rs), [cow_btree/maintenance.rs](../src/cow_btree/maintenance.rs) |
 | [KeyEvidence](../lean/KeyEvidence.lean) | 10 | [durable_bplus_tree/session.rs](../src/durable_bplus_tree/session.rs), [logical/typed/fallible.rs](../src/logical/typed/fallible.rs), [logical/typed/keys.rs](../src/logical/typed/keys.rs) |
 | [Model](../lean/Model.lean) | 7 | [operations.rs](../src/operations.rs), [restricted_apply.rs](../src/restricted_apply.rs) |
 | [Physical](../lean/Physical.lean) | 11 | [checksum.rs](../src/checksum.rs), [cow_btree.rs](../src/cow_btree.rs) |
 | [RestrictedApply](../lean/RestrictedApply.lean) | 4 | [bptree.rs](../src/bptree.rs), [database.rs](../src/database.rs), [restricted_apply.rs](../src/restricted_apply.rs) |
-| [SnapshotCapture](../lean/SnapshotCapture.lean) | 4 | [byte_writer.rs](../src/byte_writer.rs) |
+| [SnapshotCapture](../lean/SnapshotCapture.lean) | 4 | [byte_writer.rs](../src/byte_writer.rs), [lib.rs](../src/lib.rs) |
 | [ValueRepresentation](../lean/ValueRepresentation.lean) | 7 | [representation.rs](../src/representation.rs) |
 
 ### verification/lean files that name no kernel function
@@ -428,18 +436,16 @@ may use classical choice. That is a standard Lean axiom and not a gap.
 
 A file is listed when it names no kernel function, no proof document or Lean file names
 it, no model in lean/ is mapped to it and no document links it next to a Lean file. Tests are the only check on the behavior of these files. The reverse does not
-hold: the other files (27876 lines) are linked for specific functions only.
+hold: the other files (33607 lines) are linked for specific functions only.
 
 
 The last column names a Lean file whose name matches the Rust file. It is a hint that a
 handwritten model of the same subject exists, found by name alone.
 
-51 files, 21405 lines; 9 have a Lean file of the same name.
+48 files, 15770 lines; 9 have a Lean file of the same name.
 
 | File | Lines | Lean file of the same name |
 | --- | ---: | --- |
-| [durable_bplus_tree/redo.rs](../src/durable_bplus_tree/redo.rs) | 3187 |  |
-| [durable_bplus_tree/session/group.rs](../src/durable_bplus_tree/session/group.rs) | 2040 |  |
 | [durable_bplus_tree/referenced_database/heterogeneous.rs](../src/durable_bplus_tree/referenced_database/heterogeneous.rs) | 1587 |  |
 | [main.rs](../src/main.rs) | 754 |  |
 | [wal.rs](../src/wal.rs) | 698 |  |
@@ -452,7 +458,6 @@ handwritten model of the same subject exists, found by name alone.
 | [aggregation.rs](../src/aggregation.rs) | 429 |  |
 | [persistent_red_black_tree.rs](../src/persistent_red_black_tree.rs) | 429 |  |
 | [logical/typed/attributes/flow.rs](../src/logical/typed/attributes/flow.rs) | 428 |  |
-| [durable_bplus_tree/session/group/transactions.rs](../src/durable_bplus_tree/session/group/transactions.rs) | 408 |  |
 | [persistent_packed_map.rs](../src/persistent_packed_map.rs) | 400 |  |
 | [logical.rs](../src/logical.rs) | 397 |  |
 | [daemon.rs](../src/daemon.rs) | 388 |  |

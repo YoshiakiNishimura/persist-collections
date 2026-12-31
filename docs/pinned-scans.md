@@ -68,3 +68,38 @@ for i in 1 2 3 4 5 6 7; do
   cargo +stable test --release --locked --all-features --test durable_load compare_pinned_scans -- --ignored --nocapture
 done
 ```
+
+## Sizing and feedback
+
+A short range can benefit from a small window. Start with a **16–64 KiB
+per-input cap** for this layout and measure locally. A cap is an upper bound,
+not a request to always read that many bytes. Overestimating both rows and
+budget is costly. For 32 rows the 1 MiB window took about 15 times as long
+as 1 KiB. On the full scan it saved about 12% relative to 16 KiB.
+
+One WSL Linux release run at 87a247a, same warm synthetic tree, fixed window
+order, seven warm-ups then 40 samples per cell. Median microseconds for
+the typed fold, excluding planning. These measurements predate feedback.
+
+| Rows | Page reads | 1 KiB | 4 KiB | 16 KiB | 64 KiB | 1 MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 2.793 | 2.439 | 2.684 | 3.075 | 5.760 | 36.796 |
+| 256 | 7.935 | 4.030 | 4.160 | 4.758 | 7.375 | 38.358 |
+| 2,048 | 44.106 | 18.721 | 17.367 | 17.535 | 20.191 | 49.111 |
+| 16,384 | 341.883 | 139.117 | 129.360 | 127.117 | 129.012 | 146.995 |
+| 131,072 | 2788.993 | 1270.264 | 1125.473 | 1083.683 | 1074.694 | 950.536 |
+
+```sh
+cargo test --release --locked --all-features --test pinned_scan_agreement sweep_windows -- --ignored --nocapture
+```
+
+`ScanEstimate::new` leaves the cutoff at zero. Override `break_even_rows`
+if measurements support one. A zero row estimate or a budget below one
+layout unit still disables speculation. `Auto.try_scan` only reads the prior
+or a sample from a previous scan. `Auto.try_scan_learning` shares the
+interior-leaf estimator with `try_visit_range_planned`. A successful scan
+of at least three leaves updates the next plan. Partial consumption and
+input errors discard that input's sample. A successful join side can train
+even if the other side fails. The caller still supplies the estimated
+range size, the physical unit and the budget. Mapped and non-Unix
+sessions keep their existing access paths.
