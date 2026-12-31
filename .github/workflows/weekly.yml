@@ -1,0 +1,79 @@
+name: Dependency and toolchain checks
+
+# Scheduled checks find problems that arrive without a commit: new advisories,
+# yanked releases, new stable lints and drifting dependency minimums. A failure
+# here never blocks a push to main unless that push changes a manifest or lockfile.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'deny.toml'
+      - '.github/workflows/weekly.yml'
+  pull_request:
+    paths:
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'deny.toml'
+      - '.github/workflows/weekly.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: Advisories, yanked releases, licenses and sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-deny
+      - run: |
+          for manifest in Cargo.toml proof-kernel/Cargo.toml tools/bench/Cargo.toml; do
+            cargo deny --manifest-path "$manifest" --config deny.toml --locked check
+          done
+
+  stable-preview:
+    name: Warning gates and tests on the latest stable
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-hack
+      - run: rustup update stable --no-self-update
+      - name: Preview the warning gates before raising the pinned toolchain
+        env:
+          LINT_TOOLCHAIN: stable
+        run: ./scripts/check.sh
+      - run: cargo +stable test --locked --all-features
+
+  minimal-versions:
+    name: Tests with the lowest declared direct dependencies
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal --no-self-update
+      # Only the resolver needs nightly. The lockfile change stays in this job.
+      - run: cargo +nightly update -Z direct-minimal-versions
+      - run: cargo +stable test --all-features

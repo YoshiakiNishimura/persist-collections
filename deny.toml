@@ -1,0 +1,26 @@
+# Dependency policy for cargo-deny. The weekly workflow runs it against each lockfile:
+#   cargo deny --manifest-path <Cargo.toml> --config deny.toml --locked check
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+# Licenses of the current dependency graphs (Zlib only under tools/bench).
+# A new license needs a deliberate addition here.
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib"]
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The proof kernel and the benchmark crate are unpublished and carry no license field.
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -8,9 +8,10 @@ A newer run replaces a pending or running check for the same workflow, event and
 | Persistence tests | Rust code, examples, tests, Cargo configuration, proof kernel, scripts and README.md (doctests) |
 | Lean models | Formal models and checks in lean/ |
 | Rust to Lean | Extraction, proof kernel, Cargo configuration in .cargo/, verification and shared Lean models |
+| Dependency and toolchain checks | Manifests, lockfiles and deny.toml. Also runs every Monday |
 
 Each workflow also runs when its own YAML changes. Changes confined to docs/ or
-tools/bench/ skip these checks. All three workflows can be run manually from Actions.
+tools/bench/ sources skip these checks. All workflows can be run manually from Actions.
 Before a release or after platform-specific filesystem changes, open Persistence tests,
 select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
 Linux also tests durable sessions and bulk loading with all features including mmap.
@@ -36,3 +37,31 @@ Runtime tests follow stable. The pin does not change the nightly used for extrac
 release with `Path::with_added_extension`). The script builds all targets with exactly
 that release, and Clippy uses the same field to reject newer standard library APIs.
 Raise it in Cargo.toml when a change needs a newer release.
+
+## Public API report
+
+The `api` job of Persistence tests runs cargo-semver-checks against the previous commit,
+or the base of a pull request. It is report only: a breaking change marks the job but not
+the run, because version 0.1 has no release to protect. Make it required, with a release
+tag as the baseline, once a version is published.
+
+## Dependency and toolchain checks
+
+[`deny.toml`](../deny.toml) is the dependency policy. cargo-deny checks the three lockfiles
+(main crate, proof kernel, tools/bench) for advisories, yanked releases, unexpected licenses
+and unknown sources:
+
+```sh
+cargo install --locked cargo-deny   # once
+cargo deny --manifest-path Cargo.toml --config deny.toml --locked check
+```
+
+This job runs when a manifest or lockfile changes and every Monday. Two more jobs run only
+on the schedule or manually, so they cannot block ordinary development:
+
+- the warning gates and all-feature tests on the latest stable, to preview what raising
+  the pinned toolchain would report
+- the all-feature tests after `cargo update -Z direct-minimal-versions`, to keep the
+  minimums declared in Cargo.toml sufficient
+
+Dependabot proposes action and Cargo updates weekly.
