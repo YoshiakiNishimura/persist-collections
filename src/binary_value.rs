@@ -3,7 +3,7 @@ use std::fmt;
 
 /// An owned byte vector that uses Serde's bulk byte path.
 ///
-/// Postcard encodes this identically to Vec<u8>. Other codecs may
+/// Postcard encodes this identically to `Vec<u8>`. Other codecs may
 /// distinguish binary values from integer sequences (e.g. MessagePack).
 /// Use a distinct schema for those formats. The decoded value owns its
 /// bytes, so it can outlive the input buffer and the read session.

@@ -483,7 +483,7 @@ impl<const PREFETCH: bool> ScanBuffers<PREFETCH> {
     /// chosen width on each scan. The initial size is clamped to the leaf
     /// budget with a minimum of four bytes when possible. A smaller budget
     /// falls back to ordinary page reads. Zero secondary bytes disables it.
-    /// Select ScanBuffers::<false> for no hints, or <true> for best-effort
+    /// Select `ScanBuffers::<false>` for no hints, or `<true>` for best-effort
     /// Linux WILLNEED at the full leaf width. Budgets are additive.
     /// For compact branches, try `ScanBuffers::<false>::adaptive_dual(4096, 256 * 1024, 4096)`.
     /// Larger secondary windows can read unused bytes on scattered branch misses.
