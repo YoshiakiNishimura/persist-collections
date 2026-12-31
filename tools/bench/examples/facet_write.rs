@@ -370,7 +370,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             CachePolicy::Disabled
         };
         let mut w = if let Some(kib) = branch {
-            assert!(!clock && compare && retain > 0 && kib >= 4 && kib < 2000);
+            assert!(!clock && compare && retain > 0 && (4..2000).contains(&kib));
             registration::Store::new(
                 db,
                 CachePolicy::Branches {

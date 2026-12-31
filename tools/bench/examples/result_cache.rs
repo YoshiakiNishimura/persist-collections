@@ -22,7 +22,7 @@ fn main() -> io::Result<()> {
         for round in 0..plans.len() * 4 {
             for j in 0..plans.len() {
                 let (name, plan) = plans[(round
-                    + if round / plans.len() % 2 == 0 {
+                    + if (round / plans.len()).is_multiple_of(2) {
                         j
                     } else {
                         plans.len() - 1 - j

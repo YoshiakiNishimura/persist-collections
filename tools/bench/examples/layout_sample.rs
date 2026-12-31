@@ -36,7 +36,7 @@ fn length(case: &str, k: u64) -> usize {
             }
         }
         "tail" => {
-            if mix(k) % 64 == 0 {
+            if mix(k).is_multiple_of(64) {
                 32768
             } else {
                 512
