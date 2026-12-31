@@ -12,21 +12,34 @@ use std::{
 };
 
 pub mod blob_patch;
+pub mod checked;
+pub mod cold;
+pub mod confined;
 pub mod contention;
 pub mod five;
 pub mod five_sync;
+pub mod history;
 pub mod insert;
+pub mod instrumented;
+pub mod miss_profile;
 pub mod mixed_groups;
 pub mod mixed_reads;
+pub mod periodic_release;
+pub mod pin_cycles;
 pub mod point_classes;
 pub mod point_mix;
 pub mod point_rotation;
 pub mod points;
 pub mod prefault;
+pub mod pressure;
 pub mod prime_spare;
 pub mod report;
+pub mod rolling_pins;
+pub mod rotated_warm;
 pub mod rotation_cache;
+pub mod rotation_profile;
 pub mod sizes;
+pub mod soak;
 pub mod switches;
 
 /// The two executables that implement the compared engines. The pure-Rust
@@ -83,18 +96,27 @@ pub struct Entry {
 pub const ALL: &[Entry] = &[
     insert::ENTRY,
     blob_patch::ENTRY,
+    cold::ENTRY,
     contention::ENTRY,
     five::ENTRY,
     five_sync::ENTRY,
+    miss_profile::ENTRY,
     mixed_groups::ENTRY,
     mixed_reads::ENTRY,
+    periodic_release::ENTRY,
+    pin_cycles::ENTRY,
     point_classes::ENTRY,
     point_mix::ENTRY,
     point_rotation::ENTRY,
     prefault::ENTRY,
+    pressure::ENTRY,
     prime_spare::ENTRY,
+    rolling_pins::ENTRY,
+    rotated_warm::ENTRY,
     rotation_cache::ENTRY,
+    rotation_profile::ENTRY,
     sizes::ENTRY,
+    soak::ENTRY,
 ];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
