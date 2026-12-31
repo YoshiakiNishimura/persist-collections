@@ -24,7 +24,7 @@ required-features = ["json", "msgpack", "postcard", "checksum"]
 memmap2 = { version = "0.9", optional = true }
 persist-collections-proof-kernel = { path = "proof-kernel" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 rmp-serde = { version = "1.3", optional = true }
 postcard = { version = "1", default-features = false, features = ["use-std"], optional = true }
 crc32fast = { version = "1", optional = true }
