@@ -1,10 +1,15 @@
 //! Command line for the measurement programs: `lab chart <name>` rebuilds a
-//! chart from CSV, `lab run <name>` drives an experiment. Run it from
+//! chart from CSV, `lab run <name>` drives an experiment and `lab summary
+//! <name>` turns CSV on standard input into a Markdown report. Run it from
 //! `tools/bench`; default paths are relative to that directory.
-use persist_bench::{charts, experiments, table::Table};
-use std::{env, fs, process::ExitCode};
+use persist_bench::{charts, experiments, summaries, table::Table};
+use std::{
+    env, fs,
+    io::{self, Read},
+    process::ExitCode,
+};
 
-const USAGE: &str = "usage: lab chart <name> [input.csv ...] [output.svg]\n       lab run <name> <arguments>\n       lab charts | lab runs";
+const USAGE: &str = "usage: lab chart <name> [input.csv ...] [output.svg]\n       lab run <name> <arguments>\n       lab summary <name> [arguments] < input.csv\n       lab charts | lab runs | lab summaries";
 
 fn chart(name: &str, paths: &[String]) -> Result<(), String> {
     let entry =
@@ -32,6 +37,17 @@ fn chart(name: &str, paths: &[String]) -> Result<(), String> {
     fs::write(output, chart.svg).map_err(|e| format!("{output}: {e}"))
 }
 
+fn summary(name: &str, arguments: &[String]) -> Result<(), String> {
+    let entry = summaries::find(name)
+        .ok_or_else(|| format!("no summary named {name:?}; see `lab summaries`"))?;
+    let mut input = String::new();
+    io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| format!("standard input: {e}"))?;
+    print!("{}", (entry.run)(&input, arguments)?);
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -53,6 +69,13 @@ fn main() -> ExitCode {
             }
             Ok(())
         }
+        ["summaries"] => {
+            for entry in summaries::ALL {
+                println!("{} {}", entry.name, entry.usage);
+            }
+            Ok(())
+        }
+        ["summary", name, ..] => summary(name, &args[2..]),
         ["chart", name, ..] => chart(name, &args[2..]),
         ["run", name, ..] => match experiments::find(name) {
             Some(entry) => (entry.run)(&args[2..]).map_err(|e| e.to_string()),

@@ -137,8 +137,8 @@ g++ -std=c++20 -O3 cold.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
 python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   ram.csv 64,256 32768 3 --five-capacity
 python3 -B plot_ram_io.py ram.csv
-python3 -B size_reads.py ram.csv --qps 10000 --p99-us 300
-python3 -B -m unittest test_size_reads
+cargo run --release --bin lab -- summary size-reads --qps 10000 --p99-us 300 <ram.csv
+cargo test --lib summaries::size_reads
 ```
 
 For a quick trial, replace ram.csv in the sizing command with
@@ -164,7 +164,7 @@ Use the same binaries and working directory as above. To reproduce the
 python3 -B pressure.py "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   locality.csv 64 32768 3 --locality
 python3 -B plot_ram_io.py locality.csv
-python3 -B size_reads.py locality.csv --qps 20000 --p99-us 250
+cargo run --release --bin lab -- summary size-reads --qps 20000 --p99-us 250 <locality.csv
 ```
 
 The generator draws 90% of requests in expectation from the first tenth

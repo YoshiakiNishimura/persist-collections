@@ -11,6 +11,7 @@
 //! | aggregation | [`stats`] | rows to grouped summaries |
 //! | output | [`table`] | rows to CSV |
 //! | chart | [`svg`], [`charts`] | CSV to SVG and a Markdown table |
+//! | report | [`summaries`] | CSV text to a Markdown report |
 //!
 //! Each stage takes plain values and returns plain values, so a chart can be
 //! rebuilt from an archived CSV without running anything, and a schedule can
@@ -27,6 +28,7 @@ pub mod pyfmt;
 pub mod pyrandom;
 pub mod schedule;
 pub mod stats;
+pub mod summaries;
 pub mod svg;
 pub mod table;
 pub mod workload;
