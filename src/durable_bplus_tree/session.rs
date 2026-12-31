@@ -1780,6 +1780,34 @@ where
         self.get_with_cache_depth(key, usize::MAX)
     }
 
+    /// Follow a secondary key to a base row in this same pinned generation.
+    /// Only a missing index entry returns None. An undecodable pointer,
+    /// dangling target or rejected row returns InvalidData. Verify the full
+    /// index identity using the index key, target key and target value.
+    /// This cannot detect missing index entries or prove uniqueness.
+    pub fn get_indexed(
+        &mut self,
+        index: &K,
+        decode: impl FnOnce(V) -> Option<K>,
+        verify: impl FnOnce(&K, &K, &V) -> bool,
+    ) -> io::Result<Option<(K, V)>> {
+        let Some(pointer) = self.get(index)? else {
+            return Ok(None);
+        };
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid secondary index reference",
+            )
+        };
+        let target = decode(pointer).ok_or_else(invalid)?;
+        let row = self.get(&target)?.ok_or_else(invalid)?;
+        if !verify(index, &target, &row) {
+            return Err(invalid());
+        }
+        Ok(Some((target, row)))
+    }
+
     /// Opt into four routing probes followed by an exact key check on
     /// 16-row leaves. Shorter leaves use the standard binary search.
     /// This may help warm integer lookups. Benchmark with your key type.

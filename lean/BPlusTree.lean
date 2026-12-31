@@ -320,4 +320,56 @@ theorem covering_range_fold {V A : Type} (q : Interval) (depth : Nat) (root : Pa
   rw [checkedCoverFold_eq, covers, visit_eq_rangeRows q depth root valid]
   simp [List.foldl_map]
 
+-- Both reads use the same immutable view. None denotes a rejected reference,
+-- some none an absent posting. Storage errors propagate outside this model.
+section
+variable {K V : Type} (read : K → Option V) (decode : V → Option K)
+    (verify : K → K → V → Bool) (index : K)
+
+def indexedLookup : Option (Option (K × V)) :=
+  match read index with
+  | none => some none
+  | some pointer => do
+    let target ← decode pointer
+    let row ← read target
+    if verify index target row then some (some (target, row)) else none
+
+theorem indexedLookup_hit (target : K) (row : V) :
+    indexedLookup read decode verify index = some (some (target, row)) ↔
+      ∃ pointer, read index = some pointer ∧ decode pointer = some target ∧
+        read target = some row ∧ verify index target row = true := by
+  unfold indexedLookup
+  cases h : read index with
+  | none => simp
+  | some p =>
+    cases d : decode p with
+    | none => simp [d]
+    | some k =>
+      cases r : read k with
+      | none =>
+        by_cases e : k = target
+        · subst target; simp [d, r]
+        · simp [d, r, e]
+      | some v =>
+        by_cases e : k = target
+        · subst target
+          by_cases f : v = row
+          · subst row; cases a : verify index k v <;> simp [d, r, a]
+          · cases a : verify index k v <;> simp [d, r, a, f]
+        · cases a : verify index k v <;> simp [d, r, a, e]
+
+theorem indexedLookup_miss :
+    indexedLookup read decode verify index = some none ↔ read index = none := by
+  unfold indexedLookup
+  cases h : read index with
+  | none => simp
+  | some p =>
+    cases d : decode p with
+    | none => simp [d]
+    | some k =>
+      cases r : read k with
+      | none => simp [d, r]
+      | some v => cases a : verify index k v <;> simp [d, r, a]
+end
+
 end PersistCollections.BPlusTree

@@ -293,3 +293,29 @@ fn covering_range_keeps_ties_and_the_pinned_version() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn indexed_lookup_checks_identity_in_one_generation() -> io::Result<()> {
+    use persist_collections::CachePolicy;
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, [(1, 11), (2, 12), (3, 11), (4, 0), (11, 1)].into_iter())?;
+    let mut view = db.read_session(CachePolicy::Disabled)?;
+    db.publish(db.generation(), [MapChange::Remove { key: 11 }])?;
+    let decode = |id| (id >= 10).then_some(id);
+    let verify = |index: &u64, _: &u64, row: &u64| index == row;
+    assert_eq!(view.get_indexed(&1, decode, verify)?, Some((11, 1)));
+    assert_eq!(view.get_indexed(&5, |_| unreachable!(), verify)?, None);
+    for key in [2, 3, 4] {
+        assert_eq!(
+            view.get_indexed(&key, decode, verify).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    let mut next = db.read_session(CachePolicy::Disabled)?;
+    assert_eq!(
+        next.get_indexed(&1, decode, verify).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    Ok(())
+}
