@@ -604,6 +604,9 @@ crate into Lean, and the proofs import the generated definitions rather than a
 handwritten copy. CI regenerates the Lean files and rejects drift before
 checking the proofs. See [Rust implementation proof bridge](verification/README.md)
 for the pinned tools, commands, guarantees, and current proof boundary.
+The [proof map](docs/proof-map.md) lists, for each kernel function and source
+file, whether a proof about extracted Rust, a handwritten model or only tests
+stand behind it.
 
 ### Durable publication
 
