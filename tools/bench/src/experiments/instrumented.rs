@@ -15,8 +15,9 @@ use std::{
 
 /// What the build of the `five` example needs, relative to the repository
 /// root: the library, its proof-kernel dependency and the bench crate's
-/// manifest, lock file and examples.
-const SOURCES: [&str; 9] = [
+/// manifest, lock file, examples and library (examples link the bench
+/// library, and the manifest names its default program).
+const SOURCES: [&str; 10] = [
     "Cargo.toml",
     "README.md",
     "examples",
@@ -26,6 +27,7 @@ const SOURCES: [&str; 9] = [
     "tools/bench/Cargo.toml",
     "tools/bench/Cargo.lock",
     "tools/bench/examples",
+    "tools/bench/src",
 ];
 
 /// The repository root as seen from `tools/bench`, where drivers are run.

@@ -7,7 +7,7 @@ use super::{
     Entry,
     checked::{int, ints, require},
     csv,
-    instrumented::{self, ROTATION_KEYS, locate, written},
+    instrumented::{self, ROTATION_KEYS, locate, replace_once, written},
     usage,
 };
 use crate::{
@@ -49,6 +49,11 @@ const TRACE_LIMIT: Duration = Duration::from_secs(120);
 const LIBRARY: &str = "src/lib.rs";
 const SESSION: &str = "src/durable_bplus_tree/session.rs";
 const POINTS: &str = "tools/bench/examples/five/points.rs";
+/// The decode of a page found in the committed tail of the pinned snapshot.
+const TAIL_DECODE: &str = "decode(current, payload)?";
+/// The start of the statement that admits a decoded page to the cache. The
+/// indentation tells it from the `eligible` tests of the cache probe.
+const ADMISSION: &str = "                if eligible";
 
 /// Appended to the library root: per-thread totals of misses and of the
 /// three stage times, read and reset by the example after each lookup.
@@ -64,62 +69,67 @@ std::thread_local! {
 pub fn time_descent(source: &str) -> io::Result<String> {
     let start = locate(source, "    fn descend_decoded", 0)?;
     let end = locate(source, "levels = levels.saturating_sub", start)?;
-    let fragment = &source[start..end];
-    let decodes = fragment.matches("decode(current, bytes)").count();
-    require(decodes == 1, || {
-        format!("the descent decodes in {decodes} places, expected one")
-    })?;
-    let fragment = fragment
-        .replace(
-            "let (decoded, size) =",
-            "let zero=std::time::Instant::now();
+    let mut fragment = source[start..end].to_owned();
+    fragment = replace_once(
+        &fragment,
+        "let (decoded, size) =",
+        "let zero=std::time::Instant::now();
                 let mut loaded=0;
                 let (decoded, size) =",
-        )
-        .replace(
-            "decode(current, bytes)",
-            "loaded=zero.elapsed().as_nanos() as u64; decode(current, bytes)",
-        )
-        .replace(
-            "if eligible {\n                    self.pool.admit",
-            "let routed=zero.elapsed().as_nanos() as u64;
-                if eligible {
-                    self.pool.admit",
-        )
-        .replace(
-            "                match step {",
-            "                let stored=zero.elapsed().as_nanos() as u64;
+    )?;
+    // A page read from the file is loaded when its bytes reach the decoder.
+    fragment = replace_once(
+        &fragment,
+        "decode(current, bytes)",
+        "{loaded=zero.elapsed().as_nanos() as u64; decode(current, bytes)}",
+    )?;
+    // A page still in the committed tail is already in memory; its load ends
+    // when its payload has been located. Older sources have no such branch.
+    if fragment.contains(TAIL_DECODE) {
+        let timed = format!("{{loaded=zero.elapsed().as_nanos() as u64; {TAIL_DECODE}}}");
+        fragment = replace_once(&fragment, TAIL_DECODE, &timed)?;
+    }
+    fragment = replace_once(
+        &fragment,
+        ADMISSION,
+        &format!("                let routed=zero.elapsed().as_nanos() as u64;\n{ADMISSION}"),
+    )?;
+    fragment = replace_once(
+        &fragment,
+        "                match step {",
+        "                let stored=zero.elapsed().as_nanos() as u64;
                 let [n,a,b,c]=crate::MISS_TIMES.get();
                 crate::MISS_TIMES.set([n+1,a+loaded,b+routed-loaded,c+stored-routed]);
                 match step {",
-        );
-    require(
-        fragment.matches("MISS_TIMES.set").count() == 1
-            && fragment.matches("let routed=").count() == 1,
-        || "the descent no longer has one admission and one step".to_owned(),
     )?;
     Ok(format!("{}{fragment}{}", &source[..start], &source[end..]))
 }
 
 /// The point-read example printing one timer line per lookup on stderr.
-pub fn report_lookups(source: &str) -> String {
-    source
-        .replace(
+pub fn report_lookups(source: &str) -> io::Result<String> {
+    const EDITS: [(&str, &str); 4] = [
+        (
             "let mut probes =",
             "let mut marks=Vec::with_capacity(STEPS*width); let mut probes =",
-        )
-        .replace(
+        ),
+        (
             "let t=Instant::now();",
             "persist_collections::MISS_TIMES.take();let t=Instant::now();",
-        )
-        .replace(
+        ),
+        (
             "answers[i*width+j]=result;",
             "marks.push(persist_collections::MISS_TIMES.take());answers[i*width+j]=result;",
-        )
-        .replace(
+        ),
+        (
             "    if classify {",
             "    for [n,a,b,c] in marks {eprintln!(\"{n},{a},{b},{c}\");}\n    if classify {",
-        )
+        ),
+    ];
+    EDITS
+        .iter()
+        .try_fold(source.to_owned(), |text, (old, new)| {
+            replace_once(&text, old, new)
+        })
 }
 
 /// One trace: seed, width and plan. Width order alternates by seed and plan
@@ -236,9 +246,7 @@ fn run(args: &[String]) -> io::Result<()> {
         Ok(format!("{source}{CELL}"))
     })?;
     instrumented::rewrite(&work.path().join(SESSION), time_descent)?;
-    instrumented::rewrite(&work.path().join(POINTS), |source| {
-        Ok(report_lookups(source))
-    })?;
+    instrumented::rewrite(&work.path().join(POINTS), report_lookups)?;
     let binary = instrumented::build(work.path())?;
     let fresh = Environment::without_switches().with("PC_PRIME_SPARE", "1");
     let retag = fresh.clone().with("PC_INHERIT", "1");
@@ -333,8 +341,14 @@ mod tests {
     const DESCENT: &str = "impl Session {
     fn descend_decoded(&mut self) {
             loop {
-                let (decoded, size) = self.load(|bytes| decode(current, bytes))?;
-                if eligible {
+                let eligible = levels != 0;
+                let entry = if !eligible { None } else { self.probe() };
+                let (decoded, size) = if in_tail {
+                    (decode(current, payload)?, payload.len())
+                } else {
+                    self.load(|bytes| decode(current, bytes))?
+                };
+                if eligible && admit_leaf(address) {
                     self.pool.admit(decoded, size);
                 }
                 match step {
@@ -351,7 +365,8 @@ mod tests {
         let timed = time_descent(DESCENT).unwrap();
         let order = [
             "let zero=",
-            "loaded=zero",
+            "{loaded=zero.elapsed().as_nanos() as u64; decode(current, payload)?}",
+            "{loaded=zero.elapsed().as_nanos() as u64; decode(current, bytes)}",
             "let routed=",
             "self.pool.admit",
             "let stored=",
@@ -367,11 +382,26 @@ mod tests {
         // A descent that decodes twice, or lost its admission, is refused.
         let twice = DESCENT.replace("self.load(", "self.load2(|b| decode(current, bytes), ");
         assert!(time_descent(&twice).is_err());
-        assert!(time_descent(&DESCENT.replace("if eligible {", "if admitted {")).is_err());
+        assert!(time_descent(&DESCENT.replace("if eligible &&", "if admitted &&")).is_err());
+        // A source without the tail branch, as older revisions were, is accepted.
+        let untailed =
+            DESCENT.replace("(decode(current, payload)?, payload.len())", "self.tail()?");
+        assert!(time_descent(&untailed).is_ok());
         let points = "let mut probes = 1; let t=Instant::now(); answers[i*width+j]=result;\n    if classify {";
-        assert_eq!(
-            report_lookups(points).matches("MISS_TIMES.take()").count(),
-            2
-        );
+        let reported = report_lookups(points).unwrap();
+        assert_eq!(reported.matches("MISS_TIMES.take()").count(), 2);
+        assert!(report_lookups("let mut probes = 1;").is_err());
+    }
+
+    /// The timers must fit the library and the example as they are now. A
+    /// change that moves a marker fails here, not at the next profiling run.
+    #[test]
+    fn timers_fit_the_current_sources() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        let session = read(SESSION);
+        assert!(time_descent(&session).unwrap().len() > session.len());
+        let points = read(POINTS);
+        assert!(report_lookups(&points).unwrap().len() > points.len());
     }
 }

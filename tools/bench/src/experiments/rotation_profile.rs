@@ -36,11 +36,14 @@ const TRACE_LIMIT: Duration = Duration::from_secs(120);
 /// Stage intervals a rotation reports, and intervals a split put reports.
 const STAGE_COUNT: usize = 7;
 
-// The end of each rotation stage, in source order, and the name of the
-// variable that records it.
+// The first statement after each rotation stage, in source order, and the
+// name of the variable that records the stage's end. "pin" covers taking the
+// frozen view and choosing the spare's storage, "open" the construction of
+// the successor segment, "clone" the hand-over of the sealed segment and
+// "spawn" the start of the publishing thread.
 const STAGE_MARKS: [(&str, &str); 4] = [
     ("let newer =", "pin"),
-    ("let prepare =", "open"),
+    ("let dir = self.dir.clone();", "open"),
     ("self.worker = Some", "clone"),
     ("self.epoch = next;", "spawn"),
 ];
@@ -296,7 +299,7 @@ mod tests {
     fn rotate(&mut self) {
         let previous = self.finish()?;
         let newer = 1;
-        let prepare = 2;
+        let dir = self.dir.clone();
         self.worker = Some(3);
         self.epoch = next;
     }
@@ -324,7 +327,7 @@ mod tests {
         );
         assert!(!split.contains("if let Some(parts)=MARKS.take()"));
         // A source that moved a marker is refused.
-        assert!(inject(&SOURCE.replace("let prepare =", "let ready ="), false).is_err());
+        assert!(inject(&SOURCE.replace("let dir =", "let path ="), false).is_err());
         assert!(
             inject(
                 &SOURCE.replace(
@@ -335,5 +338,19 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// The timers must fit the library as it is now. A change to the redo
+    /// log that moves a marker fails here, not at the next profiling run.
+    #[test]
+    fn timers_fit_the_current_redo_log() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(REDO);
+        let source = std::fs::read_to_string(path).unwrap();
+        for split in [false, true] {
+            let timed = inject(&source, split).unwrap();
+            assert!(timed.len() > source.len());
+        }
     }
 }
