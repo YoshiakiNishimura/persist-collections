@@ -1,4 +1,4 @@
-//! Linux fixed-size random point reads. Pair with cold.cc and cold.py.
+//! Linux fixed-size random point reads. Pair with cold.cc and the `cold` driver (`lab run cold`).
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use redb::{Database, ReadableDatabase, TableDefinition};
 use rusqlite::Connection;
@@ -348,7 +348,7 @@ fn main() -> Result<()> {
                 } else {
                     pattern
                 };
-                // SAFETY: cold.py owns a private, quiescent database for the entire probe.
+                // SAFETY: the driver owns a private, quiescent database for the entire probe.
                 unsafe { view.map_committed(pattern)? };
             }
             if let Ok(mode) = std::env::var("PC_BATCH_PLAN") {

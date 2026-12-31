@@ -12,6 +12,7 @@ use std::{
 };
 
 pub mod checked;
+pub mod cold;
 pub mod history;
 pub mod insert;
 pub mod instrumented;
@@ -75,6 +76,7 @@ pub struct Entry {
 /// Every driver, by the name given on the command line.
 pub const ALL: &[Entry] = &[
     insert::ENTRY,
+    cold::ENTRY,
     miss_profile::ENTRY,
     periodic_release::ENTRY,
     pin_cycles::ENTRY,
