@@ -35,14 +35,14 @@ Each process uses a new temporary directory. The keys run from zero up to the ro
 
 ## Reproduction on Linux
 
-Run from the repository root with GNU time and Python 3. Pick a directory on the filesystem being evaluated. The comparison dependencies are isolated from the library crate.
+Run from the repository root with GNU time. Pick a directory on the filesystem being evaluated. The comparison dependencies are isolated from the library crate.
 
 ```sh
 export TMPDIR="$(mktemp -d "$HOME/pc-trial.XXXXXX")"
 sh tools/bench/run.sh
 cargo test --locked --test durable_load --example inventory
 cargo build --locked --release --example inventory
-python3 tools/bench/soak.py 10000
+cargo run --locked --release --manifest-path tools/bench/Cargo.toml --bin lab -- run soak 10000
 rmdir "$TMPDIR"
 ```
 

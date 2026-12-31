@@ -11,7 +11,13 @@ use std::{
     time::Duration,
 };
 
+pub mod checked;
+pub mod history;
 pub mod insert;
+pub mod periodic_release;
+pub mod pin_cycles;
+pub mod rolling_pins;
+pub mod soak;
 
 /// The two executables that implement the compared engines. The pure-Rust
 /// engines live in one program built from this crate's examples; RocksDB and
@@ -64,7 +70,13 @@ pub struct Entry {
 }
 
 /// Every driver, by the name given on the command line.
-pub const ALL: &[Entry] = &[insert::ENTRY];
+pub const ALL: &[Entry] = &[
+    insert::ENTRY,
+    periodic_release::ENTRY,
+    pin_cycles::ENTRY,
+    rolling_pins::ENTRY,
+    soak::ENTRY,
+];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
     ALL.iter().find(|entry| entry.name == name)
