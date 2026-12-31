@@ -1,6 +1,6 @@
 # 性能改善の記録
 
-この記録が挙げる計測・作図スクリプトの多くは、README が参照するものを除いて削除しました。数値、CSV、図はそのまま残しています。削除したスクリプトはコミット `d0c77d9` に残っており、`git show d0c77d9:tools/bench/<名前>.py` で取り出せます。
+この記録が挙げる計測・作図スクリプトの多くは、README が参照するものを除いて削除しました。数値、CSV、図はそのまま残しています。削除したスクリプトはコミット `d0c77d9` に残っており、本文のリンクはその時点のファイルを指します。手元では `git show d0c77d9:tools/bench/<ファイル名>` で取り出せます。
 
 同じデータと操作で設定を一つずつ変え、効果とばらつきを記録します。負荷の違う試験の改善率は合算しません。
 
@@ -193,7 +193,7 @@ done
 
 **検索は32分岐が最短**で、16分岐から100万件で11.8%、1,000万件で8.5%短縮しました。1,000万件の検索時間は16分岐で19.17〜31.21 ms、32分岐で18.63〜21.26 msと重なります。64分岐では1件あたりの参照が6ページから4ページに減りましたが、検索時間は2.2%増えました。ページあたりの読み込み量やデコード費用は個別に測定していないため、原因は未確定です。
 
-[計測元 5465b40](https://github.com/YoshiakiNishimura/persist-collections/commit/5465b40) · [全36試行](measurements/fanout.csv) · [同じ順のキャッシュ統計](measurements/fanout-cache.txt) · [再現スクリプト](fanout.sh)
+[計測元 5465b40](https://github.com/YoshiakiNishimura/persist-collections/commit/5465b40) · [全36試行](measurements/fanout.csv) · [同じ順のキャッシュ統計](measurements/fanout-cache.txt) · [再現スクリプト](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/fanout.sh)
 
 WSLのLinux領域で3通りのReleaseビルドを用意し、実行順の全6通りを各行数で試しました。各回は新規ストアです。整数キーと整数値、Postcard、7,919刻みの検索、全分岐階層で最大4,096ページ・4 MiBという条件です。内部ノードの最大子数と葉の最大行数を一緒に変えました。再オープン後に更新内容を検査します。
 
@@ -2776,7 +2776,7 @@ WSL ネイティブ領域、release、CPU 2,3。2読み手が各8192回、同じ
 
 ![検索結果キャッシュ](measurements/result298.svg)
 
-[生データ](measurements/result298.csv)・[測定コード](examples/result_cache.rs)・[描画](plot_cache.py)。独立検索列の結果保存なしで、読み取り元を1本から2本に増やすと0.97から3.73百万件/秒。hot では専用FIFOが direct の約5倍。共有LRUは専用FIFOよりヒットが多いが低速。ロックや順序更新の費用は個別には測っていない。auto は探索込みで hot では direct を上回るが、全域では下回る。短い負荷では試行費用が無視できない。
+[生データ](measurements/result298.csv)・[測定コード](examples/result_cache.rs)・[描画](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_cache.py)。独立検索列の結果保存なしで、読み取り元を1本から2本に増やすと0.97から3.73百万件/秒。hot では専用FIFOが direct の約5倍。共有LRUは専用FIFOよりヒットが多いが低速。ロックや順序更新の費用は個別には測っていない。auto は探索込みで hot では direct を上回るが、全域では下回る。短い負荷では試行費用が無視できない。
 
 Lean 4 の SessionRead.Results.arbitraryTrace は、読み手を任意の保存先へ向ける操作、共有、バイパス、同じ版からの充填、任意の追い出しを任意の有限列で実行した後の点検索が元の写像と一致することを示す。途中の任意の接頭列にも適用できる。前提は読み取り元が同じ不変の写像を返すこと。Rust の並行処理を原子的な操作列として扱い、ロック実装、Rustコード全体との対応や速度予測の精度は証明していない。既存Aeneasカーネルの再抽出一致。
 
@@ -2826,7 +2826,7 @@ Lean 4 の SessionRead.Results.arbitraryTrace は、読み手を任意の保存�
 
 ![初回と再読](measurements/cold300.svg)
 
-[CSV](measurements/cold300.csv)・[環境](measurements/cold300.csv.host.json)・[作図](plot_prefetch.py)。Lean 4 SessionRead.hintExtent はヒント範囲の上限、hintOrder は任意の常駐状態変化が固定版の検索写像を変えない前提で、窓ごとの検索が入力順と重複を保つことを証明。既存Aeneasカーネル再抽出一致。OSや新規Rust経路自体は抽出していない。
+[CSV](measurements/cold300.csv)・[環境](measurements/cold300.csv.host.json)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_prefetch.py)。Lean 4 SessionRead.hintExtent はヒント範囲の上限、hintOrder は任意の常駐状態変化が固定版の検索写像を変えない前提で、窓ごとの検索が入力順と重複を保つことを証明。既存Aeneasカーネル再抽出一致。OSや新規Rust経路自体は抽出していない。
 Rust対象383件成功、20件ignore。Clippy通過。
 
 ### 301. 先読みの費用を隣接バッチで測り、自動で切り替える
@@ -2858,7 +2858,7 @@ for keys in batches {
 
 ![自動先読み](measurements/cold301.svg)
 
-[CSV](measurements/cold301.csv)・[環境](measurements/cold301.csv.host.json)・[作図](plot_prefetch.py)。遅延は64件単位。各周32標本のためp99とp999は最大値。Lean 4 SessionRead.adaptiveHintEquivalent は、固定版の検索写像が同じなら、異なる制御状態と分割であっても同じキー列から同じ順序の結果を得ることを証明。制御の最適性やRust全体との対応は証明対象外。
+[CSV](measurements/cold301.csv)・[環境](measurements/cold301.csv.host.json)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_prefetch.py)。遅延は64件単位。各周32標本のためp99とp999は最大値。Lean 4 SessionRead.adaptiveHintEquivalent は、固定版の検索写像が同じなら、異なる制御状態と分割であっても同じキー列から同じ順序の結果を得ることを証明。制御の最適性やRust全体との対応は証明対象外。
 Rust対象384件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
 
 ### 302. 単件同期挿入を8区間継続し、同期回数と書き込み量を分離する
@@ -3029,7 +3029,7 @@ Rust対象388件成功、20件ignore。Clippy通過。既存Aeneasカーネル�
 
 [別実行のstrace](measurements/read308.trace.csv)。対象ファイルのfcntlは1443→0、lseekは1450→7、read＋pread64は2890→1447。writeは14回、fsyncは3回、fdatasyncは8回で同じ。点検索で使う既存の512バイト窓を流用したため、読み取り呼び出しの返却バイト合計は157400→737376に増えた。実SSDの読み取り量とは異なる。OSキャッシュが冷えた状態で同じ効果が出るかは未確認。
 
-[全試行](measurements/read308.csv)・[実行](checkpoint_pairs.py)・[追跡](checkpoint_reads.py)。実行引数は旧・新のfiveバイナリ、比較時のみ出力CSVを追加。Lean 4 SessionRead.checkpointPositioned と checkpointSuffix は公開長に制限した読み取りの値と不足部分の連結を検証。Rustでは境界長・長い値・公開長不足・読み取り前後のカーソル位置を検査。OSの実装や新しいRust経路そのものの抽出証明は含まない。
+[全試行](measurements/read308.csv)・[実行](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/checkpoint_pairs.py)・[追跡](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/checkpoint_reads.py)。実行引数は旧・新のfiveバイナリ、比較時のみ出力CSVを追加。Lean 4 SessionRead.checkpointPositioned と checkpointSuffix は公開長に制限した読み取りの値と不足部分の連結を検証。Rustでは境界長・長い値・公開長不足・読み取り前後のカーソル位置を検査。OSの実装や新しいRust経路そのものの抽出証明は含まない。
 Rust対象389件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
 
 ### 309. 128件同期の直後に読み取る混合負荷
@@ -3052,7 +3052,7 @@ Redoバッファの直接出力に対する組内速度比中央値は1読で1.2
 
 ![混合負荷](measurements/mixed309.svg)
 
-[CSV](measurements/mixed309.csv)・[測定](mixed_groups.py)・[集計](plot_mixed_groups.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv`。今回ライブラリとLean・抽出対象は変更なし。
+[CSV](measurements/mixed309.csv)・[測定](mixed_groups.py)・[集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_groups.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv`。今回ライブラリとLean・抽出対象は変更なし。
 
 並行テストで再オープンがWouldBlockになる事象を確認。従来のRedoテスト6件は単一スレッドで15回中0回、6スレッドで15回中4回の試行が失敗。プロセス生成時の一時的なロック継承を疑い、子プロセス終了テストを独立したテストバイナリに隔離した。修正後に6スレッドで関連テストを30回反復して全成功。原因の断定はしていない。ライブラリの排他制御や再試行条件は変更していない。durable_sessionsとredo_exitで110件成功、4件ignore、Clippy通過。
 
@@ -3077,7 +3077,7 @@ Redoバッファの直接出力に対する組内速度比中央値は1読で1.2
 
 ![読み取り再利用](measurements/mixed310.svg)
 
-[全試行](measurements/mixed310.csv)・[比較](mixed_groups.py)・[追跡](mixed_trace.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv --retain`。Lean 4 Retained.trace は保持・解放・追記・チェックポイントを任意回組み合わせた後、保留優先の検索結果と逐次更新結果が一致することを検証。固定版が正しい写像を返す前提で、ファイルロックやRust全体の同値性は対象外。Rustでは各更新後に新規セッションと比較し、存在しなかったキーの挿入、上書き、発行、ポリシー変更も検査。
+[全試行](measurements/mixed310.csv)・[比較](mixed_groups.py)・[追跡](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/mixed_trace.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv --retain`。Lean 4 Retained.trace は保持・解放・追記・チェックポイントを任意回組み合わせた後、保留優先の検索結果と逐次更新結果が一致することを検証。固定版が正しい写像を返す前提で、ファイルロックやRust全体の同値性は対象外。Rustでは各更新後に新規セッションと比較し、存在しなかったキーの挿入、上書き、発行、ポリシー変更も検査。
 Rust対象390件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
 
 ### 311. Redo の確定済みファイルを読み取り専用でマップする
@@ -3354,7 +3354,7 @@ WSL2 ext4、release、CPU 0–7。VersionHistory、PC_CAPTURE=one、AnchorSync::
 |hot × 4|263 (241–280)|594 (554–624)|2.28× (6/6)|110.9 → 50.8|283.5 → 252.5|
 |hot × 8|264 (239–277)|572 (371–627)|2.16× (6/6)|153.2 → 102.9|581.5 → 542.0|
 
-![同期更新の比較](measurements/count323.svg)・[全試行](measurements/count323.csv)・[測定](history_counts.py)・[作図](plot_history_counts.py)
+![同期更新の比較](measurements/count323.svg)・[全試行](measurements/count323.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/history_counts.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_counts.py)
 
 別ファイルは毎回256個から0個に減った。例えば初回 split 1人では本体20,426 B＋履歴9,081 B が本体29,570 B になる。ファイル長は SSD 書込量を示さない。小さな木で GC・圧縮を含まず、同居分の領域回収はアリーナ更新まで遅れる。8人の同一キー競合ではなお p99 が100 msを超える。
 
@@ -3375,7 +3375,7 @@ Claude と検討し、§323 と同じ環境・件数・交互6組で、全更新
 |hot × 4|890 (803–1121)|1844 (1422–2201)|2.05× (6/6)|8.4 → 4.2|78.5 → 79.5|
 |hot × 8|1569 (1047–2028)|3676 (2772–4127)|2.39× (6/6)|9.9 → 4.2|37.0 → 38.0|
 
-![グループ確定比較](measurements/count324.svg)・[全試行](measurements/count324.csv)・[測定](history_counts.py)・[作図](plot_history_counts.py)
+![グループ確定比較](measurements/count324.svg)・[全試行](measurements/count324.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/history_counts.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_counts.py)
 
 測定は history_counts.py に release 版 contend、出力 CSV、pinned-group を渡す。作図は plot_history_counts.py に CSV を渡す。実行時の到着順でグループ数は変動する。小規模な木での短期測定であり、領域回収と長時間の履歴参照コストは含めない。
 
@@ -3446,7 +3446,7 @@ python3 plot_pin_engines.py
 |hot × 8|0|454 (111–567)|1.00×|116.0|951|256|
 |hot × 8|180|375 (119–513)|0.93×|144.0|1101.5|256|
 
-![同期共有の効果](measurements/cert326.svg)・[全108試行と世代別の組サイズ分布](measurements/cert326.csv)・[測定](certify.py)・[作図](plot_certify.py)
+![同期共有の効果](measurements/cert326.svg)・[全108試行と世代別の組サイズ分布](measurements/cert326.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/certify.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_certify.py)
 
 独立キー8人では公開回数が256から33に減り、p99 も53.3から6.0 msに短縮。一方、共有キーでは同時採用できず8人の再試行が612.5から1101.5に増加した。待機を既定にはしない。ホスト負荷による時間変動が大きく、別試行の§325との絶対値の比較から優劣は決められない。
 
@@ -3479,7 +3479,7 @@ Claude の提案を受けて拒否通知の時点を比較した。最新スナ�
 |hot × 8|adaptive|500 (338–543)|1.05×|94.4|911.5|256|
 |hot × 8|both|496 (424–605)|1.07×|85.8|670.5|256|
 
-![競合通知と待機による変化](measurements/cert327.svg)・[128試行](measurements/cert327.csv)・[測定](certify.py)・[作図](plot_certify.py)。両スクリプトの末尾引数に policies を指定。
+![競合通知と待機による変化](measurements/cert327.svg)・[128試行](measurements/cert327.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/certify.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_certify.py)。両スクリプトの末尾引数に policies を指定。
 
 共有キー8人で both は再試行が約35%減り、p99 が128.5から85.8 msに短縮した。p99 単独では defer が81.1 msで最短。独立キーでは競合がなく4方式の動作は実質同じなので、そこでの差は測定変動を含む。共有キーでは依然256回公開が必要であり、全負荷への一律適用は避ける。
 
@@ -3506,7 +3506,7 @@ Lean の batchesSerial は各組の検証条件が成立する限り、任意の
 |shared × 8|fixed|471 (307–498)|0.88×|128.1|985.5|256|
 |shared × 8|both|519 (431–547)|1.01×|89.2|660.5|256|
 
-![範囲読み取りと確定](measurements/cert328.svg)・[全72試行](measurements/cert328.csv)・[測定](certify.py)・[作図](plot_certify.py)。両スクリプトの末尾引数に ranges を指定。
+![範囲読み取りと確定](measurements/cert328.svg)・[全72試行](measurements/cert328.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/certify.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_certify.py)。両スクリプトの末尾引数に ranges を指定。
 
 独立区間8人では fixed の公開回数が256から32になり、p99 が45.8から2.8 msに短縮した。同じ区間を読む場合は書込先が別でも各更新が他の観測を変えるため全256回の公開が必要だった。小さな連続区間の実測であり、長い範囲や多数の区間のコストは含まない。
 
@@ -3598,7 +3598,7 @@ WSL2 ext4、release、CPU 2 固定。65,536件の偶数キーを作成し、事�
 |65,536 / sparse|273|322|1.20× (1.12–1.37)|4741.4 → 3883.2|
 |65,536 / dense|131|284|2.14× (1.57–2.26)|9879.3 → 4464.6|
 
-![範囲読み取りの改善倍率](measurements/overlay331.svg)・[144試行](measurements/overlay331.csv)・[比較](overlay_range.py)・[作図](plot_overlay.py)
+![範囲読み取りの改善倍率](measurements/overlay331.svg)・[144試行](measurements/overlay331.csv)・[比較](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/overlay_range.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_overlay.py)
 
 高密度変更では4,096件で2.31倍、65,536件で2.14倍。64件の clean と sparse では p99 が増えた。通常の範囲走査は点検索キャッシュを経由しない。OS キャッシュが温まった条件であり、低温時の I/O や同期確定は含まない。出力の Vec は依然として全件分必要。
 
@@ -3624,7 +3624,7 @@ Lean の Overlay.rangeMerge は両入力のキーが厳密な昇順という条�
 |65,536 / sparse|314|451|1,463|4.72× (4.57–4.84)|4610.2 → 816.6|4.64 → 2.68|
 |65,536 / dense|278|409|1,191|4.27× (3.60–5.11)|4665.9 → 1295.7|7.67 → 5.76|
 
-![範囲処理のピークRSS](measurements/overlay332.svg)・[162試行](measurements/overlay332.csv)・[測定](overlay_range.py)・[作図](plot_stream.py)
+![範囲処理のピークRSS](measurements/overlay332.svg)・[162試行](measurements/overlay332.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/overlay_range.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_stream.py)
 
 65,536件の sparse で314→451→1,463回/秒。改善には先読みの寄与も大きい。ピーク RSS は4.64→2.68 MiB。これはプロセス全体の実測で、ページキャッシュを含むマシンの必要 RAM ではない。保留変更、走査経路、ページのデコード、利用者の集計状態には別途メモリを使う。
 
@@ -3760,7 +3760,7 @@ WSL2 ext4、CPU 0–7、release。初版を保持し、4人が各32回ずつ更�
 |small_again|auto|2206 (1475–2586)|2.42|68|20|1.5|
 |small_again|stable|2053 (1655–2482)|2.68|38|30|0|
 
-![負荷変化と集計速度](measurements/phases337.svg)・[160区間の生データ](measurements/phases337.csv)・[測定](summary_phases.py)・[作図](plot_summary_phases.py)
+![負荷変化と集計速度](measurements/phases337.svg)・[160区間の生データ](measurements/phases337.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/summary_phases.py)・[作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_summary_phases.py)
 
 最初の4行では auto の採用変更3.5回に対して stable は0.5回。changing では全試行で増分処理を省けたが、毎回全区間を走査した。最初の大区間で stable は1,251件/秒で auto の1,388件/秒を下回った。最後の小区間でも増分の選択が残った。切り替え抑制と追従性にはトレードオフがあり、stable を既定にはしていない。
 
@@ -6771,7 +6771,7 @@ Lean の mergeHintCover は1回の結合でページ集合が変わらないこ�
 
 ## 454. 集中先が移るときのバッチ先読み
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/0519c2e) · [生データ](measurements/ram454.csv) · [検算と作図](plot_batch_trace.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/0519c2e) · [生データ](measurements/ram454.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_batch_trace.py)
 
 Linux の `ReadSession::plan_key_prefixes` は、現在キャッシュにある経路から、先読みを依頼する前に重複を除いたページ数と区間数を返す。未読の枝ではその枝までが対象になる。`issue_if` で最小ページ数を満たす計画だけ一度発行する。Claude と検討した窓間の重複排除を試した。既定動作は維持。
 
@@ -6800,7 +6800,7 @@ planned が merged より総時間で速かったのは準備なしで 5/12、�
 
 ## 455. 次の32件が既知の場合の先読み
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/b9cb5d0) · [生データ](measurements/ram455.csv) · [検算と作図](plot_batch_trace.py)（--pipeline）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/b9cb5d0) · [生データ](measurements/ram455.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_batch_trace.py)（--pipeline）
 
 Claude と検討し、既に次の8件を先読みする merged に加え、32件をまとめる planned の発行を1バッチ前に移した pipeline を比較した。各周の先頭だけ現在と次の両方を計画し、次周には先回りしない。入力を事前に持つベンチ専用。実際の要求待ち時間を含まない。§454 の --batch-trace を --pipeline-trace に替え、別シードで同じ WSL ext4、CPU 3、256 MiB 制限、258.83 MiB 密配置。各準備条件で6シード×集中域の移動2方向、方式を巡回。全72試行、589824件を照合し、組ごとの入力ハッシュ一致、開始前の常駐と OOM kill ゼロを確認。
 
@@ -6823,7 +6823,7 @@ Lean の lookaheadOnce は先頭計画と後続計画の列が末尾の空依頼
 
 ## 456. 5エンジンで32件の読み出し順序を比較する
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/d856d65) · [全98試行](measurements/ram456.csv) · [検算と作図](plot_five_sort.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/d856d65) · [全98試行](measurements/ram456.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_five_sort.py)
 
 Claude と検討し、全エンジンに同じ32件を渡して、入力順とキー順を比較した。キー順では元の位置も保持し、重複を省かずに元の位置へ戻す時間も含めた。RocksDB はどちらも MultiGet。PC はページ境界付き、位置指定読み取り、8件先読みの有無と適応型を比較。単一の読み手、静止データ、WSL ext4、CPU 3、各プロセスのメモリ上限256 MiB、swap 無効。release と C++ -O3、pressure.py の引数は 256 4096 3 --five-sort 32 8 16。
 
@@ -6849,7 +6849,7 @@ Lean の batchScatter は位置の逆写像と同じ版の値を仮定し、重�
 
 ## 457. 複合属性の一致とタグ2個の積・和から件数と新着32件を取得
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/6b93275) · [全試行](measurements/facet457.csv) · [検算と作図](plot_facets.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/6b93275) · [全試行](measurements/facet457.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_facets.py)
 
 Claude と検討し、合成データ32768件に属性ペア2個とタグ3個を割り当て、重複を除いた同一の複合索引を構築。属性2つが同じペアに一致し、指定タグの両方（all）またはいずれか（any）を持つ ID を抽出する。時刻は4件ごとに同じ値。時刻降順、同時刻は ID 降順。実アプリのコード・データは使っていない。
 
@@ -6876,7 +6876,7 @@ Lean の Postings.combineExact と prefixExact は、厳密な順位列から2�
 
 ## 458. DB 内で件数と上限を指定した場合と、順位だけを保持した場合
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/207bc93) · [全試行](measurements/facet458.csv) · [検算と作図](plot_facets.py)（--bounded）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/207bc93) · [全試行](measurements/facet458.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_facets.py)（--bounded）
 
 §457 と同じ合成データ32768件、WSL ext4、CPU 3、メモリ制限なし。release の facet_pairs に PC_FACET_LIMIT=1 を指定。初回64問を除き、各条件32問 × 8巡。問題ごとに4方式を実行し巡ごとに先頭を変更した。初回を含む576問で総件数と先頭32件の時刻・ID・順序が一致。比較対象の変更と環境差があるので改善率は今回の同じ巡のデータから算出する。
 
@@ -6901,7 +6901,7 @@ Lean の sameTag で同一列に対する積・和の冪等性、finishPrefix �
 
 ## 459. 合成レコードの単件同期登録と直後の読み戻し
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/b957621) · [時間](measurements/register459.csv) · [別走行のシステムコール](measurements/syscalls459.csv) · [検算と作図](plot_registration.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/b957621) · [時間](measurements/register459.csv) · [別走行のシステムコール](measurements/syscalls459.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_registration.py)
 
 Claude と相談し、1 KiB 本体、要求 ID の逆引き、2属性ペア × 3タグの索引を8組のキー・値にした。§458 の検索専用索引とは異なる数値キーの登録実験。SQLite は単一表の主キーと IMMEDIATE トランザクション、WAL、synchronous=FULL。PC は本体と要求の不在を確認し、同じ世代への publish で8組を一括確定する。索引キーは未登録の本体 ID を含む。各確定後に本体を読み、6巡すべてで既存要求と衝突する新規 ID の拒否と通常の再オープン後の全1152組一致を確認した。強制終了試験は含まない。
 
@@ -6920,7 +6920,7 @@ Lean の registrationKeys で32ビット ID と256バケットの条件下で各
 
 ## 460. 登録1件を1つの Redo フレームで確定する
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3959736) · [全試行](measurements/register460.csv) · [検算と作図](plot_redo_register.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3959736) · [全試行](measurements/register460.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_redo_register.py)
 
 Claude と検討し、§459 の8組を RedoTree の put_atomic で1つのフレームに収めた。ログのロックを保持する単一書き手が本体 ID と要求 ID の両方を先に検査する。put_group は途中まで復旧し得るため使用しない。各件で同期確定してから本体を再取得する。
 
@@ -6940,7 +6940,7 @@ CP 込みで Redo は COW の2.12倍、SQLite より約7.5%速く6巡中5巡で�
 
 ## 461. 反映済みの木を育てながら登録と参照を繰り返す
 
-[計測実装](https://github.com/YoshiakiNishimura/persist-collections/commit/7e8318e) · [全4試行](measurements/cycles461.csv.gz) · [検算と作図](plot_cycles.py)
+[計測実装](https://github.com/YoshiakiNishimura/persist-collections/commit/7e8318e) · [全4試行](measurements/cycles461.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_cycles.py)
 
 Claude と検討し、§460 の単件同期登録を144件ずつ6回繰り返した。WSL ext4、CPU 3、release の facet_write に PC_REGISTER_CYCLES=1。各回の末尾で PC Redo は checkpoint、SQLite WAL FULL は自動反映を無効にして TRUNCATE。その後、最初の144件、直近144件、存在しない144キーを交互に照合。初回は最初と直近が同じ。処理順を試行と反映回ごとに反転。全864件の登録後に再オープンし、各方式6912組の完全一致を確認した。単一書き手で、読み取りと更新は同時実行していない。
 
@@ -6955,7 +6955,7 @@ Claude と検討し、§460 の単件同期登録を144件ずつ6回繰り返し
 
 ## 462. ページキャッシュを有効にした反映後の読み取り
 
-[全6試行](measurements/cycles462.csv.gz) · [各世代のキャッシュ統計](measurements/cache462.csv) · [検算と作図](plot_cycles.py)
+[全6試行](measurements/cycles462.csv.gz) · [各世代のキャッシュ統計](measurements/cache462.csv) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_cycles.py)
 
 §461 に PC_COMPARE_CACHE=1 を追加。Claude と検討し、同じ試行中に3方式を実行した。各反映回で全6通りの順序を試行間で入れ替えた。SQLite は cache_size=-2000、4096 B ページ。PC は重複検査と参照の両方で CachePolicy::All を2000 KiB、最大500ページに設定。PC は符号化サイズで課金し、SQLite は目標値なので実メモリ使用量が同一とは限らない。OS キャッシュは未制限。各方式5184登録、各種5184参照を実測。
 
@@ -6973,7 +6973,7 @@ Lean の cycleReads は反映スケジュールが変わっても、現在の版
 
 ## 463. 前回の成功キーを再参照して反映直後の待ち時間を減らす
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ef6588a) · [6試行の全記録](measurements/cycles463.csv.gz) · [検算と作図](plot_warm_cycles.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ef6588a) · [6試行の全記録](measurements/cycles463.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_warm_cycles.py)
 
 §462 の無効枠を同じキャッシュ予算の先読み枠に変更。Claude と検討し、直前の回で取得に成功したキーだけを記録し、新しい版の公開後に最大288件再参照した。履歴がない初回も集計。重複分も予算に含める。PC_REGISTER_CYCLES=1 PC_COMPARE_CACHE=1 PC_WARM_KEYS=288、WSL ext4、CPU 3、release。各方式6試行 × 6回、1回144登録と432参照。取得順を方式間で交替し、全件の参照結果と再起動後の内容を照合。先読みはベンチ内の選択肢で、ライブラリの既定は維持。
 
@@ -6991,7 +6991,7 @@ Lean の observedWarmup で、先読み対象が渡された履歴に含まれ�
 
 ## 464. 反映直後に読み込むキーを履歴と確定済み登録から選ぶ
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/66c2ee8) · [全記録](measurements/cycles464.csv.gz) · [検算と作図](plot_warm_cycles.py)（--sparse）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/66c2ee8) · [全記録](measurements/cycles464.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_warm_cycles.py)（--sparse）
 
 Claude と検討し、前回取得に成功したキーに今回登録が成功した本体キーを加えた。昇順で重複を除いた m 件から n = min(32, m) 件を取り、位置は 0 ≤ i < n について ⌊i m / n⌋。初回も登録済みキーがある。§463 の設定で PC_SAMPLE_WRITES=1、PC_WARM_KEYS=32 に変更した。32 はこの実験の要求数上限。ページ数や I/O 量は別。WSL ext4、CPU 3、release、各方式6試行 × 6回。先読みは各回の登録144件の反映後、432参照の前に実行する。
 
@@ -7009,7 +7009,7 @@ Lean の sparseIndex と sparseBound で自然数の選択位置が範囲内で�
 
 ## 465. 反映後も不変な本体だけを保持する
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1d00e53) · [全試行](measurements/cycles465.csv.gz) · [検算と作図](plot_warm_cycles.py)（--retained）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1d00e53) · [全試行](measurements/cycles465.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_warm_cycles.py)（--retained）
 
 Claude と検討し、追加専用の単一書き手をベンチ内で包んだ。新規本体は登録成功後にだけ保持する。ヒットしなければ現行版を読み、取得できた本体だけを格納する。負の結果は保持しない。登録または反映のエラー時は重複拒否も含めて全破棄し再オープンまで停止する。更新・削除や外部書き手には適用できない。
 
@@ -7029,7 +7029,7 @@ Lean の retainedInsert と retainedCheckpoint はキーがすべて新規で、
 
 ## 466. 追い出し時に複数回参照された本体を残す
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/4c406c7) · [全記録](measurements/cycles466.csv.gz) · [検算と作図](plot_warm_cycles.py)（--clock）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/4c406c7) · [全記録](measurements/cycles466.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_warm_cycles.py)（--clock）
 
 Claude と検討し、§465 の本体保持に second chance を追加した。挿入時のカウンターは0。実際の読み取りヒット時だけ最大2まで加算し、追い出し時に2なら0に戻して末尾に送る。ほかは先頭から破棄する。全件が2でも一周後の先頭は0なので、満杯時の検査上限は枠数＋1。キー探索には BTreeMap を使う。
 
@@ -7049,7 +7049,7 @@ Lean の clockBound は最初の列で保護される連続要素数に1を足�
 
 ## 467. 古いキーを固定しない場合の追い出し比較
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/7f4b4e8) · [全試行](measurements/cycles467.csv.gz) · [検算と作図](plot_history_trace.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/7f4b4e8) · [全試行](measurements/cycles467.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_trace.py)
 
 Claude と検討し、§466 に PC_SHIFT_HISTORY=1 を追加。WSL ext4、CPU 3、release、単一書き手。最初の144件への参照を、毎回72件ずつ前進する幅144の範囲、または直近の登録分を除く全履歴から復元抽出する擬似一様乱数に変更した。初回だけは既存履歴がないため直近分を使用。2条件を交互に先行させ各6試行、方式順も交替。CSV の trial 番号 r について r + ⌊r/2⌋ が偶数なら移動、奇数なら乱数。各参照の正解と通常の再オープン後の全件を照合した。
 
@@ -7072,7 +7072,7 @@ Lean の historyTraceRange で初回以外の2方式の抽出順位が直近登�
 
 ## 468. 保持予算より大きい初期データで葉ページを残す効果を測る
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/eeff696) · [全試行](measurements/cycles468.csv.gz) · [検算と作図](plot_history_trace.py)（--branch）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/eeff696) · [全試行](measurements/cycles468.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_trace.py)（--branch）
 
 Claude と検討し、§467 の実験前に各 DB へ同じ4096件を一括登録した。WSL ext4、CPU 3、release の facet_write。PC_REGISTER_CYCLES=1 PC_COMPARE_CACHE=1 PC_RETAIN_KIB=500 PC_BRANCH_KIB=200 PC_BASE_ITEMS=4096 PC_SHIFT_HISTORY=1。PC は FIFO のまま、全ページ対象1500 KiB＋本体500件と、枝のみ200 KiB＋本体1800件を比較。SQLite は2000 KiB目標。管理費と OS キャッシュは別。1 KiB 本体が名目予算を超えるが、システム全体のメモリ不足は再現していない。
 
@@ -7095,7 +7095,7 @@ Lean の seededTraceRange で初期144件以上の条件下の旧・直近・不
 
 ## 469. 本体 ID の上限で範囲外の不在検索を省く
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/f2f7432) · [全記録](measurements/cycles469.csv.gz) · [検算と作図](plot_history_trace.py)（--bound）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/f2f7432) · [全記録](measurements/cycles469.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_trace.py)（--bound）
 
 Claude と検討し、本体 ID の排他的上限を実験用の単一書き手に保持した。0から連続する初期データの投入件数で初期化し、登録前に新 ID＋1 との最大値を取る。登録失敗時は停止。上限以上かつ要求キー領域未満のときだけ不在と判断する。上限内の欠番は通常検索し、任意の再オープン時には上限を使わない。
 
@@ -7118,7 +7118,7 @@ Lean の bodyBoundUpdate と bodyBoundRead は初期の上限が正しく、付�
 
 ## 470. Redo の検索で Postcard の葉から一致した値だけをコピーする
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/b032860) · [全記録](measurements/cycles470.csv.gz) · [検算と作図](plot_history_trace.py)（--decode）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/b032860) · [全記録](measurements/cycles470.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_trace.py)（--decode）
 
 Claude と検討し、RedoTree の lookup_binary_reused を追加。lookup_reused と同じ経路で最新の未反映値を優先し、ミス時だけ固定した版の get_binary に進む。Postcard の BinaryValue が対象。全ページ保持時は通常デコード、枝のみと無効時は葉の各値を借用して検証し、結果を所有値で返す。既定の読み出し方法は維持。
 
@@ -7141,7 +7141,7 @@ Lean の copySelected と binaryRedoRead で同じ位置が選ばれたときの
 
 ## 471. 反映ごとに読み取り専用マッピングを作り直す費用
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/d74e538) · [全記録](measurements/cycles471.csv.gz) · [検算と作図](plot_history_trace.py)（--mapped）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/d74e538) · [全記録](measurements/cycles471.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_trace.py)（--mapped）
 
 Claude と検討し、§470 の条件に PC_MAP_BASE=1 を加えた。両 PC 方式とも借用デコード、上限判定、本体 FIFO 1800件、枝200 KiB。位置指定は必要時にセッションを開く。mmap はチェックポイント後に map_lookup でセッションを開き Random を指定する。専用一時領域の単一書き手がファイルを管理し、次の反映前にマッピングを破棄。外部から切り詰めや変更が起こる環境での使用は想定しない。SQLite の mmap_size は0を確認。WSL ext4、CPU 3、release、各6試行、実行順を交替し、全応答と再オープン後の内容を照合。
 
@@ -7164,7 +7164,7 @@ Lean の mappedRedoRead で固定版のマッピングから有効な経路を�
 
 ## 472. 位置指定と mmap の準備・解放を同じ区間で計測する
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/44742d9) · [全試行](measurements/cycles472.csv.gz) · [検算と作図](plot_history_trace.py)（--eager）
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/44742d9) · [全試行](measurements/cycles472.csv.gz) · [検算と作図](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_history_trace.py)（--eager）
 
 Claude と検討し、RedoTree に prepare_lookup を追加。任意の時点で位置指定用の新しい読み取りセッションを準備できる。既存のマッピングやページ保持は入れ替わる。通常の遅延オープンも維持する。
 
@@ -7187,7 +7187,7 @@ Lean の Retained.eagerGroup で任意の操作列を準備と解放で囲って
 
 ## 473. 5エンジンで単件同期登録と直後の読み取りを比較
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/c4a28e0) · [生データ CSV.gz](measurements/register473.csv.gz) · [集計](plot_register_five.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/c4a28e0) · [生データ CSV.gz](measurements/register473.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_five.py)
 
 ![同期登録のスループットと試行範囲](measurements/register473.svg)
 
@@ -7209,7 +7209,7 @@ PC の登録は SQLite の83%。読取中央値は最小だが、登録中央値
 
 ## 474. 同期確定を1件から8件にまとめた効果
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1f8f4b7) · [生データ CSV.gz](measurements/register474.csv.gz) · [集計](plot_register_groups.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1f8f4b7) · [生データ CSV.gz](measurements/register474.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_groups.py)
 
 ![単件と8件一括の登録件数](measurements/register474.svg)
 
@@ -7229,7 +7229,7 @@ Lean groupRun は変更列の連結と順次適用の一致、groupedProbe は�
 
 ## 475. 8件一括登録後の正常終了と強制終了からの再開
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/938108a) · [生データ](measurements/register475.csv) · [集計](plot_register_recovery.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/938108a) · [生データ](measurements/register475.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_recovery.py)
 
 ![再オープンと34件の読取時間](measurements/register475.svg)
 
@@ -7251,7 +7251,7 @@ PC の合算は両条件で最大。一方、強制終了後の再開中央値�
 
 ## 476. Redo の連続読み取りとフレーム領域の再利用
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/f22cf17) · [単件](measurements/register476one.csv) · [8件](measurements/register476eight.csv) · [予備試行](measurements/register476.csv) · [集計](plot_replay_io.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/f22cf17) · [単件](measurements/register476one.csv) · [8件](measurements/register476eight.csv) · [予備試行](measurements/register476.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_replay_io.py)
 
 ![再開順序別の比較](measurements/register476.svg)
 
@@ -7276,7 +7276,7 @@ Lean coalescedFrame は完全に読めたフレームと先読み部分を分離
 
 ## 477. Redo 復旧時の同期と再生を並行する選択肢
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1132330) · [CPU 3](measurements/register477.csv) · [CPU 2–3](measurements/register477two.csv) · [集計](plot_replay_io.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1132330) · [CPU 3](measurements/register477.csv) · [CPU 2–3](measurements/register477two.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_replay_io.py)
 
 ![直列と並行の再開時間](measurements/register477.svg)
 
@@ -7301,7 +7301,7 @@ Lean overlapPublication と overlapSerial は復旧結果を公開できる条�
 
 ## 478. 2論理CPUで5製品の登録から復旧までを再比較
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1132330) · [生データ](measurements/register478.csv) · [集計](plot_register_recovery.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/1132330) · [生データ](measurements/register478.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_recovery.py)
 
 ![正常終了と強制終了後の再開時間](measurements/register478.svg)
 
@@ -7319,7 +7319,7 @@ PC の強制終了後の再開中央値は SQLite より0.236 ms長く、登録�
 
 ## 479. 5製品の再開後の範囲検索と値のコピー
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/2a53960) · [生データ](measurements/register479.csv.gz) · [集計](plot_register_ranges.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/2a53960) · [生データ](measurements/register479.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_ranges.py)
 
 ![範囲長別の中央値、各パネル独立スケール](measurements/register479.svg)
 
@@ -7339,7 +7339,7 @@ Lean Overlay.scanBounds は範囲端点と半開区間の対応、Overlay.scanne
 
 ## 480. チェックポイント後の範囲検索
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3e5e983) · [生データ](measurements/register480.csv.gz) · [集計](plot_register_ranges.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3e5e983) · [生データ](measurements/register480.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_ranges.py)
 
 ![チェックポイント後の範囲長別中央値](measurements/register480.svg)
 
@@ -7359,7 +7359,7 @@ PC の32件中央値は §479 の1.248 µs から6.035 µs へ増加し、LMDB �
 
 ## 481. 範囲検索でもデコード済みページを再利用する
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/80b4fa3) · [生データ](measurements/register481.csv.gz) · [集計](plot_register_ranges.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/80b4fa3) · [生データ](measurements/register481.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_register_ranges.py)
 
 ![キャッシュを利用する場合と迂回する場合の範囲検索](measurements/register481.svg)
 
@@ -7389,7 +7389,7 @@ Lean Overlay.siblingStack と cachedSlice は兄弟の訪問順序と、境界�
 
 ## 482. 1 MiB のページ予算を超えたときの範囲検索と単件検索
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/708f386) · [生データ](measurements/register482.csv.gz) · [集計](plot_range_pressure.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/708f386) · [生データ](measurements/register482.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_range_pressure.py)
 
 ![32 MiB の混合負荷でのキャッシュ利用と迂回](measurements/register482.svg)
 
@@ -7407,7 +7407,7 @@ WSL Linux ext4、release、CPU 2–3。B+木に u64 キーと1 KiB の値を一�
 
 ## 483. 二度目の参照で葉をキャッシュに入れる選択肢
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/9b2a820) · [生データ](measurements/register483.csv.gz) · [集計](plot_range_pressure.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/9b2a820) · [生データ](measurements/register483.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_range_pressure.py)
 
 ![迂回・共有・二度目の参照で格納する方式の比較](measurements/register483.svg)
 
@@ -7430,7 +7430,7 @@ Lean secondTouch は印の消費、filteredSound と filteredRead は任意の�
 
 ## 484. 同じ予算内でB+木の内部ページを優先して保持
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/2c60c1d) · [生データ](measurements/register484.csv.gz) · [集計](plot_range_pressure.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/2c60c1d) · [生データ](measurements/register484.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_range_pressure.py)
 
 ![32 MiB の混合負荷と5通りのキャッシュ戦略](measurements/register484.svg)
 
@@ -7453,7 +7453,7 @@ Lean keepBranches と priorityGood は残余容量に収まる葉を追加した
 
 ## 485. 5製品で32 MiBの単件・範囲混合読み取り
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/e9b7902) · [生データ](measurements/register485.csv.gz) · [集計](plot_mixed_reads.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/e9b7902) · [生データ](measurements/register485.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_reads.py)
 
 ![単件と32件範囲を交互に実行した検索回数](measurements/register485.svg)
 
@@ -7474,7 +7474,7 @@ PC の内部優先は1 MiBでLMDBの約33%、32 MiBで約95%。指定したの�
 
 ## 486. mmap と内部ページだけを保持する戦略の組み合わせ
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/34b0a95) · [生データ](measurements/register486.csv.gz) · [集計](plot_mixed_reads.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/34b0a95) · [生データ](measurements/register486.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_reads.py)
 
 ![32 MiB の単件・範囲混合読み取り](measurements/register486.svg)
 
@@ -7495,7 +7495,7 @@ PC の内部優先は1 MiBでLMDBの約33%、32 MiBで約95%。指定したの�
 
 ## 487. Postcard の葉から範囲内の値だけを複製する
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/cbb91f5) · [生データ](measurements/register487.csv.gz) · [集計](plot_mixed_reads.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/cbb91f5) · [生データ](measurements/register487.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_reads.py)
 
 ![単件だけの借用と範囲も借用する方式の比較](measurements/register487.svg)
 
@@ -7521,7 +7521,7 @@ Lean copyLeafRange と copyLeafRanges は検証済みの葉で範囲抽出とコ
 
 ## 488. mmap 固定版のキーと値への参照をまとめて索引化
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/c836dce) · [生データ](measurements/register488.csv.gz) · [集計](plot_mixed_reads.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/c836dce) · [生データ](measurements/register488.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_reads.py)
 
 ![固定版索引と読み取りごとのデコードを比較](measurements/register488.svg)
 
@@ -7546,7 +7546,7 @@ Lean mappedRange・mappedPoint は検証済みの葉列を平坦化した場合�
 
 ## 489. 256 MiB の固定版に対する葉単位の疎な索引
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3146018) · [生データ](measurements/register489.csv.gz) · [集計](plot_mixed_reads.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/3146018) · [生データ](measurements/register489.csv.gz) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_reads.py)
 
 ![256 MiB の単件・32件範囲混合検索](measurements/register489.svg)
 
@@ -7569,7 +7569,7 @@ Lean sparseInterval は全体が厳密に整列し、選択区間の下限と除
 
 ## 490. 初回の索引構築で先読みを有効にし、検索時に切り替える
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ab6f986) · [生データ](measurements/register490.csv) · [集計](plot_cold_index.py)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/ab6f986) · [生データ](measurements/register490.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_cold_index.py)
 
 ![初回の葉索引構築にかかった時間と通常・順次の拡大図](measurements/register490.svg)
 
@@ -8029,7 +8029,7 @@ PC は8 KiB整列、分岐キャッシュ1 MiB、Random。§508の先読み上�
 
 ## 510. 5製品の同期登録と強制終了後の全件照合
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/bf2db8d) · [150試行の確定時刻](measurements/register510.csv) · [集計](plot_fifo.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/bf2db8d) · [150試行の確定時刻](measurements/register510.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_fifo.py)
 
 ![同期確定あたり1・4・8登録の処理件数](measurements/register510.svg)
 
@@ -8051,7 +8051,7 @@ WSL ext4、CPU 2–3、release。§473 の合成登録1件は一意性確認2回
 
 ## 511. 単件同期登録でログの事前書き込みを比較
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/2c300ac) · [50試行](measurements/register511.csv) · [集計](plot_layout.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/2c300ac) · [50試行](measurements/register511.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_layout.py)
 
 ![単件同期登録の中央値と最小・最大](measurements/register511.svg)
 
@@ -8073,7 +8073,7 @@ WSL ext4、CPU 2–3、release。§473 の合成登録1件は一意性確認2回
 
 ## 512. 実クライアントスレッドからの同期登録
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/3081d88) · [90試行](measurements/register512.csv) · [集計](plot_clients.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/3081d88) · [90試行](measurements/register512.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_clients.py)
 
 ![登録性能](measurements/register512.svg)
 
@@ -8093,7 +8093,7 @@ WSL ext4、CPU 2–3、release。§511の合成登録を32件ウォームアッ�
 
 ## 513. 同じRustの受付キューで5製品の同期登録を比較
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c9b3c8e) · [250試行](measurements/register513.csv) · [集計](plot_clients.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c9b3c8e) · [250試行](measurements/register513.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_clients.py)
 
 ![5製品の同期登録とクライアント数](measurements/register513.svg)
 
@@ -8133,7 +8133,7 @@ WSL ext4、CPU 2–3、release。§511の合成登録を32件ウォームアッ�
 
 ## 514. 4ライターの同一キー競合と独立キー更新
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/a6df791) · [98試行](measurements/register514.csv) · [集計](plot_contention_pairs.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/a6df791) · [98試行](measurements/register514.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_contention_pairs.py)
 
 ![4ライターのカウンタ更新速度](measurements/register514.svg)
 
@@ -8164,7 +8164,7 @@ PC History の hot は gate により再試行中央値が219回から0回、p99
 
 ## 515. MVCC の履歴配置とグループ確定を分けて測る
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c6e8e2e) · [64試行](measurements/register515.csv) · [同期呼び出し別計測](measurements/register515-calls.csv) · [集計](plot_contention_pairs.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c6e8e2e) · [64試行](measurements/register515.csv) · [同期呼び出し別計測](measurements/register515-calls.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_contention_pairs.py)
 
 ![4ライターで履歴配置とグループ確定を比較](measurements/register515.svg)
 
@@ -8189,7 +8189,7 @@ PC History の hot は gate により再試行中央値が219回から0回、p99
 
 ## 516. 同一キーの加算を更新関数として渡す効果
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/efb2889) · [64試行](measurements/register516.csv) · [集計](plot_transform.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/efb2889) · [64試行](measurements/register516.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_transform.py)
 
 ![旧版の読み手がいる場合のカウンタ更新](measurements/register516.svg)
 
@@ -8220,7 +8220,7 @@ Rust は u64::MAX − 7 から7回加算し、確定上限1・3・7で各応答�
 
 ## 518. 更新を集めるタイミングとCPU配置
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/2e8b346) · [160試行](measurements/register518.csv) · [集計](plot_gather.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/2e8b346) · [160試行](measurements/register518.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_gather.py)
 
 ![ステージング前と処理中の受付比較](measurements/register518.svg)
 
@@ -8251,7 +8251,7 @@ Rust は u64::MAX − 7 から7回加算し、確定上限1・3・7で各応答�
 
 ## 519. 旧版の読み手が入れ替わるときの履歴回収
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/20f2abe) · [18,432更新](measurements/register519.csv) · [集計](plot_staggered_gc.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/20f2abe) · [18,432更新](measurements/register519.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_staggered_gc.py)
 
 ![最終回収込みの更新速度・回収待ちファイル・終了時の回収時間](measurements/register519.svg)
 
@@ -8269,7 +8269,7 @@ Rust の history_latency を全機能 release でビルドし、WSL ネイティ
 
 ## 520. 旧版解放の通知を省くと回収待ちはどれだけ増えるか
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/4df0ec9) · [60試行](measurements/register520.csv) · [集計](plot_notifications.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/4df0ec9) · [60試行](measurements/register520.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_notifications.py)
 
 ![解放間隔と通知による回収頻度・待ち件数・見送り回数](measurements/register520.svg)
 
@@ -8302,7 +8302,7 @@ Leanビルドと公理検査、書式、Clippy、Rustライブラリ・関連統
 
 ## 522. 通知を逃しても次の解放までに回収できる見送り上限
 
-[RustとLean 4](https://github.com/YoshiakiNishimura/persist-collections/commit/db3a62a) · [60試行](measurements/register522.csv) · [集計](plot_notifications.py)
+[RustとLean 4](https://github.com/YoshiakiNishimura/persist-collections/commit/db3a62a) · [60試行](measurements/register522.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_notifications.py)
 
 ![通知を使わない回収間隔の設計と計測](measurements/register522.svg)
 
@@ -8327,7 +8327,7 @@ Lean の intervalFits、intervalOptimal、intervalSafe は丸め計算の範囲�
 
 ## 523. 点検索と範囲検索の比率を変えた5製品比較
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/9d8231b) · [294試行](measurements/register523.csv) · [集計](plot_mix.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/9d8231b) · [294試行](measurements/register523.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mix.py)
 
 ![同じ開始キーを使った単一クライアントの検索速度](measurements/register523.svg)
 
@@ -8351,7 +8351,7 @@ Lean の intervalFits、intervalOptimal、intervalSafe は丸め計算の範囲�
 
 ## 524. 点検索をオープン時間と読み出し回数に分解
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/d8d1b1d) · [125試行](measurements/register524.csv) · [集計](plot_point_io.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/d8d1b1d) · [125試行](measurements/register524.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_point_io.py)
 
 ![301件の点検索と読み出し回数](measurements/register524.svg)
 
@@ -8373,7 +8373,7 @@ PC 8 KiB normal は開始込み48.26 ms、RocksDBは57.88 ms。一方、点検�
 
 ## 525. 点検索の追加読み出しはどこで発生するか
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/44e00a5) · [125試行](measurements/register525.csv) · [集計](plot_point_io.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/44e00a5) · [125試行](measurements/register525.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_point_io.py)
 
 ![開始処理を含む時間と検索中の読み出し回数](measurements/register525.svg)
 
@@ -8395,7 +8395,7 @@ Random の最初の1件を除く30件の平均時間の中央値は274 µsから
 
 ## 526. 確定済み領域の末尾をセッションに保持する
 
-[実装・Lean証明・テスト](https://github.com/YoshiakiNishimura/persist-collections/commit/11dddf2) · [125試行](measurements/register526.csv) · [集計](plot_point_io.py)
+[実装・Lean証明・テスト](https://github.com/YoshiakiNishimura/persist-collections/commit/11dddf2) · [125試行](measurements/register526.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_point_io.py)
 
 ![末尾保持による点検索の読み出し回数](measurements/register526.svg)
 
@@ -8419,7 +8419,7 @@ Lean の tailLookupExact と retainedTailBound は不変な確定バイト列を
 
 ## 527. 開始後にOSのキャッシュを解放して末尾保持を再比較
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c7cba16) · [180試行](measurements/register527.csv) · [集計](plot_eviction.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/c7cba16) · [180試行](measurements/register527.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_eviction.py)
 
 ![キャッシュを維持した場合と解放した場合の点検索p99](measurements/register527.svg)
 
@@ -8440,7 +8440,7 @@ Lean の tailLookupExact と retainedTailBound は不変な確定バイト列を
 
 ## 528. 64 MiB制限で集中する点検索を3周したときの差
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/7689dc0) · [49試行・147周](measurements/register528.csv) · [集計](plot_repeat_pressure.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/7689dc0) · [49試行・147周](measurements/register528.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_repeat_pressure.py)
 
 ![メモリ上限64 MiBでの反復点検索](measurements/register528.svg)
 
@@ -8464,7 +8464,7 @@ PC は8 KiBの葉と1 MiBの分岐キャッシュを使い、warm は末尾1 MiB
 
 ## 529. 64 MiB制限で葉の配置と検索結果キャッシュを分離
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/fbdc5e5) · [49試行・147周](measurements/register529.csv) · [集計](plot_repeat_pressure.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/fbdc5e5) · [49試行・147周](measurements/register529.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_repeat_pressure.py)
 
 ![反復検索と葉の読み出し単位、各周別の横軸](measurements/register529.svg)
 
@@ -8488,7 +8488,7 @@ FIFO の容量が重複を除いたキー数を超えるため、2周目以降�
 
 ## 530. 毎周異なる点検索では結果キャッシュの優位が消えた
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/913ee85) · [49試行・147周](measurements/register530.csv) · [集計](plot_repeat_pressure.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/913ee85) · [49試行・147周](measurements/register530.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_repeat_pressure.py)
 
 ![同じ分布から新しく抽出したキーの検索速度](measurements/register530.svg)
 
@@ -8510,7 +8510,7 @@ FIFO の容量が重複を除いたキー数を超えるため、2周目以降�
 
 ## 531. 再訪時だけ検索結果を保持する場合
 
-[実装・Lean 4・テスト](https://github.com/YoshiakiNishimura/persist-collections/commit/cfe76b558202e19487c7c47536dce6bcd847ccac) · [独立抽選](measurements/register531.csv) · [同一列](measurements/register531-replay.csv) · [集計](plot_result_admission.py)
+[実装・Lean 4・テスト](https://github.com/YoshiakiNishimura/persist-collections/commit/cfe76b558202e19487c7c47536dce6bcd847ccac) · [独立抽選](measurements/register531.csv) · [同一列](measurements/register531-replay.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_result_admission.py)
 
 §530 の PC 4 KiB 配置、値合計256 MiB、WSL のメモリ上限64 MiB、swapなし。固定版で各周12,288件、3周。独立抽選と同一列の反復を分離し、各6シードで実行順を全順列に変更。全件の値を照合。Bypass は結果保持なし、FIFO は最大12,288件、Second touch は同じ FIFO に加え、キーを12,288で割った余りごとに直近のミスキーを記録し、一致した場合のみ登録。衝突は登録機会を減らす。記録領域も制限内に含む。
 
@@ -8531,7 +8531,7 @@ FIFO の容量が重複を除いたキー数を超えるため、2周目以降�
 
 ## 532. 値を保持する前にキーだけで再利用を予測する
 
-[実装と証明](https://github.com/YoshiakiNishimura/persist-collections/commit/b979895628ca1a17c3296bc231d3276c0c358a64) · [独立抽選](measurements/register532.csv) · [反復](measurements/register532-replay.csv) · [集計](plot_result_admission.py)
+[実装と証明](https://github.com/YoshiakiNishimura/persist-collections/commit/b979895628ca1a17c3296bc231d3276c0c358a64) · [独立抽選](measurements/register532.csv) · [反復](measurements/register532-replay.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_result_admission.py)
 
 §531 の同条件、各6試行、全順列、全件照合。Claudeの提案に基づき、結果保持なしで開始し、キーが16の倍数のときだけ768件のキー専用FIFOを更新する。標本192件ごとにヒットの節約額とミスの負担を比較し、前者が大きければ結果FIFOを使い、小さければ保持をやめる。同額なら現状維持。今回は双方の単価を1とした実験設定。標本率・窓・単価は利用者が選択可能。剰余抽出はキー分布により偏る。
 
@@ -8552,7 +8552,7 @@ FIFO の容量が重複を除いたキー数を超えるため、2周目以降�
 
 ## 533. 反復と独立抽選の順序を入れ替えたときの適応遅延
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/e7d0a20e694d43f0111ee8060b9d84ddfc4d8635) · [反復先行](measurements/register533-first.csv) · [独立先行](measurements/register533-last.csv) · [集計](plot_phase533.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/e7d0a20e694d43f0111ee8060b9d84ddfc4d8635) · [反復先行](measurements/register533-first.csv) · [独立先行](measurements/register533-last.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_phase533.py)
 
 Claudeと相談し、§532と同じ固定版・容量・3方式で、シードごとに同じ二つの負荷を逆順でも実行した。first は前半3周が同一列反復、last は後半3周が同一列反復。残りは独立抽選。各試行はファイルのゲスト側常駐ゼロから開始し、途中のリセットなし。各周12,288件、合計73,728件のキーと値を照合。6試行で全順列。全体速度は各試行の検索時間の合計から求めた。各列は中央値、括弧内は最小～最大。入力はプロセス全体の ru_inblock 換算で、周別の物理I/Oは未計測。
 
@@ -8573,7 +8573,7 @@ Claudeと相談し、§532と同じ固定版・容量・3方式で、シード�
 
 ## 534. 反復を予告できる場合と1周遅れて通知する場合
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/4d881e45c5f9eff6f8d2047636a7ffe6e50bf21d) · [集計](plot_phase533.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/4d881e45c5f9eff6f8d2047636a7ffe6e50bf21d) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_phase533.py)
 
 §533 の同一キー列、各周12,288件、64 MiB制限、同じ固定版の Reader で全方式を比較。firstは反復→独立抽選、lastは独立抽選→反復。反復中のみFIFOを使うようにアプリが指示する想定で、初期方針を設定し、4周目または5周目の最初の検索時間に切替とローカル保持の消去を含めた。計画を事前に知った場合の参考値で、自動検出の性能とは区別する。各条件6試行、全順列、全件照合。各列は中央値、括弧は最小～最大。入力は全6周合計の ru_inblock 換算。
 
@@ -8613,7 +8613,7 @@ Claudeと相談し、§532と同じ固定版・容量・3方式で、シード�
 
 ## 535. 反復と独立抽選を組み合わせた5製品比較
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/b17f3abf916f4fbb435f4963a47076ae18fe686a) · [反復先行](measurements/register535-first.csv) · [独立先行](measurements/register535-last.csv) · [集計](plot_phase533.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/b17f3abf916f4fbb435f4963a47076ae18fe686a) · [反復先行](measurements/register535-first.csv) · [独立先行](measurements/register535-last.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_phase533.py)
 
 WSL Linux ネイティブ領域、ゲストCPU 2–3、検索要求は直列。各プロセスを新規の64 MiB cgroup（swapなし、ラッパー込み）で起動し、DBファイルのゲスト内常駐ゼロを事前確認。ホストのキャッシュは制御していない。値合計256 MiB、262,144件。§533 の各周12,288件、各試行73,728件。first は同一列3周→独立抽選3周、last は逆順。6シードで方式の実行位置を巡回し、全5,308,416件のキー・値と入力列のダイジェストを検証。読み取り専用の固定版で、初期化・照合を除く所有値取得の時間。初回を含む。
 
@@ -8644,7 +8644,7 @@ PC は4 KiB葉・分岐キャッシュ1 MiB・結果保持なし。PC hint だ�
 
 ## 536. 同じ木で位置指定・先読み抑制・mmapを比較
 
-[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/9312c0d1313b9e63eef07b7c106d7349946a1531) · [反復先行](measurements/register536-first.csv) · [独立先行](measurements/register536-last.csv) · [集計](plot_phase533.py)
+[計測器](https://github.com/YoshiakiNishimura/persist-collections/commit/9312c0d1313b9e63eef07b7c106d7349946a1531) · [反復先行](measurements/register536-first.csv) · [独立先行](measurements/register536-last.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_phase533.py)
 
 §535 と同じ6シード、ゲスト側常駐ゼロから開始。WSLネイティブ、256 MiBの値、64 MiB制限、4 KiB葉、1 MiB分岐キャッシュ、結果保持なし。書き手が終了した専用ファイルで、通常の位置指定読み取り（Normal）、ランダムアクセスをOSに通知した位置指定読み取り（Random）、ランダムアクセス指定の読み取り専用mmap（Mapped）を全順列で実行。各周12,288件、全2,654,208件のキー・値を照合。firstは前半3周、lastは後半3周が同一列反復。各列は中央値。入力は全周の ru_inblock 換算で、物理SSDの転送量は未計測。
 
@@ -8681,7 +8681,7 @@ tools/bench で cargo build --release --locked --features alloc-probe --example 
 
 ## 538. 葉を行ベクトルに展開せず検索する
 
-[実装・テスト・Lean](https://github.com/YoshiakiNishimura/persist-collections/commit/3484d2dabda80c7d7307c7719595c06c1c174493) · [時間](measurements/register538-time.csv) · [確保](measurements/register538-alloc.csv) · [集計](plot_leaf538.py)
+[実装・テスト・Lean](https://github.com/YoshiakiNishimura/persist-collections/commit/3484d2dabda80c7d7307c7719595c06c1c174493) · [時間](measurements/register538-time.csv) · [確保](measurements/register538-alloc.csv) · [集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_leaf538.py)
 
 ReadSession と result_cache::Reader の get_binary_streaming は Postcard の通常の葉を逐次検査する。先頭キー、件数、厳密な昇順、入力の末尾を確認し終わるまで一致した値を返さない。分岐、全ページ保持、標準の葉タグ以外は従来のデコーダを使用。保存形式と既定APIは維持した。
 
