@@ -51,6 +51,20 @@ Repeat the benchmark three times to compute the medians above. The inventory exa
 
 The Rust tests also kill a child deterministically after a leaf write during initial import and between two changes to an existing store. They inject a StorageFull error through the codec. These checks do not simulate a power cut or an actual exhausted filesystem.
 
+## Programs
+
+Everything here is Rust. Three kinds of program take part in a measurement:
+
+* **Measured programs** are the engine adapters in [examples/](examples) and their C++ companions for RocksDB and LMDB (`*.cc`). Each runs one workload against one engine in a fresh directory and prints the times it measured itself.
+* **`lab run <name>`** drives an experiment: it fixes the order of trials, generates the key trace, starts one measured program per trial with explicit arguments and environment, and writes one CSV. It times nothing inside a child. `lab runs` lists the drivers.
+* **`lab chart <name>`** and **`lab summary <name>`** turn a CSV into an SVG, a Markdown table or a screening report. They read no clock and start no process, so an archived CSV always gives the archived chart. `lab charts` and `lab summaries` list them.
+
+`preload_order` and `timed_probe` are small probes that a driver places inside a memory-capped group next to the measured program.
+
+The shared library ([src/lib.rs](src/lib.rs)) keeps the stages apart as functions over plain values: workload ([workload](src/workload.rs)), trial order ([schedule](src/schedule.rs)), child processes and counters ([process](src/process.rs)), host facts and Linux-only facilities ([host](src/host.rs), [platform](src/platform.rs), [strace](src/strace.rs)), aggregation ([stats](src/stats.rs)), CSV ([table](src/table.rs)) and SVG ([svg](src/svg.rs)). Earlier results were produced by Python scripts; [pyrandom](src/pyrandom.rs) and [pyfmt](src/pyfmt.rs) reproduce their generator and number formats so that new traces and files stay comparable with the archive.
+
+`cargo test --lib --bins --tests` rebuilds every archived chart from its CSV and compares it with the archived SVG byte for byte.
+
 ## Scope
 
 One physical tree and one generation are the atomic boundary here. Writers coordinate through the store lock and stale generations fail with WouldBlock. The example retries only observed generation conflicts. Do not treat an arbitrary I/O error as proof that nothing committed. Request receipts grow with use. Receipt retention, cross-store transactions, long-duration fault testing and a stable on-disk upgrade policy require further work. The benchmark and the new bulk loader are outside the existing Lean proof scope.

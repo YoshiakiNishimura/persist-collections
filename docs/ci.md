@@ -9,12 +9,27 @@ A newer run replaces a pending or running check for the same workflow, event and
 | Lean models | Formal models and checks in lean/ |
 | Rust to Lean | Extraction, proof kernel, Cargo configuration in .cargo/, verification and shared Lean models |
 | Dependency and toolchain checks | Manifests, lockfiles and deny.toml. Also runs every Monday |
+| Tools | tools/, and the inputs of the proof map: src/, proof-kernel/src/, lean/, verification/lean/, docs/ and the READMEs |
 
 Each workflow also runs when its own YAML changes. Changes confined to docs/ or
-tools/bench/ sources skip these checks. All workflows can be run manually from Actions.
+tools/ run only the Tools workflow. All workflows can be run manually from Actions.
 Before a release or after platform-specific filesystem changes, open Persistence tests,
 select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
 Linux also tests durable sessions and bulk loading with all features including mmap.
+
+## Tools
+
+The Tools workflow covers the two crates under tools/, which the library's own checks do not build.
+
+* **Proof map.** `cargo run --manifest-path tools/proof-map/Cargo.toml -- --check` fails when
+  [proof-map.md](proof-map.md) no longer matches the sources. After adding a kernel function, a
+  proof file or a model in lean/, run the same command without `--check` and commit the page.
+  A new file in lean/ must first be added to the table in tools/proof-map/src/models.rs.
+* **Measurement tools.** tools/bench is formatted, linted for every target with the pinned
+  toolchain, built with the minimum supported Rust version and tested. Its tests rebuild every
+  archived chart from the archived CSV and compare the result with the archived SVG, so a change
+  to a chart or to the shared formatting code cannot silently alter published figures. CI runs no
+  measurement: the drivers need a quiet machine, and some need cgroups, strace or the C++ engines.
 
 ## Warning gates
 

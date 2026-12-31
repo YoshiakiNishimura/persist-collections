@@ -1,6 +1,6 @@
 # 性能改善の記録
 
-この記録が挙げる計測・作図スクリプトの多くは、README が参照するものを除いて削除しました。数値、CSV、図はそのまま残しています。削除したスクリプトはコミット `d0c77d9` に残っており、本文のリンクはその時点のファイルを指します。手元では `git show d0c77d9:tools/bench/<ファイル名>` で取り出せます。
+この記録が挙げる計測・作図スクリプトは Python で書かれていましたが、すべて Rust に移しました。数値、CSV、図はそのまま残しています。現在の計測と作図は `lab` コマンド（`cargo run --release --bin lab -- runs` と `-- charts` で一覧、使い方は [README](README.md)）で行います。本文に出てくる `.py` のファイル名は当時の手順の記録で、ファイルはコミット `d0c77d9` に残っており、本文のリンクはその時点のファイルを指します。手元では `git show d0c77d9:tools/bench/<ファイル名>` で取り出せます。
 
 同じデータと操作で設定を一つずつ変え、効果とばらつきを記録します。負荷の違う試験の改善率は合算しません。
 
@@ -3052,7 +3052,7 @@ Redoバッファの直接出力に対する組内速度比中央値は1読で1.2
 
 ![混合負荷](measurements/mixed309.svg)
 
-[CSV](measurements/mixed309.csv)・[測定](mixed_groups.py)・[集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_groups.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv`。今回ライブラリとLean・抽出対象は変更なし。
+[CSV](measurements/mixed309.csv)・[測定](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/mixed_groups.py)・[集計](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/plot_mixed_groups.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv`。今回ライブラリとLean・抽出対象は変更なし。
 
 並行テストで再オープンがWouldBlockになる事象を確認。従来のRedoテスト6件は単一スレッドで15回中0回、6スレッドで15回中4回の試行が失敗。プロセス生成時の一時的なロック継承を疑い、子プロセス終了テストを独立したテストバイナリに隔離した。修正後に6スレッドで関連テストを30回反復して全成功。原因の断定はしていない。ライブラリの排他制御や再試行条件は変更していない。durable_sessionsとredo_exitで110件成功、4件ignore、Clippy通過。
 
@@ -3077,7 +3077,7 @@ Redoバッファの直接出力に対する組内速度比中央値は1読で1.2
 
 ![読み取り再利用](measurements/mixed310.svg)
 
-[全試行](measurements/mixed310.csv)・[比較](mixed_groups.py)・[追跡](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/mixed_trace.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv --retain`。Lean 4 Retained.trace は保持・解放・追記・チェックポイントを任意回組み合わせた後、保留優先の検索結果と逐次更新結果が一致することを検証。固定版が正しい写像を返す前提で、ファイルロックやRust全体の同値性は対象外。Rustでは各更新後に新規セッションと比較し、存在しなかったキーの挿入、上書き、発行、ポリシー変更も検査。
+[全試行](measurements/mixed310.csv)・[比較](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/mixed_groups.py)・[追跡](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/mixed_trace.py)。再現は `taskset -c 3 python3 mixed_groups.py RUST NATIVE OUT.csv --retain`。Lean 4 Retained.trace は保持・解放・追記・チェックポイントを任意回組み合わせた後、保留優先の検索結果と逐次更新結果が一致することを検証。固定版が正しい写像を返す前提で、ファイルロックやRust全体の同値性は対象外。Rustでは各更新後に新規セッションと比較し、存在しなかったキーの挿入、上書き、発行、ポリシー変更も検査。
 Rust対象390件成功、20件ignore。Clippy通過。既存Aeneasカーネル再抽出一致。
 
 ### 311. Redo の確定済みファイルを読み取り専用でマップする
@@ -4468,7 +4468,7 @@ Rust 442 件と文書例 2 件成功、22 件 ignored。設定不一致、解放
 
 ### 364. 購入前に目標検索数と p99 で候補を絞る
 
-[判定ツール](size_reads.py)は実測で両方の目標を同時に満たした試行数と、検索当たりの読み込み量が変わらない場合のゲスト側の転送量を表示する。tools/bench で次のように使う。
+[判定ツール](https://github.com/YoshiakiNishimura/persist-collections/blob/d0c77d9/tools/bench/size_reads.py)は実測で両方の目標を同時に満たした試行数と、検索当たりの読み込み量が変わらない場合のゲスト側の転送量を表示する。tools/bench で次のように使う。
 
 ```sh
 python3 -B size_reads.py measurements/ram363.csv --qps 10000 --p99-us 300
