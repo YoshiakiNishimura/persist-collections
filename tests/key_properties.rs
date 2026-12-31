@@ -101,3 +101,17 @@ fn key_order_is_not_row_order() {
         .fold_groups(0, |a, v| a + v);
     assert_eq!(q.properties(), Properties::default());
 }
+
+#[test]
+fn auto_uses_proven_keys_with_duplicate_runs() {
+    let l = [(1, 2), (1, 1), (2, 3), (4, 0)];
+    let r = [(1, 5), (1, 3), (3, 3), (4, 4)];
+    let q = ascending_pairs(&l)
+        .unwrap()
+        .restrict(|_| true)
+        .join_keys(ascending_pairs(&r).unwrap());
+    let (got, trace) = Auto.optimize(&q).execute_with_trace();
+    assert_eq!(got, q.execute());
+    assert_eq!(got.len(), 5);
+    assert_eq!(trace.joins[0].0, JoinStrategy::Merge);
+}

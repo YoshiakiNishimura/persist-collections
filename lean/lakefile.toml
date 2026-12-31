@@ -6,6 +6,9 @@ defaultTargets = ["PersistCollectionsProofs"]
 name = "PersistCollectionsProofs"
 roots = [
   "Model",
+  "AdjacentTrace",
+  "KeyEvidence",
+  "SnapshotCapture",
   "BPlusTree",
   "BPlusUpdate",
   "CowRecovery",

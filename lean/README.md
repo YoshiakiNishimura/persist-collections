@@ -7,8 +7,9 @@ From this directory, check the models with the Lean 4.19.0 toolchain in
 ./check.sh
 ```
 
-The same files are also declared as one Lake library, so `lake build` checks
-the full proof set and its import graph.
+`lakefile.toml` lists the model roots once. The script checks that each
+top-level Lean file is listed, then runs `lake build` for the library and its
+import graph. Add new models to the roots list before running the script.
 
 These handwritten models specify the wider design. The separate
 [`verification`](../verification/README.md) project extracts selected

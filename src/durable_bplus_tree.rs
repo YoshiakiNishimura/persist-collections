@@ -1919,7 +1919,7 @@ where
     {
         return Err(invalid("invalid root anchor fields"));
     }
-    let mut pages = PageReader::<F>::open(directory, anchor.arena, anchor.end)?;
+    let pages = PageReader::<F>::open(directory, anchor.arena, anchor.end)?;
     let (length, payload) = read_record_bytes(&pages.file, anchor.manifest, anchor.end)?;
     if length != anchor.manifest_len {
         return Err(invalid("root manifest length does not match the anchor"));
@@ -2526,7 +2526,7 @@ mod tests {
         const UNIT: u32 = 257; // intentionally non-power-of-two
         fn check(tree: &Tree) -> io::Result<()> {
             let state = &tree.state;
-            let mut reader = PageReader::<Postcard>::open(&tree.directory, state.arena, state.end)?;
+            let reader = PageReader::<Postcard>::open(&tree.directory, state.arena, state.end)?;
             let mut todo = vec![state.root.clone().unwrap()];
             let mut contained = 0;
             while let Some(link) = todo.pop() {
@@ -2596,7 +2596,7 @@ mod tests {
         type Tree = DurableBPlusTree<u64, Vec<u8>, Postcard>;
         fn oversized(tree: &Tree) -> io::Result<usize> {
             let state = &tree.state;
-            let mut reader = PageReader::<Postcard>::open(&tree.directory, state.arena, state.end)?;
+            let reader = PageReader::<Postcard>::open(&tree.directory, state.arena, state.end)?;
             let mut todo = vec![state.root.clone().unwrap()];
             let mut n = 0;
             while let Some(link) = todo.pop() {

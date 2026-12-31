@@ -307,7 +307,7 @@ fn indexed_lookup_checks_identity_in_one_generation() -> io::Result<()> {
     use persist_collections::CachePolicy;
     let dir = tempfile::tempdir()?;
     let mut db = Tree::open(dir.path(), 1)?;
-    db.load_sorted(0, [(1, 11), (2, 12), (3, 11), (4, 0), (11, 1)].into_iter())?;
+    db.load_sorted(0, [(1, 11), (2, 12), (3, 11), (4, 0), (11, 1)])?;
     let mut view = db.read_session(CachePolicy::Disabled)?;
     db.publish(db.generation(), [MapChange::Remove { key: 11 }])?;
     let decode = |id| (id >= 10).then_some(id);
@@ -338,7 +338,7 @@ fn pinned_groups_match_the_same_memory_version() -> io::Result<()> {
     let rows = (0..4097u64).map(|k| (k, k % 7));
     Tree::open(dir.path(), 1)?.load_sorted(0, rows.clone())?;
     let mut db = Tree::open(dir.path(), 1)?;
-    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    let pin = db.read_session(CachePolicy::Disabled)?;
     db.publish(1, [MapChange::Remove { key: 10 }])?;
     let mut mem = PersistentBPlusTree::default();
     for (key, value) in rows {
@@ -351,7 +351,7 @@ fn pinned_groups_match_the_same_memory_version() -> io::Result<()> {
         .fold_groups(0u64, |sum, (k, _)| sum + k);
     let expected = Auto.optimize(&q).execute_ordered();
     assert_eq!(expected.as_slice(), q.execute());
-    let got = try_scan(&mut pin, 10, 4000)
+    let got = try_scan(&pin, 10, 4000)
         .restrict(|(k, _)| k % 2 == 0)
         .map(|x| x)
         .group_by(|x| x.1)
@@ -367,11 +367,11 @@ fn pinned_groups_match_the_same_memory_version() -> io::Result<()> {
         got.get(&3).as_ref()
     );
     assert_eq!(
-        try_scan(&mut pin, 10, 10).try_execute_ordered()?.get(&10),
+        try_scan(&pin, 10, 10).try_execute_ordered()?.get(&10),
         Some(&3)
     );
-    let mut latest = db.read_session(CachePolicy::Disabled)?;
-    assert!(try_scan(&mut latest, 10, 10).try_execute()?.is_empty());
+    let latest = db.read_session(CachePolicy::Disabled)?;
+    assert!(try_scan(&latest, 10, 10).try_execute()?.is_empty());
     Ok(())
 }
 
@@ -381,15 +381,39 @@ fn fallible_merge_and_reductions() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut db = Tree::open(dir.path(), 1)?;
     db.load_sorted(0, (0..10).map(|k| (k, k % 3)))?;
-    let mut a = db.read_session(CachePolicy::Disabled)?;
-    let mut b = db.read_session(CachePolicy::Disabled)?;
-    let q = try_scan(&mut a, 0, 6).merge_join(try_scan(&mut b, 4, 9));
+    let a = db.read_session(CachePolicy::Disabled)?;
+    let b = db.read_session(CachePolicy::Disabled)?;
+    let q = try_scan(&a, 0, 6).merge_join(try_scan(&b, 4, 9));
     assert!(q.properties().ascending && q.properties().unique);
     assert_eq!(
         q.try_execute_ordered()?.into_vec(),
         [(4, (1, 1)), (5, (2, 2)), (6, (0, 0))]
     );
-    assert_eq!(try_scan(&mut a, 0, 6).try_count()?, 7);
-    assert_eq!(try_scan(&mut b, 4, 9).try_fold(0, |a, (k, _)| a + k)?, 39);
+    assert_eq!(try_scan(&a, 0, 6).try_count()?, 7);
+    assert_eq!(try_scan(&b, 4, 9).try_fold(0, |a, (k, _)| a + k)?, 39);
+    Ok(())
+}
+
+#[test]
+fn self_join_pins_both_sides_across_publication() -> io::Result<()> {
+    use persist_collections::{CachePolicy, logical::typed::try_scan};
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..4097).map(|k| (k, k % 7)))?;
+    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    assert!(pin.cursor(20, 10).next().is_none());
+    let expected = pin.range(&199, &3500)?;
+    let left = try_scan(&pin, 100, 4096).restrict(|(k, _)| k % 2 == 0);
+    db.publish(1, [MapChange::Remove { key: 200 }])?;
+    let got = left.merge_join(try_scan(&pin, 199, 3500)).try_execute()?;
+    assert_eq!(
+        got,
+        expected
+            .into_iter()
+            .filter(|(k, _)| k % 2 == 0)
+            .map(|(k, v)| (k, (v, v)))
+            .collect::<Vec<_>>()
+    );
+    assert!(db.get(&200)?.is_none());
     Ok(())
 }

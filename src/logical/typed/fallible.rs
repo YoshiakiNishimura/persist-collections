@@ -37,6 +37,9 @@ impl<K, V> sealed::Ordered for Borrowed<'_, K, V> {
 }
 impl<'a, K, V> Expression for Borrowed<'a, K, V> {
     type Item = (&'a K, &'a V);
+    fn pull(&self) -> Option<impl Iterator<Item = Self::Item>> {
+        Some(self.0.0.iter().map(|(k, v)| (k, v)))
+    }
     fn strict_keys(&self) -> bool {
         Self::STRICT
     }
@@ -76,10 +79,19 @@ pub trait TryExpression {
         false
     }
     fn try_visit(&mut self, emit: impl FnMut(Self::Item)) -> io::Result<()>;
+    /// Materializing fallback for blocking nodes. Errors never yield a partial input.
+    fn try_pull(&mut self) -> impl Iterator<Item = io::Result<Self::Item>> + '_ {
+        let mut rows = Vec::new();
+        if let Err(e) = self.try_visit(|row| rows.push(Ok(row))) {
+            rows.clear();
+            rows.push(Err(e));
+        }
+        rows.into_iter()
+    }
 }
 pub struct TryPlan<E>(E);
 pub type TryGroupFold<E, F> = TryPlan<Projection<E, F, true>>;
-struct Pinned<'a, K, V, F>(&'a mut ReadSession<K, V, F>, K, K);
+struct Pinned<'a, K, V, F>(&'a ReadSession<K, V, F>, K, K);
 impl<K, V, F> sealed::Ordered for Pinned<'_, K, V, F> {
     type Proof = sealed::Strict;
 }
@@ -90,16 +102,14 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
     fn strict_keys(&self) -> bool {
         Self::STRICT
     }
+    fn try_pull(&mut self) -> impl Iterator<Item = io::Result<Self::Item>> + '_ {
+        self.0.cursor(self.1.clone(), self.2.clone())
+    }
     fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
-        let mut prior = None;
-        self.0.try_visit_range(&self.1, &self.2, |k, v| {
-            if k < self.1 || k > self.2 || prior.as_ref().is_some_and(|p| p >= &k) {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            prior = Some(k.clone());
-            emit((k, v));
-            Ok(())
-        })
+        for item in self.try_pull() {
+            emit(item?);
+        }
+        Ok(())
     }
 }
 /// Inclusive bounds in one pinned generation. The session remains borrowed
@@ -109,7 +119,7 @@ pub fn try_scan<
     V: Clone + DeserializeOwned,
     F: SnapshotFormat,
 >(
-    session: &mut ReadSession<K, V, F>,
+    session: &ReadSession<K, V, F>,
     low: K,
     high: K,
 ) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + '_> {
@@ -119,6 +129,12 @@ impl<E: TryExpression, P: Fn(&E::Item) -> bool> TryExpression for Filter<E, P> {
     type Item = E::Item;
     fn strict_keys(&self) -> bool {
         self.0.strict_keys()
+    }
+    fn try_pull(&mut self) -> impl Iterator<Item = io::Result<Self::Item>> + '_ {
+        self.0.try_pull().filter(|item| match item {
+            Ok(row) => (self.1)(row),
+            Err(_) => true,
+        })
     }
     fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
         self.0.try_visit(|x| {
@@ -134,6 +150,9 @@ impl<E: TryExpression, F: Fn(E::Item) -> T, T, const KEEP: bool> TryExpression
     type Item = T;
     fn strict_keys(&self) -> bool {
         KEEP && self.0.strict_keys()
+    }
+    fn try_pull(&mut self) -> impl Iterator<Item = io::Result<Self::Item>> + '_ {
+        self.0.try_pull().map(|item| item.map(&self.1))
     }
     fn try_visit(&mut self, mut emit: impl FnMut(T)) -> io::Result<()> {
         self.0.try_visit(|x| emit((self.1)(x)))
@@ -245,12 +264,7 @@ where
         Self::STRICT
     }
     fn try_visit(&mut self, emit: impl FnMut(Self::Item)) -> io::Result<()> {
-        let mut left = Vec::new();
-        let mut right = Vec::new();
-        self.0.try_visit(|x| left.push(x))?;
-        self.1.try_visit(|x| right.push(x))?;
-        keys::merge(left, right, emit);
-        Ok(())
+        keys::merge(self.0.try_pull(), self.1.try_pull(), emit)
     }
 }
 impl<L: TryExpression + super::AscendingKeys> TryPlan<L> {
@@ -262,6 +276,6 @@ impl<L: TryExpression + super::AscendingKeys> TryPlan<L> {
         L: TryExpression<Item = (K, A)>,
         R: TryExpression<Item = (K, B)> + super::AscendingKeys,
     {
-        TryPlan(keys::Merge(self.0, right.0))
+        TryPlan(keys::Merge(self.0, right.0, false))
     }
 }

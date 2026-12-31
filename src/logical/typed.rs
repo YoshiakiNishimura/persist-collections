@@ -50,6 +50,12 @@ pub trait Expression {
     fn describe(&self, b: &mut Builder) -> usize {
         b.add(Kind::Source, self.properties(), vec![])
     }
+    /// A cursor is optional. Nodes with materialization or execution effects
+    /// keep their existing interpreter path.
+    #[doc(hidden)]
+    fn pull(&self) -> Option<impl Iterator<Item = Self::Item>> {
+        None::<std::iter::Empty<Self::Item>>
+    }
     /// Key evidence is narrower than order or uniqueness of whole rows.
     #[doc(hidden)]
     fn strict_keys(&self) -> bool {
@@ -170,6 +176,9 @@ impl<E: Expression, T, F: Fn(E::Item) -> T, const KEEP: bool> Expression
     for Projection<E, F, KEEP>
 {
     type Item = T;
+    fn pull(&self) -> Option<impl Iterator<Item = T>> {
+        Some(self.0.pull()?.map(&self.1))
+    }
     fn strict_keys(&self) -> bool {
         KEEP && self.0.strict_keys()
     }
@@ -196,6 +205,9 @@ impl<E: Expression, T, F: Fn(E::Item) -> T, const KEEP: bool> Expression
 pub struct Filter<E, F>(E, F, Option<PredicateCost>);
 impl<E: Expression, F: Fn(&E::Item) -> bool> Expression for Filter<E, F> {
     type Item = E::Item;
+    fn pull(&self) -> Option<impl Iterator<Item = Self::Item>> {
+        Some(self.0.pull()?.filter(&self.1))
+    }
     fn strict_keys(&self) -> bool {
         self.0.strict_keys()
     }

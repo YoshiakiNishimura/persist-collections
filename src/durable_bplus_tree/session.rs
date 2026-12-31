@@ -262,7 +262,7 @@ impl<F: SnapshotFormat> PageReader<F> {
     // Fetch small records in one positional read. Never decode past the
     // declared record, even if the buffer includes part of the next page.
     pub(super) fn read_sized<K: DeserializeOwned + Ord, V: DeserializeOwned>(
-        &mut self,
+        &self,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
         self.read_prefix::<SMALL_RECORD_WINDOW, K, _>(link, None, &mut [], |bytes| {
@@ -271,7 +271,7 @@ impl<F: SnapshotFormat> PageReader<F> {
     }
 
     fn read_prefix<const N: usize, K, R>(
-        &mut self,
+        &self,
         link: &Link<K>,
         boundary: Option<std::num::NonZeroU64>,
         scratch: &mut [u8],
@@ -685,6 +685,9 @@ pub(super) struct BaseHandles {
 
 /// A stable root and page prefix. Normal snapshots allow concurrent publication.
 pub struct ReadSession<K, V, F> {
+    // Non-positional readers share a file offset across cursors.
+    #[cfg(not(unix))]
+    cursor_lock: std::sync::Mutex<()>,
     committed_tail: Vec<u8>,
     aligned_read: Vec<u8>,
     state: State<K>,
@@ -1046,6 +1049,8 @@ where
             pool.admit(link.address, page, size);
         }
         ReadSession {
+            #[cfg(not(unix))]
+            cursor_lock: std::sync::Mutex::new(()),
             committed_tail: Vec::new(),
             aligned_read: Vec::new(),
             state,
@@ -1342,6 +1347,77 @@ where
     /// Occupancy and lookup counters since this session was opened.
     pub fn stats(&self) -> CacheStats {
         self.pool.stats
+    }
+
+    /// Pull an inclusive interval from this exact pin. Each cursor owns its
+    /// DFS frontier and one leaf. A decoding error terminates that cursor.
+    /// Earlier rows are observable, so consume the whole iterator to validate
+    /// the selected range before committing any derived state.
+    pub fn cursor(&self, first: K, last: K) -> impl Iterator<Item = io::Result<(K, V)>> + '_ {
+        let mut pending = Vec::new();
+        if first <= last
+            && let Some(root) = &self.state.root
+        {
+            pending.push(root.clone());
+        }
+        let mut leaf = Vec::<(K, V)>::new().into_iter();
+        let mut prior: Option<K> = None;
+        std::iter::from_fn(move || {
+            loop {
+                if let Some((k, v)) = leaf.next() {
+                    if k < first || k > last {
+                        continue;
+                    }
+                    if prior.as_ref().is_some_and(|p| p >= &k) {
+                        pending.clear();
+                        leaf = Vec::new().into_iter();
+                        return Some(Err(invalid("cursor key order")));
+                    }
+                    prior = Some(k.clone());
+                    return Some(Ok((k, v)));
+                }
+                let link = pending.pop()?;
+                let page = (|| {
+                    let reader = self
+                        .pages
+                        .as_ref()
+                        .ok_or_else(|| invalid("missing page file"))?;
+                    #[cfg(unix)]
+                    {
+                        reader.read_sized(&link)
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        let (_, payload) = {
+                            #[cfg(not(unix))]
+                            let _guard = self
+                                .cursor_lock
+                                .lock()
+                                .map_err(|_| invalid("cursor lock"))?;
+                            read_record_bytes(&reader.file, link.address, reader.end)?
+                        };
+                        Ok((
+                            PageReader::<F>::decode_page(&link, &payload)?,
+                            payload.len() + 4,
+                        ))
+                    }
+                })();
+                match page {
+                    Err(e) => {
+                        pending.clear();
+                        return Some(Err(e));
+                    }
+                    Ok((Page::Leaf(rows), _)) => leaf = rows.into_iter(),
+                    Ok((Page::Branch(children), _)) => {
+                        if let Route::Next(next) =
+                            range_child(&children, &first, &last, &mut pending)
+                        {
+                            pending.push(next.clone());
+                        }
+                    }
+                }
+            }
+        })
     }
 
     /// Scan an inclusive interval from the pinned file without displacing

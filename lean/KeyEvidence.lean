@@ -111,4 +111,32 @@ theorem merge_strict (xs : Rows A) (ys : Rows B) (hx : Strict xs) (hy : Strict y
     Strict (merge xs ys) := by
   rw [merge_eq xs ys (List.Pairwise.imp Nat.le_of_lt hx) (List.Pairwise.imp Nat.le_of_lt hy)]
   exact preserves (· < ·) xs ys hx hy
+
+-- Model the retained right run independently of physical cursor positions.
+def cached (ys : Rows B) : Rows A → Option Nat → Rows B → Rows (A × B)
+  | [], _, _ => []
+  | x::xs, prior, buf =>
+    let group := if prior = some x.1 then buf else
+      (seek x.1 ys).takeWhile (fun y => decide (y.1 = x.1))
+    group.map (fun y => (x.1,x.2,y.2)) ++ cached ys xs (some x.1) group
+
+theorem cached_spec (xs : Rows A) (ys : Rows B) (hy : Sorted ys)
+    (prior : Option Nat) (buf : Rows B)
+    (valid : ∀ k, prior = some k → buf = hits k ys) :
+    cached ys xs prior buf = spec xs ys := by
+  induction xs generalizing prior buf with
+  | nil => rfl
+  | cons x xs ih =>
+    have h : (if prior = some x.1 then buf else
+        (seek x.1 ys).takeWhile (fun y => decide (y.1 = x.1))) = hits x.1 ys := by
+      split
+      · exact valid _ ‹_›
+      · exact run _ _ hy
+    simp only [cached, h]
+    rw [ih _ _ (by intro k hk; cases hk; rfl)]
+    rfl
+
+theorem cached_merge (xs : Rows A) (ys : Rows B) (hx : Sorted xs) (hy : Sorted ys) :
+    cached ys xs none [] = merge xs ys := by
+  rw [cached_spec xs ys hy none [] (by simp), merge_eq xs ys hx hy]
 end KeyEvidence

@@ -61,7 +61,7 @@ Use order IDs as keys and customer ID and amount as values. Read an inclusive ra
 
 ```rust
 # #[cfg(feature = "postcard")]
-fn report(session: &mut persist_collections::ReadSession<u64,(u32,u32),persist_collections::Postcard>) -> std::io::Result<Option<u64>> {
+fn report(session: &persist_collections::ReadSession<u64,(u32,u32),persist_collections::Postcard>) -> std::io::Result<Option<u64>> {
     use persist_collections::logical::typed::try_scan;
     let totals = try_scan(session, 1, 100)
         .restrict(|(_, (_, amount))| *amount > 0)
@@ -93,7 +93,9 @@ assert_eq!(report.get(&1), Some(&(600, &"B")));
 
 [Key evidence](src/logical/typed/keys.rs) concerns the first component. `scan` and `range` check supported address and iteration contracts at compile time. `group_by` establishes `UniqueKeys`. Both `restrict` and `fold_groups` retain it. Strict key order implies sorted, distinct rows, so the optimizer can skip sorting and deduplication.
 
-`ascending_pairs` checks only nondecreasing keys. This permits an `AscendingKeys` merge even with descending payloads inside a run. Matching runs of m and n rows produce m × n pairs in left-major order. Both inputs are currently buffered. Durable `TryPlan` supports `merge_join`, `try_fold` and `try_count`. The caller chooses each pinned version.
+`ascending_pairs` checks only nondecreasing keys. This permits an `AscendingKeys` merge even with descending payloads inside a run. Matching runs of m and n rows produce m × n pairs in left-major order. For first-key equality, in-memory `Auto.optimize(&plan)` selects merge for `left.join_keys(right)` using both ascending witnesses. Direct execution of that logical join uses nested loops for comparison. Explicit `merge_join` requests merge directly. Arbitrary `join_ordered` projections still need order checks because they can reverse keys.
+
+For a same-version self-join use `try_scan(&pin, 1, 100).merge_join(try_scan(&pin, 50, 150)).try_count()?`. Separate sessions can represent different versions. Each durable cursor keeps a page frontier and one leaf. With pull inputs the merge retains one matching right run plus lookahead. For unique keys that run holds at most one row. Grouping, sources without cursors and scripted execution can still buffer inputs. Use `try_fold` or `try_count` to avoid collecting the output. Both tails are checked before success. The Lean model covers reuse of equal-key runs, while Rust tests cover cursor I/O and publication during a self-join.
 
 The [handwritten Lean model](lean/KeyEvidence.lean) proves order preservation through filtering and group folds, list equality with the join specification, and strict output order for two strict inputs over natural keys. [Rust tests](tests/key_properties.rs) also check runtime properties and optimizer decisions.
 

@@ -62,5 +62,5 @@ jobs:
         run: |
           RUSTFLAGS="-D warnings" cargo +stable check --locked --lib --no-default-features
           RUSTFLAGS="-D warnings" cargo +stable check --locked --lib --no-default-features --features postcard,checksum
-          cargo +stable clippy --locked --all-features --lib -- -D warnings
+          cargo +stable clippy --locked --all-features --all-targets -- -D warnings
           cargo +stable test --locked --all-features --test durable_sessions --test durable_load

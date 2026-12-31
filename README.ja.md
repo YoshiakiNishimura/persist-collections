@@ -61,7 +61,7 @@ Rust の `apply` 単独はメモリ上の操作です。旧版を参照できる
 
 ```rust
 # #[cfg(feature = "postcard")]
-fn report(session: &mut persist_collections::ReadSession<u64,(u32,u32),persist_collections::Postcard>) -> std::io::Result<Option<u64>> {
+fn report(session: &persist_collections::ReadSession<u64,(u32,u32),persist_collections::Postcard>) -> std::io::Result<Option<u64>> {
     use persist_collections::logical::typed::try_scan;
     let totals = try_scan(session, 1, 100)
         .restrict(|(_, (_, amount))| *amount > 0)
@@ -93,7 +93,9 @@ assert_eq!(report.get(&1), Some(&(600, &"B")));
 
 [キーの証拠](src/logical/typed/keys.rs)は組の先頭に関するものです。`scan` と `range` は対応する集合のアドレスと走査順をコンパイル時に照合します。`group_by` は `UniqueKeys` を与え、`restrict` と `fold_groups` はそれを維持します。厳密な昇順なら行全体も昇順で重複がないため、最適化器は整列と重複除去を省略できます。
 
-`ascending_pairs` はキーの非減少性だけを検査します。同じキーの値が逆順でも `AscendingKeys` による結合が可能です。左右に同じキーが m 件と n 件あれば左側の出現順を優先して m × n 件を返します。現在は両入力をメモリに展開します。耐久側の `TryPlan` でも `merge_join`、`try_fold`、`try_count` が使えます。二つの読み取り版の選択は呼び出し側が行います。
+`ascending_pairs` はキーの非減少性だけを検査します。同じキーの値が逆順でも `AscendingKeys` による結合が可能です。左右に同じキーが m 件と n 件あれば左側の出現順を優先して m × n 件を返します。先頭キー同士を結ぶ `left.join_keys(right)` は、メモリ上の計画を直接実行すると比較用の二重ループを使い、`Auto.optimize(&plan)` は両入力の昇順の証拠からマージ結合を選びます。`merge_join` で直接指定もできます。`join_ordered` の任意の射影は順序を反転できるため、射影後の順序検査を残しています。
+
+同一版の自己結合は `try_scan(&pin, 1, 100).merge_join(try_scan(&pin, 50, 150)).try_count()?` と書けます。別々のセッションでは版が異なる場合があります。耐久側の各カーソルは未訪問のページへの参照と葉1枚を保持します。両入力を逐次取得できる場合、結合が保持するのは右側の同一キーの行と先読み分です。一意キーなら同一キーの行は最大1件です。グループ化、カーソルのない入力、スクリプト実行では入力を展開する場合があります。`try_fold` と `try_count` は結果全件の展開を省き、両入力の末尾まで検査してから成功を返します。右側の行の再利用はLeanモデルで証明し、カーソルのI/Oと自己結合中の新版公開はRustでテストしています。
 
 [手書きのLeanモデル](lean/KeyEvidence.lean)は自然数キーについて、選択とグループ別畳み込みによる順序の維持、結合の定義とのリスト一致、両入力が厳密な昇順なら出力も厳密な昇順となることを証明します。[Rustの対応試験](tests/key_properties.rs)は実行時の性質と最適化の判断も検査します。
 
