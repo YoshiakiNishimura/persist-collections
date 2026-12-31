@@ -11,8 +11,23 @@ use std::{
     time::Duration,
 };
 
+pub mod blob_patch;
+pub mod contention;
+pub mod five;
+pub mod five_sync;
 pub mod insert;
+pub mod mixed_groups;
+pub mod mixed_reads;
+pub mod point_classes;
+pub mod point_mix;
+pub mod point_rotation;
+pub mod points;
+pub mod prefault;
+pub mod prime_spare;
+pub mod report;
+pub mod rotation_cache;
 pub mod sizes;
+pub mod switches;
 
 /// The two executables that implement the compared engines. The pure-Rust
 /// engines live in one program built from this crate's examples; RocksDB and
@@ -65,7 +80,22 @@ pub struct Entry {
 }
 
 /// Every driver, by the name given on the command line.
-pub const ALL: &[Entry] = &[insert::ENTRY, sizes::ENTRY];
+pub const ALL: &[Entry] = &[
+    insert::ENTRY,
+    blob_patch::ENTRY,
+    contention::ENTRY,
+    five::ENTRY,
+    five_sync::ENTRY,
+    mixed_groups::ENTRY,
+    mixed_reads::ENTRY,
+    point_classes::ENTRY,
+    point_mix::ENTRY,
+    point_rotation::ENTRY,
+    prefault::ENTRY,
+    prime_spare::ENTRY,
+    rotation_cache::ENTRY,
+    sizes::ENTRY,
+];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
     ALL.iter().find(|entry| entry.name == name)

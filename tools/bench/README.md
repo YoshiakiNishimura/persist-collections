@@ -114,10 +114,10 @@ export TMPDIR="$(mktemp -d "$HOME/pc-five.XXXXXX")"
 cargo build --locked --release --example five --target-dir "$TMPDIR/build"
 g++ -std=c++20 -O3 -Wall -Wextra -Werror five_native.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
 rust="$TMPDIR/build/release/examples/five"
-python3 five.py "$rust" "$TMPDIR/native" results-five.csv
+cargo run --release --bin lab -- run five "$rust" "$TMPDIR/native" results-five.csv
 cargo run --release --bin lab -- chart five results-five.csv results-five.svg
-python3 five.py "$rust" "$TMPDIR/native" calls-five.csv --trace
-python3 five_sync.py "$rust" > sync-pc.csv
+cargo run --release --bin lab -- run five "$rust" "$TMPDIR/native" calls-five.csv --trace
+cargo run --release --bin lab -- run five-sync "$rust" > sync-pc.csv
 ```
 
 Each process loads sorted integer pairs (k,31k+7), looks up 10,000 keys, then overwrites 1,024 values with 31k+8. The permutation is (7919i+17) mod 100000. Each update transaction contains either 1 or 128 distinct keys. Both widths use identical work. Values are computed in the client, with no read-modify-write round trip. Reopening and validating every key is outside all timers. Commit percentiles include transaction creation, staging and the synchronous commit. For eight transactions p99 equals the maximum. File sizes are logical lengths after close, excluding directories. The trace runs are separate; the raw write-call column includes one stderr marker per measured phase. The sync count covers explicit fsync and fdatasync calls only. Synchronous file flags, internal background work and hardware barriers are not interchangeable with syscall counts.
@@ -330,7 +330,7 @@ parameters as production defaults.
 ### Skewed point mix including immediate readback
 
 Rebuild the release five example and the five_native.cc adapter. Run
-point_mix.py with the Rust executable, native executable, output CSV
+cargo run --release --bin lab -- run point-mix with the Rust executable, native executable, output CSV
 and skew as the final argument. Save as measurements/points378.csv and
 run `lab chart points-skew`. TMPDIR must be on the Linux filesystem.
 Each round uses the same write sequence for all widths. The first read
@@ -355,14 +355,14 @@ and cargo run --release --bin lab -- chart rotation-io. Markers are emitted afte
 build is diagnostic only. Do not compare its wall time to a normal build.
 
 For the uninstrumented comparison build the release five example and run
-taskset -c 0-7 python3 -B prime_spare.py "$CARGO_TARGET_DIR/release/examples/five" measurements/prime381.csv
+taskset -c 0-7 cargo run --release --bin lab -- run prime-spare "$CARGO_TARGET_DIR/release/examples/five" measurements/prime381.csv
 then cargo run --release --bin lab -- chart spare-io. Use a native Linux TMPDIR. The opt-in
 PipelinedRedo::with_fixed_priming applies only to future fixed spares
 created by preparation. It does not change existing files or disable sync.
 
-Run point_mix.py with prime instead of skew and `lab chart points-prime` to compare
+Run the point-mix driver with prime instead of skew and `lab chart points-prime` to compare
 the move configuration against the identical one with fixed-spare priming,
-plus four other engines. Use measurements/points382.csv. Run point_rotation.py
+plus four other engines. Use measurements/points382.csv. Run cargo run --release --bin lab -- run point-rotation
 with that CSV to compare the first four batches after each of the second
 and third log rotations with later batches. The first point (readback)
 is excluded. The redb control uses the same step boundaries as the Rust
@@ -381,7 +381,7 @@ independent readers and reopened handles do not inherit these pages.
 ### Cache misses after rotation
 
 Build the release five example at 3fa87f5 and save a copy, then build the
-current example. Run taskset -c 0-7 python3 -B rotation_cache.py OLD NEW
+current example. Run taskset -c 0-7 cargo run --release --bin lab -- run rotation-cache OLD NEW
 measurements/cache384.csv with the two absolute executable paths and
 TMPDIR on native Linux, then run cargo run --release --bin lab -- chart rotation-cache. The driver rotates
 all six orders twice, with the same trace, fixed-spare priming and stats.
@@ -392,7 +392,7 @@ immediate readback, but the batch timer and counter deltas include it.
 
 ### Classify the recorded point-read tails
 
-Run point_classes.py with the absolute release five binary and
+Run cargo run --release --bin lab -- run point-classes with the absolute release five binary and
 measurements/classes385.csv, then `lab chart classes`. Set TMPDIR to native
 Linux and pin the runner to CPUs 0–7. This replays fresh and retag traces
 on separate private databases. No timing from the replay is used. The
@@ -413,7 +413,7 @@ that needed at least one uncached page.
 
 ### Mapped frozen redo views
 
-Use mapping as the final argument to point_mix.py, writing
+Use mapping as the final argument to the point-mix driver, writing
 measurements/points387.csv, then run `lab chart points-mapping`. Both Rust arms reuse decoded pages
 and prime fixed spares. Only mapping uses unsafe with_frozen_mapping with
 random advice. The harness exclusively owns the private DB directory.
@@ -431,7 +431,7 @@ process and repeat on each step, so take one observation per trial.
 
 ```sh
 cargo build --locked --release --example five
-taskset -c 0-7 python3 -B prefault.py "${CARGO_TARGET_DIR:-target}/release/examples/five" results.csv 4194304
+taskset -c 0-7 cargo run --release --bin lab -- run prefault "${CARGO_TARGET_DIR:-target}/release/examples/five" results.csv 4194304
 cargo run --release --bin lab -- chart prefault results.csv results.svg
 ```
 
@@ -702,7 +702,7 @@ each arm. Do not pass an existing database to the adapters.
 ```sh
 cargo build --locked --release --example blob_patch
 g++ -std=c++20 -O3 -Wall -Wextra -Werror blob_patch.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/blob"
-taskset -c 3 python3 -B blob_patch.py "${CARGO_TARGET_DIR:-target}/release/examples/blob_patch" "$TMPDIR/blob" blob.csv
+taskset -c 3 cargo run --release --bin lab -- run blob-patch "${CARGO_TARGET_DIR:-target}/release/examples/blob_patch" "$TMPDIR/blob" blob.csv
 cargo run --release --bin lab -- chart blob-patch blob.csv blob.svg
 ```
 

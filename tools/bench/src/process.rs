@@ -331,6 +331,90 @@ impl Faults {
     }
 }
 
+impl Faults {
+    /// Without `getrusage` there is nothing to read; say so instead of
+    /// reporting zero faults.
+    #[cfg(not(unix))]
+    pub fn of_children() -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "page faults of children need getrusage",
+        ))
+    }
+}
+
+/// Blocks the kernel wrote to storage on behalf of children that have been
+/// waited for: `ru_oublock` of `getrusage(RUSAGE_CHILDREN)`. Like [`Faults`],
+/// take it before and after one child and subtract.
+#[cfg(unix)]
+pub fn output_blocks_of_children() -> io::Result<i64> {
+    // SAFETY: `rusage` is plain integers, valid when zeroed, and
+    // `getrusage` writes only into the struct it is handed.
+    let usage = unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        usage
+    };
+    Ok(usage.ru_oublock as i64)
+}
+
+#[cfg(not(unix))]
+pub fn output_blocks_of_children() -> io::Result<i64> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "block output of children needs getrusage",
+    ))
+}
+
+impl Trial {
+    /// Feed `input` to the child, require success and return the bytes it
+    /// wrote, as `subprocess.check_output(input=bytes)` does. Unlike
+    /// [`Trial::run`] nothing is decoded as text, and the child's standard
+    /// error stays connected to the caller's.
+    pub fn exchange(&self, input: &[u8]) -> io::Result<Vec<u8>> {
+        let mut command = self.command();
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        let mut child = command.spawn()?;
+        let stdin = child.stdin.take();
+        let mut stdout = child.stdout.take();
+        let guard = self.limit.map(|limit| Watchdog::start(&child, limit));
+        let mut bytes = Vec::new();
+        let read = thread::scope(|scope| {
+            scope.spawn(move || {
+                if let Some(mut pipe) = stdin {
+                    // A child that exits early closes the pipe; its status reports why.
+                    let _ = pipe.write_all(input);
+                }
+            });
+            match stdout.as_mut() {
+                Some(pipe) => pipe.read_to_end(&mut bytes).map(drop),
+                None => Ok(()),
+            }
+        });
+        let status = child.wait()?;
+        let expired = guard.is_some_and(Watchdog::finish);
+        read?;
+        if expired {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("timed out: {}", self.describe()),
+            ));
+        }
+        if !status.success() {
+            return Err(io::Error::other(format!(
+                "{} failed with {status}",
+                self.describe()
+            )));
+        }
+        Ok(bytes)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +447,29 @@ mod tests {
         let before = Faults::of_children().unwrap();
         Trial::new("true").check().unwrap();
         assert!(Faults::of_children().unwrap().since(before).minor > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exchanges_bytes_that_are_not_text() {
+        let payload = [0xff, 0x00, 0xfe, b'\n', 0x80];
+        let echoed = Trial::new("cat").exchange(&payload).unwrap();
+        assert_eq!(echoed, payload);
+        assert_eq!(Trial::new("cat").exchange(b"").unwrap(), b"");
+        assert!(
+            Trial::new("sh")
+                .args(["-c", "exit 3"])
+                .exchange(b"x")
+                .is_err()
+        );
+        let slow = Trial::new("sleep")
+            .arg("30")
+            .limit(Duration::from_millis(50));
+        assert_eq!(
+            slow.exchange(b"").unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(output_blocks_of_children().unwrap() >= 0);
     }
 }
 
