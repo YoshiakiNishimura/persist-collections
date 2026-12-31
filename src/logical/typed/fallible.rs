@@ -91,7 +91,7 @@ pub trait TryExpression {
 }
 pub struct TryPlan<E>(E);
 pub type TryGroupFold<E, F> = TryPlan<Projection<E, F, true>>;
-struct Pinned<'a, K, V, F>(&'a ReadSession<K, V, F>, K, K);
+struct Pinned<'a, K, V, F>(&'a ReadSession<K, V, F>, K, K, usize);
 impl<K, V, F> sealed::Ordered for Pinned<'_, K, V, F> {
     type Proof = sealed::Strict;
 }
@@ -103,7 +103,8 @@ impl<K: Ord + Clone + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         Self::STRICT
     }
     fn try_pull(&mut self) -> impl Iterator<Item = io::Result<Self::Item>> + '_ {
-        self.0.cursor(self.1.clone(), self.2.clone())
+        self.0
+            .cursor_with_window(self.1.clone(), self.2.clone(), self.3)
     }
     fn try_visit(&mut self, mut emit: impl FnMut(Self::Item)) -> io::Result<()> {
         for item in self.try_pull() {
@@ -123,7 +124,26 @@ pub fn try_scan<
     low: K,
     high: K,
 ) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + '_> {
-    TryPlan(Pinned(session, low, high))
+    try_scan_with_window(
+        session,
+        low,
+        high,
+        ReadSession::<K, V, F>::DEFAULT_CURSOR_WINDOW,
+    )
+}
+/// Like `try_scan`, with a private read-ahead budget in bytes. Zero requests
+/// page reads. See `ReadSession::cursor_with_window` for platform behavior.
+pub fn try_scan_with_window<
+    K: Ord + Clone + DeserializeOwned,
+    V: Clone + DeserializeOwned,
+    F: SnapshotFormat,
+>(
+    session: &ReadSession<K, V, F>,
+    low: K,
+    high: K,
+    window_bytes: usize,
+) -> TryPlan<impl TryExpression<Item = (K, V)> + UniqueKeys + '_> {
+    TryPlan(Pinned(session, low, high, window_bytes))
 }
 impl<E: TryExpression, P: Fn(&E::Item) -> bool> TryExpression for Filter<E, P> {
     type Item = E::Item;

@@ -403,6 +403,12 @@ fn self_join_pins_both_sides_across_publication() -> io::Result<()> {
     let mut pin = db.read_session(CachePolicy::Disabled)?;
     assert!(pin.cursor(20, 10).next().is_none());
     let expected = pin.range(&199, &3500)?;
+    for width in [0, 1, 31, 512, 8192, usize::MAX] {
+        let got = pin
+            .cursor_with_window(199, 3500, width)
+            .collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(got, expected);
+    }
     let left = try_scan(&pin, 100, 4096).restrict(|(k, _)| k % 2 == 0);
     db.publish(1, [MapChange::Remove { key: 200 }])?;
     let got = left.merge_join(try_scan(&pin, 199, 3500)).try_execute()?;
@@ -415,5 +421,73 @@ fn self_join_pins_both_sides_across_publication() -> io::Result<()> {
             .collect::<Vec<_>>()
     );
     assert!(db.get(&200)?.is_none());
+    Ok(())
+}
+
+/// Compare equivalent full-consumption reads. Alternate the order to spread
+/// page-cache warming. No timing threshold belongs in a correctness test.
+#[test]
+#[ignore = "release scan timings on a temporary tree"]
+fn compare_pinned_scans() -> io::Result<()> {
+    use persist_collections::{
+        CachePolicy,
+        logical::typed::{try_scan, try_scan_with_window},
+    };
+    use std::{hint::black_box, time::Instant};
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    const N: u64 = 131_072;
+    db.load_sorted(0, (0..N).map(|k| (k, k % 97)))?;
+    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    for (lo, hi) in [(1234, 1265), (0, N - 1)] {
+        let expected: u64 = (lo..=hi).map(|k| k + k % 97).sum();
+        let mut samples = [vec![], vec![], vec![], vec![], vec![]];
+        for round in 0..25 {
+            for offset in 0..samples.len() {
+                let mode = (round + offset) % samples.len();
+                let start = Instant::now();
+                let result = match mode {
+                    0 => {
+                        let mut total = 0;
+                        pin.try_visit_range(&lo, &hi, |k, v| {
+                            total += k + v;
+                            Ok(())
+                        })?;
+                        total
+                    }
+                    1 => try_scan_with_window(&pin, lo, hi, 0)
+                        .try_fold(0, |sum, (k, v)| sum + k + v)?,
+                    3 => try_scan_with_window(&pin, lo, hi, 0)
+                        .merge_join(try_scan_with_window(&pin, lo, hi, 0))
+                        .try_fold(0, |sum, (k, (a, b))| sum + k + a + b)?,
+                    2 => try_scan(&pin, lo, hi).try_fold(0, |sum, (k, v)| sum + k + v)?,
+                    _ => try_scan(&pin, lo, hi)
+                        .merge_join(try_scan(&pin, lo, hi))
+                        .try_fold(0, |sum, (k, (a, b))| sum + k + a + b)?,
+                };
+                black_box(result);
+                let ns = start.elapsed().as_nanos();
+                assert_eq!(
+                    result,
+                    if mode >= 3 {
+                        2 * expected - (lo..=hi).sum::<u64>()
+                    } else {
+                        expected
+                    }
+                );
+                if round >= 5 {
+                    samples[mode].push(ns);
+                }
+            }
+        }
+        eprintln!(
+            "rows={} visitor/plan0/plan/self0/self median,p95 ns {:?}",
+            hi - lo + 1,
+            samples.map(|mut v| {
+                v.sort_unstable();
+                ((v[9] + v[10]) / 2, v[18])
+            })
+        );
+    }
     Ok(())
 }

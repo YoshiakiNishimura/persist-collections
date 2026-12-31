@@ -559,7 +559,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
 
     fn read_initial<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
         &mut self,
-        reader: &mut PageReader<F>,
+        reader: &PageReader<F>,
         link: &Link<K>,
     ) -> io::Result<(Page<K, V>, usize)> {
         if let Some(payload) = self.payload(link.address) {
@@ -591,7 +591,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
 
     fn read<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
         &mut self,
-        reader: &mut PageReader<F>,
+        reader: &PageReader<F>,
         link: &Link<K>,
         secondary: Option<&mut RangeWindow<false>>,
     ) -> io::Result<Page<K, V>> {
@@ -669,7 +669,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
                 return PageReader::<F>::decode_page(link, payload);
             }
         }
-        reader.read_page(link)
+        reader.read_sized(link).map(|(page, _)| page)
     }
 }
 
@@ -1349,11 +1349,30 @@ where
         self.pool.stats
     }
 
+    /// Same byte budget as the visitor, per active cursor.
+    pub const DEFAULT_CURSOR_WINDOW: usize = DEFAULT_VISIT_WINDOW;
+
     /// Pull an inclusive interval from this exact pin. Each cursor owns its
     /// DFS frontier and one leaf. A decoding error terminates that cursor.
     /// Earlier rows are observable, so consume the whole iterator to validate
     /// the selected range before committing any derived state.
     pub fn cursor(&self, first: K, last: K) -> impl Iterator<Item = io::Result<(K, V)>> + '_ {
+        self.cursor_with_window(first, last, Self::DEFAULT_CURSOR_WINDOW)
+    }
+
+    /// Request a private read-ahead window for adjacent leaves. Zero uses
+    /// page reads. Mapped and non-Unix sessions use their own access paths.
+    /// Reservation failure falls back to page reads without changing results.
+    pub fn cursor_with_window(
+        &self,
+        first: K,
+        last: K,
+        window_bytes: usize,
+    ) -> impl Iterator<Item = io::Result<(K, V)>> + '_ {
+        #[cfg(unix)]
+        let mut window = None;
+        #[cfg(not(unix))]
+        let _ = window_bytes;
         let mut pending = Vec::new();
         if first <= last
             && let Some(root) = &self.state.root
@@ -1384,7 +1403,19 @@ where
                         .ok_or_else(|| invalid("missing page file"))?;
                     #[cfg(unix)]
                     {
-                        reader.read_sized(&link)
+                        #[cfg(all(feature = "mmap", target_os = "linux"))]
+                        if reader.mapping.is_some() {
+                            return reader.read_sized(&link).map(|(page, _)| page);
+                        }
+                        let active = window.get_or_insert_with(|| {
+                            (window_bytes > 0)
+                                .then(|| RangeWindow::<false>::new(window_bytes, window_bytes).ok())
+                                .flatten()
+                        });
+                        match active {
+                            Some(w) => w.read(reader, &link, None),
+                            None => reader.read_sized(&link).map(|(page, _)| page),
+                        }
                     }
                     #[cfg(not(unix))]
                     {
@@ -1396,10 +1427,7 @@ where
                                 .map_err(|_| invalid("cursor lock"))?;
                             read_record_bytes(&reader.file, link.address, reader.end)?
                         };
-                        Ok((
-                            PageReader::<F>::decode_page(&link, &payload)?,
-                            payload.len() + 4,
-                        ))
+                        PageReader::<F>::decode_page(&link, &payload)
                     }
                 })();
                 match page {
@@ -1407,8 +1435,8 @@ where
                         pending.clear();
                         return Some(Err(e));
                     }
-                    Ok((Page::Leaf(rows), _)) => leaf = rows.into_iter(),
-                    Ok((Page::Branch(children), _)) => {
+                    Ok(Page::Leaf(rows)) => leaf = rows.into_iter(),
+                    Ok(Page::Branch(children)) => {
                         if let Route::Next(next) =
                             range_child(&children, &first, &last, &mut pending)
                         {
@@ -3709,7 +3737,7 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
     bytes.extend_from_slice(&data);
     let mut file = tempfile::tempfile()?;
     file.write_all(&bytes)?;
-    let mut reader = PageReader::<Postcard> {
+    let reader = PageReader::<Postcard> {
         #[cfg(all(feature = "mmap", target_os = "linux"))]
         mapping: None,
         file: file.into(),
@@ -3730,7 +3758,7 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
             next_leaf: None,
             boundary: None,
         };
-        let page = window.read::<u64, u64, _>(&mut reader, &link, None)?;
+        let page = window.read::<u64, u64, _>(&reader, &link, None)?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
         assert_eq!(&window.bytes[..window.valid], &bytes[7..]);
     }
@@ -3748,7 +3776,7 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     file.write_all(&(data.len() as u32).to_le_bytes())?;
     file.write_all(&data)?;
     file.rewind()?;
-    let mut reader = PageReader::<Postcard> {
+    let reader = PageReader::<Postcard> {
         #[cfg(all(feature = "mmap", target_os = "linux"))]
         mapping: None,
         end: file.metadata()?.len(),
@@ -3762,7 +3790,7 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     let mut primary = RangeWindow::<false>::new(64, 64)?;
     let mut secondary = RangeWindow::<false>::new(64, 64)?;
     for expected in [0, data.len() + 4] {
-        let page = primary.read::<u64, u64, _>(&mut reader, &link, Some(&mut secondary))?;
+        let page = primary.read::<u64, u64, _>(&reader, &link, Some(&mut secondary))?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
         assert_eq!(secondary.valid, expected);
     }
@@ -3771,7 +3799,7 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     secondary.bytes.resize(64, 0xff);
     reader.file.as_ref().seek(SeekFrom::End(0))?;
     reader.file.as_ref().write_all(&[42; 64])?;
-    let (_, size) = secondary.read_initial::<u64, u64, _>(&mut reader, &link)?;
+    let (_, size) = secondary.read_initial::<u64, u64, _>(&reader, &link)?;
     assert_eq!(size, data.len() + 4);
     assert_eq!(secondary.valid, size);
     assert!(secondary.payload(size as u64).is_none());

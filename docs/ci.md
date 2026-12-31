@@ -14,4 +14,7 @@ tools/bench/ skip these checks. All three workflows can be run manually from Act
 Before a release or after platform-specific filesystem changes, open Persistence tests,
 select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
 Linux also checks the library without defaults and with postcard plus checksum, then tests durable sessions and bulk loading with all features including mmap.
-On Linux, both reduced feature builds and all-feature library Clippy reject warnings.
+On Linux the two reduced feature builds and all-feature, all-target Clippy reject warnings.
+These gates use `LINT_TOOLCHAIN` from ci.yml (Rust 1.100.0). Change it deliberately after
+checking new lints. Runtime tests follow stable. The pin does not set a minimum
+Rust version or change the nightly used for extraction.

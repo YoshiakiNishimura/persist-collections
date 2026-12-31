@@ -57,10 +57,13 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo +stable test --locked
-      - name: Check minimal features and mapped sessions
+      - name: Check minimal features, lint all targets and test mapped sessions
         if: runner.os == 'Linux'
+        env:
+          LINT_TOOLCHAIN: "1.100.0"
         run: |
-          RUSTFLAGS="-D warnings" cargo +stable check --locked --lib --no-default-features
-          RUSTFLAGS="-D warnings" cargo +stable check --locked --lib --no-default-features --features postcard,checksum
-          cargo +stable clippy --locked --all-features --all-targets -- -D warnings
+          rustup toolchain install "$LINT_TOOLCHAIN" --profile minimal --component clippy
+          RUSTFLAGS="-D warnings" cargo +"$LINT_TOOLCHAIN" check --locked --lib --no-default-features
+          RUSTFLAGS="-D warnings" cargo +"$LINT_TOOLCHAIN" check --locked --lib --no-default-features --features postcard,checksum
+          cargo +"$LINT_TOOLCHAIN" clippy --locked --all-features --all-targets -- -D warnings
           cargo +stable test --locked --all-features --test durable_sessions --test durable_load
