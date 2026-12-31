@@ -1,0 +1,32 @@
+//! Shared parts of the measurement programs.
+//!
+//! An experiment is a composition of independent functions:
+//!
+//! | stage | module | function shape |
+//! |---|---|---|
+//! | workload | [`workload`] | seed and parameters to a key sequence |
+//! | schedule | [`schedule`] | arms and rounds to an ordered list of trials |
+//! | execution | [`process`], [`host`] | one trial to the raw output of a child |
+//! | observation | [`process`], [`host`] | counters read before and after a child |
+//! | aggregation | [`stats`] | rows to grouped summaries |
+//! | output | [`table`] | rows to CSV |
+//! | chart | [`svg`], [`charts`] | CSV to SVG and a Markdown table |
+//!
+//! Each stage takes plain values and returns plain values, so a chart can be
+//! rebuilt from an archived CSV without running anything, and a schedule can
+//! be checked without a database. Measured programs are separate processes
+//! that time themselves; nothing in this crate runs inside a timed region.
+//!
+//! [`pyrandom`] and [`pyfmt`] exist because the archive was produced by
+//! Python programs. They keep new traces and new files comparable with it.
+pub mod charts;
+pub mod experiments;
+pub mod host;
+pub mod process;
+pub mod pyfmt;
+pub mod pyrandom;
+pub mod schedule;
+pub mod stats;
+pub mod svg;
+pub mod table;
+pub mod workload;
