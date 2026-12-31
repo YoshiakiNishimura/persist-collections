@@ -1,6 +1,6 @@
 # Mixed durable point operations / 読み書き混在時の並行性契約
 
-[Concurrency API](concurrency-contract.md) · [Rust benchmark](../examples/mixed_contracts.rs) · [Report generator](../tools/bench/mixed_contracts.py)
+[Concurrency API](concurrency-contract.md) · [Rust benchmark](../examples/mixed_contracts.rs) · [Report generator](../tools/bench/src/summaries/mixed_contracts.rs)
 
 ## 結論
 
@@ -321,6 +321,6 @@ WSL Linux、Postcard、同じ64キーの永続化COW B+木で、クライアン�
 ## Reproduce / 再現
 
 ```sh
-cargo run --release --locked --all-features --example mixed_contracts | python3 tools/bench/mixed_contracts.py
-cargo run --release --locked --all-features --example mixed_contracts -- --read-heavy | python3 tools/bench/mixed_contracts.py --read-heavy
+cargo run --release --locked --all-features --example mixed_contracts | cargo run --release --locked --manifest-path tools/bench/Cargo.toml --bin lab -- summary mixed-contracts
+cargo run --release --locked --all-features --example mixed_contracts -- --read-heavy | cargo run --release --locked --manifest-path tools/bench/Cargo.toml --bin lab -- summary mixed-contracts --read-heavy
 ```

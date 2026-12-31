@@ -6,7 +6,16 @@
 //! every chart whose inputs are archived and compares bytes.
 use crate::table::Table;
 
+pub mod bars;
+pub mod blob_patch;
+pub mod bounded_prefix;
+pub mod classes;
+pub mod five;
+pub mod layout_sample;
+pub mod leaf_heat;
+pub mod misses;
 pub mod parts;
+pub mod points;
 pub mod prefault;
 pub mod preload_order;
 pub mod preload_sweep;
@@ -60,6 +69,22 @@ pub const ALL: &[Entry] = &[
     rotation_io::ENTRY,
     spare_io::ENTRY,
     startup::ENTRY,
+    five::ENTRY,
+    blob_patch::ENTRY,
+    bounded_prefix::ENTRY,
+    bounded_prefix::REVERSE,
+    classes::ENTRY,
+    layout_sample::ENTRY,
+    leaf_heat::ENTRY,
+    leaf_heat::ONLINE,
+    misses::ENTRY,
+    points::ENGINES,
+    points::CACHE,
+    points::REUSE,
+    points::SKEW,
+    points::PRIME,
+    points::INHERIT,
+    points::MAPPING,
 ];
 
 pub fn find(name: &str) -> Option<&'static Entry> {

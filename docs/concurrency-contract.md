@@ -83,6 +83,6 @@ MVCC の再試行は WouldBlock を数え、1操作あたり128回を上限と�
 ```sh
 cargo test --locked --all-features --test concurrency_contract
 cargo test --locked --all-features --doc concurrency
-cargo run --release --locked --all-features --example concurrency_contract | python3 tools/bench/contracts.py
+cargo run --release --locked --all-features --example concurrency_contract | cargo run --release --locked --manifest-path tools/bench/Cargo.toml --bin lab -- summary contracts
 (cd lean && lean ConcurrencyContract.lean)
 ```
