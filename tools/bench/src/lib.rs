@@ -22,6 +22,8 @@
 pub mod charts;
 pub mod experiments;
 pub mod host;
+pub mod json;
+pub mod platform;
 pub mod process;
 pub mod pyfmt;
 pub mod pyrandom;
