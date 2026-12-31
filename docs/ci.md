@@ -5,7 +5,7 @@ A newer run replaces a pending or running check for the same workflow, event and
 
 | Workflow | Inputs |
 | --- | --- |
-| Persistence tests | Rust code, examples, tests, Cargo configuration, proof kernel and README.md (doctests) |
+| Persistence tests | Rust code, examples, tests, Cargo configuration, proof kernel, scripts and README.md (doctests) |
 | Lean models | Formal models and checks in lean/ |
 | Rust to Lean | Extraction, proof kernel, Cargo configuration in .cargo/, verification and shared Lean models |
 
@@ -13,8 +13,22 @@ Each workflow also runs when its own YAML changes. Changes confined to docs/ or
 tools/bench/ skip these checks. All three workflows can be run manually from Actions.
 Before a release or after platform-specific filesystem changes, open Persistence tests,
 select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
-Linux also checks the library without defaults and with postcard plus checksum, then tests durable sessions and bulk loading with all features including mmap.
-On Linux the two reduced feature builds and all-feature, all-target Clippy reject warnings.
-These gates use `LINT_TOOLCHAIN` from ci.yml (Rust 1.100.0). Change it deliberately after
-checking new lints. Runtime tests follow stable. The pin does not set a minimum
-Rust version or change the nightly used for extraction.
+Linux also tests durable sessions and bulk loading with all features including mmap.
+
+## Warning gates
+
+[`scripts/check.sh`](../scripts/check.sh) is the single definition of the warning gates.
+CI runs it on Linux, and the same command works locally:
+
+```sh
+cargo install --locked cargo-hack   # once
+./scripts/check.sh
+```
+
+It rejects formatting differences, warnings in every feature combination of the library,
+Clippy warnings for all features and targets, and rustdoc warnings. It does not run tests.
+
+The script pins its toolchain (Rust 1.100.0) and installs it through rustup when missing.
+Change the pin deliberately after checking new lints with `LINT_TOOLCHAIN=stable ./scripts/check.sh`.
+Runtime tests follow stable. The pin does not set a minimum Rust version or change the
+nightly used for extraction.

@@ -13,6 +13,7 @@ on:
       - 'benches/**'
       - 'tests/**'
       - 'proof-kernel/**'
+      - 'scripts/**'
       - '!**.md'
       - 'README.md'
       - '.github/workflows/ci.yml'
@@ -27,6 +28,7 @@ on:
       - 'benches/**'
       - 'tests/**'
       - 'proof-kernel/**'
+      - 'scripts/**'
       - '!**.md'
       - 'README.md'
       - '.github/workflows/ci.yml'
@@ -57,13 +59,14 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo +stable test --locked
-      - name: Check minimal features, lint all targets and test mapped sessions
+      - name: Install cargo-hack
         if: runner.os == 'Linux'
-        env:
-          LINT_TOOLCHAIN: "1.100.0"
-        run: |
-          rustup toolchain install "$LINT_TOOLCHAIN" --profile minimal --component clippy
-          RUSTFLAGS="-D warnings" cargo +"$LINT_TOOLCHAIN" check --locked --lib --no-default-features
-          RUSTFLAGS="-D warnings" cargo +"$LINT_TOOLCHAIN" check --locked --lib --no-default-features --features postcard,checksum
-          cargo +"$LINT_TOOLCHAIN" clippy --locked --all-features --all-targets -- -D warnings
-          cargo +stable test --locked --all-features --test durable_sessions --test durable_load
+        uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-hack
+      - name: Reject warnings for every feature combination, all targets and rustdoc
+        if: runner.os == 'Linux'
+        run: ./scripts/check.sh
+      - name: Test mapped sessions with all features
+        if: runner.os == 'Linux'
+        run: cargo +stable test --locked --all-features --test durable_sessions --test durable_load
