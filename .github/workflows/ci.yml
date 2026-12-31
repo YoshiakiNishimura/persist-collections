@@ -70,3 +70,28 @@ jobs:
       - name: Test mapped sessions with all features
         if: runner.os == 'Linux'
         run: cargo +stable test --locked --all-features --test durable_sessions --test durable_load
+
+  api:
+    name: Public API compatibility (report only)
+    runs-on: ubuntu-latest
+    # Version 0.1 has no release to protect yet. Show breaking changes without failing the run.
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-semver-checks
+      - name: Compare the public API with the previous commit or the pull request base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Manual runs, new branches and force pushes have no usable baseline.
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "No baseline commit; skipping."
+            exit 0
+          fi
+          cargo +stable semver-checks check-release --all-features --baseline-rev "$BASE"
