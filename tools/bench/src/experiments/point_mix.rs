@@ -1,6 +1,6 @@
 //! Point reads between durable writes: six arms on one fixed trace per
 //! round, every arm in every position twice. Uses the `five` example and its
-//! C++ companion on a native `TMPDIR`.
+//! RocksDB and LMDB companion on a native `TMPDIR`.
 //!
 //! The mode chooses the arms and the trace. Without a mode the reads are
 //! uniform; `skew`, `prime`, `inherit` and `mapping` use the skewed trace and

@@ -1,4 +1,4 @@
-//! Pair with register_native.cc. One independent writer per temporary DB.
+//! Pair with src/bin/register_native.rs. One independent writer per temporary DB.
 use persist_collections::{BinaryValue, CachePolicy, Postcard, RedoTree};
 use redb::{Database, Durability, ReadableDatabase, ReadableTable, TableDefinition};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};

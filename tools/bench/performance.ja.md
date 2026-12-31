@@ -2,6 +2,8 @@
 
 この記録が挙げる計測・作図スクリプトは Python で書かれていましたが、すべて Rust に移しました。数値、CSV、図はそのまま残しています。現在の計測と作図は `lab` コマンド（`cargo run --release --bin lab -- runs` と `-- charts` で一覧、使い方は [README](README.md)）で行います。本文に出てくる `.py` のファイル名は当時の手順の記録で、ファイルはコミット `d0c77d9` に残っており、本文のリンクはその時点のファイルを指します。手元では `git show d0c77d9:tools/bench/<ファイル名>` で取り出せます。
 
+RocksDB と LMDB を呼ぶ計測プログラムも C++ から Rust に移しました（`src/bin/*_native`、使い方は [README](README.md#rocksdb-and-lmdb)）。この記録の RocksDB・LMDB の数値はすべて C++ 版で測ったものです。本文に出てくる `.cc`・`.hpp`・`queue_native.rs` と g++ のコマンドは当時の手順の記録で、ファイルはコミット `12b3f3d` に残っています（`git show 12b3f3d:tools/bench/<ファイル名>`）。移行前後の差は README の「Differences from the earlier C++ programs」にまとめています。
+
 同じデータと操作で設定を一つずつ変え、効果とばらつきを記録します。負荷の違う試験の改善率は合算しません。
 
 | 対象 | 変更 | 比較の基準 | 変更後 | 時間の短縮 |

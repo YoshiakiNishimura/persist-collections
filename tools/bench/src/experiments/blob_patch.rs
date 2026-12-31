@@ -1,5 +1,5 @@
 //! Aligned patches to a 1 MiB object stored as one value or as 256 chunks,
-//! across five engines. Uses the `blob_patch` example and its C++ companion
+//! across five engines. Uses the `blob_patch` example and its RocksDB and LMDB companion
 //! on a native `TMPDIR`.
 //!
 //! A child is called as `<engine> <directory> <chunk> <total> <patch>`. With

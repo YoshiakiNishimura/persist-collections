@@ -1,5 +1,5 @@
 //! Single durable upserts on adjacent absent and present keys.
-//! Uses the `five` example and its C++ companion on an ext4 `TMPDIR`.
+//! Uses the `five` example and its RocksDB and LMDB companion on an ext4 `TMPDIR`.
 use super::{CHILD_LIMIT, Entry, NATIVE, Programs, csv, fields, measured, usage};
 use crate::{
     process::{Environment, Trial, scratch, scratch_root, stored_bytes},

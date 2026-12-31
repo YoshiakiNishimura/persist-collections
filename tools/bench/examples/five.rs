@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 #[path = "five/points.rs"]
 mod points;
-// See five_native.cc for the LMDB and RocksDB adapters.
+// See src/bin/five_native for the LMDB and RocksDB adapters.
 #[path = "five/pinned.rs"]
 mod pinned;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};

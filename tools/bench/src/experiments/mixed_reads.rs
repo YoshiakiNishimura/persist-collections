@@ -1,5 +1,5 @@
 //! Warm reads of one mixed trace under two cache budgets, with every engine
-//! in every position. Uses the `mixed_reads` example and its C++ companion.
+//! in every position. Uses the `mixed_reads` example and its RocksDB and LMDB companion.
 //!
 //! A child is called as `<engine> <directory> <seed> <budget-MiB>`. It opens
 //! (or first builds) the store in the directory and prints one

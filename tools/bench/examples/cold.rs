@@ -1,4 +1,4 @@
-//! Linux fixed-size random point reads. Pair with cold.cc and the `cold` driver (`lab run cold`).
+//! Linux fixed-size random point reads. Pair with src/bin/cold_native.rs and the `cold` driver (`lab run cold`).
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use redb::{Database, ReadableDatabase, TableDefinition};
 use rusqlite::Connection;

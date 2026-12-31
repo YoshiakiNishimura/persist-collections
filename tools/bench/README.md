@@ -55,11 +55,63 @@ The Rust tests also kill a child deterministically after a leaf write during ini
 
 Everything here is Rust. Three kinds of program take part in a measurement:
 
-* **Measured programs** are the engine adapters in [examples/](examples) and their C++ companions for RocksDB and LMDB (`*.cc`). Each runs one workload against one engine in a fresh directory and prints the times it measured itself.
+* **Measured programs** are the engine adapters in [examples/](examples) and, for RocksDB and LMDB, the `*_native` programs in [src/bin/](src/bin). Each runs one workload against one engine in a fresh directory and prints the times it measured itself.
 * **`lab run <name>`** drives an experiment: it fixes the order of trials, generates the key trace, starts one measured program per trial with explicit arguments and environment, and writes one CSV. It times nothing inside a child. `lab runs` lists the drivers.
 * **`lab chart <name>`** and **`lab summary <name>`** turn a CSV into an SVG, a Markdown table or a screening report. They read no clock and start no process, so an archived CSV always gives the archived chart. `lab charts` and `lab summaries` list them.
 
 `preload_order` and `timed_probe` are small probes that a driver places inside a memory-capped group next to the measured program.
+
+### RocksDB and LMDB
+
+The compared engines are the libraries installed on the machine, not a copy built by Cargo. On Debian or Ubuntu install `librocksdb-dev` and `liblmdb-dev`, then build the programs with the `native-engines` feature, which is off by default so that everything else builds without them:
+
+```sh
+cargo build --locked --release --features native-engines \
+  --bin five_native --bin cold_native --bin mixed_reads_native \
+  --bin contend_native --bin register_native --bin blob_patch_native
+```
+
+The drivers take the path of the program they need (`target/release/five_native` and so on) as their second argument. If the libraries are not in a system directory, name it in `LIBRARY_PATH` when building and `LD_LIBRARY_PATH` when running.
+
+[src/native](src/native/mod.rs) declares the C functions these programs call and nothing else. LMDB is called through `lmdb.h`; RocksDB through `rocksdb/c.h`, the C interface it ships, whose functions forward to the C++ methods of the same name. The wrappers add no buffer, cache or conversion:
+
+* An LMDB read returns the bytes inside the memory map. The borrow ends with the transaction, so the compiler enforces what LMDB documents.
+* A RocksDB read returns a pinned slice of the engine's own bytes. A program that keeps a value copies it once, as `DB::Get` into a `std::string` does.
+* Read, write and transaction options are created before a clock starts and reused. Taking a snapshot inside a timed region stores one pointer.
+* Conflicts of `OptimisticTransactionDB` are recognized from the status text, the only form in which the C interface reports them.
+
+RocksDB keeps its build: version, compiler flags and allocator are those of the installed `librocksdb`, exactly as for a C++ program linked against it. These programs replaced C++ ones (in the repository up to commit `12b3f3d`), and the results recorded before that were measured with the C++ ones. [Measured differences](#differences-from-the-earlier-c-programs) are below.
+
+`cargo test --features native-engines` runs every program against the real libraries with small inputs; each program checks every value it reads and the state after reopening.
+
+#### Differences from the earlier C++ programs
+
+Each Rust program was run alternately with the C++ program it replaced, on RocksDB 9.11.2 and LMDB 0.9.31, in every mode the drivers use. Output shape, every column that is not a time, exit status for rejected arguments and the LMDB data files were equal; RocksDB conflict retries were of the same size (for example 113 and 123 for four clients on one key).
+
+Times were compared on the paths that do not wait for the disk, taking the fastest of 15 alternating runs per program on one pinned CPU. The same C++ program compared with itself differed by 2–5% on this machine, so smaller differences below are not resolved.
+
+| Path | Rust time / C++ time |
+|---|---:|
+| LMDB cursor scan of 1,000 rows (6 ns a row) | 1.06 |
+| RocksDB iterator scan of 1,000 rows | 1.00 |
+| LMDB point read in a pinned snapshot | 0.99–1.04 |
+| RocksDB point read in a pinned snapshot | 1.00–1.07 |
+| Nine point reads in one snapshot, LMDB / RocksDB | 1.00 / 0.92 |
+| Old and new snapshot ranges of 128 rows, LMDB / RocksDB | 0.98 / 0.99 |
+| 1 KiB point read with an owned copy, LMDB / RocksDB | 1.01 / 1.02 |
+| 16 keys per batch, LMDB reads / RocksDB `MultiGet` | 0.99 / 0.99 |
+| Owned rows of a point or a 32-row range, LMDB / RocksDB | 0.91 / 0.85 |
+| Range scans into owned rows (registration), LMDB / RocksDB | 0.79 / 0.96 |
+
+Where the two differ beyond the noise:
+
+* The LMDB scan is the tightest loop, and the Rust one spends about 0.4 ns more a row on returning each entry as a checked pair of slices.
+* A RocksDB point read through the C interface allocates a small holder for the pinned value, where C++ pins on the stack. That is at most a few percent of a read.
+* Programs that build owned rows are faster in Rust, by up to 15–20%. The engines do the same work; the rows are a `Vec` of fixed-size keys and byte vectors instead of a vector of `std::string` pairs. For these workloads (`mixed-reads` and the registration scans) the recorded RocksDB and LMDB times are therefore not directly comparable with new ones: rerun all engines together.
+
+Writes that wait for `fsync` showed no difference beyond their run-to-run variation, which is several times larger than any of the above.
+
+Other differences: an engine error ends a program with status 1 and a message instead of an abort; `register_native` always accepts `REGISTER_CLIENTS`, which the C++ program needed a separate build for; resident memory of a process is that of a Rust program, without the C++ runtime's own allocations.
 
 The shared library ([src/lib.rs](src/lib.rs)) keeps the stages apart as functions over plain values: workload ([workload](src/workload.rs)), trial order ([schedule](src/schedule.rs)), child processes and counters ([process](src/process.rs)), host facts and Linux-only facilities ([host](src/host.rs), [platform](src/platform.rs), [strace](src/strace.rs)), aggregation ([stats](src/stats.rs)), CSV ([table](src/table.rs)) and SVG ([svg](src/svg.rs)). Earlier results were produced by Python scripts; [pyrandom](src/pyrandom.rs) and [pyfmt](src/pyfmt.rs) reproduce their generator and number formats so that new traces and files stay comparable with the archive.
 
@@ -120,17 +172,17 @@ The point samples overlap. A long history can benefit less.
 
 ## Five-engine comparison on Linux
 
-[Results, variability and limitations in Japanese](performance.ja.md#five265) · [Rust adapters](examples/five.rs) · [native adapters](five_native.cc). Use a local disk-backed TMPDIR with space for a fresh database per process. Dependencies include Rust, Python 3, a C++20 compiler, RocksDB and LMDB development libraries, and optionally strace. Keep them outside the library dependency graph.
+[Results, variability and limitations in Japanese](performance.ja.md#five265) · [Rust adapters](examples/five.rs) · [RocksDB and LMDB adapters](src/bin/five_native/main.rs). Use a local disk-backed TMPDIR with space for a fresh database per process. Dependencies are Rust, the [RocksDB and LMDB development libraries](#rocksdb-and-lmdb), and optionally strace. They stay outside the library's dependency graph.
 
 ```sh
 # From tools/bench
 export TMPDIR="$(mktemp -d "$HOME/pc-five.XXXXXX")"
-cargo build --locked --release --example five --target-dir "$TMPDIR/build"
-g++ -std=c++20 -O3 -Wall -Wextra -Werror five_native.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
+cargo build --locked --release --features native-engines --example five --bin five_native --target-dir "$TMPDIR/build"
 rust="$TMPDIR/build/release/examples/five"
-cargo run --release --bin lab -- run five "$rust" "$TMPDIR/native" results-five.csv
+native="$TMPDIR/build/release/five_native"
+cargo run --release --bin lab -- run five "$rust" "$native" results-five.csv
 cargo run --release --bin lab -- chart five results-five.csv results-five.svg
-cargo run --release --bin lab -- run five "$rust" "$TMPDIR/native" calls-five.csv --trace
+cargo run --release --bin lab -- run five "$rust" "$native" calls-five.csv --trace
 cargo run --release --bin lab -- run five-sync "$rust" > sync-pc.csv
 ```
 
@@ -147,8 +199,8 @@ Choose a CPU allowed by your current affinity. The example uses CPU 3.
 
 ```sh
 export TMPDIR="$(mktemp -d "$HOME/pc-ram.XXXXXX")"
-cargo build --locked --release --example cold --target-dir "$TMPDIR/build"
-g++ -std=c++20 -O3 cold.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/native"
+cargo build --locked --release --features native-engines --example cold --bin cold_native --target-dir "$TMPDIR/build"
+ln -s "$TMPDIR/build/release/cold_native" "$TMPDIR/native"
 cargo run --locked --release --bin lab -- run pressure "$TMPDIR/build/release/examples/cold" "$TMPDIR/native" \
   ram.csv 64,256 32768 3 --five-capacity
 cargo run --release --bin lab -- chart ram-io ram.csv ram.svg
@@ -345,7 +397,7 @@ parameters as production defaults.
 
 ### Skewed point mix including immediate readback
 
-Rebuild the release five example and the five_native.cc adapter. Run
+Rebuild the release five example and the five_native program. Run
 cargo run --release --bin lab -- run point-mix with the Rust executable, native executable, output CSV
 and skew as the final argument. Save as measurements/points378.csv and
 run `lab chart points-skew`. TMPDIR must be on the Linux filesystem.
@@ -717,9 +769,8 @@ above. Use an available CPU. The runner creates a fresh directory for
 each arm. Do not pass an existing database to the adapters.
 
 ```sh
-cargo build --locked --release --example blob_patch
-g++ -std=c++20 -O3 -Wall -Wextra -Werror blob_patch.cc -lrocksdb -llmdb -pthread -o "$TMPDIR/blob"
-taskset -c 3 cargo run --release --bin lab -- run blob-patch "${CARGO_TARGET_DIR:-target}/release/examples/blob_patch" "$TMPDIR/blob" blob.csv
+cargo build --locked --release --features native-engines --example blob_patch --bin blob_patch_native
+taskset -c 3 cargo run --release --bin lab -- run blob-patch "${CARGO_TARGET_DIR:-target}/release/examples/blob_patch" "${CARGO_TARGET_DIR:-target}/release/blob_patch_native" blob.csv
 cargo run --release --bin lab -- chart blob-patch blob.csv blob.svg
 ```
 

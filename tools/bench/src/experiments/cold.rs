@@ -1,5 +1,5 @@
 //! Point reads from an evicted file cache, then again from a warm one.
-//! Uses the `cold` example and its C++ companion on fresh private files
+//! Uses the `cold` example and its RocksDB and LMDB companion on fresh private files
 //! below `TMPDIR`; Linux only, because only Linux evicts per file.
 //!
 //! One command line selects one comparison. A comparison is a list of arms;
@@ -48,7 +48,7 @@ const FIELDS: &str =
     "engine,run,pass,bytes,pages,before,after,total_ns,p50_ns,p99_ns,p999_ns,read_bytes";
 /// The first pass reads evicted files, the second the pages the first cached.
 const PASSES: [&str; 2] = ["cold", "repeat"];
-/// Engines of the C++ companion.
+/// Engines of the RocksDB and LMDB companion.
 const NATIVE: [&str; 3] = ["lmdb", "rocksdb", "lmdb-random"];
 /// Switches this driver assigns itself. A value left in the caller's shell
 /// would change an arm, so all of them are removed before any is set.

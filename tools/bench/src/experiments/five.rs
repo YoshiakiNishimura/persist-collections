@@ -1,5 +1,5 @@
 //! Five engines under one of three workloads, or with their system calls
-//! counted. Uses the `five` example and its C++ companion on an ext4 `TMPDIR`.
+//! counted. Uses the `five` example and its RocksDB and LMDB companion on an ext4 `TMPDIR`.
 //!
 //! The timed workloads are sorted load, point lookups and durable updates
 //! (default), range scans (`--ranges`) and a mixed read/write session

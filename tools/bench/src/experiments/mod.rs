@@ -44,7 +44,7 @@ pub mod switches;
 
 /// The two executables that implement the compared engines. The pure-Rust
 /// engines live in one program built from this crate's examples; RocksDB and
-/// LMDB are C++ libraries and are driven by a companion program.
+/// LMDB are driven by a companion program that links the system libraries.
 #[derive(Clone, Copy)]
 pub struct Programs<'a> {
     pub rust: &'a str,
@@ -62,7 +62,7 @@ impl<'a> Programs<'a> {
     }
 }
 
-/// Engines in the two-library C++ companion of most comparisons.
+/// Engines in the two-library companion of most comparisons.
 pub const NATIVE: [&str; 2] = ["rocksdb", "lmdb"];
 
 /// A single child may sync thousands of times on a slow disk. Three minutes

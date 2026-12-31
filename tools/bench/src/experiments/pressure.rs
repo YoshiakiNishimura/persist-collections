@@ -1,6 +1,6 @@
 //! Point reads under a memory cap: every probe runs in its own transient
 //! control group on a pinned CPU and makes two checked passes in one
-//! process. Uses the `cold` example and its C++ companion on Linux with a
+//! process. Uses the `cold` example and its RocksDB and LMDB companion on Linux with a
 //! systemd user manager; `TMPDIR` must be a native filesystem.
 //!
 //! One trailing option selects one comparison. The comparisons grew out of
@@ -62,7 +62,7 @@ const PILOT: &str = "measurements/ram376-128.csv";
 const SIZES: &str = "measurements/ram392.csv";
 /// Batch shape of the scheduled-hint comparisons.
 const TRACE_BATCH: [u64; 3] = [32, 8, 16];
-/// Engines of the C++ companion.
+/// Engines of the RocksDB and LMDB companion.
 const NATIVE: [&str; 2] = ["lmdb-random", "rocksdb"];
 /// Plans that are the `pc` engine under switches without being a value
 /// cache budget.

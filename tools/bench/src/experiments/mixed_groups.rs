@@ -1,5 +1,5 @@
 //! Group reads between durable inserts, with every engine in every position.
-//! Uses the `five` example and its C++ companion on an ext4 `TMPDIR`.
+//! Uses the `five` example and its RocksDB and LMDB companion on an ext4 `TMPDIR`.
 //!
 //! A child inserts 1024 fixed keys in 128-key transactions and, after each
 //! group, reads `ratio` times as many keys. It prints `wall,drain,reopen`

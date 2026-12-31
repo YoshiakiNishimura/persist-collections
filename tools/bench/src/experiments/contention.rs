@@ -1,5 +1,5 @@
 //! Four clients incrementing durable counters, on one hot key or on keys of
-//! their own. Uses the `contend` example and its C++ companion on a native
+//! their own. Uses the `contend` example and its RocksDB and LMDB companion on a native
 //! `TMPDIR`.
 use super::{Entry, Programs, csv, fields, usage};
 use crate::{
@@ -17,7 +17,7 @@ pub const ENTRY: Entry = Entry {
 const ENGINES: [&str; 7] = [
     "pc", "redb", "lmdb", "history", "sqlite", "rocksdb", "mutex",
 ];
-/// Engines of the C++ companion: the two C++ libraries and a plain mutex
+/// Engines of the companion: the two libraries and a plain mutex
 /// around a file as the lower bound.
 const NATIVE: [&str; 3] = ["lmdb", "rocksdb", "mutex"];
 /// Key layouts: every client on its own key, or all on one.
