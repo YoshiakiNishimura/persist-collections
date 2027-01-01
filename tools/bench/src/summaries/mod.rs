@@ -4,6 +4,12 @@
 //! a few arguments, to the text of a report. It reads no file and no clock,
 //! so it can be checked on literal input. `lab summary <name>` feeds it the
 //! standard input.
+
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "summaries turn measured integers into rates and averages for display"
+)]
+use crate::cast;
 use crate::{stats::sorted, table};
 
 pub mod contracts;
@@ -94,7 +100,7 @@ impl Distribution {
 
     /// Panics on an empty distribution; callers check the sample count first.
     pub fn at(&self, share: f64) -> f64 {
-        let position = (share * self.0.len() as f64).ceil() as usize;
+        let position = cast::whole_to_usize((share * self.0.len() as f64).ceil());
         self.0[position - 1]
     }
 

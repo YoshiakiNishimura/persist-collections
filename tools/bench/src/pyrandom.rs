@@ -6,6 +6,7 @@
 //! CPython's integer seeding, and the derived methods the experiments use.
 //! `tests` pins the output against values taken from CPython 3.14.
 
+use crate::cast;
 const N: usize = 624;
 const M: usize = 397;
 
@@ -19,7 +20,7 @@ impl PyRandom {
     /// `random.Random(seed)` for a non-negative integer seed.
     pub fn new(seed: u64) -> Self {
         // CPython seeds from the 32-bit digits of the integer, least significant first.
-        let key: &[u32] = &[seed as u32, (seed >> 32) as u32];
+        let key: &[u32] = &[cast::low_u32(seed), (seed >> 32) as u32];
         let key = if seed >> 32 == 0 { &key[..1] } else { key };
         let mut state = [0u32; N];
         state[0] = 19_650_218;
@@ -27,14 +28,14 @@ impl PyRandom {
             let prev = state[i - 1];
             state[i] = 1_812_433_253u32
                 .wrapping_mul(prev ^ (prev >> 30))
-                .wrapping_add(i as u32);
+                .wrapping_add(cast::low_u32(i as u64));
         }
         let (mut i, mut j) = (1, 0);
         for _ in 0..N.max(key.len()) {
             let prev = state[i - 1];
             state[i] = (state[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_664_525))
                 .wrapping_add(key[j])
-                .wrapping_add(j as u32);
+                .wrapping_add(cast::low_u32(j as u64));
             i += 1;
             j += 1;
             if i >= N {
@@ -48,7 +49,7 @@ impl PyRandom {
         for _ in 0..N - 1 {
             let prev = state[i - 1];
             state[i] = (state[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_566_083_941))
-                .wrapping_sub(i as u32);
+                .wrapping_sub(cast::low_u32(i as u64));
             i += 1;
             if i >= N {
                 state[0] = state[N - 1];
@@ -112,26 +113,34 @@ impl PyRandom {
 
     /// `choice(items)`.
     pub fn choice<'a, T>(&mut self, items: &'a [T]) -> &'a T {
-        &items[self.below(items.len() as u64) as usize]
+        &items[cast::to_usize(self.below(items.len() as u64))]
     }
 
     /// `choices(items, k=k)` with equal weights.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "CPython computes this in double precision; a length is far below 2^53"
+    )]
     pub fn choices<T: Copy>(&mut self, items: &[T], k: usize) -> Vec<T> {
         let n = items.len() as f64;
         (0..k)
-            .map(|_| items[(self.random() * n).floor() as usize])
+            .map(|_| items[cast::whole_to_usize((self.random() * n).floor())])
             .collect()
     }
 
     /// `shuffle(items)`.
     pub fn shuffle<T>(&mut self, items: &mut [T]) {
         for i in (1..items.len()).rev() {
-            let j = self.below(i as u64 + 1) as usize;
+            let j = cast::to_usize(self.below(i as u64 + 1));
             items.swap(i, j);
         }
     }
 
     /// `sample(population, k)`.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "CPython computes this in double precision; a length is far below 2^53"
+    )]
     pub fn sample<T: Copy>(&mut self, population: &[T], k: usize) -> Vec<T> {
         let n = population.len();
         assert!(k <= n);
@@ -139,22 +148,24 @@ impl PyRandom {
         // pool would cost more memory than the set. The threshold is its own.
         let mut set_size = 21usize;
         if k > 5 {
-            set_size += 4usize.pow(((k * 3) as f64).log(4.0).ceil() as u32);
+            set_size += 4usize.pow(cast::to_u32(cast::whole_to_usize(
+                ((k * 3) as f64).log(4.0).ceil(),
+            )));
         }
         let mut out = Vec::with_capacity(k);
         if n <= set_size {
             let mut pool = population.to_vec();
             for i in 0..k {
-                let j = self.below((n - i) as u64) as usize;
+                let j = cast::to_usize(self.below((n - i) as u64));
                 out.push(pool[j]);
                 pool[j] = pool[n - i - 1];
             }
         } else {
             let mut selected = std::collections::HashSet::new();
             for _ in 0..k {
-                let mut j = self.below(n as u64) as usize;
+                let mut j = cast::to_usize(self.below(n as u64));
                 while !selected.insert(j) {
-                    j = self.below(n as u64) as usize;
+                    j = cast::to_usize(self.below(n as u64));
                 }
                 out.push(population[j]);
             }

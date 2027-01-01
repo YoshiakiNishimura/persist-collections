@@ -1,3 +1,4 @@
+use persist_bench::cast;
 #[cfg(target_os = "linux")]
 #[path = "five/points.rs"]
 mod points;
@@ -246,9 +247,12 @@ impl Store for Connection {
         let tx = self.transaction()?;
         let mut q = tx.prepare("SELECT k,v FROM items WHERE k BETWEEN ?1 AND ?2 ORDER BY k")?;
         ranges(|lo, hi, out| {
-            let mut r = q.query((lo as i64, hi as i64))?;
+            let mut r = q.query((cast::to_i64(lo), cast::to_i64(hi)))?;
             while let Some(row) = r.next()? {
-                out.push((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64));
+                out.push((
+                    cast::to_u64(row.get::<_, i64>(0)?),
+                    cast::to_u64(row.get::<_, i64>(1)?),
+                ));
             }
             Ok(())
         })
@@ -269,7 +273,7 @@ impl Store for Connection {
                 "INSERT INTO items VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
             )?;
             for (k, v) in rows {
-                stmt.execute((k as i64, v as i64))?;
+                stmt.execute((cast::to_i64(k), cast::to_i64(v)))?;
             }
         }
         tx.commit()?;
@@ -281,8 +285,8 @@ impl Store for Connection {
         let t = Instant::now();
         for (k, v) in rows {
             assert_eq!(
-                stmt.query_row([k as i64], |r| r.get::<_, i64>(0))?,
-                v as i64
+                stmt.query_row([cast::to_i64(k)], |r| r.get::<_, i64>(0))?,
+                cast::to_i64(v)
             );
         }
         Ok(t.elapsed().as_nanos())

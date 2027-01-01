@@ -1,5 +1,6 @@
 //! Writer rotation phases: median time per phase over all read widths.
 use super::{Chart, Entry, Outcome, ensure};
+use crate::cast;
 use crate::{
     stats::median,
     svg::{Svg, px},
@@ -26,7 +27,7 @@ const NS_PER_US: f64 = 1000.0;
 const BAR: f64 = 610.0;
 
 pub fn build(table: &Table) -> Outcome {
-    let expected = WIDTHS.len() * ROUNDS as usize * PER_ROUND;
+    let expected = WIDTHS.len() * cast::to_usize(ROUNDS) * PER_ROUND;
     ensure(table.rows.len() == expected, || {
         format!("expected {expected} rotations, found {}", table.rows.len())
     })?;

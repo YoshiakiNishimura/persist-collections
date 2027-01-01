@@ -1,3 +1,9 @@
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
+
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{io, time::Instant};
 fn main() -> io::Result<()> {
@@ -29,7 +35,7 @@ fn main() -> io::Result<()> {
                 let k = ((i * 512 + j) * 7919) % 65536;
                 assert_eq!(view.get(&k)?.as_ref(), Some(&value));
             }
-            lat.push(t.elapsed().as_nanos() as u64);
+            lat.push(cast::to_u64(t.elapsed().as_nanos()));
         }
         let calls = reads()? - before;
         lat.sort_unstable();

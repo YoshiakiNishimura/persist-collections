@@ -6,6 +6,7 @@
 //! percent, contract number, elapsed seconds of the trial, its retries,
 //! whether the operation was a read, and its latency in nanoseconds.
 use super::{CONTRACTS, Distribution, Entry, Outcome, integer, millis, number, rate, records};
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{largest, median, smallest},
@@ -101,13 +102,13 @@ fn cell(members: &[(Case, Sample)], reads: i64, length: usize) -> Result<Cell, S
         .iter()
         .map(|(_, s)| (s.trial, (s.rate, s.retries)))
         .collect();
-    let complete = members.len() == TRIALS as usize * length
+    let complete = members.len() == cast::to_usize(TRIALS) * length
         && trials.keys().copied().eq(0..TRIALS)
         && group_by(members.iter(), |(_, s)| s.trial)
             .iter()
             .all(|(_, rows)| {
                 let observed = rows.iter().filter(|(_, s)| s.read).count();
-                rows.len() == length && observed as i64 * 100 == length as i64 * reads
+                rows.len() == length && cast::to_i64(observed) * 100 == cast::to_i64(length) * reads
             });
     if !complete {
         return Err(format!(
@@ -135,7 +136,7 @@ pub fn summarize(input: &str, mixes: &[Mix]) -> Outcome {
         .map(|fields| sample(fields, mixes))
         .collect::<Result<Vec<_>, _>>()?;
     let designed: usize = mixes.iter().map(|mix| mix.1).sum::<usize>()
-        * (TRIALS as usize * CLIENTS.len() * SHARED.len() * CONTRACTS.len());
+        * (cast::to_usize(TRIALS) * CLIENTS.len() * SHARED.len() * CONTRACTS.len());
     if samples.len() != designed {
         return Err(format!(
             "expected {designed} operations, found {}",
@@ -150,7 +151,7 @@ pub fn summarize(input: &str, mixes: &[Mix]) -> Outcome {
     for clients in CLIENTS {
         for shared in SHARED {
             for &(reads, length) in mixes {
-                let cells = (0..CONTRACTS.len() as i64)
+                let cells = (0..cast::to_i64(CONTRACTS.len()))
                     .map(|contract| {
                         let wanted = (clients, shared, reads, contract);
                         let members = cases
@@ -211,7 +212,7 @@ mod tests {
                 for (reads, length) in SHORT {
                     for contract in 0..4 {
                         for trial in 0..TRIALS {
-                            for op in 0..length as i64 {
+                            for op in 0..cast::to_i64(length) {
                                 let seconds =
                                     0.001 * (1 + clients + contract) as f64 + 0.0001 * trial as f64;
                                 let read = reads == 100 || op % 2 == 0;

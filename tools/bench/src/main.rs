@@ -1,3 +1,4 @@
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, MapChange, Postcard};
 use redb::{Database, ReadableDatabase, TableDefinition};
 use rusqlite::Connection;
@@ -115,7 +116,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         "INSERT INTO items VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
                     )?;
                     for (k, v) in rows {
-                        stmt.execute((k as i64, v as i64))?;
+                        stmt.execute((cast::to_i64(k), cast::to_i64(v)))?;
                     }
                 }
                 tx.commit()
@@ -128,7 +129,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let t = Instant::now();
                 let tx = db.transaction()?;
                 let mut stmt = tx.prepare(sql)?;
-                check(&mut |k| stmt.query_row([k as i64], |r| r.get::<_, i64>(0)).unwrap() as u64);
+                check(&mut |k| {
+                    cast::to_u64(
+                        stmt.query_row([cast::to_i64(k)], |r| r.get::<_, i64>(0))
+                            .unwrap(),
+                    )
+                });
                 read = ms(t);
             }
             let t = Instant::now();
@@ -138,12 +144,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             let t = Instant::now();
             let db = Connection::open(&path)?;
             assert_eq!(
-                db.query_row(sql, [17], |r| r.get::<_, i64>(0))? as u64,
+                cast::to_u64(db.query_row(sql, [17], |r| r.get::<_, i64>(0))?),
                 value(17) + 1
             );
             reopen = ms(t);
             let mut stmt = db.prepare(sql)?;
-            verify(&mut |k| stmt.query_row([k as i64], |r| r.get::<_, i64>(0)).unwrap() as u64);
+            verify(&mut |k| {
+                cast::to_u64(
+                    stmt.query_row([cast::to_i64(k)], |r| r.get::<_, i64>(0))
+                        .unwrap(),
+                )
+            });
         }
         "redb" => {
             let db = Database::create(&path)?;

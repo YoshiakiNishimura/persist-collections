@@ -1,4 +1,5 @@
 //! Synthetic single-writer registration with one local durable commit per item.
+use persist_bench::cast;
 use persist_collections::{CachePolicy, RedoTree};
 use persist_collections::{DurableBPlusTree, MapChange, Postcard};
 use rusqlite::{Connection, TransactionBehavior};
@@ -13,7 +14,7 @@ fn item(id: u64) -> Vec<Row> {
         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         s >> 32
     };
-    let body = (0..1024).map(|_| next() as u8).collect();
+    let body = (0..1024).map(|_| cast::low_u8(next())).collect();
     let mut rows = vec![(id, body), (REQUEST + id, id.to_le_bytes().to_vec())];
     let pair = next() % 32;
     let tag = next() % 8;
@@ -43,7 +44,7 @@ fn insert(c: &mut Connection, rows: Vec<Row>) -> rusqlite::Result<()> {
     {
         let mut stmt = tx.prepare_cached("INSERT INTO kv VALUES(?,?)")?;
         for (k, v) in rows {
-            stmt.execute((k as i64, v))?;
+            stmt.execute((cast::to_i64(k), v))?;
         }
     }
     tx.commit()
@@ -154,7 +155,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     t.get(&id)?.unwrap()
                 } else {
                     c.prepare_cached("SELECT v FROM kv WHERE k=?")?
-                        .query_row([id as i64], |r| r.get(0))?
+                        .query_row([cast::to_i64(id)], |r| r.get(0))?
                 };
                 let read = now.elapsed().as_nanos();
                 assert_eq!(body, expected[0].1);
@@ -205,7 +206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut stmt = c.prepare("SELECT k,v FROM kv ORDER BY k")?;
         let sql = stmt
             .query_map([], |r| {
-                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))
+                Ok((cast::to_u64(r.get::<_, i64>(0)?), r.get::<_, Vec<u8>>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         assert_eq!(sql, expected);
@@ -551,7 +552,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         } else {
                             c.prepare_cached("SELECT v FROM kv WHERE k=?")?
-                                .query_row([k as i64], |r| r.get(0))
+                                .query_row([cast::to_i64(k)], |r| r.get(0))
                                 .optional()?
                         };
                         if prewarm.is_some() && e == "redo" && value.is_some() {
@@ -600,7 +601,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         let mut stmt = c.prepare("SELECT k,v FROM kv ORDER BY k")?;
         let rows = stmt
             .query_map([], |r| {
-                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))
+                Ok((cast::to_u64(r.get::<_, i64>(0)?), r.get::<_, Vec<u8>>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         assert_eq!(rows, expected);

@@ -3,6 +3,7 @@ use super::{
     CachePolicy, Connection, Database, Instant, Path, Postcard, ReadableDatabase, Result, Store,
     TABLE,
 };
+use persist_bench::cast;
 use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
 
 const N: usize = 16384;
@@ -51,8 +52,8 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                 let read=reads.elapsed().as_nanos();
                 batch.push((write,read));
                 $record
-                expected[$key as usize]=$value;
-                for (j,k) in line[1..].iter().enumerate(){assert_eq!(answers[i*width+j],expected[*k as usize]);}
+                expected[cast::to_usize($key)]=$value;
+                for (j,k) in line[1..].iter().enumerate(){assert_eq!(answers[i*width+j],expected[cast::to_usize(*k)]);}
             }
             let start=Instant::now();
             $end
@@ -207,7 +208,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: usize) -> Result<()> {
                     let mut stmt = tx.prepare_cached("SELECT v FROM items WHERE k=?1")?;
                     points!(
                         q,
-                        stmt.query_row([q as i64], |r| r.get::<_, i64>(0))? as u64
+                        cast::to_u64(stmt.query_row([cast::to_i64(q)], |r| r.get::<_, i64>(0))?)
                     );
                 },
                 {},

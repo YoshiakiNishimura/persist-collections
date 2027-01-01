@@ -4,6 +4,7 @@
 //! fixed precision the same way, so `{:.2}` needs no helper. The functions
 //! here cover the forms that differ: `str(float)`, `:g`, `:,` and a number
 //! that may be an integer or a float.
+use crate::cast;
 use std::fmt;
 
 /// Shortest decimal digits of a finite `x` and its decimal exponent.
@@ -26,9 +27,9 @@ fn scientific(digits: &str, exponent: i32) -> String {
 
 fn positional(digits: &str, exponent: i32) -> String {
     if exponent < 0 {
-        return format!("0.{}{digits}", "0".repeat((-exponent - 1) as usize));
+        return format!("0.{}{digits}", "0".repeat(cast::to_usize(-exponent - 1)));
     }
-    let whole = exponent as usize + 1;
+    let whole = cast::to_usize(exponent) + 1;
     if digits.len() <= whole {
         return format!("{digits}{}", "0".repeat(whole - digits.len()));
     }
@@ -116,6 +117,10 @@ pub enum Num {
 }
 
 impl Num {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a Python int formats as the float of the same value"
+    )]
     pub fn f64(self) -> f64 {
         match self {
             Num::Int(n) => n as f64,

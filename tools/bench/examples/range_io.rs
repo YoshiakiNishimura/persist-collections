@@ -1,3 +1,9 @@
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
+
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{env, io, time::Instant};
 fn main() -> io::Result<()> {
@@ -81,8 +87,8 @@ fn main() -> io::Result<()> {
         let kib: usize = args[3].parse().unwrap();
         let n: u64 = args[4].parse().unwrap();
         let ranges = if n == 100 { 256 } else { 16 };
-        let mut first = Vec::with_capacity(ranges as usize);
-        let mut lat = Vec::with_capacity(ranges as usize);
+        let mut first = Vec::with_capacity(cast::to_usize(ranges));
+        let mut lat = Vec::with_capacity(cast::to_usize(ranges));
         let reads = || -> io::Result<u64> {
             Ok(std::fs::read_to_string("/proc/self/io")?
                 .lines()

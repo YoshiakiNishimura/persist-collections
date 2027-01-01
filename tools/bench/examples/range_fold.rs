@@ -1,6 +1,11 @@
 //! Linux range-fold experiment, sections 333–336 of performance.ja.md.
 //! Use the release contend example beside this executable. GNU timeout
 //! bounds each isolated child. Plotting needs only the archived numeric CSV.
+
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
 use std::{
     env,
     fs::{self, File},

@@ -13,6 +13,7 @@ use super::{
     bars::{Index, per},
     ensure,
 };
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{largest, median, nearest_rank, smallest},
@@ -203,7 +204,9 @@ struct Run {
 impl Run {
     fn read(rows: &[Row<'_>], width: i64) -> Result<Self, String> {
         ensure(
-            rows.iter().map(|r| r.int("step")).eq(1..=STEPS as i64),
+            rows.iter()
+                .map(|r| r.int("step"))
+                .eq(1..=cast::to_i64(STEPS)),
             || format!("a run must list steps 1 to {STEPS} in order"),
         )?;
         let points = rows
@@ -211,7 +214,7 @@ impl Run {
             .map(|r| times(r.get("points_ns")))
             .collect::<Result<Vec<_>, _>>()?;
         let reads: usize = points.iter().map(Vec::len).sum();
-        ensure(reads as i64 == width * STEPS as i64, || {
+        ensure(cast::to_i64(reads) == width * cast::to_i64(STEPS), || {
             format!("a run of width {width} lists {reads} reads")
         })?;
         Ok(Self {
@@ -238,7 +241,7 @@ impl Run {
     fn summary(&self) -> Result<[f64; 8], String> {
         let all: Vec<i64> = self.points.concat();
         let duration = self.duration() as f64;
-        let operations = (STEPS as i64 * (self.width + 1)) as f64;
+        let operations = (cast::to_i64(STEPS) * (self.width + 1)) as f64;
         Ok([
             per(operations * NS_PER_S, duration)?,
             quantile(&self.writes, MEDIAN),
@@ -304,7 +307,7 @@ pub fn build(table: &Table, study: Study) -> Outcome {
         (r.int("width"), r.get("engine"), r.int("round"))
     });
     let runs = Index::new(grouped_rows.iter());
-    let expected = study.widths().len() * BLOCK * ROUNDS as usize;
+    let expected = study.widths().len() * BLOCK * cast::to_usize(ROUNDS);
     ensure(runs.len() == expected, || {
         format!("expected {expected} runs, found {}", runs.len())
     })?;

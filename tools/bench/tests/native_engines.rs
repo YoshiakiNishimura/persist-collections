@@ -4,6 +4,7 @@
 //! assertions here add the shape of what was printed.
 #![cfg(feature = "native-engines")]
 
+use persist_bench::cast;
 use std::{
     io::Write,
     process::{Command, Output, Stdio},
@@ -205,7 +206,7 @@ fn registrations(rows: u64) -> Vec<u8> {
     let mut out = Vec::new();
     for i in 0..rows {
         out.extend_from_slice(&i.to_be_bytes());
-        out.extend((0..1024).map(|_| next() as u8));
+        out.extend((0..1024).map(|_| cast::low_u8(next())));
         for index in 1..8u8 {
             out.push(index);
             out.extend_from_slice(&next().to_be_bytes()[1..]);
@@ -267,11 +268,11 @@ fn patched_bytes_read_back() {
     const TOTAL: usize = 64 << 10;
     for (chunk, patch) in [(4096usize, 256usize), (4096, 4096), (1024, 4096)] {
         let mut next = stream(13);
-        let mut expected: Vec<u8> = (0..TOTAL).map(|_| next() as u8).collect();
+        let mut expected: Vec<u8> = (0..TOTAL).map(|_| cast::low_u8(next())).collect();
         let mut input = expected.clone();
         for _ in 0..12 {
-            let pos = (next() as usize % (TOTAL / patch)) * patch;
-            let bytes: Vec<u8> = (0..patch).map(|_| next() as u8).collect();
+            let pos = (cast::to_usize(next()) % (TOTAL / patch)) * patch;
+            let bytes: Vec<u8> = (0..patch).map(|_| cast::low_u8(next())).collect();
             input.extend_from_slice(&(pos as u64).to_le_bytes());
             input.extend_from_slice(&bytes);
             expected[pos..pos + patch].copy_from_slice(&bytes);

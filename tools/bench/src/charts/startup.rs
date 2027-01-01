@@ -5,6 +5,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{LAYOUTS, NS_PER_MS, NS_PER_S, Span, has},
 };
+use crate::cast;
 use crate::{
     pyfmt::{grouped, grouped_int},
     stats::median,
@@ -177,7 +178,7 @@ pub fn build(table: &Table) -> Outcome {
             .copied()
             .ok_or_else(|| format!("no row for {key:?}"))
     };
-    let cases = plans.len() * ROUNDS as usize * LAYOUTS.len() * ARMS.len();
+    let cases = plans.len() * cast::to_usize(ROUNDS) * LAYOUTS.len() * ARMS.len();
     ensure(
         runs.len() == rows.len() && rows.len() == PASSES.len() * cases,
         || {
@@ -240,7 +241,7 @@ pub fn build(table: &Table) -> Outcome {
         }
     }
 
-    let count = PASSES.len() as i64 * rows[0].int("count");
+    let count = cast::to_i64(PASSES.len()) * rows[0].int("count");
     let legend = match (prefixed, calibrated) {
         (_, true) => "Calibrated policy",
         (true, false) => "Process including prefix read",
@@ -268,7 +269,7 @@ pub fn build(table: &Table) -> Outcome {
     let mut notes = String::new();
     let ms = |ns: f64| grouped(ns / NS_PER_MS, 0);
     for (i, &plan) in plans.iter().enumerate() {
-        let y = FIRST_Y + ROW_STEP * i as u32;
+        let y = FIRST_Y + ROW_STEP * cast::to_u32(i);
         svg.push(format!(
             r#"<text x="24" y="{}">{plan}</text>"#,
             y + LABEL_BASELINE
@@ -290,7 +291,7 @@ pub fn build(table: &Table) -> Outcome {
                 cells.push(format!("{:.0}", warm / NS_PER_MS));
             }
             let width = span.median * scale;
-            let top = y + ARM_STEP * slot as u32;
+            let top = y + ARM_STEP * cast::to_u32(slot);
             svg.push(format!(
                 r#"<rect x="160" y="{top}" width="{width:.2}" height="18" fill="{color}"/>"#
             ));

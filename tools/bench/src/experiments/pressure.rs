@@ -13,6 +13,7 @@ use super::{
     confined::{HOT, ROWS, Site, ranks, sha256},
     csv, usage,
 };
+use crate::cast;
 use crate::{
     host::{block_bytes, cache::evict, page_bytes},
     platform::{Assignments, ENV, Report},
@@ -761,7 +762,7 @@ pub fn hot_traces(
                     .enumerate()
                     .map(|(i, &rank)| {
                         if (i < split) == scattered {
-                            order[rank as usize]
+                            order[cast::to_usize(rank)]
                         } else {
                             rank
                         }
@@ -769,7 +770,9 @@ pub fn hot_traces(
                     .map(|key| if ranges { ROWS - 1 - key } else { key })
                     .collect()
             } else if scattered {
-                both.iter().map(|&rank| order[rank as usize]).collect()
+                both.iter()
+                    .map(|&rank| order[cast::to_usize(rank)])
+                    .collect()
             } else {
                 both.clone()
             };
@@ -969,25 +972,33 @@ pub fn launch(
 /// The calibration handed to a cost-based warm-up: the cap, the reads of
 /// both passes, the pilot's median per-read time cold and warmed, and its
 /// median warm-up time, all rounded to whole nanoseconds.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a per-read time is a ratio of measured integers"
+)]
 pub fn costs(pilot: &Table, plan: &str, cap: u64, count: usize) -> String {
     let group: Vec<_> = pilot.rows().filter(|row| row.get("plan") == plan).collect();
     let per_read = |warmed: &str| {
-        median(
+        cast::whole_to_i64(
+            median(
+                group
+                    .iter()
+                    .filter(|row| row.get("warmed") == warmed)
+                    .map(|row| row.int("read_ns") as f64 / row.int("count") as f64),
+            )
+            .round_ties_even(),
+        )
+    };
+    let setup = cast::whole_to_i64(
+        median_int(
             group
                 .iter()
-                .filter(|row| row.get("warmed") == warmed)
-                .map(|row| row.int("read_ns") as f64 / row.int("count") as f64),
+                .filter(|row| row.get("warmed") == "1")
+                .map(|row| row.int("prefix_ns")),
         )
-        .round_ties_even() as i64
-    };
-    let setup = median_int(
-        group
-            .iter()
-            .filter(|row| row.get("warmed") == "1")
-            .map(|row| row.int("prefix_ns")),
-    )
-    .f64()
-    .round_ties_even() as i64;
+        .f64()
+        .round_ties_even(),
+    );
     format!(
         "{cap},{},{},{},{setup}",
         2 * count,
@@ -1268,8 +1279,8 @@ fn estimates(
             return Err(io::Error::other(format!("malformed estimate {line:?}")));
         };
         let sizes = [
-            ("dense".to_owned(), dense as u64),
-            ("mapped".to_owned(), padded as u64),
+            ("dense".to_owned(), cast::to_u64(dense)),
+            ("mapped".to_owned(), cast::to_u64(padded)),
         ]
         .into();
         let sample = vec![
@@ -1283,7 +1294,12 @@ fn estimates(
     } else if request.flags.placement {
         let sizes = Table::read(SIZES)?
             .rows()
-            .map(|row| (row.get("plan").to_owned(), row.int("db_bytes") as u64))
+            .map(|row| {
+                (
+                    row.get("plan").to_owned(),
+                    cast::to_u64(row.int("db_bytes")),
+                )
+            })
             .collect();
         Ok((sizes, Vec::new()))
     } else {

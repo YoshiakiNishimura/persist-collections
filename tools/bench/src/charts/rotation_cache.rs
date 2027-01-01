@@ -4,6 +4,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{NS_PER_US, column_bar, longest, medians, quantile},
 };
+use crate::cast;
 use crate::{
     stats::sum,
     svg::Svg,
@@ -120,7 +121,7 @@ pub fn build(table: &Table) -> Outcome {
     }
     for (i, (label, run)) in data.iter().enumerate() {
         let group = i / POLICIES.len();
-        let y = FIRST_Y + i as u32 * ROW_STEP + group as u32 * GROUP_GAP;
+        let y = FIRST_Y + cast::to_u32(i) * ROW_STEP + cast::to_u32(group) * GROUP_GAP;
         svg.push(format!(
             r#"<text x="20" y="{}">{label}</text>"#,
             y + BASELINE

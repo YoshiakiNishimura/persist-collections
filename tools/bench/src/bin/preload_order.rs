@@ -99,7 +99,7 @@ mod probe {
                 file.seek(SeekFrom::Start(lo - base))?;
                 while lo < hi {
                     let n = (buf.len() as u64).min(hi - lo);
-                    file.read_exact(&mut buf[..n as usize])?;
+                    file.read_exact(&mut buf[..persist_bench::cast::to_usize(n)])?;
                     touched += n;
                     lo += n;
                 }
@@ -112,24 +112,26 @@ mod probe {
     /// Residency of one file: one byte per page, bit 0 set when cached.
     fn residency(path: &Path, len: u64, page: u64) -> Result<Vec<u8>, u8> {
         let file = File::open(path).map_err(|_| OPEN)?;
-        let mut bits = vec![0u8; len.div_ceil(page) as usize];
+        let mut bits = vec![0u8; persist_bench::cast::to_usize(len.div_ceil(page))];
         // SAFETY: the mapping has no access rights and is never dereferenced;
         // `mincore` only inspects the page cache. `bits` has one byte per
         // page of the mapped length, and the mapping is released below.
         unsafe {
             let map = libc::mmap(
                 ptr::null_mut(),
-                len as usize,
+                persist_bench::cast::to_usize(len),
                 libc::PROT_NONE,
                 libc::MAP_PRIVATE,
                 file.as_raw_fd(),
                 0,
             );
             drop(file);
-            if map == libc::MAP_FAILED || libc::mincore(map, len as usize, bits.as_mut_ptr()) != 0 {
+            if map == libc::MAP_FAILED
+                || libc::mincore(map, persist_bench::cast::to_usize(len), bits.as_mut_ptr()) != 0
+            {
                 return Err(RESIDENCY);
             }
-            if libc::munmap(map, len as usize) != 0 {
+            if libc::munmap(map, persist_bench::cast::to_usize(len)) != 0 {
                 return Err(UNMAP);
             }
         }
@@ -147,7 +149,7 @@ mod probe {
         let order = Order::parse(order).ok_or(USAGE)?;
         let page = page_bytes();
         let width = READ_PAGES * page;
-        let mut buf = vec![0u8; width as usize];
+        let mut buf = vec![0u8; persist_bench::cast::to_usize(width)];
         let mut sized: Vec<(PathBuf, u64)> = files(Path::new(directory))
             .map_err(|_| OPEN)?
             .into_iter()
@@ -221,7 +223,7 @@ mod probe {
                 .into_iter()
                 .map(|(name, len)| {
                     let path = dir.path().join(name);
-                    std::fs::write(&path, vec![1u8; len as usize]).unwrap();
+                    std::fs::write(&path, vec![1u8; persist_bench::cast::to_usize(len)]).unwrap();
                     (path, len)
                 })
                 .collect();

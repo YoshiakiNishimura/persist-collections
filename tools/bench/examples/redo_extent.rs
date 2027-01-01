@@ -1,4 +1,5 @@
 //! Linux file-level control for the 128-update pinned benchmark. No DB recovery.
+use persist_bench::cast;
 #[cfg(target_os = "linux")]
 fn main() -> std::io::Result<()> {
     use rustix::fs::{FallocateFlags, fallocate};
@@ -14,7 +15,9 @@ fn main() -> std::io::Result<()> {
         // PCR1 header + two one-byte values + CRC, then double for a nonzero encoding.
         for size in if r % 2 == 0 { [34, 68] } else { [68, 34] } {
             let len = N * size;
-            let data: Vec<_> = (0..N).map(|i| vec![i as u8 + 1; size]).collect();
+            let data: Vec<_> = (0..N)
+                .map(|i| vec![cast::low_u8(i as u64) + 1; size])
+                .collect();
             for j in 0..MODES.len() {
                 let idx = if r < MODES.len() {
                     j

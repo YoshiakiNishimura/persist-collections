@@ -3,6 +3,11 @@
 //! The definitions match Python's `statistics` module and the nearest-rank
 //! quantiles of the archived notes, so recomputing an archived table gives the
 //! archived numbers.
+
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "medians and means of measured integers are reported as floating point"
+)]
 use crate::pyfmt::Num;
 use persist_collections::{fold, group_by, sort_by};
 

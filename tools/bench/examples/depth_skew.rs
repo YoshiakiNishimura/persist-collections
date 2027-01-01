@@ -1,4 +1,9 @@
 //! Cache depth under uniform and skewed reads, using identical seeded traces.
+
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{io, time::Instant};
 

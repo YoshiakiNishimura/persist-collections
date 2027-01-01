@@ -10,6 +10,7 @@ use super::{
     bars::{Bars, Index, per, wins},
     ensure,
 };
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{largest, median, smallest},
@@ -181,8 +182,8 @@ pub fn build(table: &Table, range: Range) -> Outcome {
     }
     let runs = Index::new(grouped_rows.iter());
     let arms = COLORS.len();
-    let expected = PLANS.len() * LAYOUTS.len() * arms * ROUNDS as usize;
-    let rounds = LAYOUTS.len() * ROUNDS as usize;
+    let expected = PLANS.len() * LAYOUTS.len() * arms * cast::to_usize(ROUNDS);
+    let rounds = LAYOUTS.len() * cast::to_usize(ROUNDS);
     ensure(
         runs.len() == expected && traces.counts().len() == rounds,
         || format!("expected {expected} runs over {rounds} traces"),
@@ -206,7 +207,7 @@ pub fn build(table: &Table, range: Range) -> Outcome {
             let mut lazy: Option<Vec<f64>> = None;
             for (mode, (name, color)) in range.names().into_iter().zip(COLORS).enumerate() {
                 let pairs = (1..=ROUNDS)
-                    .map(|round| runs.get(&(plan, layout, round.to_string(), mode as i64)))
+                    .map(|round| runs.get(&(plan, layout, round.to_string(), cast::to_i64(mode))))
                     .collect::<Result<Vec<_>, _>>()?;
                 let seen = arm(&pairs)?;
                 // The unwarmed arm is the baseline of the two that follow it.

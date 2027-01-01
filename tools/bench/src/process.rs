@@ -4,6 +4,7 @@
 //! bounds its lifetime and reads counters the kernel keeps for it. The parent
 //! blocks in `wait` while the child runs; a watchdog thread sleeps on a
 //! channel until the deadline, so no polling competes with the child for CPU.
+use crate::cast;
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
@@ -512,7 +513,7 @@ pub fn run_with_peak(trial: &Trial) -> io::Result<(Output, u64)> {
         stdout,
         stderr: String::new(),
     };
-    Ok((output, usage.ru_maxrss as u64))
+    Ok((output, cast::to_u64(usage.ru_maxrss)))
 }
 
 #[cfg(all(test, target_os = "linux"))]

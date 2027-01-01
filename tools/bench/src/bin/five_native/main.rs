@@ -5,6 +5,7 @@
 //! Every engine call is in the same place relative to the clocks as in the
 //! C++ program this replaces. Option objects the C++ program built on the
 //! stack are created once, before any clock starts.
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{
     env,
@@ -41,7 +42,7 @@ fn key(i: u64) -> u64 {
 }
 
 fn nanos(since: Instant) -> u64 {
-    since.elapsed().as_nanos() as u64
+    cast::to_u64(since.elapsed().as_nanos())
 }
 
 /// One read or write of a transaction: `(key, value)` is stored, or read and
@@ -267,8 +268,8 @@ fn run<S: Store>(path: &Path, width: u64, stride: u64, offset: u64) -> Res {
     require(count != 0 && count <= 1024 && count % width == 0)?;
     let ratio = number("PC_GROUP_READS")?.unwrap_or(0);
     require(ratio == 0 || (detail && width == 128 && (ratio == 1 || ratio == 9)))?;
-    let mut lookups = Vec::with_capacity((count / width) as usize);
-    times.reserve((count / width) as usize);
+    let mut lookups = Vec::with_capacity(cast::to_usize(count / width));
+    times.reserve(cast::to_usize(count / width));
     eprintln!("BEGIN-UPDATES");
     let begin = Instant::now();
     let mut start = 0;

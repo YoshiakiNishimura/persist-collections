@@ -4,6 +4,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{BYTES_PER_KIB, BarRow, NS_PER_MS, NS_PER_S, NS_PER_US, Span, longest, saving},
 };
+use crate::cast;
 use crate::{
     pyfmt::{general, grouped},
     pyrandom::PyRandom,
@@ -54,7 +55,7 @@ pub fn build(table: &Table) -> Outcome {
             .or_default()
             .push(row);
     }
-    let expected = SIDES.len() * PLANS.len() * ROUNDS as usize;
+    let expected = SIDES.len() * PLANS.len() * cast::to_usize(ROUNDS);
     ensure(processes.len() == expected, || {
         format!("expected {expected} processes, found {}", processes.len())
     })?;
@@ -88,7 +89,7 @@ pub fn build(table: &Table) -> Outcome {
             let mid = |column| median(trials.iter().map(|[a, _]| a.int(column) as f64));
             let totals: Vec<f64> = trials.iter().map(|[a, _]| total_ms(a)).collect();
             let rates = trials.iter().map(|[a, b]| {
-                (PASSES as i64 * a.int("count")) as f64 * NS_PER_S
+                (cast::to_i64(PASSES) * a.int("count")) as f64 * NS_PER_S
                     / (a.int("read_ns") + b.int("read_ns")) as f64
             });
             let io = trials.iter().map(|[a, b]| {

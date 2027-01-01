@@ -80,10 +80,6 @@ missing_errors_doc = "allow" # 133
 missing_panics_doc = "allow" # 15
 
 # Not fixed yet, with the number of findings on Rust 1.100.0.
-cast_precision_loss = "allow" # 151
-cast_possible_truncation = "allow" # 130
-cast_possible_wrap = "allow" # 54
-cast_sign_loss = "allow" # 36
 format_push_string = "allow" # 18
 return_self_not_must_use = "allow" # 10
 format_collect = "allow" # 6

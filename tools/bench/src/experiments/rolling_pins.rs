@@ -6,6 +6,7 @@ use super::{
     checked::{int, ints, require, split},
     csv, history, usage,
 };
+use crate::cast;
 use crate::{process::Environment, schedule::rotated};
 use std::{
     fs::File,
@@ -95,7 +96,7 @@ pub fn digest(log: &str, mode: &str, release: bool) -> io::Result<Digest> {
         format!("asked for {mode}, the test ran {}", row[0])
     })?;
     require(row.len() >= 3, || "short rolling line".to_owned())?;
-    let (cycles, hold) = (int(&row[1])? as usize, int(&row[2])? as usize);
+    let (cycles, hold) = (cast::to_usize(int(&row[1])?), cast::to_usize(int(&row[2])?));
     let (mut commits, mut totals, mut pending, mut checks) = (vec![], vec![], vec![], vec![]);
     let mut raw = Vec::new();
     for line in &lines {

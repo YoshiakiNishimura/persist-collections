@@ -1,3 +1,4 @@
+use persist_bench::cast;
 use persist_collections::{
     CachePolicy, DurableBPlusTree, Postcard,
     result_cache::{
@@ -56,7 +57,7 @@ fn main() -> io::Result<()> {
                             let group = &group;
                             let barrier = &barrier;
                             s.spawn(move || {
-                                let mut reader = group.reader_on(worker as usize, plan, 512);
+                                let mut reader = group.reader_on(cast::to_usize(worker), plan, 512);
                                 let mut seed =
                                     17u64 + if label == "independent" { worker } else { 0 };
                                 let mut latencies = Vec::with_capacity(8192);

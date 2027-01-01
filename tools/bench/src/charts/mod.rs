@@ -4,6 +4,11 @@
 //! Markdown rows quoted in the notebook. It reads no file and no clock, so
 //! the archived SVG is the test oracle: `tests/archived_charts.rs` rebuilds
 //! every chart whose inputs are archived and compares bytes.
+
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "charts turn measured integers into coordinates, rates and averages for display"
+)]
 use crate::table::Table;
 
 pub mod bars;

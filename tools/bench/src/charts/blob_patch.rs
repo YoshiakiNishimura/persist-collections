@@ -7,6 +7,7 @@ use super::{
     bars::{Bars, Index, per, wins},
     ensure,
 };
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{largest, median, median_int, smallest, sum_compensated},
@@ -138,7 +139,7 @@ pub fn build(table: &Table) -> Outcome {
         (r.get("engine"), r.int("chunk"), r.int("round"))
     });
     let runs = Index::new(grouped_rows.iter());
-    let expected = ENGINES.len() * 2 * TRIALS as usize;
+    let expected = ENGINES.len() * 2 * cast::to_usize(TRIALS);
     ensure(
         runs.len() == expected && runs.classes().all(|t| t.len() == PATCHES),
         || format!("expected {expected} trials of {PATCHES} patches"),

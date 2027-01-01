@@ -9,6 +9,7 @@
 //!
 //! Each client thread creates the option objects it needs before the start
 //! gate, where the C++ program this replaces built them on the stack.
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{
     env,
@@ -307,7 +308,7 @@ struct Outcome {
 
 fn client<S: Store>(db: &S, gate: &Barrier, id: u64, hot: bool, trace: Trace) -> Res<Outcome> {
     let mut seed = 17 + id;
-    let per_client = (OPERATIONS / trace.clients) as usize;
+    let per_client = cast::to_usize(OPERATIONS / trace.clients);
     let mut times = Vec::with_capacity(per_client);
     let (mut sums, mut retries) = (Vec::new(), 0);
     let mut state = db.client();
@@ -329,7 +330,7 @@ fn client<S: Store>(db: &S, gate: &Barrier, id: u64, hot: bool, trace: Trace) ->
         if trace.intervals {
             sums.push(sum);
         }
-        times.push(start.elapsed().as_nanos() as u64);
+        times.push(cast::to_u64(start.elapsed().as_nanos()));
         retries += n;
     }
     Ok(Outcome {
@@ -342,7 +343,7 @@ fn client<S: Store>(db: &S, gate: &Barrier, id: u64, hot: bool, trace: Trace) ->
 
 fn run<S: Store>(path: &Path, hot: bool, trace: Trace) -> Res {
     let db = S::open(path, true, trace)?;
-    let gate = Barrier::new(trace.clients as usize + 1);
+    let gate = Barrier::new(cast::to_usize(trace.clients) + 1);
     let audit = env::var_os("PC_AUDIT").is_some();
     let (start, outcomes) = {
         let pin = match env::var_os("PC_PIN") {

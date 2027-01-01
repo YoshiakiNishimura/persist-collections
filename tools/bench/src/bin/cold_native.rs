@@ -6,6 +6,7 @@
 //! A read returns an owned copy of the value, made once from the engine's
 //! bytes inside the timed region, as the C++ program this replaces returned
 //! a `std::string`.
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{env, error::Error, fs, io::Write, path::Path, process::ExitCode, time::Instant};
 
@@ -44,7 +45,7 @@ fn io_bytes() -> Res<u64> {
 }
 
 fn nanos(since: Instant) -> u64 {
-    since.elapsed().as_nanos() as u64
+    cast::to_u64(since.elapsed().as_nanos())
 }
 
 fn number(name: &str, default: u64) -> Res<u64> {
@@ -76,7 +77,7 @@ fn batches(mut read_batch: impl FnMut(&[u64]) -> Res<Vec<Vec<u8>>>) -> Res {
     if count == 0 || count > ROWS || width == 0 || count % width != 0 {
         return Err("invalid batch".into());
     }
-    let (n, width) = ((count / width) as usize, width as usize);
+    let (n, width) = (cast::to_usize(count / width), cast::to_usize(width));
     let reorder = env::var_os("PC_SORT_KEYS").is_some();
     for mut state in [FIRST_SEED, second] {
         let before = io_bytes()?;
@@ -130,13 +131,13 @@ fn probe(mut get: impl FnMut(u64) -> Res<Vec<u8>>) -> Res {
             .split_ascii_whitespace()
             .map(str::parse)
             .collect::<Result<Vec<u64>, _>>()?;
-        if trace.len() != 2 * count as usize || trace.iter().any(|&k| k >= ROWS) {
+        if trace.len() != 2 * cast::to_usize(count) || trace.iter().any(|&k| k >= ROWS) {
             return Err("invalid point trace".into());
         }
     }
     let mut traced = trace.iter();
     for mut state in [FIRST_SEED, second] {
-        let mut times = Vec::with_capacity(count as usize);
+        let mut times = Vec::with_capacity(cast::to_usize(count));
         let before = io_bytes()?;
         for _ in 0..count {
             let drawn = next_key(&mut state);
@@ -202,7 +203,7 @@ fn run(engine: &str, path: &Path, mode: &str) -> Res<ExitCode> {
             let db = rocks::Db::open(&options, path)?;
             if load {
                 let sync = rocks::WriteOptions::new(true);
-                for first in (0..ROWS).step_by(ROCKS_LOAD_BATCH as usize) {
+                for first in (0..ROWS).step_by(cast::to_usize(ROCKS_LOAD_BATCH)) {
                     let mut batch = rocks::WriteBatch::new();
                     for k in first..first + ROCKS_LOAD_BATCH {
                         batch.put(&key(k), &value(k));

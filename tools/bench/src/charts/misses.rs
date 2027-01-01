@@ -5,6 +5,7 @@
 //! The miss table has one row per missed read. It must hold exactly the reads
 //! that the class table marks as misses.
 use super::{Chart, Entry, Outcome, bars::per, ensure};
+use crate::cast;
 use crate::{
     pyfmt::Num,
     stats::{largest, mean_int, sum_compensated},
@@ -161,7 +162,7 @@ pub fn build(misses: &Table, classes: &Table) -> Outcome {
     for (j, (label, color)) in SEGMENT_NAMES.into_iter().zip(SEGMENT_COLORS).enumerate() {
         svg.push(format!(
             r#"<text x="{}" y="54" fill="{color}">{label}</text>"#,
-            BAR_LEFT as usize + j * LEGEND_STEP
+            cast::to_usize(BAR_LEFT) + j * LEGEND_STEP
         ));
     }
     let scale = per(

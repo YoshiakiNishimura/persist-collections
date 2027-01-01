@@ -3,6 +3,7 @@ use super::{
     CachePolicy, Connection, Database, Instant, Path, Postcard, ReadableDatabase, Result, Store,
     TABLE, Tree,
 };
+use persist_bench::cast;
 use redb::ReadableTable;
 
 const ROWS: u64 = 16384;
@@ -20,14 +21,19 @@ fn check(rows: &[(u64, u64)], k: u64, v: u64, width: u64) {
 }
 fn sql_scan(db: &Connection, k: u64, width: u64) -> Result<Vec<(u64, u64)>> {
     let mut q = db.prepare_cached("SELECT k,v FROM items WHERE k BETWEEN ?1 AND ?2 ORDER BY k")?;
-    Ok(q.query_map([k as i64, (k + width - 1) as i64], |r| {
-        Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64))
-    })?
-    .collect::<std::result::Result<_, _>>()?)
+    Ok(
+        q.query_map([cast::to_i64(k), cast::to_i64(k + width - 1)], |r| {
+            Ok((
+                cast::to_u64(r.get::<_, i64>(0)?),
+                cast::to_u64(r.get::<_, i64>(1)?),
+            ))
+        })?
+        .collect::<std::result::Result<_, _>>()?,
+    )
 }
 pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
     assert!(matches!(width, 16 | 128));
-    let mut samples = Vec::with_capacity(STEPS as usize);
+    let mut samples = Vec::with_capacity(cast::to_usize(STEPS));
     let initial = || (0..ROWS).map(|k| (k, 0));
     let final_rows = || (0..ROWS).map(|k| (k, u64::from(k % STRIDE == 0)));
     macro_rules! cycle {
@@ -160,7 +166,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
             let keys = if engine == "redo32" {
                 32
             } else {
-                STEPS as usize
+                cast::to_usize(STEPS)
             };
             let open = || {
                 RedoTree::<u64, u64, Postcard>::open_bounded(
@@ -242,7 +248,7 @@ pub(super) fn run(dir: &Path, engine: &str, width: u64) -> Result<()> {
             let mut reader = Connection::open(dir.join("data"))?;
             let point = |tx: &mut rusqlite::Transaction<'_>, k: u64| {
                 tx.prepare_cached("SELECT v FROM items WHERE k=?1")?
-                    .query_row([k as i64], |r| r.get::<_, i64>(0))
+                    .query_row([cast::to_i64(k)], |r| r.get::<_, i64>(0))
             };
             cycle!(
                 k,

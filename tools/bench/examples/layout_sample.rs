@@ -1,4 +1,5 @@
 //! Estimate before either file is built. All workload constants are experimental.
+use persist_bench::cast;
 use persist_collections::{
     CachePolicy, DurableBPlusTree, LeafPlacement, Postcard, stratified_blocks,
 };
@@ -46,7 +47,7 @@ fn length(case: &str, k: u64) -> usize {
     }
 }
 fn row(case: &str, k: u64) -> (u64, Vec<u8>) {
-    (k, vec![k as u8; length(case, k)])
+    (k, vec![cast::low_u8(k); length(case, k)])
 }
 fn main() -> io::Result<()> {
     let unit: NonZeroU32 = std::env::args().nth(1).unwrap().parse().unwrap();
@@ -92,7 +93,7 @@ fn main() -> io::Result<()> {
                 let mut positions = ranges.flatten();
                 let policy = if let Some(total) = totals {
                     let keys: Vec<_> = positions.collect();
-                    let sampled = keys.iter().map(|&k| lengths[k as usize]).sum();
+                    let sampled = keys.iter().map(|&k| lengths[cast::to_usize(k)]).sum();
                     LeafPlacement::estimate_with_payload::<u64, Vec<u8>, Postcard>(
                         keys.into_iter().map(|k| row(case, k)),
                         N,

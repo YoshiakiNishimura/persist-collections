@@ -16,10 +16,13 @@
 //! Each stage takes plain values and returns plain values, so a chart can be
 //! rebuilt from an archived CSV without running anything, and a schedule can
 //! be checked without a database. Measured programs are separate processes
-//! that time themselves; nothing in this crate runs inside a timed region.
+//! that time themselves. The only part of this crate that they call inside a
+//! timed region is [`cast`], whose integer conversions compile to nothing
+//! where they cannot fail.
 //!
 //! [`pyrandom`] and [`pyfmt`] exist because the archive was produced by
 //! Python programs. They keep new traces and new files comparable with it.
+pub mod cast;
 pub mod charts;
 pub mod experiments;
 pub mod host;

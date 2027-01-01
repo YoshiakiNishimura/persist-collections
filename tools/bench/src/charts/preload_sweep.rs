@@ -7,6 +7,7 @@ use super::{
         BYTES_PER_KIB, BYTES_PER_MIB, PHASE_HEADER, Passes, Span, has, lookup_us, phases, preloaded,
     },
 };
+use crate::cast;
 use crate::{pyfmt::grouped, stats::median, svg::Svg, svg::px, table::Table};
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -166,7 +167,7 @@ pub fn build(table: &Table, variant: &Variant) -> Outcome {
     );
     let columns = caps.len() as f64;
     for (i, &plan) in variant.plans.iter().enumerate() {
-        let y = FIRST_Y + i as u32 * ROW_STEP;
+        let y = FIRST_Y + cast::to_u32(i) * ROW_STEP;
         svg.push(format!(r#"<text x="15" y="{y}">{plan}</text>"#));
         for (j, cap) in caps.iter().enumerate() {
             let subset = runs.subset(plan, cap)?;

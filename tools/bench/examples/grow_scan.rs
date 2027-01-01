@@ -1,3 +1,9 @@
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
+
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{env, io, time::Instant};
 fn main() -> io::Result<()> {
@@ -47,7 +53,7 @@ fn main() -> io::Result<()> {
                 "grow" => s.try_visit_range_adaptive(&lo, &(lo + n - 1), width * 1024, check)?,
                 _ => panic!("unknown mode"),
             }
-            lat.push(t.elapsed().as_nanos() as u64);
+            lat.push(cast::to_u64(t.elapsed().as_nanos()));
             assert_eq!(next, lo + n);
         }
         let after = io_counts()?;

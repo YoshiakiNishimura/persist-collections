@@ -8,6 +8,7 @@
 //! The exit status names the failed check, as in the C++ program this
 //! replaces. A read returns an owned copy of the value, made once from the
 //! engine's bytes inside the timed region.
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{
     env,
@@ -97,7 +98,7 @@ impl Store for Lmdb {
 }
 
 fn nanos(since: Instant) -> u64 {
-    since.elapsed().as_nanos() as u64
+    cast::to_u64(since.elapsed().as_nanos())
 }
 
 fn run<S: Store>(path: &Path, size: usize, total: usize, patch: usize) -> Res<u8> {
@@ -134,7 +135,7 @@ fn run<S: Store>(path: &Path, size: usize, total: usize, patch: usize) -> Res<u8
     }
     for record in input[total..].chunks_exact(record) {
         let (pos, src) = record.split_at(POSITION_BYTES);
-        let pos = u64::from_le_bytes(pos.try_into()?) as usize;
+        let pos = cast::to_usize(u64::from_le_bytes(pos.try_into()?));
         if pos >= total || !pos.is_multiple_of(patch) || patch > total - pos {
             return Ok(4);
         }

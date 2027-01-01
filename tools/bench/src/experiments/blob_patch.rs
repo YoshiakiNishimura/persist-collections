@@ -12,6 +12,7 @@ use super::{
     report::{broken, int},
     usage,
 };
+use crate::cast;
 use crate::{
     process::{Trial, output_blocks_of_children, scratch, scratch_root, stored_bytes},
     pyrandom::PyRandom,
@@ -94,7 +95,7 @@ pub struct Job {
 pub fn schedule() -> Vec<Job> {
     let mut jobs = Vec::new();
     for round in 0..ROUNDS {
-        for engine in rotated(&ENGINES, round as usize) {
+        for engine in rotated(&ENGINES, cast::to_usize(round)) {
             let chunks = if round % 2 == 1 {
                 [TOTAL, PATCH]
             } else {

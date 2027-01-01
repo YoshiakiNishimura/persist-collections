@@ -1,4 +1,5 @@
 //! Warm single-reader comparison. Pair with src/bin/mixed_reads_native.rs and src/experiments/mixed_reads.rs.
+use persist_bench::cast;
 #[cfg(feature = "alloc-probe")]
 #[path = "mixed_reads/alloc_probe.rs"]
 mod alloc_probe;
@@ -253,7 +254,11 @@ fn counters() -> Result<[u64; 3]> {
         }
         usage.assume_init()
     };
-    Ok([bytes, usage.ru_majflt as u64, usage.ru_minflt as u64])
+    Ok([
+        bytes,
+        cast::to_u64(usage.ru_majflt),
+        cast::to_u64(usage.ru_minflt),
+    ])
 }
 
 fn main() -> Result<()> {
@@ -453,7 +458,7 @@ fn main() -> Result<()> {
                     pairs(open, seed, |k, end| match end {
                         None => Ok(vec![(k, index.get(&k)?.unwrap().to_vec())]),
                         Some(last) => {
-                            let mut rows = Vec::with_capacity(WIDTH as usize);
+                            let mut rows = Vec::with_capacity(cast::to_usize(WIDTH));
                             index.visit(&k, &last, |key, v| rows.push((key, v.to_vec())))?;
                             Ok(rows)
                         }
@@ -594,7 +599,8 @@ fn main() -> Result<()> {
                         assert!(end.is_none());
                         let value = if let Some(tags) = &mut marks {
                             reader.get_binary_with_admission(&k, unit, |key, _| {
-                                let slot = (u64::from_be_bytes(*key) % tags.len() as u64) as usize;
+                                let slot =
+                                    cast::to_usize(u64::from_be_bytes(*key) % tags.len() as u64);
                                 tags[slot].replace(*key) == Some(*key)
                             })?
                         } else {
@@ -778,7 +784,7 @@ fn main() -> Result<()> {
                     let Some(last) = end else {
                         return Ok(vec![(k, get.query_row([k.as_slice()], |r| r.get(0))?)]);
                     };
-                    let mut out = Vec::with_capacity(WIDTH as usize);
+                    let mut out = Vec::with_capacity(cast::to_usize(WIDTH));
                     let mut rows = scan.query([k.as_slice(), last.as_slice()])?;
                     while let Some(r) = rows.next()? {
                         out.push((r.get_ref(0)?.as_blob()?.try_into()?, r.get(1)?));
@@ -809,7 +815,7 @@ fn main() -> Result<()> {
                     let Some(last) = end else {
                         return Ok(vec![(k, t.get(k.as_slice())?.unwrap().value().to_vec())]);
                     };
-                    let mut out = Vec::with_capacity(WIDTH as usize);
+                    let mut out = Vec::with_capacity(cast::to_usize(WIDTH));
                     for pair in t.range(k.as_slice()..=last.as_slice())? {
                         let (key, value) = pair?;
                         out.push((key.value().try_into()?, value.value().to_vec()));

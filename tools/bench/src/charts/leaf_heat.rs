@@ -12,6 +12,7 @@ use super::{
     bars::{Bars, Index, per, wins},
     ensure,
 };
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{largest, median, median_int, smallest},
@@ -146,7 +147,7 @@ pub fn build(table: &Table, study: Study) -> Outcome {
     });
     let runs = Index::new(grouped_rows.iter());
     let plans = study.plans();
-    let expected = CASES.len() * ROUNDS as usize * plans.len();
+    let expected = CASES.len() * cast::to_usize(ROUNDS) * plans.len();
     ensure(
         runs.len() == expected && runs.classes().all(|pair| pair.len() == PASSES),
         || format!("expected {expected} processes of {PASSES} passes"),
@@ -174,7 +175,7 @@ pub fn build(table: &Table, study: Study) -> Outcome {
                 .iter()
                 .map(|[a, b]| {
                     per(
-                        (PASSES as i64 * a.int("count")) as f64 * NS_PER_S,
+                        (cast::to_i64(PASSES) * a.int("count")) as f64 * NS_PER_S,
                         (a.int("read_ns") + b.int("read_ns")) as f64,
                     )
                 })

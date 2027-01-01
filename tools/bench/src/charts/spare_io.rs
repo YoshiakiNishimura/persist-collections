@@ -4,6 +4,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{NS_PER_S, NS_PER_US, Span, column_bar, longest, medians},
 };
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{median, sorted},
@@ -83,7 +84,7 @@ pub fn build(table: &Table) -> Outcome {
             .or_default()
             .push(row);
     }
-    let expected = WIDTHS.len() * POLICIES.len() * ROUNDS as usize;
+    let expected = WIDTHS.len() * POLICIES.len() * cast::to_usize(ROUNDS);
     ensure(processes.len() == expected, || {
         format!("expected {expected} processes, found {}", processes.len())
     })?;
@@ -122,7 +123,7 @@ pub fn build(table: &Table) -> Outcome {
         *slot = longest(data.iter().map(|(_, run)| run[column]))?;
     }
     for (i, (name, run)) in data.iter().enumerate() {
-        let y = FIRST_Y + i as u32 * ROW_STEP;
+        let y = FIRST_Y + cast::to_u32(i) * ROW_STEP;
         svg.push(format!(
             r#"<text x="20" y="{}">{name}</text>"#,
             y + LABEL_BASELINE

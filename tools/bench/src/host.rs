@@ -93,7 +93,7 @@ mod linux {
 
     pub fn page_bytes() -> u64 {
         // SAFETY: `sysconf` takes an integer and returns one.
-        unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u64 }
+        unsafe { crate::cast::to_u64(libc::sysconf(libc::_SC_PAGESIZE)) }
     }
 
     pub fn block_bytes(directory: &Path) -> io::Result<u64> {
@@ -160,11 +160,11 @@ pub mod cache {
 
     /// Pages of `file` now in the page cache, by `mincore` on a private map.
     pub fn resident(file: &File) -> io::Result<u64> {
-        let len = file.metadata()?.len() as usize;
+        let len = crate::cast::to_usize(file.metadata()?.len());
         if len == 0 {
             return Ok(0);
         }
-        let page = super::page_bytes() as usize;
+        let page = crate::cast::to_usize(super::page_bytes());
         let mut bits = vec![0u8; len.div_ceil(page)];
         // SAFETY: the mapping is private, covers `len` bytes of an open file,
         // is never read through, and is unmapped before returning. `bits`
@@ -263,7 +263,7 @@ mod tests {
         assert!(!host.affinity.is_empty() && host.page_bytes.is_power_of_two());
         fs::write(
             dir.path().join("data"),
-            vec![7u8; 3 * host.page_bytes as usize + 1],
+            vec![7u8; 3 * crate::cast::to_usize(host.page_bytes) + 1],
         )
         .unwrap();
         let found = cache::evict(dir.path()).unwrap();

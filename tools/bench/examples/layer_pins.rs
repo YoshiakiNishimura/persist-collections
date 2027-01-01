@@ -1,4 +1,5 @@
 //! Hold multiple views of the same sealed segment across publication.
+use persist_bench::cast;
 use persist_collections::{CachePolicy, PipelinedRedo, Postcard, RedoLayerCache, RedoLimits};
 use std::{env, io, time::Instant};
 
@@ -33,7 +34,7 @@ fn main() -> io::Result<()> {
     db.load_sorted([(0, vec![0; size]), (1, vec![0; size])])?;
     db.put_group(
         (1..=KEYS as u64)
-            .map(|k| (k, vec![k as u8; size]))
+            .map(|k| (k, vec![cast::low_u8(k); size]))
             .collect(),
     )?;
     if env::var_os("PC_PIN_BASE").is_some() {
@@ -62,10 +63,9 @@ fn main() -> io::Result<()> {
                 let rows = view.range(&0, &15)?;
                 reads += t.elapsed().as_nanos();
                 assert_eq!(one, vec![99; size]);
-                assert!(
-                    rows.into_iter()
-                        .eq((0..16).map(|k| (k, vec![if k == 1 { 99 } else { k as u8 }; size])))
-                );
+                assert!(rows.into_iter().eq(
+                    (0..16).map(|k| (k, vec![if k == 1 { 99 } else { cast::low_u8(k) }; size]))
+                ));
                 assert_eq!(view.get(&33)?, Some(vec![33; size]));
             }
             let t = Instant::now();
@@ -93,7 +93,7 @@ fn main() -> io::Result<()> {
         after
             .range(&0, &33)?
             .into_iter()
-            .eq((0..34).map(|k| (k, vec![if k == 1 { 100 } else { k as u8 }; size])))
+            .eq((0..34).map(|k| (k, vec![if k == 1 { 100 } else { cast::low_u8(k) }; size])))
     );
     Ok(())
 }

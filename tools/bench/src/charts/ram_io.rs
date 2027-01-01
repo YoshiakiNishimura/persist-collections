@@ -8,6 +8,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{BYTES_PER_KIB, NS_PER_S, NS_PER_US, Span, has, longest, medians},
 };
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::median,
@@ -279,7 +280,7 @@ pub fn build(table: &Table) -> Outcome {
         "processes differ in their number of lookups".to_owned()
     })?;
     ensure(
-        distinct(&rows, |row| row.get("second_seed")) == ROUNDS as usize,
+        distinct(&rows, |row| row.get("second_seed")) == cast::to_usize(ROUNDS),
         || "every round needs its own second seed".to_owned(),
     )?;
     for round in 1..=ROUNDS {
@@ -389,7 +390,7 @@ pub fn build(table: &Table) -> Outcome {
                 ensure(
                     second.iter().all(|row| {
                         row.int("hits_both") + row.int("misses_both") + row.int("bypasses_both")
-                            == PASSES.len() as i64 * row.int("count")
+                            == cast::to_i64(PASSES.len()) * row.int("count")
                     }),
                     || format!("{plan}: hits, misses and bypasses do not add up"),
                 )?;
@@ -403,7 +404,7 @@ pub fn build(table: &Table) -> Outcome {
                 };
                 let ratio = |row: &Row<'_>| {
                     (100 * row.int("hits_both")) as f64
-                        / (PASSES.len() as i64 * row.int("count")) as f64
+                        / (cast::to_i64(PASSES.len()) * row.int("count")) as f64
                 };
                 let evictions = |row: &Row<'_>| row.int("evictions_both") as f64;
                 suffix = format!(
@@ -442,7 +443,10 @@ pub fn build(table: &Table) -> Outcome {
                         })
                         .map(|start| {
                             (row.int("read_ns") + start.int("read_ns")) as f64
-                                / (PASSES.len() as i64 * row.int("count") * NS_PER_US as i64) as f64
+                                / (cast::to_i64(PASSES.len())
+                                    * row.int("count")
+                                    * cast::whole_to_i64(NS_PER_US))
+                                    as f64
                         })
                 }));
             }

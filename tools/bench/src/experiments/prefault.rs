@@ -12,6 +12,7 @@ use super::{
     switches::{FROZEN_MAP, INHERIT, PRIME_SPARE, apply},
     usage,
 };
+use crate::cast;
 use crate::{
     process::{Environment, Faults, scratch_root},
     schedule::permutations,
@@ -65,7 +66,7 @@ impl Policy {
 pub fn schedule() -> Vec<Job<Policy>> {
     let orders = permutations(&[Policy::Lazy, Policy::Inline, Policy::Worker]);
     points::jobs(ROUNDS, &WIDTHS, |seed| {
-        orders[seed as usize % orders.len()].clone()
+        orders[cast::to_usize(seed) % orders.len()].clone()
     })
 }
 

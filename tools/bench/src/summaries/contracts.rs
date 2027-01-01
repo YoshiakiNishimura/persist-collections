@@ -7,6 +7,7 @@
 //! latency of one operation in nanoseconds. Trial columns repeat on every
 //! row of the trial.
 use super::{CONTRACTS, Distribution, Entry, Outcome, integer, millis, number, rate, records};
+use crate::cast;
 use crate::stats::median;
 use persist_collections::group_by;
 use std::{collections::BTreeMap, fmt::Write};
@@ -66,7 +67,7 @@ pub fn summarize(input: &str) -> Outcome {
     );
     for (clients, shared) in CASES {
         for (contract, label) in CONTRACTS.into_iter().enumerate() {
-            let wanted = (clients, shared.to_owned(), contract as i64);
+            let wanted = (clients, shared.to_owned(), cast::to_i64(contract));
             let members = cases
                 .iter()
                 .find(|(case, _)| **case == wanted)
@@ -76,7 +77,7 @@ pub fn summarize(input: &str) -> Outcome {
                 .iter()
                 .map(|(_, s)| (s.trial, (s.rate, s.retries)))
                 .collect();
-            let expected = OPERATIONS * TRIALS as usize;
+            let expected = OPERATIONS * cast::to_usize(TRIALS);
             if members.len() != expected || !trials.keys().copied().eq(0..TRIALS) {
                 return Err(format!(
                     "{clients} clients, shared {shared}, {label}: expected {expected} operations in trials 0 to {}",
@@ -110,7 +111,7 @@ mod tests {
         for (c, (clients, shared)) in CASES.into_iter().enumerate() {
             for contract in 0..4 {
                 for trial in 0..TRIALS {
-                    for op in 0..OPERATIONS as i64 {
+                    for op in 0..cast::to_i64(OPERATIONS) {
                         let elapsed = 0.5 + c as f64 + contract as f64 / 4.0 + trial as f64 / 64.0;
                         let latency = 1_000_000 + 1000 * (op + 128 * trial) + 100_000 * contract;
                         text.push_str(&format!(

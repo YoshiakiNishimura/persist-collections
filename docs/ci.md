@@ -67,9 +67,11 @@ A lint leaves the third list when its last finding is fixed, and is required fro
 pedantic lint that is in none of the lists is already required. Nothing else is allowed for a
 whole crate: an exception belongs on the line it is about, with its reason.
 
-In tools/bench, `cast_precision_loss` may stay allowed only where a measured value is displayed
-or summarized. Experiment parameters, counts, memory sizes and index positions keep their
-precision.
+tools/bench requires the four lints on numeric casts. An integer changes type through
+`persist_bench::cast`, which stops the program with the value that did not fit instead of
+wrapping it. `cast_precision_loss` is expected, with its reason, only where a measured value is
+displayed or summarized: the chart, summary and statistics modules and the examples that print
+averages. Experiment parameters, counts, memory sizes and index positions keep their precision.
 
 Clippy also rejects an `unsafe` block without a `// SAFETY:` comment directly above it
 (`clippy::undocumented_unsafe_blocks`). The script passes the lint for the library, its tests

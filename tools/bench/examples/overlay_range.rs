@@ -1,4 +1,5 @@
 //! Warm snapshot plus staged inserts, replacements and tombstones.
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{collections::BTreeMap, env, io, time::Instant};
 const ROWS: u64 = 65536;
@@ -22,7 +23,7 @@ fn main() -> io::Result<()> {
         bytes: 64 << 20,
     })?;
     if stride != 0 {
-        for (j, i) in (0..ROWS).step_by(stride as usize).enumerate() {
+        for (j, i) in (0..ROWS).step_by(cast::to_usize(stride)).enumerate() {
             let k = 2 * i;
             match j % 3 {
                 0 => {

@@ -1,4 +1,5 @@
 //! 256 operations shared by 1, 2, 4 or 8 concurrent clients. See src/bin/contend_native.rs for RocksDB and LMDB, and src/experiments/contention.rs.
+use persist_bench::cast;
 use persist_collections::admission;
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, DurableBPlusTree, Postcard,
@@ -49,7 +50,7 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
                         // busy when a later request becomes due. Never drop it.
                         let seq = step * width + id;
                         let due = schedule.map(|(period, batch)| {
-                            let due = *epoch.get().unwrap() + period * ((seq / batch) as u32);
+                            let due = *epoch.get().unwrap() + period * cast::to_u32(seq / batch);
                             while let Some(wait) = due.checked_duration_since(Instant::now()) {
                                 if wait.is_zero() {
                                     break;
@@ -189,8 +190,8 @@ fn main() {
         seen.sort_unstable();
         let mut counts = vec![0u64; n];
         for &(_, key, next) in seen.iter() {
-            counts[key as usize] += 1;
-            assert_eq!(next, counts[key as usize]);
+            counts[cast::to_usize(key)] += 1;
+            assert_eq!(next, counts[cast::to_usize(key)]);
         }
         for (key, count) in counts.into_iter().enumerate() {
             assert_eq!(count, expected(key as u64));
@@ -215,7 +216,7 @@ fn main() {
             if shared {
                 assert_eq!(total, i as u64);
             } else {
-                let count = &mut counts[(k / stride) as usize];
+                let count = &mut counts[cast::to_usize(k / stride)];
                 assert_eq!(total, *count);
                 *count += 1;
             }
@@ -518,7 +519,7 @@ fn main() {
                     assert!((previous..=previous + 1).contains(&g));
                     previous = g;
                 } else {
-                    let count = &mut counts[(k / stride) as usize];
+                    let count = &mut counts[cast::to_usize(k / stride)];
                     assert_eq!(total, *count);
                     *count += 1;
                 }
@@ -696,7 +697,7 @@ fn main() {
                     let rows = tx.range(&start, &(start + span - 1)).unwrap();
                     assert_eq!(rows.len() as u64, span);
                     (
-                        rows[(k - start) as usize].1 + 1,
+                        rows[cast::to_usize(k - start)].1 + 1,
                         rows.iter().map(|(_, v)| *v).sum::<u64>(),
                     )
                 } else {
@@ -745,7 +746,7 @@ fn main() {
                         assert_eq!(g, i as u64 + 2);
                         assert_eq!(total, i as u64);
                     } else {
-                        let count = &mut counts[(k / stride) as usize];
+                        let count = &mut counts[cast::to_usize(k / stride)];
                         assert_eq!(total, *count);
                         *count += 1;
                     }
@@ -816,7 +817,7 @@ fn main() {
                 db.execute_batch("BEGIN; CREATE TABLE counts(k INTEGER PRIMARY KEY,v INTEGER);")
                     .unwrap();
                 for k in 0..size {
-                    db.execute("INSERT INTO counts VALUES (?1,0)", [k as i64])
+                    db.execute("INSERT INTO counts VALUES (?1,0)", [cast::to_i64(k)])
                         .unwrap();
                 }
                 db.execute_batch("COMMIT;").unwrap();
@@ -826,9 +827,12 @@ fn main() {
                 if let Some(db) = &observer {
                     for k in 0..size {
                         assert_eq!(
-                            db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
-                                .get::<_, i64>(0))
-                                .unwrap(),
+                            db.query_row(
+                                "SELECT v FROM counts WHERE k=?1",
+                                [cast::to_i64(k)],
+                                |r| r.get::<_, i64>(0)
+                            )
+                            .unwrap(),
                             0
                         );
                     }
@@ -848,7 +852,7 @@ fn main() {
                     let (count,sum,value):(i64,i64,i64)=tx.query_row(
                         "SELECT COUNT(*),SUM(v),MAX(CASE WHEN k=?3 THEN v END) FROM counts WHERE k BETWEEN ?1 AND ?2",
                         [start,start+span-1,k].map(|x|i64::try_from(x).unwrap()),|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).unwrap();
-                    assert_eq!(count as u64, span);
+                    assert_eq!(cast::to_u64(count), span);
                     (value, u64::try_from(sum).unwrap())
                 } else if ranges {
                     let start = if shared { 0 } else { k };
@@ -856,24 +860,32 @@ fn main() {
                         .prepare("SELECT v FROM counts WHERE k BETWEEN ?1 AND ?2 ORDER BY k")
                         .unwrap();
                     let rows = query
-                        .query_map([start as i64, (start + span - 1) as i64], |r| {
+                        .query_map([cast::to_i64(start), cast::to_i64(start + span - 1)], |r| {
                             r.get::<_, i64>(0)
                         })
                         .unwrap()
                         .collect::<Result<Vec<_>, _>>()
                         .unwrap();
                     assert_eq!(rows.len() as u64, span);
-                    (rows[(k - start) as usize], rows.iter().sum::<i64>() as u64)
+                    (
+                        rows[cast::to_usize(k - start)],
+                        cast::to_u64(rows.iter().sum::<i64>()),
+                    )
                 } else {
                     (
-                        tx.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r.get(0))
-                            .unwrap(),
+                        tx.query_row("SELECT v FROM counts WHERE k=?1", [cast::to_i64(k)], |r| {
+                            r.get(0)
+                        })
+                        .unwrap(),
                         0,
                     )
                 };
                 assert_eq!(
-                    tx.execute("UPDATE counts SET v=?1 WHERE k=?2", [v + 1, k as i64])
-                        .unwrap(),
+                    tx.execute(
+                        "UPDATE counts SET v=?1 WHERE k=?2",
+                        [v + 1, cast::to_i64(k)]
+                    )
+                    .unwrap(),
                     1
                 );
                 tx.commit().unwrap();
@@ -888,10 +900,11 @@ fn main() {
             let db = open();
             for k in 0..size {
                 assert_eq!(
-                    db.query_row("SELECT v FROM counts WHERE k=?1", [k as i64], |r| r
-                        .get::<_, i64>(0))
-                        .unwrap(),
-                    final_value(k) as i64
+                    db.query_row("SELECT v FROM counts WHERE k=?1", [cast::to_i64(k)], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .unwrap(),
+                    cast::to_i64(final_value(k))
                 );
             }
         }
@@ -946,7 +959,7 @@ fn main() {
                             .collect::<Vec<_>>();
                         assert_eq!(rows.len() as u64, span);
                         total = rows.iter().sum::<u64>();
-                        rows[(k - start) as usize]
+                        rows[cast::to_usize(k - start)]
                     } else {
                         tab.get(k).unwrap().unwrap().value()
                     };

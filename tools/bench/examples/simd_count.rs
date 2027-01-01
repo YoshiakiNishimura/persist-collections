@@ -1,4 +1,10 @@
 //! Compare identical fused integer range counts with two code generation targets.
+
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
+use persist_bench::cast;
 #[cfg(target_arch = "x86_64")]
 fn main() {
     use persist_collections::{Matching, count, restrict};
@@ -25,7 +31,7 @@ fn main() {
     }
     for n in [0, 1, 7, 8, 9, 31, 32, 33, 65539, 4_194_307] {
         let xs: Vec<u32> = (0..n)
-            .map(|i| (i as u32).wrapping_mul(2_654_435_761))
+            .map(|i| cast::low_u32(i as u64).wrapping_mul(2_654_435_761))
             .collect();
         for (lo, hi) in [(0, 0), (0, u32::MAX), (8, 7), (1 << 30, 3 << 30)] {
             let reference =
@@ -51,7 +57,7 @@ fn main() {
                         baseline(args.0, args.1, args.2)
                     };
                     black_box(value);
-                    times.push(t.elapsed().as_nanos() as u64);
+                    times.push(cast::to_u64(t.elapsed().as_nanos()));
                 }
                 times.sort_unstable();
                 let total = times.iter().sum::<u64>() as f64;

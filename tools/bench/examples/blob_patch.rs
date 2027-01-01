@@ -1,4 +1,5 @@
 //! Single-client KV patch comparison. The caller owns a fresh directory.
+use persist_bench::cast;
 #[path = "support/probes.rs"]
 mod probes;
 use persist_collections::{BinaryValue, DurableBPlusTree, Postcard};
@@ -41,7 +42,9 @@ impl Store {
     fn read(&self, k: u64) -> Result<Vec<u8>> {
         Ok(match self {
             Self::Pc(t) => t.get(&k)?.unwrap().0,
-            Self::Sql(db) => db.query_row("SELECT v FROM b WHERE k=?", [k as i64], |r| r.get(0))?,
+            Self::Sql(db) => {
+                db.query_row("SELECT v FROM b WHERE k=?", [cast::to_i64(k)], |r| r.get(0))?
+            }
             Self::Red(db) => db
                 .begin_read()?
                 .open_table(TABLE)?
@@ -69,7 +72,7 @@ impl Store {
                 for (k, v) in rows {
                     tx.execute(
                         "INSERT INTO b VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-                        (k as i64, v),
+                        (cast::to_i64(k), v),
                     )?;
                 }
                 tx.commit()?;
@@ -116,7 +119,7 @@ fn main() -> Result<()> {
     let mut probes = probes::Probes::load()?;
     let mut times = Vec::new();
     for update in input[total..].chunks_exact(8 + patch) {
-        let pos = u64::from_le_bytes(update[..8].try_into()?) as usize;
+        let pos = cast::to_usize(u64::from_le_bytes(update[..8].try_into()?));
         let k = (pos / size) as u64;
         let offset = pos % size;
         assert!(pos < total && patch <= total - pos && pos.is_multiple_of(patch));

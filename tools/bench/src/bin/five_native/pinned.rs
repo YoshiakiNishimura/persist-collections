@@ -2,6 +2,7 @@
 //! snapshot across a write, and `points` replays the point-read trace of
 //! `examples/five/points.rs` with the same clock positions.
 use super::{Res, decode, nanos, require};
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{cell::RefCell, io::Write, path::Path, time::Instant};
 
@@ -145,7 +146,7 @@ impl Store for Rd {
 
 pub(crate) fn run<S: Store>(path: &Path, width: u64) -> Res {
     require(width == 16 || width == STRIDE)?;
-    let mut samples = Vec::with_capacity(STEPS as usize);
+    let mut samples = Vec::with_capacity(cast::to_usize(STEPS));
     let db = S::open(path)?;
     db.write(0, COUNT, 0)?;
     for i in 0..STEPS {
@@ -169,8 +170,8 @@ pub(crate) fn run<S: Store>(path: &Path, width: u64) -> Res {
         samples.push([nanos(start), pin, commit, read]);
         require(x == 0 && y == 1 && a.len() as u64 == width && b.len() as u64 == width)?;
         for j in 0..width {
-            require(a[j as usize] == (k + j, 0))?;
-            require(b[j as usize] == (k + j, u64::from(j == 0)))?;
+            require(a[cast::to_usize(j)] == (k + j, 0))?;
+            require(b[cast::to_usize(j)] == (k + j, u64::from(j == 0)))?;
         }
     }
     drop(db);
@@ -193,11 +194,11 @@ pub(crate) fn run<S: Store>(path: &Path, width: u64) -> Res {
 /// `width` keys to read.
 pub(crate) fn points<S: Store>(path: &Path, width: u64, trace: Vec<u64>) -> Res {
     require(matches!(width, 1 | 19 | 99))?;
-    let (steps, width) = (STEPS as usize, width as usize);
+    let (steps, width) = (cast::to_usize(STEPS), cast::to_usize(width));
     require(trace.len() >= steps * (width + 1))?;
     let trace = &trace[..steps * (width + 1)];
     require(trace.iter().all(|&k| k < COUNT))?;
-    let mut expected = vec![0u64; COUNT as usize];
+    let mut expected = vec![0u64; cast::to_usize(COUNT)];
     let mut answers = vec![0u64; steps * width];
     let mut times = vec![0u64; steps * width];
     let mut batches = vec![(0u64, 0u64); steps];
@@ -219,16 +220,16 @@ pub(crate) fn points<S: Store>(path: &Path, width: u64, trace: Vec<u64>) -> Res 
         }
         db.release(pin);
         batches[i] = (write, nanos(start));
-        expected[line[0] as usize] = i as u64 + 1;
+        expected[cast::to_usize(line[0])] = i as u64 + 1;
         for j in 0..width {
-            require(answers[i * width + j] == expected[line[j + 1] as usize])?;
+            require(answers[i * width + j] == expected[cast::to_usize(line[j + 1])])?;
         }
     }
     drop(db);
     let db = S::open(path)?;
     let pin = db.pin()?;
     for i in 0..COUNT {
-        require(db.point(&pin, i)? == expected[i as usize])?;
+        require(db.point(&pin, i)? == expected[cast::to_usize(i)])?;
     }
     db.release(pin);
     let mut out = std::io::stdout().lock();

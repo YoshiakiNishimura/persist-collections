@@ -4,6 +4,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{NS_PER_US, longest, quantile},
 };
+use crate::cast;
 use crate::{
     stats::median,
     svg::{Svg, px},
@@ -87,7 +88,7 @@ pub fn build(table: &Table) -> Outcome {
         r#"<text x="20" y="30">Writer latency · median µs · write (orange) + sync_data (green)</text>"#,
     ]);
     for (i, (label, parts)) in data.iter().enumerate() {
-        let y = FIRST_Y + ROW_STEP * i as u32;
+        let y = FIRST_Y + ROW_STEP * cast::to_u32(i);
         svg.push(format!(
             r#"<text x="20" y="{}">{label}</text>"#,
             y + BASELINE

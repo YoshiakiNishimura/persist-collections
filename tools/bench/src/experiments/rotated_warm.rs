@@ -8,6 +8,7 @@ use super::{
     confined::{Site, mirrored, ranks, sha256},
     csv, usage,
 };
+use crate::cast;
 use crate::{
     host::{block_bytes, cache::evict, page_bytes},
     platform::{Assignments, ENV, Report},
@@ -124,7 +125,7 @@ pub struct Job {
 pub fn schedule(variant: &Variant) -> Vec<Job> {
     let mut jobs = Vec::new();
     for seed in 0..SEEDS {
-        let index = seed as usize;
+        let index = cast::to_usize(seed);
         let mut sides: Vec<&str> = match variant {
             Variant::Plain => vec!["low", "high"],
             Variant::Learn | Variant::Online { .. } => vec!["low", "high", "low-high", "high-low"],

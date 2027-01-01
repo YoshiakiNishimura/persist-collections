@@ -6,6 +6,7 @@
 //!
 //! A lookup returns an owned copy of the value, made once from the engine's
 //! bytes, as the C++ program this replaces returned a `std::string`.
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{
     env,
@@ -53,7 +54,7 @@ fn copied(key: &[u8]) -> Res<[u8; KEY_BYTES]> {
 }
 
 fn nanos(since: Instant) -> u64 {
-    since.elapsed().as_nanos() as u64
+    cast::to_u64(since.elapsed().as_nanos())
 }
 
 fn flag(name: &str) -> bool {

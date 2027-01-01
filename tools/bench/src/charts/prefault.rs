@@ -4,6 +4,7 @@ use super::{
     Chart, Entry, Outcome, ensure,
     parts::{BarRow, NS_PER_S, NS_PER_US, Span, longest, medians, quantile},
 };
+use crate::cast;
 use crate::{
     pyfmt::{general, grouped},
     stats::median,
@@ -104,7 +105,7 @@ fn run(width: i64, rows: &[Row<'_>]) -> Result<Run, String> {
         .flat_map(|(_, batch)| batch.iter().skip(1).copied())
         .collect();
     Ok([
-        (STEPS as i64 * (width + 1)) as f64 * NS_PER_S / elapsed as f64,
+        (cast::to_i64(STEPS) * (width + 1)) as f64 * NS_PER_S / elapsed as f64,
         micros(&writes, P99)?,
         median(rotations) / NS_PER_US,
         micros(&points, P99)?,
@@ -125,7 +126,7 @@ pub fn build(table: &Table) -> Outcome {
         })?;
         runs.insert(key, run(key.0, chunk)?);
     }
-    let expected = WIDTHS.len() * POLICIES.len() * ROUNDS as usize;
+    let expected = WIDTHS.len() * POLICIES.len() * cast::to_usize(ROUNDS);
     ensure(runs.len() == expected, || {
         format!("expected {expected} processes, found {}", runs.len())
     })?;

@@ -10,6 +10,7 @@ use super::{
     instrumented::{self, ROTATION_KEYS, locate, replace_once, written},
     usage,
 };
+use crate::cast;
 use crate::{
     process::{Environment, Trial, scratch, scratch_root},
     schedule::alternated,
@@ -157,10 +158,10 @@ pub fn reference(table: &Table) -> BTreeMap<Batch, i128> {
         .map(|row| {
             let batch = (
                 row.get("plan").to_owned(),
-                row.int("round") as u64,
-                row.int("width") as usize,
-                row.int("epoch") as u64,
-                row.int("age") as u64,
+                cast::to_u64(row.int("round")),
+                cast::to_usize(row.int("width")),
+                cast::to_u64(row.int("epoch")),
+                cast::to_u64(row.int("age")),
             );
             (batch, i128::from(row.int("misses")))
         })

@@ -6,6 +6,7 @@
 //! batch is identified by plan, round, width, epoch and age, and the join
 //! must be exact in both directions.
 use super::{Chart, Entry, Outcome, ensure};
+use crate::cast;
 use crate::{
     pyfmt::grouped_int,
     stats::nearest_rank,
@@ -81,7 +82,7 @@ fn join<'a>(classes: &'a Table, timings: &'a Table) -> Result<Vec<(Group<'a>, Re
         // Both tables list one read fewer than the width of the batch.
         let listed = row.int("width") - 1;
         ensure(
-            tag.chars().count() == times.len() && times.len() as i64 == listed,
+            tag.chars().count() == times.len() && cast::to_i64(times.len()) == listed,
             || format!("batch {key:?} must list {listed} reads in both tables"),
         )?;
         let group = (
@@ -111,7 +112,7 @@ fn cell(reads: &[Read], class: char) -> String {
     }
     format!(
         "{} / {:.2}",
-        grouped_int(times.len() as i64),
+        grouped_int(cast::to_i64(times.len())),
         nearest_rank(&times, TAIL.0, TAIL.1) as f64 / NS_PER_US
     )
 }
@@ -134,7 +135,7 @@ pub fn build(classes: &Table, timings: &Table) -> Outcome {
         let slow: Vec<Read> = reads.iter().copied().filter(|r| r.0 >= cutoff).collect();
         let age = if *later { "later" } else { "first4" };
         let name = format!("{width} / {age} / {plan}");
-        let y = FIRST_ROW + ROW_STEP * i as i64;
+        let y = FIRST_ROW + ROW_STEP * cast::to_i64(i);
         svg.push(format!(
             r#"<text x="18" y="{}">{name}</text>"#,
             y + BASELINE

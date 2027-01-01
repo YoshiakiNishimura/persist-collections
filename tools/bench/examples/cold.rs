@@ -1,4 +1,5 @@
 //! Linux fixed-size random point reads. Pair with src/bin/cold_native.rs and the `cold` driver (`lab run cold`).
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use redb::{Database, ReadableDatabase, TableDefinition};
 use rusqlite::Connection;
@@ -63,7 +64,7 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         Ok(v) => v.parse::<usize>()?,
         Err(_) => 2048,
     };
-    assert!((1..=N as usize).contains(&count));
+    assert!((1..=cast::to_usize(N)).contains(&count));
     let second_seed = match std::env::var("PC_SECOND_SEED") {
         Ok(v) => v.parse::<u64>()?,
         Err(_) => 17,
@@ -922,13 +923,15 @@ fn main() -> Result<()> {
                 {
                     let mut stmt = tx.prepare("INSERT INTO items VALUES(?1,?2)")?;
                     for k in 0..N {
-                        stmt.execute((k as i64, value(k)))?;
+                        stmt.execute((cast::to_i64(k), value(k)))?;
                     }
                 }
                 tx.commit()?;
             } else {
                 let mut stmt = tx.prepare("SELECT v FROM items WHERE k=?1")?;
-                probe(open, |k| Ok(stmt.query_row([k as i64], |r| r.get(0))?))?;
+                probe(open, |k| {
+                    Ok(stmt.query_row([cast::to_i64(k)], |r| r.get(0))?)
+                })?;
             }
         }
         "redb" => {

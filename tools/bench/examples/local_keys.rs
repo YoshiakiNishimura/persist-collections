@@ -1,3 +1,9 @@
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "timings and counts are averaged for the printed result"
+)]
+
+use persist_bench::cast;
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{io, time::Instant};
 fn main() -> io::Result<()> {
@@ -26,7 +32,7 @@ fn main() -> io::Result<()> {
                             let j = (i * stride + b * 17) % 16384;
                             assert_eq!(lookup(&keys[j])?, Some(j as u64));
                         }
-                        times.push(t.elapsed().as_nanos() as u64);
+                        times.push(cast::to_u64(t.elapsed().as_nanos()));
                     }
                     drop(lookup);
                     assert_eq!(view.stats().misses, before.misses);

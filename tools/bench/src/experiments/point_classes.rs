@@ -18,6 +18,7 @@ use super::{
     switches::{POINT_CLASSES, PRIME_SPARE, apply},
     usage,
 };
+use crate::cast;
 use crate::{
     process::{Environment, scratch_root},
     table::Table,
@@ -56,10 +57,10 @@ pub fn source(table: &Table) -> Source {
         .map(|row| {
             let key = (
                 row.get("plan").to_owned(),
-                row.int("round") as u64,
-                row.int("width") as usize,
-                row.int("epoch") as usize,
-                row.int("age") as usize,
+                cast::to_u64(row.int("round")),
+                cast::to_usize(row.int("width")),
+                cast::to_usize(row.int("epoch")),
+                cast::to_usize(row.int("age")),
             );
             (key, (row.int("hits"), row.int("misses")))
         })

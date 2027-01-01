@@ -10,6 +10,7 @@ use super::{
     checked::{require, split},
     csv, measured,
 };
+use crate::cast;
 use crate::{
     host::{LeafPolicy, Profile, cache::evict, profile},
     json::{self, Value},
@@ -550,7 +551,7 @@ pub fn launch(
 
 /// The host record written beside the results, in the archive's layout.
 pub fn host_record(host: &Profile, policy: Option<&str>, leaf: Option<u64>) -> Value {
-    let int = |n: u64| Value::Int(n as i64);
+    let int = |n: u64| Value::Int(cast::to_i64(n));
     let text = |s: &str| Value::Text(s.to_owned());
     Value::Object(vec![
         ("os".into(), text(&host.os)),

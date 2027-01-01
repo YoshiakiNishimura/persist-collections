@@ -7,6 +7,7 @@
 //! A query returns owned rows. Each key and value is copied once from the
 //! engine's bytes inside the timed region, as the C++ program this replaces
 //! built `std::string` rows: one heap allocation for a value, none for a key.
+use persist_bench::cast;
 use persist_bench::native::{lmdb, rocks};
 use std::{
     collections::HashSet,
@@ -68,7 +69,7 @@ fn copied(key: &[u8]) -> Res<Key> {
 }
 
 fn nanos(since: Instant) -> u64 {
-    since.elapsed().as_nanos() as u64
+    cast::to_u64(since.elapsed().as_nanos())
 }
 
 fn advance(seed: &mut u32) -> u64 {
@@ -269,7 +270,7 @@ fn run(engine: &str, path: &Path, seed: u32, budget: usize) -> Res<ExitCode> {
                 let db = txn.dbi()?;
                 let mut cursor = txn.cursor(db)?;
                 pairs(&table, open, seed, |lo, hi, n| {
-                    let mut out = Rows::with_capacity(n as usize);
+                    let mut out = Rows::with_capacity(cast::to_usize(n));
                     if n == 1 {
                         let v = txn.get(db, lo)?.ok_or("missing key")?;
                         out.push((copied(lo)?, v.to_vec()));
@@ -303,7 +304,7 @@ fn run(engine: &str, path: &Path, seed: u32, budget: usize) -> Res<ExitCode> {
                 let view = db.view(rocks::ReadOptions::latest());
                 let mut iter = db.iter(view.options());
                 pairs(&table, open, seed, |lo, hi, n| {
-                    let mut out = Rows::with_capacity(n as usize);
+                    let mut out = Rows::with_capacity(cast::to_usize(n));
                     if n == 1 {
                         let v = db.get(view.options(), lo)?.ok_or("missing key")?;
                         out.push((copied(lo)?, v.bytes().to_vec()));

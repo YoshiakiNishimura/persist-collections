@@ -13,6 +13,7 @@ use super::{
     switches::{POINT_STATS, PRIME_SPARE, apply},
     usage,
 };
+use crate::cast;
 use crate::{
     process::{Environment, scratch_root},
     schedule::permutations,
@@ -42,7 +43,7 @@ const FIRST_RECORDED_EPOCH: usize = 2;
 pub fn schedule() -> Vec<Job<Reuse>> {
     let orders = permutations(&[Reuse::Fresh, Reuse::Inherit, Reuse::Retag]);
     points::jobs(ROUNDS, &WIDTHS, |seed| {
-        orders[seed as usize % orders.len()].clone()
+        orders[cast::to_usize(seed) % orders.len()].clone()
     })
 }
 

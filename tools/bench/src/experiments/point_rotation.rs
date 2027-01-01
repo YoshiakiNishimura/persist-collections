@@ -15,6 +15,7 @@ use super::{
     report::{broken, ensure, int},
     usage,
 };
+use crate::cast;
 use crate::{
     stats::{median, nearest_rank},
     table::{Row, Table},
@@ -56,6 +57,10 @@ fn class(phase: Phase) -> Option<&'static str> {
 }
 
 /// The three quantiles of some read times, in microseconds.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a latency in nanoseconds is reported in microseconds"
+)]
 fn quantiles(times: &[i64]) -> [f64; 3] {
     let mut ascending = times.to_vec();
     ascending.sort_unstable();
@@ -80,8 +85,8 @@ pub fn summarize(table: &Table) -> io::Result<String> {
     let samples: Samples<'_> = group_by(table.rows(), |row| {
         (
             row.get("engine").to_owned(),
-            row.int("width") as usize,
-            row.int("round") as u64,
+            cast::to_usize(row.int("width")),
+            cast::to_u64(row.int("round")),
         )
     })
     .into_groups()

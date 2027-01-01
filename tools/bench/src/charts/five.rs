@@ -7,6 +7,7 @@
 //! it is, and each experiment fixes the panel titles, the measured column,
 //! the arm drawn in each panel and the captions.
 use super::{Chart, Entry, Outcome, bars::per, ensure};
+use crate::cast;
 use crate::{
     pyfmt::grouped,
     stats::{largest, median, smallest},
@@ -255,8 +256,8 @@ pub fn build(table: &Table) -> Outcome {
     svg.push(label(36, 44, shape.title(), 25, BOLD));
     svg.push(label(36, 72, shape.subtitle(), TEXT, REGULAR));
     for (j, panel) in shape.panels().iter().enumerate() {
-        let x = PANEL_LEFT + (j % PANELS_PER_ROW) as i64 * PANEL_STEP_X;
-        let y = PANEL_TOP + (j / PANELS_PER_ROW) as i64 * PANEL_STEP_Y;
+        let x = PANEL_LEFT + cast::to_i64(j % PANELS_PER_ROW) * PANEL_STEP_X;
+        let y = PANEL_TOP + cast::to_i64(j / PANELS_PER_ROW) * PANEL_STEP_Y;
         svg.push(format!(
             r#"<rect x="{x}" y="{y}" width="515" height="282" rx="12" fill="white"/>"#
         ));
@@ -293,7 +294,7 @@ pub fn build(table: &Table) -> Outcome {
             |a, b| a.3.total_cmp(&b.3),
         );
         for (i, (engine, name, values, mid)) in ranked.into_iter().enumerate() {
-            let cy = y + FIRST_ROW + i as i64 * ROW_STEP;
+            let cy = y + FIRST_ROW + cast::to_i64(i) * ROW_STEP;
             svg.push(label(x + INSET, cy + BASELINE, name, TEXT, REGULAR));
             let start = x + BAR_LEFT;
             let color = if OURS.contains(&engine) {
