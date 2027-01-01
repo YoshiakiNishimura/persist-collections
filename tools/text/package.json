@@ -1,0 +1,11 @@
+{
+  "name": "persist-collections-text-tools",
+  "description": "Node programs used by scripts/format.sh and the weekly prose report. Install with npm ci.",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "markdownlint-cli2": "0.25.0",
+    "textlint": "16.2.6",
+    "textlint-rule-preset-ja-technical-writing": "13.0.0"
+  }
+}

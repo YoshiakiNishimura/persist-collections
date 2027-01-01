@@ -1,0 +1,7 @@
+# The defaults, written down so that a local rustfmt configuration cannot change
+# the layout. The edition comes from each crate's Cargo.toml through cargo fmt.
+max_width = 100
+tab_spaces = 4
+hard_tabs = false
+newline_style = "Unix"
+use_small_heuristics = "Default"

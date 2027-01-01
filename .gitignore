@@ -4,3 +4,4 @@
 /lean/.lake/
 /verification/lean/.cache/
 /verification/lean/.lake/
+node_modules/

@@ -40,13 +40,13 @@ if [ "${1:-}" = "--one" ]; then
     elapsed=$(($(date +%s) - start))
     reason=""
     if [ "$status" -eq 0 ]; then
-        state=ok
+        state="ok"
     elif [ "$status" -eq 124 ]; then
-        state=timeout
+        state="timeout"
     elif reason=$(grep -m1 -o 'unsupported operation: .*' "$log"); then
-        state=unsupported
+        state="unsupported"
     else
-        state=failed
+        state="failed"
         reason=$(grep -m1 -E 'Undefined Behavior|Data race|memory leaked|panicked at|^Error' "$log" || true)
     fi
     printf '%s\t%s\t%s\t%s\n' "$state" "$elapsed" "$name" "$reason"

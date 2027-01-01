@@ -1,0 +1,5 @@
+# Commits that only change layout. `git blame --ignore-revs-file .git-blame-ignore-revs`
+# skips them, and GitHub's blame view reads this file by itself.
+
+# Apply the Markdown and shell layout
+4bab7055743e4263a3d05226939d30393698bd0b

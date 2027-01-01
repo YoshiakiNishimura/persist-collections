@@ -18,3 +18,11 @@ updates:
     groups:
       cargo:
         update-types: [minor, patch]
+  # markdownlint-cli2 and textlint, used by scripts/format.sh and the weekly prose report.
+  - package-ecosystem: npm
+    directory: /tools/text
+    schedule:
+      interval: weekly
+    groups:
+      text-tools:
+        patterns: ["*"]

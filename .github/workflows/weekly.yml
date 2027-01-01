@@ -40,11 +40,13 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
         with:
-          tool: cargo-deny
+          tool: cargo-deny,cargo-machete@0.10.1
       - run: |
           for manifest in Cargo.toml proof-kernel/Cargo.toml tools/bench/Cargo.toml; do
             cargo deny --manifest-path "$manifest" --config deny.toml --locked check
           done
+      - name: Fail on a dependency that no source file uses
+        run: cargo machete
 
   stable-preview:
     name: Warning gates and tests on the latest stable
@@ -117,4 +119,25 @@ jobs:
           ./scripts/miri.sh > miri-report.txt || status=$?
           cat miri-report.txt
           { echo '```'; cat miri-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  japanese-prose:
+    name: Japanese prose (report only)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A trial: the rules are a general preset, not yet chosen for these documents.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci --prefix tools/text --ignore-scripts --no-audit --no-fund
+      - name: Check the Japanese documents with textlint (.textlintrc.json)
+        run: |
+          status=0
+          git ls-files -z '*.ja.md' |
+            xargs -0 tools/text/node_modules/.bin/textlint > textlint-report.txt || status=$?
+          tail -n 40 textlint-report.txt
+          { echo '```'; tail -n 200 textlint-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"

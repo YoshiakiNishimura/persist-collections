@@ -1,0 +1,34 @@
+# Text layout shared by editors and by the checks in scripts/format.sh.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.{rs,sh,toml,lean}]
+indent_size = 4
+
+[*.lean]
+indent_size = 2
+
+[*.{yml,yaml,json,jsonc}]
+indent_size = 2
+
+# shfmt reads its options from here.
+[*.sh]
+switch_case_indent = false
+binary_next_line = false
+space_redirects = false
+
+# Kept byte for byte: archived measurements and figures, test fixtures,
+# patches and generated code.
+[{*.csv,*.svg,*.patch,*.lock,tools/bench/measurements/**,tests/fixtures/**,verification/lean/Generated/**}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset

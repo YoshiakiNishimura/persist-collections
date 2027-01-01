@@ -1,2 +1,7 @@
+# Text files are stored and checked out with LF on every platform.
+* text=auto eol=lf
+
 # Fixtures are compared byte for byte. Never convert line endings.
 tests/fixtures/** -text
+# Archived measurements and figures are kept exactly as they were written.
+tools/bench/measurements/** -text

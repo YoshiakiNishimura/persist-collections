@@ -1,0 +1,20 @@
+{
+  "Exclude": [
+    "\\.csv$",
+    "\\.svg$",
+    "\\.patch$",
+    "\\.lock$",
+    "package-lock\\.json$",
+    "^LICENSE$",
+    "^tools/bench/measurements/",
+    "^tests/fixtures/",
+    "^verification/lean/Generated/",
+    "^tools/bench/performance\\.ja\\.md$",
+    "^docs/proof-map\\.md$"
+  ],
+  "Disable": {
+    "Indentation": true,
+    "IndentSize": true,
+    "MaxLineLength": true
+  }
+}

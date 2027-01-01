@@ -1,0 +1,25 @@
+// Markdown layout: `markdownlint-cli2`. Rules not listed keep their defaults.
+{
+  "config": {
+    // Prose is not wrapped at a fixed width: the documents mix English and
+    // Japanese, and a reflow would bury real changes in the history.
+    "MD013": false,
+    "MD004": { "style": "dash" },
+    "MD048": { "style": "backtick" },
+    "MD060": { "style": "any" },
+    // Collapsible sections.
+    "MD033": { "allowed_elements": ["details", "summary"] }
+  },
+  "globs": ["**/*.md"],
+  "ignores": [
+    "**/target/**",
+    "**/node_modules/**",
+    "**/.lake/**",
+    // Written by tools/proof-map.
+    "docs/proof-map.md",
+    // The record of past measurements is kept as it was written.
+    "tools/bench/performance.ja.md",
+    "tools/bench/measurements/**",
+    "tests/fixtures/**"
+  ]
+}

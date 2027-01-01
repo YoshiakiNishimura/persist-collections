@@ -18,7 +18,7 @@ fi
 PATH=$(dirname -- "$rustup_bin"):$PATH
 export PATH
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(dirname -- "$script_dir")
 work_dir=$(mktemp -d)
 

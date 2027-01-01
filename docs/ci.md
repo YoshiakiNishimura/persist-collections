@@ -9,7 +9,7 @@ A newer run replaces a pending or running check for the same workflow, event and
 | Lean models | Formal models and checks in lean/ |
 | Rust to Lean | Extraction, proof kernel, Cargo configuration in .cargo/, verification and shared Lean models |
 | Dependency and toolchain checks | Manifests, lockfiles and deny.toml. Also runs every Monday |
-| Spelling and links | Every change |
+| Spelling and links | Every change. Also checks the layout of every text file |
 | Tools | tools/, and the inputs of the proof map: src/, proof-kernel/src/, lean/, verification/lean/, docs/ and the READMEs |
 
 Each workflow also runs when its own YAML changes. Changes confined to docs/ or
@@ -63,6 +63,49 @@ Runtime tests follow stable. The pin does not change the nightly used for extrac
 release with `Path::with_added_extension`). The script builds all targets with exactly
 that release, and Clippy uses the same field to reject newer standard library APIs.
 Raise it in Cargo.toml when a change needs a newer release.
+
+## Layout
+
+[`scripts/format.sh`](../scripts/format.sh) checks that every text file has the one layout its
+tool produces, so that a change shows what was changed and nothing else. The `layout` job of
+Spelling and links runs it for every change. `./scripts/format.sh --fix` rewrites what the tools
+can rewrite.
+
+| Files | Tool | Settings |
+| --- | --- | --- |
+| Rust | rustfmt of the pinned toolchain | [`rustfmt.toml`](../rustfmt.toml) |
+| TOML | taplo 0.10.0 | [`taplo.toml`](../taplo.toml) |
+| Markdown | markdownlint-cli2 0.25.0 | [`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc) |
+| Shell scripts | shfmt 3.15.0 and shellcheck 0.12.0 | [`.editorconfig`](../.editorconfig) |
+| Workflows | actionlint 1.7.12 and zizmor 1.34.0 | |
+| Every text file | editorconfig-checker 4.1.0 | [`.editorconfig`](../.editorconfig), [`.editorconfig-checker.json`](../.editorconfig-checker.json) |
+
+The last row checks the character set, LF line endings, the final newline and trailing
+whitespace, also in the Lean sources. `.gitattributes` stores text files with LF on every
+platform.
+
+Some files are never rewritten and are excluded in each tool's settings: archived measurements
+and figures, test fixtures, patches, lockfiles, generated Lean, the generated proof map and the
+record of past measurements in tools/bench/performance.ja.md. Prose is not wrapped at a fixed
+width.
+
+The Node programs are pinned by [`tools/text/package-lock.json`](../tools/text/package-lock.json):
+
+```sh
+npm ci --prefix tools/text --ignore-scripts   # once
+./scripts/format.sh
+```
+
+A commit that only changes layout is listed in
+[`.git-blame-ignore-revs`](../.git-blame-ignore-revs), which GitHub's blame view reads. Locally:
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+The script also prints reports that do not fail it: crates that are checked but not yet
+formatted, and the number of Lean lines longer than 100 columns. Once a week, textlint reads the
+Japanese documents with a general preset for technical writing
+([`.textlintrc.json`](../.textlintrc.json)). This is a trial and a report: the first run found
+388 points, a third of them long sentences, and the rules have not been chosen for these
+documents yet.
 
 ## Lean warnings
 
@@ -124,6 +167,7 @@ on the schedule or manually, so they cannot block ordinary development:
   minimums declared in Cargo.toml sufficient
 - links to other sites, described under [Spelling and links](#spelling-and-links)
 - the unit tests under [Miri](#miri)
+- the Japanese documents with textlint, described under [Layout](#layout)
 
 Dependabot proposes action and Cargo updates weekly.
 
