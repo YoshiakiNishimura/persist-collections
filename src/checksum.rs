@@ -88,6 +88,10 @@ impl<F: SnapshotFormat> SnapshotFormat for Checked<F> {
         Self::verified(&bytes)
     }
 
+    fn encode_into_vec<T: Serialize + ?Sized>(out: &mut Vec<u8>, data: &T) -> io::Result<()> {
+        Self::append_buffered(out, data)
+    }
+
     fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()> {
         encode_checked(&mut Output::<F, _, _> {
             writer,
@@ -163,7 +167,6 @@ impl Checked<crate::Json> {
     }
 }
 
-#[cfg(feature = "json")]
 impl<F: SnapshotFormat> Checked<F> {
     // Unpublished batches only. Discard the batch on any encoding error.
     pub(crate) fn append_buffered<T: Serialize + ?Sized>(
@@ -205,7 +208,7 @@ impl<F: SnapshotFormat> Checked<F> {
     }
 }
 
-#[cfg(all(test, feature = "json"))]
+#[cfg(all(test, any(feature = "json", feature = "postcard", feature = "msgpack")))]
 #[test]
 fn buffered_records_exclude_prior_frames() -> io::Result<()> {
     fn check<F: SnapshotFormat>() -> io::Result<()> {
@@ -213,17 +216,20 @@ fn buffered_records_exclude_prior_frames() -> io::Result<()> {
         let mut expected = batch.clone();
         for value in ["", r"a\b", "日本語", &"x".repeat(65537)] {
             Checked::<F>::encode(&mut expected, value)?;
-            Checked::<F>::append_buffered(&mut batch, value)?;
+            Checked::<F>::encode_into_vec(&mut batch, value)?;
             assert_eq!(batch, expected);
         }
         Ok(())
     }
+    #[cfg(feature = "json")]
     check::<crate::Json>()?;
     #[cfg(feature = "msgpack")]
     check::<crate::MessagePack>()?;
     #[cfg(feature = "postcard")]
     check::<crate::Postcard>()?;
-    check::<Checked<crate::Json>>()
+    #[cfg(feature = "json")]
+    check::<Checked<crate::Json>>()?;
+    Ok(())
 }
 
 #[cfg(all(test, feature = "postcard"))]

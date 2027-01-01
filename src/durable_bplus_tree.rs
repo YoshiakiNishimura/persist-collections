@@ -1254,14 +1254,14 @@ impl<F: SnapshotFormat> PageWriter<F> {
 
     fn write_page<K: Serialize, V: Serialize>(&mut self, page: &Page<K, V>) -> io::Result<u64> {
         let mut payload = Vec::new();
-        F::encode(&mut payload, page)?;
+        F::encode_into_vec(&mut payload, page)?;
         self.write_payload(payload, matches!(page, Page::Leaf(_)))
             .map(|record| record.0)
     }
 
     fn write_record<T: Serialize + ?Sized>(&mut self, value: &T) -> io::Result<(u64, u32)> {
         let mut payload = Vec::new();
-        F::encode(&mut payload, value)?;
+        F::encode_into_vec(&mut payload, value)?;
         self.write_payload(payload, false)
     }
 
@@ -1534,7 +1534,7 @@ fn pack_fragments<K: Clone, V, F: SnapshotFormat>(
     // Serialize the real discriminant and count, including format headers.
     // Unit pairs occupy no bytes for concatenative formats.
     let mut payload = Vec::new();
-    F::encode(&mut payload, &Page::Leaf(vec![((), ()); rows.len()]))?;
+    F::encode_into_vec(&mut payload, &Page::Leaf(vec![((), ()); rows.len()]))?;
     let limit = budget
         .saturating_sub(size_of::<u32>())
         .min(MAX_RECORD_BYTES);
@@ -1558,7 +1558,7 @@ fn pack_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
 ) -> io::Result<()> {
     let leaf = Page::Leaf(rows);
     let mut payload = Vec::new();
-    F::encode(&mut payload, &leaf)?;
+    F::encode_into_vec(&mut payload, &leaf)?;
     let Page::Leaf(mut rows) = leaf else {
         unreachable!()
     };
@@ -1591,7 +1591,7 @@ fn predict_leaf<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
         let mut rest = remaining.split_off(n);
         let leaf = Page::Leaf(remaining);
         let mut payload = Vec::new();
-        F::encode(&mut payload, &leaf)?;
+        F::encode_into_vec(&mut payload, &leaf)?;
         let Page::Leaf(mut prefix) = leaf else {
             unreachable!()
         };

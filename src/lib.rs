@@ -210,6 +210,13 @@ pub trait SnapshotFormat {
 
     fn decode<T: DeserializeOwned>(reader: impl Read) -> io::Result<T>;
     fn encode<T: Serialize + ?Sized>(writer: impl Write, data: &T) -> io::Result<()>;
+
+    /// Append the same bytes as [Self::encode] to an unpublished buffer.
+    /// Implementations may use the contiguous payload for checksums. The
+    /// caller must discard the buffer if encoding fails.
+    fn encode_into_vec<T: Serialize + ?Sized>(out: &mut Vec<u8>, data: &T) -> io::Result<()> {
+        Self::encode(out, data)
+    }
 }
 
 /// Coalesce small writes from a streaming encoder without changing its decoder.
