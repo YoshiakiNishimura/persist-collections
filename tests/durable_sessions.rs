@@ -3225,12 +3225,25 @@ fn cached_scan_keeps_only_pinned_branches_across_scans() -> io::Result<()> {
         .into_iter()
         .enumerate()
         {
+            assert_eq!(
+                view.scan_cache_stats(),
+                persist_collections::ScanCacheStats::default()
+            );
+            let preloaded = view.stats().pages;
             for (lo, hi) in [(4000, 5000), (0, 8191), (4050, 4050), (5, 3), (4000, 5000)] {
+                let before = view.scan_cache_stats();
                 let mut rows = Vec::new();
                 view.try_visit_range_cached(&lo, &hi, &mut buf, |k, v| {
                     rows.push((k, v));
                     Ok(())
                 })?;
+                let after = view.scan_cache_stats();
+                if lo > hi {
+                    assert_eq!(after, before);
+                } else if before.misses == 0 {
+                    assert_eq!(usize::try_from(after.hits).ok(), Some(preloaded));
+                    assert!(after.misses > 0);
+                }
                 assert_eq!(rows, view.range(&lo, &hi)?);
                 assert_eq!(view.stats().hits, 0);
                 assert_eq!(view.stats().misses, 0);
@@ -3240,8 +3253,11 @@ fn cached_scan_keeps_only_pinned_branches_across_scans() -> io::Result<()> {
             } else {
                 assert!(view.stats().pages > 1);
                 assert!(view.stats().pages <= 32 && view.stats().bytes <= 65536);
+                let scans = view.scan_cache_stats();
+                assert!(scans.hits > 0);
                 view.get(&4050)?;
                 assert!(view.stats().hits > 1);
+                assert_eq!(view.scan_cache_stats(), scans);
             }
         }
     }

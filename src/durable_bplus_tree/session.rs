@@ -71,6 +71,16 @@ pub struct CacheStats {
     pub bytes: usize,
 }
 
+/// Completed branch probes on the initial descent of cached range scans.
+/// Counts saturate independently. Leaves, bypasses and failed reads do not count.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct ScanCacheStats {
+    /// Branch pages reused after checking their fences.
+    pub hits: u64,
+    /// Branch pages decoded from storage, even if admission was refused.
+    pub misses: u64,
+}
+
 /// Direct-mapped history of leaf misses, independent of page storage.
 /// Reuse within one pinned session. Clear when changing snapshots to avoid
 /// stale admission hints. Even a stale mark cannot supply a page or a row.
@@ -123,6 +133,7 @@ struct Pool<K, V> {
     entries: HashMap<u64, (Page<K, V>, usize)>,
     fifo: VecDeque<u64>,
     protected: Option<Box<BranchQueue>>,
+    scan: ScanCacheStats,
     stats: CacheStats,
 }
 
@@ -1096,6 +1107,7 @@ where
             entries: HashMap::new(),
             fifo: VecDeque::new(),
             protected: None,
+            scan: ScanCacheStats::default(),
             stats: CacheStats::default(),
         };
         if let (Some(link), Some((page, size))) = (&state.root, root) {
@@ -1402,6 +1414,11 @@ where
         self.pool.stats
     }
 
+    /// Cumulative initial branch probes for cached scans on this pinned version.
+    /// These do not contribute to the lookup counts in [Self::stats].
+    pub fn scan_cache_stats(&self) -> ScanCacheStats {
+        self.pool.scan
+    }
     /// Same byte budget as the visitor, per active cursor.
     pub const DEFAULT_CURSOR_WINDOW: usize = DEFAULT_VISIT_WINDOW;
 
@@ -1924,6 +1941,7 @@ where
                     };
                     if let Some((page @ Page::Branch(children), _)) = entry {
                         check_fence(page, link)?;
+                        pool.scan.hits = cache_event(pool.scan.hits);
                         return Ok(Page::Branch(children.clone()));
                     }
                     let (page, size) = if *start_aligned
@@ -1937,6 +1955,7 @@ where
                     };
                     match &page {
                         Page::Branch(children) => {
+                            pool.scan.misses = cache_event(pool.scan.misses);
                             pool.admit(address, Page::Branch(children.clone()), size)
                         }
                         Page::Leaf(rows) => {
@@ -3547,6 +3566,7 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 entries: HashMap::new(),
                 fifo: VecDeque::new(),
                 protected: None,
+                scan: ScanCacheStats::default(),
                 stats: CacheStats::default(),
             };
             let mut model: Vec<(u64, usize)> = Vec::new();
@@ -3606,6 +3626,7 @@ fn saturated_events_do_not_distort_occupancy() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: None,
+        scan: ScanCacheStats::default(),
         stats: CacheStats {
             evictions: u64::MAX - 1,
             ..CacheStats::default()
@@ -3852,6 +3873,7 @@ fn colliding_branches_keep_independent_fifo_positions() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: None,
+        scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
     let addresses: Vec<_> = (1..)
@@ -3990,6 +4012,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: None,
+        scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
     let keys: Vec<_> = (1..)
@@ -4628,6 +4651,7 @@ fn priority_reserves_branch_charge_and_evicts_in_class_order() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: Some(Box::default()),
+        scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
     pool.admit(1, Page::Branch(vec![]), 4);
