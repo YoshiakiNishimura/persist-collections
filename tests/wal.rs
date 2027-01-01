@@ -176,3 +176,28 @@ fn indexed_wal_interoperates_with_plain_cli() {
         );
     }
 }
+
+#[test]
+fn wal_rejects_invalid_lengths_before_repair_or_append() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    success(path, "json", &["insert", "preserve"]);
+    let log = path.join("changes.wal");
+    let first = fs::read(&log).unwrap();
+    for (len, inverse) in [
+        (0_u32, !0_u32),
+        (1, 1),
+        (16 * 1024 * 1024 + 1, !(16 * 1024 * 1024 + 1)),
+        (u32::MAX, 0),
+    ] {
+        let mut damaged = first.clone();
+        damaged.extend_from_slice(b"PCW\x01");
+        damaged.extend_from_slice(&len.to_le_bytes());
+        damaged.extend_from_slice(&inverse.to_le_bytes());
+        fs::write(&log, &damaged).unwrap();
+        let failure = wal(path, "json", &["insert", "refuse"]);
+        assert!(!failure.status.success());
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("invalid WAL frame header"));
+        assert_eq!(fs::read(&log).unwrap(), damaged);
+    }
+}

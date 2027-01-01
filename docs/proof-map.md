@@ -442,13 +442,13 @@ hold: the other files (33837 lines) are linked for specific functions only.
 The last column names a Lean file whose name matches the Rust file. It is a hint that a
 handwritten model of the same subject exists, found by name alone.
 
-48 files, 15770 lines; 9 have a Lean file of the same name.
+48 files, 15817 lines; 9 have a Lean file of the same name.
 
 | File | Lines | Lean file of the same name |
 | --- | ---: | --- |
 | [durable_bplus_tree/referenced_database/heterogeneous.rs](../src/durable_bplus_tree/referenced_database/heterogeneous.rs) | 1587 |  |
 | [main.rs](../src/main.rs) | 754 |  |
-| [wal.rs](../src/wal.rs) | 698 |  |
+| [wal.rs](../src/wal.rs) | 742 |  |
 | [persistent_bplus_tree.rs](../src/persistent_bplus_tree.rs) | 642 |  |
 | [logical/relational.rs](../src/logical/relational.rs) | 603 | Relational |
 | [result_cache.rs](../src/result_cache.rs) | 579 |  |
@@ -465,7 +465,7 @@ handwritten model of the same subject exists, found by name alone.
 | [persistent_zip_zip_tree.rs](../src/persistent_zip_zip_tree.rs) | 377 |  |
 | [record_store/migration/tests.rs](../src/record_store/migration/tests.rs) | 366 |  |
 | [egraph.rs](../src/egraph.rs) | 361 | EGraph |
-| [wal/group.rs](../src/wal/group.rs) | 337 |  |
+| [wal/group.rs](../src/wal/group.rs) | 340 |  |
 | [maintenance.rs](../src/maintenance.rs) | 324 | Maintenance |
 | [joining/graph.rs](../src/joining/graph.rs) | 306 |  |
 | [admission.rs](../src/admission.rs) | 303 |  |

@@ -69,7 +69,8 @@ impl WalInbox {
     /// Drop all clients to finish. A poisoned WAL stops the server and
     /// unblocks waiters. No acknowledged write depends on a later flush.
     pub fn serve<F: WalFormat>(self, db: &mut IndexedWal<F>) -> io::Result<()> {
-        self.serve_with_limit(db, std::num::NonZeroUsize::new(16).unwrap())
+        const DEFAULT_LIMIT: std::num::NonZeroUsize = std::num::NonZeroUsize::new(16).unwrap();
+        self.serve_with_limit(db, DEFAULT_LIMIT)
     }
 
     /// Bound requests drained per group independently of queue capacity.
@@ -151,7 +152,7 @@ impl WalInbox {
         while let Ok(first) = self.0.recv() {
             let start = (!cap.is_zero()).then(std::time::Instant::now);
             batch.push(first);
-            batch.extend(self.0.try_iter().take(limit.get() - 1));
+            batch.extend(self.0.try_iter().take(limit.get().saturating_sub(1)));
             let window = if waiting == Waiting::Prompt
                 && (previous.0 == 1 || (previous.0 == 0 && batch.len() == 1))
             {
@@ -159,7 +160,7 @@ impl WalInbox {
             } else if !adaptive || previous.0 == 0 {
                 cap
             } else if previous.0 > 1 || batch.len() > 1 {
-                cap.min(previous.1 / 2)
+                cap.min(previous.1.checked_div(2).unwrap_or_default())
             } else {
                 std::time::Duration::ZERO
             };
@@ -214,7 +215,9 @@ impl WalInbox {
                 return Err(error);
             }
             Err(error) if batch.len() == 1 => {
-                let _ = batch[0].reply.send(Err(error));
+                if let [request] = batch {
+                    let _ = request.reply.send(Err(error));
+                }
             }
             Err(_) => {
                 // Only preflight errors leave failed=false. Isolate invalid

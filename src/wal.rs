@@ -1,3 +1,18 @@
+// Safety lints required for this module. A value that comes from outside is
+// checked and reported as an error. An exception needs #[expect] with the
+// invariant that makes it safe. Tests are not restricted.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 mod group;
 use crate::{Checked, FileSnapshot, JsonSnapshot, SaveOutcomeUnknown, SnapshotFormat};
 use crate::{
@@ -14,7 +29,7 @@ use std::{
 };
 
 const FRAME_MAGIC: &[u8; 4] = b"PCW\x01";
-const HEADER_LEN: usize = 12;
+const HEADER_LEN: usize = FRAME_MAGIC.len() + 2 * size_of::<u32>();
 const SCRATCH_LIMIT: usize = 512 * 1024;
 const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
 const LOG: &str = "changes.wal";
@@ -150,28 +165,40 @@ impl<F: SnapshotFormat> Wal<F> {
     // batch. On any preflight error the caller drops the entire buffer.
     fn push_frame(frames: &mut Vec<u8>, sequence: u64, change: Change<&str>) -> io::Result<()> {
         let start = frames.len();
-        let body = start + HEADER_LEN;
+        let body = start
+            .checked_add(HEADER_LEN)
+            .ok_or_else(|| io::Error::other("WAL buffer exhausted"))?;
         frames.resize(body, 0);
         Checked::<F>::append_buffered(frames, &Entry { sequence, change })?;
-        let size = frames.len() - body;
+        let size = frames
+            .len()
+            .checked_sub(body)
+            .ok_or_else(|| invalid("missing WAL frame header"))?;
         if size > MAX_PAYLOAD {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "WAL record exceeds 16 MiB",
             ));
         }
-        let len = size as u32;
-        let header = &mut frames[start..body];
-        header[..4].copy_from_slice(FRAME_MAGIC);
-        header[4..8].copy_from_slice(&len.to_le_bytes());
-        header[8..12].copy_from_slice(&(!len).to_le_bytes());
+        let len = u32::try_from(size).map_err(|_| invalid("WAL frame length overflow"))?;
+        let header = frames
+            .get_mut(start..body)
+            .ok_or_else(|| invalid("missing WAL frame header"))?;
+        let (magic, lengths) = header.split_at_mut(FRAME_MAGIC.len());
+        let (length, inverse) = lengths.split_at_mut(size_of::<u32>());
+        magic.copy_from_slice(FRAME_MAGIC);
+        length.copy_from_slice(&len.to_le_bytes());
+        inverse.copy_from_slice(&(!len).to_le_bytes());
         Ok(())
     }
 
     fn persist_frames(&mut self, sequence: u64, mut frames: Vec<u8>) -> io::Result<()> {
         let end = self
             .log_bytes
-            .checked_add(frames.len() as u64)
+            .checked_add(
+                u64::try_from(frames.len())
+                    .map_err(|_| io::Error::other("WAL offset exhausted"))?,
+            )
             .ok_or_else(|| io::Error::other("WAL offset exhausted"))?;
         self.initialize()?;
         let mut file = OpenOptions::new()
@@ -268,16 +295,19 @@ fn replay<F: SnapshotFormat>(
     records: &mut impl Collection<Change = Change<String>>,
 ) -> io::Result<u64> {
     let mut previous = None::<u64>;
-    let mut bytes = 0;
+    let mut bytes = 0u64;
     let mut header = [0; HEADER_LEN];
     while read_complete(&mut reader, &mut header)? {
-        let len = u32::from_le_bytes(header[4..8].try_into().unwrap());
-        let inverse = u32::from_le_bytes(header[8..12].try_into().unwrap());
-        if &header[..4] != FRAME_MAGIC || len != !inverse || len == 0 || len as usize > MAX_PAYLOAD
-        {
-            return Err(invalid("invalid WAL frame header"));
+        let (magic, lengths) = header.split_at(FRAME_MAGIC.len());
+        let (length, inverse) = lengths.split_at(size_of::<u32>());
+        let malformed = || invalid("invalid WAL frame header");
+        let len = u32::from_le_bytes(length.try_into().map_err(|_| malformed())?);
+        let inverse = u32::from_le_bytes(inverse.try_into().map_err(|_| malformed())?);
+        let size = usize::try_from(len).map_err(|_| malformed())?;
+        if magic != FRAME_MAGIC || len != !inverse || len == 0 || size > MAX_PAYLOAD {
+            return Err(malformed());
         }
-        let mut payload = vec![0; len as usize];
+        let mut payload = vec![0; size];
         if !read_complete(&mut reader, &mut payload)? {
             break;
         }
@@ -287,6 +317,10 @@ fn replay<F: SnapshotFormat>(
         {
             return Err(invalid("invalid WAL sequence"));
         }
+        bytes = bytes
+            .checked_add(HEADER_LEN as u64)
+            .and_then(|n| n.checked_add(u64::from(len)))
+            .ok_or_else(|| invalid("WAL offset exhausted"))?;
         if entry.sequence > *sequence {
             if sequence.checked_add(1) != Some(entry.sequence) {
                 return Err(invalid("WAL sequence gap after checkpoint"));
@@ -297,7 +331,6 @@ fn replay<F: SnapshotFormat>(
             *sequence = entry.sequence;
         }
         previous = Some(entry.sequence);
-        bytes += HEADER_LEN as u64 + u64::from(len);
     }
     Ok(bytes)
 }
@@ -433,7 +466,10 @@ impl<F: WalFormat> IndexedWal<F> {
         };
         let report = RecoveryReport {
             loaded_index: loaded,
-            index_deltas: wal.sequence - base,
+            index_deltas: wal
+                .sequence
+                .checked_sub(base)
+                .ok_or_else(|| invalid("WAL sequence precedes index base"))?,
             sequence: wal.sequence,
         };
         Ok(Self {
@@ -522,7 +558,7 @@ impl<F: WalFormat> IndexedWal<F> {
     pub fn insert(&mut self, text: String) -> io::Result<u64> {
         let op = self.records()?.source().prepare_insert(text)?;
         let Change::Insert { id, .. } = op else {
-            unreachable!()
+            return Err(invalid("expected an insertion from prepare_insert"));
         };
         self.commit(op)?;
         Ok(id)
@@ -582,9 +618,13 @@ impl<F: WalFormat> IndexedWal<F> {
             // Reserve only within the retention budget. Uneven records and
             // failed hints fall back to normal Vec growth and size checks.
             if pending.is_empty() && hint > 1 {
-                let target = (frames.len() + 8).saturating_mul(hint).min(SCRATCH_LIMIT);
+                let target = frames
+                    .len()
+                    .saturating_add(8)
+                    .saturating_mul(hint)
+                    .min(SCRATCH_LIMIT);
                 if frames.capacity() < target {
-                    let _ = frames.try_reserve_exact(target - frames.len());
+                    let _ = frames.try_reserve_exact(target.saturating_sub(frames.len()));
                 }
             }
             pending.push(text);
@@ -600,6 +640,10 @@ impl<F: WalFormat> IndexedWal<F> {
         self.wal.persist_frames(sequence, frames)?;
         // Preflight checked every successor, including the last one.
         for (id, text) in (first..id).zip(pending) {
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "the exclusive range end is the checked successor of the final ID"
+            )]
             let next_id = id + 1;
             self.rows
                 .apply(Change::Insert {
