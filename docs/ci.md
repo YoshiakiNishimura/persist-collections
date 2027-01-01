@@ -54,10 +54,22 @@ For the library, the script also rejects an item that is more visible than it is
 (`unreachable_pub`) and a path that is longer than it needs to be (`unused_qualifications`).
 The crates under tools/ declare both lints in their Cargo.toml.
 
-The crates under tools/ also require Clippy's pedantic group. Their Cargo.toml lists the lints
-that are not adopted, with the reason, and the lints that still have findings, with the count.
-A lint leaves the second list when its last finding is fixed. The library will follow the same
-way, one lint at a time.
+The library and the crates under tools/ also require Clippy's pedantic group, through
+`[lints.clippy]` in each Cargo.toml. Each manifest keeps three lists:
+
+- lints that are not adopted: `assert_is_empty`, `doc_markdown`, `items_after_statements`,
+  `many_single_char_names`, `must_use_candidate`, `similar_names` and `too_many_lines`
+- lints adopted later, starting with the public API: `missing_errors_doc` and
+  `missing_panics_doc`
+- lints that still have findings, each with its count
+
+A lint leaves the third list when its last finding is fixed, and is required from then on. A
+pedantic lint that is in none of the lists is already required. Nothing else is allowed for a
+whole crate: an exception belongs on the line it is about, with its reason.
+
+In tools/bench, `cast_precision_loss` may stay allowed only where a measured value is displayed
+or summarized. Experiment parameters, counts, memory sizes and index positions keep their
+precision.
 
 Clippy also rejects an `unsafe` block without a `// SAFETY:` comment directly above it
 (`clippy::undocumented_unsafe_blocks`). The script passes the lint for the library, its tests

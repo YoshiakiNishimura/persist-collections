@@ -37,9 +37,9 @@ step cargo +"$toolchain" fmt --check
 # paths no longer than needed.
 RUSTFLAGS="-D warnings -D unreachable_pub -D unused_qualifications" \
     step cargo +"$toolchain" hack check --locked --lib --feature-powerset
-# Every unsafe block needs a SAFETY comment directly above it.
-step cargo +"$toolchain" clippy --locked --all-features --all-targets -- \
-    -D warnings -D clippy::undocumented_unsafe_blocks
+# Cargo.toml adds the lints beyond Clippy's defaults: a SAFETY comment above
+# every unsafe block, and the pedantic group one lint at a time.
+step cargo +"$toolchain" clippy --locked --all-features --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" step cargo +"$toolchain" doc --locked --no-deps --all-features
 # The declared minimum must still build every target, including tests and examples.
 step cargo +"$msrv" check --locked --all-features --all-targets

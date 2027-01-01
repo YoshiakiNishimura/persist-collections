@@ -50,3 +50,67 @@ required-features = ["postcard"]
 [[example]]
 name = "mixed_contracts"
 required-features = ["postcard"]
+
+[lints.clippy]
+# Every unsafe block states, in a SAFETY comment directly above it, why it is sound.
+undocumented_unsafe_blocks = "deny"
+
+# The pedantic group is required, one lint at a time. A lint leaves the last
+# list below when its final finding is fixed. Nothing joins a list without a
+# reason, and no other lint is allowed for the whole crate.
+pedantic = { level = "deny", priority = -1 }
+
+# Not adopted for this repository. assert_is_empty, for one, rewrites
+# is_empty() as a comparison with `[] as [T; 0]`.
+assert_is_empty = "allow"
+doc_markdown = "allow"
+items_after_statements = "allow"
+many_single_char_names = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+
+# Adopted later, starting with the public API of the library.
+missing_errors_doc = "allow" # 451
+missing_panics_doc = "allow" # 24
+
+# Not fixed yet, with the number of findings on Rust 1.100.0.
+cast_possible_truncation = "allow" # 162
+semicolon_if_nothing_returned = "allow" # 102
+return_self_not_must_use = "allow" # 43
+cast_precision_loss = "allow" # 33
+unreadable_literal = "allow" # 23
+needless_pass_by_value = "allow" # 21
+wildcard_imports = "allow" # 18
+enum_glob_use = "allow" # 16
+used_underscore_binding = "allow" # 16
+redundant_closure_for_method_calls = "allow" # 9
+default_trait_access = "allow" # 7
+elidable_lifetime_names = "allow" # 6
+inconsistent_struct_constructor = "allow" # 6
+iter_without_into_iter = "allow" # 6
+map_unwrap_or = "allow" # 5
+single_match_else = "allow" # 5
+cast_sign_loss = "allow" # 4
+if_not_else = "allow" # 4
+stable_sort_primitive = "allow" # 4
+assigning_clones = "allow" # 3
+match_same_arms = "allow" # 3
+needless_continue = "allow" # 3
+ref_option = "allow" # 3
+unnested_or_patterns = "allow" # 3
+range_plus_one = "allow" # 2
+struct_excessive_bools = "allow" # 2
+unnecessary_wraps = "allow" # 2
+cast_possible_wrap = "allow" # 1
+manual_assert = "allow" # 1
+manual_assert_eq = "allow" # 1
+manual_let_else = "allow" # 1
+manual_midpoint = "allow" # 1
+match_wildcard_for_single_variants = "allow" # 1
+maybe_infinite_iter = "allow" # 1
+mismatching_type_param_order = "allow" # 1
+nonminimal_bool = "allow" # 1
+option_option = "allow" # 1
+trivially_copy_pass_by_ref = "allow" # 1
+unused_self = "allow" # 1

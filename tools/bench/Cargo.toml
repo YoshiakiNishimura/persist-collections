@@ -60,39 +60,40 @@ unused_qualifications = "deny"
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
-# The pedantic group is required, one lint at a time. A lint leaves the second
-# list below when its last finding is fixed; nothing is added to either list
-# without a reason.
+# The pedantic group is required, one lint at a time. A lint leaves the last
+# list below when its final finding is fixed. Nothing joins a list without a
+# reason, and no other lint is allowed for the whole crate.
 pedantic = { level = "deny", priority = -1 }
 
-# Not adopted for this repository.
-must_use_candidate = "allow"
-doc_markdown = "allow"
-# Its fix compares with `[] as [T; 0]`, which is harder to read than is_empty().
+# Not adopted for this repository. assert_is_empty, for one, rewrites
+# is_empty() as a comparison with `[] as [T; 0]`.
 assert_is_empty = "allow"
+doc_markdown = "allow"
+items_after_statements = "allow"
+many_single_char_names = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+
 # Adopted later, starting with the public API of the library.
-missing_errors_doc = "allow"
+missing_errors_doc = "allow" # 133
+missing_panics_doc = "allow" # 15
 
 # Not fixed yet, with the number of findings on Rust 1.100.0.
 cast_precision_loss = "allow" # 151
 cast_possible_truncation = "allow" # 130
 cast_possible_wrap = "allow" # 54
 cast_sign_loss = "allow" # 36
-too_many_lines = "allow" # 31
 format_push_string = "allow" # 18
-missing_panics_doc = "allow" # 15
-similar_names = "allow" # 10
 return_self_not_must_use = "allow" # 10
-items_after_statements = "allow" # 8
 format_collect = "allow" # 6
 inline_always = "allow" # 5
 needless_pass_by_value = "allow" # 4
 struct_excessive_bools = "allow" # 3
-many_single_char_names = "allow" # 3
-match_same_arms = "allow" # 2
 manual_midpoint = "allow" # 2
-ref_option = "allow" # 1
-iter_not_returning_iterator = "allow" # 1
-trivially_copy_pass_by_ref = "allow" # 1
-default_trait_access = "allow" # 1
+match_same_arms = "allow" # 2
 decimal_bitwise_operands = "allow" # 1
+default_trait_access = "allow" # 1
+iter_not_returning_iterator = "allow" # 1
+ref_option = "allow" # 1
+trivially_copy_pass_by_ref = "allow" # 1
