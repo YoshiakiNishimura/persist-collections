@@ -2219,7 +2219,14 @@ theorem member (b ds : List Change) (e : Change) (h : e ∈ merge b ds) :
     e ∈ b ∨ e ∈ ds := by
   induction b, ds using merge.induct <;> rw [merge] at h <;> try simp only [*, ↓reduceIte] at h
   all_goals try simp only [List.mem_cons] at *
-  all_goals grind
+  · exact Or.inr h
+  · exact Or.inl h
+  · rename_i ih
+    exact h.elim (fun a => .inl (.inl a)) (fun a => (ih a).imp Or.inr id)
+  · rename_i ih
+    exact h.elim (fun a => .inr (.inl a)) (fun a => (ih a).imp id Or.inr)
+  · rename_i ih
+    exact h.elim (fun a => .inr (.inl a)) (fun a => (ih a).imp Or.inr Or.inr)
 
 theorem ordered (b ds : List Change) (hb : Sorted b) (hd : Sorted ds) :
     Sorted (merge b ds) := by
@@ -2570,7 +2577,7 @@ theorem noIntervalHits (qs : List (RangeCommand A)) (cold : adjacentReuse qs = f
     | nil =>
       simp [adjacentReuse] at cold
       simp [intervalMiss,Option.orElse]
-      grind
+      omega
     | cons y ys ih =>
       change adjacentReuse (x :: y :: (ys ++ q::right)) = false at cold
       rw [adjacentReuse, Bool.or_eq_false_iff] at cold
@@ -3309,7 +3316,7 @@ theorem retireRoot {file : PageFile} {lim : Limit} (front back : Pool) (root : F
   · intro f member
     apply sound
     simp at member ⊢
-    grind
+    exact member.imp id Or.inr
 
 theorem transferredRootRead {file : PageFile} {lim : Limit} (front back : Pool)
     (root : Frame) (valid : Good file lim (front ++ root :: back))
@@ -4652,7 +4659,7 @@ theorem observedWarmup {H : Type} (source : Values) (load : H → Values)
   refine ⟨by simp [warm]; omega, fun r hr => List.mem_of_mem_take hr, ?_⟩
   rw [pageReadsExact source load same c ok, pageReadsExact source load same c ok,
       List.map_append]
-  simpa using List.drop_left (l₁ := warm.map (fun r => source r.1.key)) (l₂ := queries.map (fun r => source r.1.key))
+  simp
 
 end PersistCollections.BPlusTree.Cow.Sessions.PinnedResults
 
@@ -5093,7 +5100,7 @@ theorem priorityGood {file : PageFile} {lim : Limit} (leaves branches : Pool)
   · intro f mem
     apply sound
     simp at mem ⊢
-    grind
+    exact mem.imp id Or.symm
 
 end PersistCollections.BPlusTree.Cow.Sessions
 
