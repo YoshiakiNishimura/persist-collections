@@ -442,7 +442,7 @@ hold: the other files (33837 lines) are linked for specific functions only.
 The last column names a Lean file whose name matches the Rust file. It is a hint that a
 handwritten model of the same subject exists, found by name alone.
 
-48 files, 15817 lines; 9 have a Lean file of the same name.
+48 files, 15858 lines; 9 have a Lean file of the same name.
 
 | File | Lines | Lean file of the same name |
 | --- | ---: | --- |
@@ -456,11 +456,11 @@ handwritten model of the same subject exists, found by name alone.
 | [logical/typed/graph.rs](../src/logical/typed/graph.rs) | 454 | TypedGraph |
 | [persistent_pac_tree.rs](../src/persistent_pac_tree.rs) | 436 |  |
 | [aggregation.rs](../src/aggregation.rs) | 429 |  |
+| [daemon.rs](../src/daemon.rs) | 429 |  |
 | [persistent_red_black_tree.rs](../src/persistent_red_black_tree.rs) | 429 |  |
 | [logical/typed/attributes/flow.rs](../src/logical/typed/attributes/flow.rs) | 428 |  |
 | [persistent_packed_map.rs](../src/persistent_packed_map.rs) | 400 |  |
 | [logical.rs](../src/logical.rs) | 397 |  |
-| [daemon.rs](../src/daemon.rs) | 388 |  |
 | [durable_bplus_tree/session/binary_index.rs](../src/durable_bplus_tree/session/binary_index.rs) | 378 |  |
 | [persistent_zip_zip_tree.rs](../src/persistent_zip_zip_tree.rs) | 377 |  |
 | [record_store/migration/tests.rs](../src/record_store/migration/tests.rs) | 366 |  |

@@ -1,4 +1,18 @@
 //! A local, volatile snapshot backend over Unix-domain sockets.
+// Safety lints required for this module. A value that comes from outside is
+// checked and reported as an error. An exception needs #[expect] with the
+// invariant that makes it safe. Tests are not restricted.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
 
 use crate::{Save, SnapshotFormat, Stored, decode_complete};
 use serde::{Serialize, de::DeserializeOwned};
@@ -149,8 +163,14 @@ impl<F: DaemonFormat> DaemonSnapshot<F> {
                 "invalid daemon format identifier length",
             ));
         }
+        let format_len = u8::try_from(format.len()).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "daemon format identifier too long",
+            )
+        })?;
         stream.write_all(PROTOCOL)?;
-        stream.write_all(&[format.len() as u8, F::CHECKSUM_LAYERS])?;
+        stream.write_all(&[format_len, F::CHECKSUM_LAYERS])?;
         stream.write_all(format)?;
         let mut protocol = [0; PROTOCOL.len()];
         stream.read_exact(&mut protocol)?;
@@ -300,7 +320,12 @@ fn serve_connection(mut stream: UnixStream, snapshot: &Mutex<Snapshot>) -> io::R
         ));
     }
     let mut id = [0; MAX_FORMAT_ID_BYTES];
-    stream.read_exact(&mut id[..len])?;
+    stream.read_exact(id.get_mut(..len).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid daemon format identifier length",
+        )
+    })?)?;
     let format = FormatTag { metadata, id };
     let (mut revision, payload, stored_format) = {
         let current = snapshot
@@ -352,7 +377,12 @@ fn read_length(reader: &mut UnixStream) -> io::Result<u32> {
 }
 
 fn read_payload(reader: &mut UnixStream, length: u32) -> io::Result<Vec<u8>> {
-    let length = length as usize;
+    let length = usize::try_from(length).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "daemon payload length out of range",
+        )
+    })?;
     if length > MAX_SNAPSHOT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -365,7 +395,13 @@ fn read_payload(reader: &mut UnixStream, length: u32) -> io::Result<Vec<u8>> {
 }
 
 fn send_payload(writer: &mut UnixStream, data: &[u8]) -> io::Result<()> {
-    writer.write_all(&(data.len() as u32).to_be_bytes())?;
+    let length = u32::try_from(data.len()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "daemon payload length out of range",
+        )
+    })?;
+    writer.write_all(&length.to_be_bytes())?;
     writer.write_all(data)
 }
 
@@ -373,7 +409,12 @@ struct LimitedBuffer(Vec<u8>);
 
 impl Write for LimitedBuffer {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.len() > MAX_SNAPSHOT_BYTES - self.0.len() {
+        if self
+            .0
+            .len()
+            .checked_add(data.len())
+            .is_none_or(|size| size > MAX_SNAPSHOT_BYTES)
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "daemon snapshot exceeds 16 MiB",
