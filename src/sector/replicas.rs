@@ -197,7 +197,7 @@ fn read_slot(path: &Path) -> io::Result<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
+    if u64::try_from(bytes.len()).map_err(|_| invalid())? > LIMIT {
         return Err(invalid());
     }
     Ok(bytes)

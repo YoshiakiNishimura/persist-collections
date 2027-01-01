@@ -86,7 +86,7 @@ fn open_part(path: &Path) -> Option<File> {
 
 fn load_part(file: File, len: usize) -> Option<Vec<u8>> {
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() != len as u64 {
+    if !meta.is_file() || meta.len() != u64::try_from(len).ok()? {
         return None;
     }
     super::read_slot(file, meta.len())
@@ -641,7 +641,7 @@ pub(super) fn observe(
         }
     };
     let (start, _, body) = edit(&old, next);
-    let touched = replica::changed_pages(&old, next) as usize;
+    let touched = usize::try_from(replica::changed_pages(&old, next)).map_err(|_| invalid())?;
     Ok(super::optimizer::Sample {
         size: next.len(),
         start,
