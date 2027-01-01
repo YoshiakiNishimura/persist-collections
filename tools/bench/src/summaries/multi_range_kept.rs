@@ -14,7 +14,9 @@
 //!
 //! `multi-range-kept` prints every arm of every case. `multi-range-break-even`
 //! prints, per schedule, the time of every limit as a ratio to the session
-//! without a cache: below one, the cache paid.
+//! without a cache: below one, the cache paid. `multi-range-steady` prints
+//! the batches of a case in four quarters, to show when a cache stops
+//! filling and what it gives from then on.
 use super::{Entry, Outcome, integer};
 use crate::{
     stats::{median, nearest_rank, sorted},
@@ -34,6 +36,15 @@ pub const BREAK_EVEN: Entry = Entry {
     run: |input, _| break_even(input),
 };
 
+pub const STEADY: Entry = Entry {
+    name: "multi-range-steady",
+    usage: "< multi_range_steady.csv",
+    run: |input, _| steady(input),
+};
+
+/// The parts the batches of a case are cut into, in order.
+const QUARTERS: usize = 4;
+
 const STATES: [&str; 2] = ["warm", "cold"];
 const NS_PER_MS: f64 = 1e6;
 const KIB: i64 = 1024;
@@ -52,6 +63,8 @@ struct Trial {
     pages: f64,
     needed: i64,
     admitted: i64,
+    /// Bytes in the cache after the batch.
+    held: i64,
 }
 
 /// One session over the batches of a case.
@@ -172,6 +185,7 @@ fn parse(input: &str) -> Result<Groups, String> {
             pages: field("pages_read")? as f64,
             needed: field("scans")? * field("levels")?,
             admitted: field("admitted")?,
+            held: field("cached_bytes")?,
         });
     }
     if groups.is_empty() {
@@ -318,6 +332,74 @@ pub fn break_even(input: &str) -> Outcome {
     Ok(out)
 }
 
+/// The trials of one of the [`QUARTERS`] of an arm's batches, in order.
+fn quarter(arm: &Arm, part: usize) -> Vec<&Trial> {
+    let mut trials: Vec<&Trial> = arm.trials.iter().collect();
+    trials.sort_by_key(|trial| trial.round);
+    let batches = trials.len();
+    trials[part * batches / QUARTERS..(part + 1) * batches / QUARTERS].to_vec()
+}
+
+/// The batches of every case in four quarters. Per limit: the most the
+/// cache held, the first batch after which it held 98 % of that, and per
+/// quarter the hit rate and the median batch time as a ratio to the session
+/// without a cache over the same batches.
+///
+/// A cache that reaches its most only near the end had not filled. One that
+/// has reached its limit turns its pages over and is steady from then on.
+///
+/// # Errors
+///
+/// As [`arms`].
+pub fn steady(input: &str) -> Outcome {
+    let mut out = String::new();
+    for (group, cases) in parse(input)? {
+        title(&mut out, &group);
+        out.push_str("| keys per range | ranges | limit | held | filled by batch |");
+        for part in 1..=QUARTERS {
+            write!(out, " hit rate, Q{part} | ratio, Q{part} |").expect("write to a string");
+        }
+        out.push_str("\n| ---: | ---: | ---: | ---: | ---: |");
+        out.push_str(&" ---: | ---: |".repeat(QUARTERS));
+        out.push('\n');
+        for ((_, len, _, ranges), arms) in cases {
+            // `parse` has checked that every case has this session.
+            let Some(none) = arms.get(&0) else {
+                continue;
+            };
+            for arm in arms.values().filter(|arm| arm.limit > 0) {
+                let mut trials: Vec<&Trial> = arm.trials.iter().collect();
+                trials.sort_by_key(|trial| trial.round);
+                let filled = trials
+                    .iter()
+                    .position(|trial| trial.held * 100 >= arm.held * 98)
+                    .map_or(trials.len(), |at| at + 1);
+                write!(
+                    out,
+                    "| {len} | {ranges} | {} | {} KiB | {filled} of {} |",
+                    bytes(arm.limit),
+                    (arm.held + KIB - 1) / KIB,
+                    trials.len()
+                )
+                .expect("write to a string");
+                for part in 0..QUARTERS {
+                    let (with, without) = (quarter(arm, part), quarter(none, part));
+                    write!(
+                        out,
+                        " {:.2} | {:.2} |",
+                        Arm::hits(&with),
+                        median(with.iter().map(|trial| trial.ms))
+                            / median(without.iter().map(|trial| trial.ms))
+                    )
+                    .expect("write to a string");
+                }
+                out.push('\n');
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,6 +449,19 @@ mod tests {
             "| dense | 16 | 1 | 4 | 4 KiB | 3 KiB | 0.50 | 1.00 | 20 | 1.000 | 1.000 | 0.50 | 0.50 |"
         );
         assert_eq!(lines.len(), 6);
+    }
+
+    #[test]
+    fn steady_reports_the_quarters_of_a_case() {
+        let report = steady(&input()).unwrap();
+        let lines: Vec<&str> = report.lines().collect();
+        // The cache held the same from the first batch; it missed every
+        // branch in the first two quarters and none afterwards.
+        assert_eq!(
+            lines[4],
+            "| 16 | 4 | 4 KiB | 3 KiB | 1 of 20 | 0.00 | 0.50 | 0.00 | 0.50 | 1.00 | 0.50 | 1.00 | 0.50 |"
+        );
+        assert_eq!(lines.len(), 5);
     }
 
     #[test]

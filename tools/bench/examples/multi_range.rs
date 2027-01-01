@@ -17,6 +17,8 @@
 //!   [`SESSIONS`], interleaved with the strategies in one rotation.
 //! - `kept`: one session per arm, kept over the batches of a case, as a
 //!   long-lived reader would hold it. See [`kept`].
+//! - `steady`: kept sessions over many more batches of scattered ranges,
+//!   until their caches have stopped growing.
 //!
 //! Every strategy receives the same batch. After the clock has stopped, what
 //! each range received is compared with the generated rows: how many, and a
@@ -204,7 +206,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -217,6 +219,9 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "kept" => {
             (directory, mode, bytes, usize::MAX)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "steady" => {
+            (directory, mode, bytes, usize::MAX - 1)
         }
         _ => return Err(usage()),
     };
@@ -258,8 +263,13 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
         size: store_bytes,
         levels: levels(&db)?,
     };
-    if sessions == usize::MAX {
-        return kept(&store, keys, lens, &mut out);
+    if sessions >= usize::MAX - 1 {
+        let plan = if sessions == usize::MAX {
+            Plan::kept(bytes)
+        } else {
+            Plan::STEADY
+        };
+        return kept(&store, keys, lens, &plan, &mut out);
     }
     // Every session with every strategy is one arm. The arms of a case run
     // one after the other on the same batch, and the first arm moves by one
@@ -307,8 +317,47 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
     Ok(())
 }
 
-/// Batches of a case in `kept` mode.
-const BATCHES: u64 = 50;
+/// What the kept sessions of a run go through.
+struct Plan {
+    /// Batches of a case.
+    batches: u64,
+    layouts: &'static [Layout],
+    degrees: &'static [u64],
+    ranges: &'static [usize],
+    /// Whether the cold trials are for the shorter ranges only.
+    cold_short_only: bool,
+}
+
+impl Plan {
+    /// `kept`: every layout, touching and overlapping ranges, 50 batches.
+    /// With values of 4 KiB and above the largest batch is left out, which
+    /// alone would read a quarter of a gibibyte in every cold trial.
+    const fn kept(bytes: usize) -> Self {
+        Self {
+            batches: 50,
+            layouts: &Layout::ALL,
+            degrees: &[1, 16],
+            ranges: if bytes >= 4 * KIB {
+                &[16, 64]
+            } else {
+                &[16, 64, 256]
+            },
+            cold_short_only: false,
+        }
+    }
+
+    /// `steady`: scattered ranges that share nothing, where a cache fills
+    /// slowest, for 400 batches, so that the later ones show a cache that
+    /// has stopped growing. Cold, a long range reads for most of a second;
+    /// the cold trials keep to the short ranges.
+    const STEADY: Self = Self {
+        batches: 400,
+        layouts: &[Layout::Scattered],
+        degrees: &[1],
+        ranges: &[16, 256],
+        cold_short_only: true,
+    };
+}
 /// The byte limits of the kept `Branches` sessions.
 const LIMITS: [(&str, usize); 5] = [
     ("kept-4k", 4 * KIB),
@@ -320,11 +369,10 @@ const LIMITS: [(&str, usize); 5] = [
 /// The schedules of a kept session: one scan per range, and as few scans as
 /// the batch allows.
 const KEPT: [&str; 2] = ["given", "auto-bridge"];
-const KEPT_RANGES: [usize; 3] = [16, 64, 256];
-const KEPT_DEGREES: [u64; 2] = [1, 16];
 
 /// Long-lived sessions. A case is a layout, a range length, a degree and a
-/// number of ranges; it runs [`BATCHES`] batches, each with new ranges. An
+/// number of ranges; it runs the batches of the [`Plan`], each with new
+/// ranges. An
 /// arm is a session and a schedule, and it keeps its session and its buffers
 /// for all batches of the case: `kept-none` caches nothing and reads through
 /// `try_visit_ranges`, the others hold a branch cache of a byte limit and
@@ -337,6 +385,7 @@ fn kept<V: Cell>(
     store: &Store<'_, V>,
     keys: u64,
     lens: [u64; 2],
+    plan: &Plan,
     out: &mut impl io::Write,
 ) -> io::Result<()> {
     let sessions: Vec<(&str, CachePolicy)> = [("kept-none", CachePolicy::Disabled)]
@@ -353,10 +402,13 @@ fn kept<V: Cell>(
         .collect();
     for cold in [false, true] {
         store.warm(cold, keys)?;
-        for layout in Layout::ALL {
+        for &layout in plan.layouts {
             for len in lens {
-                for degree in KEPT_DEGREES {
-                    for ranges in KEPT_RANGES {
+                if cold && plan.cold_short_only && len != lens[0] {
+                    continue;
+                }
+                for &degree in plan.degrees {
+                    for &ranges in plan.ranges {
                         let shape = Shape {
                             keys,
                             ranges,
@@ -386,7 +438,7 @@ fn kept<V: Cell>(
                             }
                         }
                         let order: Vec<usize> = (0..arms.len()).collect();
-                        for batch in 0..BATCHES {
+                        for batch in 0..plan.batches {
                             let case = Case::new(store, SEED + batch, shape);
                             for at in rotated(&order, cast::to_usize(batch)) {
                                 let (arm, strategy) = &mut arms[at];

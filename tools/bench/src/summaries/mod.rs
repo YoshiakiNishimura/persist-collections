@@ -36,6 +36,7 @@ pub const ALL: &[Entry] = &[
     multi_range::ENTRY,
     multi_range_kept::ENTRY,
     multi_range_kept::BREAK_EVEN,
+    multi_range_kept::STEADY,
     size_reads::ENTRY,
 ];
 
