@@ -17,11 +17,11 @@ mode="${1:-}"
 # One line per undocumented public item: `path:line:column: warning: missing ...`.
 # A crate that does not compile has no count, so the build must succeed.
 measure() {
-    output="$(cargo +"$toolchain" rustc --quiet --locked --lib --all-features \
-        --manifest-path "$1" --message-format=short -- -W missing_docs 2>&1)" || {
+    if ! output="$(cargo +"$toolchain" rustc --quiet --locked --lib --all-features \
+        --manifest-path "$1" --message-format=short -- -W missing_docs 2>&1)"; then
         printf '%s\n' "$output" >&2
         exit 1
-    }
+    fi
     printf '%s\n' "$output" | grep ': warning: missing documentation for ' || true
 }
 
