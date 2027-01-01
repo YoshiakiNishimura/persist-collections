@@ -1,12 +1,16 @@
 //! The `multi_range` example: the median time of a batch of ranges under
 //! each reading strategy, and the pages it brought into the page cache, by
-//! cache state, layout, range length and degree of overlap.
+//! value size, session, cache state, layout, range length and degree of
+//! overlap.
 //!
-//! Input rows, with a header: cache state, round, layout, keys per range,
-//! degree, ranges in the batch, rows the batch delivers, distinct keys among
-//! them, strategy, nanoseconds and pages read. Every case must hold the same
-//! rounds for every strategy. The report has, per cache state, a table of
-//! times and, when any trial read a page, a table of pages.
+//! Input rows, with a header: value size and store size in bytes, session
+//! and the byte limit of its cache, cache state, round, layout, keys per
+//! range, degree, ranges in the batch, rows the batch delivers, distinct
+//! keys among them, strategy, nanoseconds, pages read, and the pages and
+//! bytes the session's cache held afterwards. Every case must hold the same
+//! rounds for every strategy. The report has a part per value size and
+//! session, in the order of the input; a part has, per cache state, a table
+//! of times and, when any trial read a page, a table of pages.
 use super::{Entry, Outcome, integer};
 use crate::{stats::median, table::Table};
 use std::{collections::BTreeMap, fmt::Write as _};
@@ -36,6 +40,31 @@ const NS_PER_MS: f64 = 1e6;
 /// Cache state, layout, keys per range and degree.
 type Case = (String, String, i64, i64);
 
+/// The trials of one value size in one session.
+struct Part {
+    value_bytes: i64,
+    session: String,
+    store_bytes: i64,
+    limit: i64,
+    /// The most bytes the session's cache held after a trial.
+    held: i64,
+    cases: BTreeMap<Case, Measured>,
+}
+
+const KIB: f64 = 1024.0;
+
+/// A byte count in the largest unit that leaves a whole part.
+fn size(bytes: i64) -> String {
+    let bytes = bytes as f64;
+    if bytes >= KIB * KIB {
+        format!("{:.0} MiB", bytes / KIB / KIB)
+    } else if bytes >= KIB {
+        format!("{:.0} KiB", bytes / KIB)
+    } else {
+        format!("{bytes:.0} B")
+    }
+}
+
 /// What the rows of one case say: the rows and distinct keys of its batches
 /// and, for each strategy, the milliseconds and the pages read of every round.
 struct Measured {
@@ -51,12 +80,9 @@ struct Medians {
 }
 
 fn heading(out: &mut String, title: &str) {
-    if !out.is_empty() {
-        out.push('\n');
-    }
     writeln!(
         out,
-        "{title}\n\n| layout | keys per range | degree | rows per key | {} |\n| --- | ---: | ---: | ---: |{}",
+        "\n{title}\n\n| layout | keys per range | degree | rows per key | {} |\n| --- | ---: | ---: | ---: |{}",
         STRATEGIES.join(" | "),
         " ---: |".repeat(STRATEGIES.len())
     )
@@ -72,9 +98,29 @@ fn heading(out: &mut String, title: &str) {
 /// not hold the same rounds for every strategy.
 pub fn summarize(input: &str) -> Outcome {
     let table = Table::parse(input);
-    let mut cases: BTreeMap<Case, Measured> = BTreeMap::new();
+    let mut parts: Vec<Part> = Vec::new();
     for row in table.rows() {
         let field = |name| integer(row.get(name));
+        let (value_bytes, session) = (field("value_bytes")?, row.get("session"));
+        let at = parts
+            .iter()
+            .position(|part| part.value_bytes == value_bytes && part.session == session);
+        let at = if let Some(at) = at {
+            at
+        } else {
+            parts.push(Part {
+                value_bytes,
+                session: session.to_owned(),
+                store_bytes: field("store_bytes")?,
+                limit: field("cache_limit")?,
+                held: 0,
+                cases: BTreeMap::new(),
+            });
+            parts.len() - 1
+        };
+        let part = &mut parts[at];
+        part.held = part.held.max(field("cached_bytes")?);
+        let cases = &mut part.cases;
         let case = (
             row.get("cache").to_owned(),
             row.get("layout").to_owned(),
@@ -109,13 +155,42 @@ pub fn summarize(input: &str) -> Outcome {
             ));
         }
     }
-    if cases.is_empty() {
+    if parts.is_empty() {
         return Err("the table has no rows".into());
     }
+    let mut out = String::new();
+    for part in &parts {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        write!(
+            out,
+            "Values of {} in a store of {}, session {}",
+            size(part.value_bytes),
+            size(part.store_bytes),
+            part.session
+        )
+        .expect("write to a string");
+        if part.limit > 0 || part.held > 0 {
+            write!(
+                out,
+                " (cache limit {}, at most {} held)",
+                size(part.limit),
+                size(part.held)
+            )
+            .expect("write to a string");
+        }
+        out.push('\n');
+        tables(&mut out, &part.cases)?;
+    }
+    Ok(out)
+}
+
+/// The tables of one part, warm before cold.
+fn tables(out: &mut String, cases: &BTreeMap<Case, Measured>) -> Result<(), String> {
     if let Some(other) = cases.keys().find(|case| !STATES.contains(&case.0.as_str())) {
         return Err(format!("unknown cache state {:?}", other.0));
     }
-    let mut out = String::new();
     for state in STATES {
         let mut rows = Vec::new();
         for ((_, layout, len, degree), measured) in cases.iter().filter(|(case, _)| case.0 == state)
@@ -151,7 +226,7 @@ pub fn summarize(input: &str) -> Outcome {
             continue;
         }
         heading(
-            &mut out,
+            out,
             &format!("Page cache {state}: milliseconds, and the ratio to each"),
         );
         for row in &rows {
@@ -164,7 +239,7 @@ pub fn summarize(input: &str) -> Outcome {
             out.push('\n');
         }
         if rows.iter().any(|row| row.pages.iter().any(|&p| p > 0.0)) {
-            heading(&mut out, &format!("Page cache {state}: pages read"));
+            heading(out, &format!("Page cache {state}: pages read"));
             for row in &rows {
                 out.push_str(&row.label);
                 for pages in &row.pages {
@@ -174,15 +249,14 @@ pub fn summarize(input: &str) -> Outcome {
             }
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const HEADER: &str =
-        "cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read\n";
+    const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes\n";
 
     /// One round of one case: a time and a page count for every strategy.
     fn round(cache: &str, round: u32, found: [(u32, u32); 7]) -> String {
@@ -192,7 +266,7 @@ mod tests {
             .fold(String::new(), |mut text, (strategy, (ms, pages))| {
                 writeln!(
                     text,
-                    "{cache},{round},dense,16,4,8,128,44,{strategy},{ms}000000,{pages}"
+                    "8,3145728,none,0,{cache},{round},dense,16,4,8,128,44,{strategy},{ms}000000,{pages},0,0"
                 )
                 .expect("write to a string");
                 text
@@ -217,32 +291,45 @@ mod tests {
         let report = summarize(&input).unwrap();
         let lines: Vec<&str> = report.lines().collect();
         assert_eq!(
-            lines[0],
+            lines[2],
             "Page cache warm: milliseconds, and the ratio to each"
         );
         assert_eq!(
-            lines[2],
+            lines[4],
             "| layout | keys per range | degree | rows per key | each | ascending | coalesced | api-given | api-ascending | api-auto | api-auto-bridge |"
         );
         assert_eq!(
-            lines[4],
+            lines[6],
             "| dense | 16 | 4 | 2.91 | 6.000 | 4.000 (0.67) | 2.000 (0.33) | 6.000 (1.00) | 4.000 (0.67) | 2.000 (0.33) | 2.000 (0.33) |"
         );
         // A warm run reads no page, so it has no table of pages.
         assert_eq!(
-            lines[6],
+            lines[8],
             "Page cache cold: milliseconds, and the ratio to each"
         );
         assert_eq!(
-            lines[10],
+            lines[12],
             "| dense | 16 | 4 | 2.91 | 9.000 | 3.000 (0.33) | 4.000 (0.44) | 9.000 (1.00) | 3.000 (0.33) | 4.000 (0.44) | 3.000 (0.33) |"
         );
-        assert_eq!(lines[12], "Page cache cold: pages read");
+        assert_eq!(lines[14], "Page cache cold: pages read");
         assert_eq!(
-            lines[16],
+            lines[18],
             "| dense | 16 | 4 | 2.91 | 30 | 20 | 10 | 30 | 20 | 10 | 8 |"
         );
-        assert_eq!(lines.len(), 17);
+        assert_eq!(lines.len(), 19);
+        assert_eq!(lines[0], "Values of 8 B in a store of 3 MiB, session none");
+        // A second session follows as its own part, with what its cache held.
+        let cached = round("warm", 0, quiet([4; 7]))
+            .replace(",none,0,", ",branches,65536,")
+            .replace(",0,0\n", ",3,2048\n");
+        let both = summarize(&format!("{input}{cached}")).unwrap();
+        assert!(both.starts_with(&report));
+        assert_eq!(
+            both.lines().nth(20),
+            Some(
+                "Values of 8 B in a store of 3 MiB, session branches (cache limit 64 KiB, at most 2 KiB held)"
+            )
+        );
     }
 
     #[test]

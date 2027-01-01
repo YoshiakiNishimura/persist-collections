@@ -850,13 +850,21 @@ A batch varies in three ways:
 | Parameter | Values | Meaning |
 | --- | --- | --- |
 | layout | dense, scattered | one run of ranges, or runs of `degree` ranges in separate strata of the key space |
-| keys per range | 16, 1024 | |
+| keys per range | 16 and 1024, or 16 and 256 | the shorter pair for values above 8 bytes |
 | degree | 1, 4, 16 | a range starts `len / degree` keys after its neighbour; 1 means the ranges touch without sharing a key |
 
-The store holds 2^22 generated rows: the key is a `u64` and the value is computed from the key.
-No application data is involved. A batch has 256 ranges and is shuffled. Every case runs for
-seven rounds with a new batch each, and every strategy takes every position once. The session
-keeps no pages, so the times compare reading strategies, not caches.
+The rows are generated: the key is a `u64` and the value is computed from the key. No
+application data is involved. The value size is chosen when the store is built:
+
+| Value | Rows | Keys per range | Store |
+| --- | ---: | --- | ---: |
+| 8 bytes, a `u64` | 2^22 | 16, 1024 | 34 MiB |
+| 256 bytes | 2^18 | 16, 256 | 66 MiB |
+| 1 KiB | 2^18 | 16, 256 | 257 MiB |
+| 4 KiB | 2^18 | 16, 256 | 1026 MiB |
+
+A batch has 256 ranges and is shuffled. Every case runs for seven rounds with a new batch each,
+and every strategy takes every position once. Every trial opens a new session.
 
 Every case runs in two cache states, with the same batches in both:
 
@@ -867,57 +875,66 @@ Every case runs in two cache states, with the same batches in both:
   layout go through the same eviction, rounds and rotation.
 
 After the clock has stopped, the program compares what each range received with the generated
-rows: the number of rows and a digest that depends on their order. A strategy that delivers
-another row, or the same rows in another order within a range, fails the run. `pages` is how
-many pages of the store entered the page cache during a trial, by `mincore`. It includes what
-the kernel read ahead, so it can exceed what a strategy asked for and varies a little from run
-to run.
+rows: the number of rows and a digest of keys and values that depends on their order. A
+strategy that delivers another row, or the same rows in another order within a range, fails
+the run. Of a byte value the digest takes the length and the first and last eight bytes.
+`pages` is how many pages of the store entered the page cache during a trial, by `mincore`.
+It includes what the kernel read ahead, so it can exceed what a strategy asked for and varies
+a little from run to run.
 
 ```sh
 cargo test --locked --lib -- ranges summaries::multi_range
 cargo build --locked --release --example multi_range --bin lab
 mkdir /tmp/multi-range
-target/release/examples/multi_range /tmp/multi-range build
-target/release/examples/multi_range /tmp/multi-range measure > /tmp/multi-range.csv
+target/release/examples/multi_range /tmp/multi-range build 8
+target/release/examples/multi_range /tmp/multi-range measure 8 plain > /tmp/multi-range.csv
 target/release/lab summary multi-range < /tmp/multi-range.csv
 ```
 
-One run on a 13th Gen Core i7-1355U, Linux 6.18 under WSL2, ext4 on a virtual disk, with a load
-average of 2 to 3, gave these medians:
+`build` and `measure` take the value size in bytes. The runs reported here are stored as
+`measurements/multi-range-<bytes>.csv` and `measurements/multi-range-sessions-<bytes>.csv`;
+`lab summary multi-range` prints the tables of any of them.
+
+All runs: a 13th Gen Core i7-1355U, Linux 6.18 under WSL2, ext4 on a virtual disk, with a load
+average of 3.5 to 4.5 from other work. Every size was run twice with a session that caches
+nothing. The ratios below are to each and span both runs; the table is the first run with
+8-byte values.
+
+Values of 8 B in a store of 35 MiB, session none
 
 Page cache warm: milliseconds, and the ratio to each
 
 | layout | keys per range | degree | rows per key | each | ascending | coalesced | api-given | api-ascending | api-auto | api-auto-bridge |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| dense | 16 | 1 | 1.00 | 0.809 | 0.794 (0.98) | 0.066 (0.08) | 0.768 (0.95) | 0.783 (0.97) | 0.802 (0.99) | 0.072 (0.09) |
-| dense | 16 | 4 | 3.95 | 0.754 | 0.765 (1.01) | 0.029 (0.04) | 0.787 (1.04) | 0.799 (1.06) | 0.029 (0.04) | 0.027 (0.04) |
-| dense | 16 | 16 | 15.11 | 0.776 | 0.836 (1.08) | 0.022 (0.03) | 0.768 (0.99) | 0.771 (0.99) | 0.021 (0.03) | 0.020 (0.03) |
-| dense | 1024 | 1 | 1.00 | 4.036 | 4.280 (1.06) | 3.602 (0.89) | 3.776 (0.94) | 3.478 (0.86) | 3.747 (0.93) | 3.878 (0.96) |
-| dense | 1024 | 4 | 3.95 | 3.426 | 3.327 (0.97) | 1.086 (0.32) | 3.447 (1.01) | 3.616 (1.06) | 1.078 (0.31) | 1.066 (0.31) |
-| dense | 1024 | 16 | 15.11 | 3.362 | 3.455 (1.03) | 0.499 (0.15) | 3.394 (1.01) | 3.340 (0.99) | 0.464 (0.14) | 0.488 (0.15) |
-| scattered | 16 | 1 | 1.00 | 1.262 | 1.293 (1.02) | 1.318 (1.04) | 1.148 (0.91) | 1.038 (0.82) | 1.210 (0.96) | 1.309 (1.04) |
-| scattered | 16 | 4 | 2.29 | 0.907 | 0.975 (1.08) | 0.360 (0.40) | 0.958 (1.06) | 0.858 (0.95) | 0.289 (0.32) | 0.295 (0.32) |
-| scattered | 16 | 16 | 8.26 | 0.801 | 0.877 (1.10) | 0.102 (0.13) | 0.967 (1.21) | 0.771 (0.96) | 0.081 (0.10) | 0.088 (0.11) |
-| scattered | 1024 | 1 | 1.00 | 4.198 | 4.144 (0.99) | 4.681 (1.12) | 4.429 (1.06) | 3.956 (0.94) | 4.008 (0.95) | 4.116 (0.98) |
-| scattered | 1024 | 4 | 2.29 | 3.581 | 3.465 (0.97) | 1.849 (0.52) | 3.528 (0.99) | 3.451 (0.96) | 2.091 (0.58) | 1.981 (0.55) |
-| scattered | 1024 | 16 | 8.26 | 3.392 | 3.425 (1.01) | 0.798 (0.24) | 3.539 (1.04) | 3.325 (0.98) | 0.721 (0.21) | 0.722 (0.21) |
+| dense | 16 | 1 | 1.00 | 0.728 | 0.738 (1.01) | 0.063 (0.09) | 0.721 (0.99) | 0.693 (0.95) | 0.712 (0.98) | 0.065 (0.09) |
+| dense | 16 | 4 | 3.95 | 0.753 | 0.722 (0.96) | 0.028 (0.04) | 0.706 (0.94) | 0.704 (0.93) | 0.026 (0.04) | 0.027 (0.04) |
+| dense | 16 | 16 | 15.11 | 0.725 | 0.697 (0.96) | 0.020 (0.03) | 0.715 (0.99) | 0.698 (0.96) | 0.019 (0.03) | 0.018 (0.03) |
+| dense | 1024 | 1 | 1.00 | 3.584 | 3.419 (0.95) | 3.379 (0.94) | 3.553 (0.99) | 3.580 (1.00) | 3.813 (1.06) | 3.686 (1.03) |
+| dense | 1024 | 4 | 3.95 | 3.516 | 3.378 (0.96) | 1.071 (0.30) | 3.891 (1.11) | 3.337 (0.95) | 1.124 (0.32) | 1.058 (0.30) |
+| dense | 1024 | 16 | 15.11 | 3.286 | 3.321 (1.01) | 0.516 (0.16) | 3.487 (1.06) | 3.468 (1.06) | 0.467 (0.14) | 0.454 (0.14) |
+| scattered | 16 | 1 | 1.00 | 1.196 | 1.082 (0.90) | 0.987 (0.83) | 1.268 (1.06) | 1.123 (0.94) | 1.143 (0.96) | 1.122 (0.94) |
+| scattered | 16 | 4 | 2.29 | 0.830 | 0.773 (0.93) | 0.270 (0.32) | 0.832 (1.00) | 0.835 (1.01) | 0.286 (0.34) | 0.266 (0.32) |
+| scattered | 16 | 16 | 8.26 | 0.754 | 0.739 (0.98) | 0.085 (0.11) | 0.738 (0.98) | 0.755 (1.00) | 0.088 (0.12) | 0.081 (0.11) |
+| scattered | 1024 | 1 | 1.00 | 3.795 | 3.933 (1.04) | 4.269 (1.13) | 4.021 (1.06) | 3.774 (0.99) | 3.833 (1.01) | 3.757 (0.99) |
+| scattered | 1024 | 4 | 2.29 | 3.846 | 3.673 (0.95) | 1.894 (0.49) | 3.636 (0.95) | 3.745 (0.97) | 2.051 (0.53) | 1.925 (0.50) |
+| scattered | 1024 | 16 | 8.26 | 3.439 | 3.344 (0.97) | 0.736 (0.21) | 3.355 (0.98) | 3.300 (0.96) | 0.742 (0.22) | 0.721 (0.21) |
 
 Page cache cold: milliseconds, and the ratio to each
 
 | layout | keys per range | degree | rows per key | each | ascending | coalesced | api-given | api-ascending | api-auto | api-auto-bridge |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| dense | 16 | 1 | 1.00 | 2.827 | 1.719 (0.61) | 1.218 (0.43) | 1.945 (0.69) | 1.736 (0.61) | 1.810 (0.64) | 0.980 (0.35) |
-| dense | 16 | 4 | 3.95 | 2.140 | 1.587 (0.74) | 0.778 (0.36) | 2.016 (0.94) | 1.808 (0.84) | 0.823 (0.38) | 0.700 (0.33) |
-| dense | 16 | 16 | 15.11 | 1.685 | 1.895 (1.12) | 0.756 (0.45) | 1.911 (1.13) | 1.640 (0.97) | 0.712 (0.42) | 0.833 (0.49) |
-| dense | 1024 | 1 | 1.00 | 26.813 | 7.781 (0.29) | 6.735 (0.25) | 24.377 (0.91) | 7.348 (0.27) | 6.676 (0.25) | 7.229 (0.27) |
-| dense | 1024 | 4 | 3.95 | 11.321 | 5.605 (0.50) | 3.208 (0.28) | 11.147 (0.98) | 5.328 (0.47) | 3.180 (0.28) | 3.286 (0.29) |
-| dense | 1024 | 16 | 15.11 | 7.371 | 5.665 (0.77) | 2.706 (0.37) | 7.396 (1.00) | 4.716 (0.64) | 1.971 (0.27) | 1.931 (0.26) |
-| scattered | 16 | 1 | 1.00 | 144.822 | 94.275 (0.65) | 114.738 (0.79) | 160.139 (1.11) | 104.878 (0.72) | 98.773 (0.68) | 99.619 (0.69) |
-| scattered | 16 | 4 | 2.29 | 40.925 | 45.020 (1.10) | 39.243 (0.96) | 44.401 (1.08) | 40.787 (1.00) | 37.585 (0.92) | 44.238 (1.08) |
-| scattered | 16 | 16 | 8.26 | 14.670 | 14.462 (0.99) | 13.017 (0.89) | 13.949 (0.95) | 12.942 (0.88) | 11.599 (0.79) | 11.350 (0.77) |
-| scattered | 1024 | 1 | 1.00 | 171.080 | 134.531 (0.79) | 142.165 (0.83) | 170.266 (1.00) | 132.017 (0.77) | 114.101 (0.67) | 111.011 (0.65) |
-| scattered | 1024 | 4 | 2.29 | 69.867 | 60.244 (0.86) | 51.379 (0.74) | 76.866 (1.10) | 56.456 (0.81) | 48.402 (0.69) | 50.787 (0.73) |
-| scattered | 1024 | 16 | 8.26 | 19.355 | 19.634 (1.01) | 13.767 (0.71) | 19.972 (1.03) | 17.092 (0.88) | 15.506 (0.80) | 16.722 (0.86) |
+| dense | 16 | 1 | 1.00 | 3.456 | 2.330 (0.67) | 1.628 (0.47) | 2.870 (0.83) | 2.642 (0.76) | 2.379 (0.69) | 1.390 (0.40) |
+| dense | 16 | 4 | 3.95 | 2.438 | 2.173 (0.89) | 1.061 (0.44) | 2.533 (1.04) | 2.666 (1.09) | 0.987 (0.40) | 1.236 (0.51) |
+| dense | 16 | 16 | 15.11 | 2.377 | 2.791 (1.17) | 1.040 (0.44) | 2.709 (1.14) | 2.330 (0.98) | 1.039 (0.44) | 1.139 (0.48) |
+| dense | 1024 | 1 | 1.00 | 30.082 | 10.612 (0.35) | 9.155 (0.30) | 32.072 (1.07) | 8.869 (0.29) | 9.942 (0.33) | 9.548 (0.32) |
+| dense | 1024 | 4 | 3.95 | 11.527 | 7.118 (0.62) | 4.194 (0.36) | 13.151 (1.14) | 7.563 (0.66) | 4.031 (0.35) | 4.236 (0.37) |
+| dense | 1024 | 16 | 15.11 | 8.851 | 6.978 (0.79) | 3.414 (0.39) | 8.671 (0.98) | 6.704 (0.76) | 2.590 (0.29) | 2.611 (0.30) |
+| scattered | 16 | 1 | 1.00 | 183.351 | 127.882 (0.70) | 115.249 (0.63) | 177.859 (0.97) | 127.401 (0.69) | 122.881 (0.67) | 121.891 (0.66) |
+| scattered | 16 | 4 | 2.29 | 73.908 | 68.367 (0.93) | 58.535 (0.79) | 65.024 (0.88) | 57.945 (0.78) | 61.359 (0.83) | 62.617 (0.85) |
+| scattered | 16 | 16 | 8.26 | 18.457 | 18.306 (0.99) | 18.949 (1.03) | 21.950 (1.19) | 17.299 (0.94) | 15.374 (0.83) | 14.667 (0.79) |
+| scattered | 1024 | 1 | 1.00 | 206.773 | 144.987 (0.70) | 189.962 (0.92) | 190.072 (0.92) | 136.729 (0.66) | 150.845 (0.73) | 156.737 (0.76) |
+| scattered | 1024 | 4 | 2.29 | 79.574 | 65.505 (0.82) | 54.464 (0.68) | 75.094 (0.94) | 60.693 (0.76) | 51.334 (0.65) | 58.162 (0.73) |
+| scattered | 1024 | 16 | 8.26 | 29.726 | 24.509 (0.82) | 26.577 (0.89) | 27.467 (0.92) | 34.117 (1.15) | 22.951 (0.77) | 18.195 (0.61) |
 
 Page cache cold: pages read
 
@@ -925,54 +942,116 @@ Page cache cold: pages read
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | dense | 16 | 1 | 1.00 | 85 | 84 | 21 | 85 | 84 | 84 | 21 |
 | dense | 16 | 4 | 3.95 | 83 | 83 | 20 | 83 | 83 | 20 | 20 |
-| dense | 16 | 16 | 15.11 | 21 | 20 | 20 | 21 | 20 | 20 | 20 |
-| dense | 1024 | 1 | 1.00 | 3400 | 1721 | 1518 | 3168 | 1721 | 1721 | 1721 |
-| dense | 1024 | 4 | 3.95 | 2487 | 885 | 381 | 1518 | 869 | 381 | 383 |
-| dense | 1024 | 16 | 15.11 | 436 | 344 | 88 | 371 | 343 | 88 | 88 |
+| dense | 16 | 16 | 15.11 | 20 | 20 | 20 | 21 | 20 | 20 | 20 |
+| dense | 1024 | 1 | 1.00 | 3400 | 1736 | 1518 | 3400 | 1736 | 1736 | 1721 |
+| dense | 1024 | 4 | 3.95 | 2487 | 869 | 381 | 2487 | 885 | 381 | 383 |
+| dense | 1024 | 16 | 15.11 | 371 | 352 | 101 | 371 | 347 | 201 | 88 |
 | scattered | 16 | 1 | 1.00 | 4133 | 4629 | 4629 | 4133 | 4629 | 4629 | 4629 |
 | scattered | 16 | 4 | 2.29 | 1153 | 1178 | 1149 | 1153 | 1178 | 1149 | 1149 |
 | scattered | 16 | 16 | 8.26 | 324 | 346 | 307 | 324 | 346 | 307 | 307 |
 | scattered | 1024 | 1 | 1.00 | 4595 | 4634 | 4634 | 4595 | 4634 | 4634 | 4634 |
 | scattered | 1024 | 4 | 2.29 | 2937 | 4073 | 1205 | 2937 | 4073 | 1205 | 1205 |
-| scattered | 1024 | 16 | 8.26 | 867 | 1221 | 751 | 867 | 1225 | 751 | 751 |
+| scattered | 1024 | 16 | 8.26 | 867 | 1225 | 751 | 867 | 1174 | 756 | 751 |
 
-What three such runs showed, and no more than these runs. The ratios below are the range over
-the three.
+### What the runs showed
+
+No more than these runs. Cold ratios of single cases moved by up to 0.3 between the two runs.
 
 Agreement:
 
-- **Results.** Every trial of every strategy passed the comparison, warm and cold: 1176 trials
-  in each run.
-- **Schedules.** api-given followed each, api-ascending followed ascending, and api-auto
-  followed coalesced wherever ranges overlap, in time and in pages. Where a pair differed in
-  pages, two runs of one strategy differed by similar amounts.
+- **Results.** Every trial passed the comparison: seven strategies, four value sizes, warm and
+  cold, 1176 trials a run.
+- **Schedules.** api-given followed each, api-ascending followed ascending and api-auto-bridge
+  followed coalesced, at every value size. A schedule of the library was at most 1.44 times
+  its reference in a single case, and the case was another one in each run.
 
-Where the library's `Auto` and coalesced differ:
+`Auto` and the bridge, for dense ranges of 16 keys that only touch:
 
-- **Touching ranges need the bridge.** `Auto` joins ranges that overlap. Ranges that only touch
-  are joined when the caller passes a bridge. For dense ranges of 16 keys that touch, warm,
-  api-auto took 0.91 to 1.08 of each and api-auto-bridge 0.09, like coalesced. Cold, api-auto
-  read 84 pages and api-auto-bridge 21.
+| Value | warm api-auto | warm api-auto-bridge | cold api-auto | cold api-auto-bridge |
+| --- | ---: | ---: | ---: | ---: |
+| 8 bytes | 0.98 to 1.05 | 0.08 to 0.09 | 0.68 to 0.69 | 0.40 to 0.46 |
+| 256 bytes | 1.06 to 1.17 | 0.38 to 0.47 | 0.35 to 0.42 | 0.24 to 0.31 |
+| 1 KiB | 0.93 to 1.02 | 0.50 to 0.51 | 0.47 to 0.51 | 0.28 to 0.29 |
+| 4 KiB | 1.00 to 1.03 | 0.51 to 0.52 | 0.70 to 0.73 | 0.41 to 0.42 |
 
-Warm:
+`Auto` joins ranges that overlap; ranges that only touch are joined when the caller passes a
+bridge. The gain of the bridge is largest for small values, where the time of a short range is
+mostly the descent to its first leaf, and stays near a half for large ones.
 
-- **Overlap.** With a degree of 4 or 16, coalesced, api-auto and api-auto-bridge took 0.02 to
-  0.58 of the time of each. They read a shared row once and hand it to every range that holds it.
-- **Nothing to share.** For scattered ranges that share no key, the three joining strategies
-  took 0.95 to 1.13 of each: nothing is gained. coalesced, which also looks for ranges that
-  touch, was the slowest of the three (1.04 to 1.13).
-- **Order alone.** ascending, api-ascending and api-given stayed within 0.80 to 1.21 of each.
+By value size, the three strategies that join ranges (coalesced, api-auto, api-auto-bridge)
+where ranges overlap (degree 4 and 16):
 
-Cold:
+| Value | warm | cold |
+| --- | ---: | ---: |
+| 8 bytes | 0.03 to 0.60 | 0.26 to 1.16 |
+| 256 bytes | 0.03 to 0.45 | 0.13 to 0.89 |
+| 1 KiB | 0.04 to 0.45 | 0.08 to 0.73 |
+| 4 KiB | 0.03 to 0.53 | 0.07 to 0.73 |
 
-- **Layout.** The time follows the pages read. The same 256 ranges of 16 keys, read one by one,
-  took about 3 ms dense and 140 to 150 ms scattered, with 85 and 4133 pages.
-- **Order.** For dense ranges of 1024 keys that touch, ascending and api-ascending took 0.27
-  to 0.31 of each and read half the pages, which fits a read-ahead that scans in shuffled order
-  cannot use. api-given stayed at 0.91 to 0.98.
-- **Joining beyond order.** Dense, coalesced took 0.25 to 0.50 of each and api-auto-bridge 0.26
-  to 0.62. Scattered, the three joining strategies took 0.62 to 1.08 and ascending 0.65 to
-  1.36: most of the gain there is the order of the scans, and single cases went either way.
+- **Overlap.** Joining reads a shared row once. Warm, the ratios are alike at every value
+  size. Cold, the best ratio falls from 0.26 at 8 bytes to 0.07 at 4 KiB.
+- **Nothing to share.** For scattered ranges that share no key, warm, the joining strategies
+  took 0.83 to 1.22 of each at 8 bytes and 0.89 to 1.08 at the larger sizes: nothing is gained.
+- **Order alone, warm.** ascending, api-ascending and api-given stayed within 0.69 to 1.26 of
+  each at every size.
+- **Order alone, cold.** For dense ranges that touch, api-ascending took 0.28 to 0.29 of each
+  with 8-byte values and 1024 keys, 0.52 to 0.67 at 256 bytes and 1 KiB, and 0.80 to 0.85 at
+  4 KiB, each with 256 keys. With 8-byte values it read half the pages; at the larger sizes it
+  read as many pages as each and was still faster.
+- **Layout, cold.** The time follows the pages read. With 8-byte values the same 256 ranges of
+  16 keys, read one by one, took 3 ms dense and 180 to 190 ms scattered, with 85 and 4133
+  pages. At 4 KiB they took 64 to 71 ms and 390 to 410 ms, with 6821 and 75762 pages.
 
-Not measured: a device with a real seek time (this disk is virtual); values larger than eight
-bytes; a session that caches pages; concurrent readers; other engines.
+### Sessions that cache
+
+`try_visit_ranges` reads through `try_visit_range`, which does not consult a session's cache.
+Only `try_visit_range_cached` does, and only the branch cache of a `Branches` session, for the
+descent to the first leaf of a scan. `measure <bytes> sessions` therefore runs five sessions.
+In the last three the reference strategies scan through `try_visit_range_cached` with one set
+of buffers for the batch; the schedules of the library read as they always do.
+
+| Session | Policy | Reference strategies | Held, 8 bytes | Held, 1 KiB |
+| --- | --- | --- | ---: | ---: |
+| none | `Disabled` | `try_visit_range` | 0 | 0 |
+| all | `All`, 64 MiB | `try_visit_range` | 39 B, the root | 41 B, the root |
+| reuse | `Branches`, 0 bytes | cached scan, nothing admitted | 0 | 0 |
+| branches-small | `Branches`, 64 KiB | cached scan | 64 KiB in 504 pages | 40 KiB in 325 pages |
+| branches-large | `Branches`, 64 MiB | cached scan | 74 KiB in 581 pages | 40 KiB in 325 pages |
+
+The branches a batch touches are small beside the store: 74 KiB of a 34 MiB store with 8-byte
+values, and 40 KiB of a 257 MiB store with 1 KiB values, whose batches cover fewer rows. A
+limit of 64 KiB holds all of them in the second store and evicts in the first.
+
+The sessions ran one after the other, and the time of strategies that read the same way in
+every session drifted by up to 1.6 times between them. The comparison is therefore within a
+session: each against api-given, which scans the same ranges in the same order without the
+cache. One run:
+
+| Value | Cache state | Keys per range | none | all | reuse | branches-small | branches-large |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 bytes | warm | 16 | 0.90 to 1.04 | 0.88 to 1.06 | 0.97 to 1.16 | 0.46 to 0.82 | 0.45 to 1.08 |
+| 8 bytes | warm | 1024 | 0.88 to 1.06 | 0.93 to 1.03 | 0.86 to 1.07 | 0.83 to 0.97 | 0.84 to 1.03 |
+| 8 bytes | cold | 16 | 0.93 to 1.31 | 1.00 to 1.42 | 0.81 to 1.25 | 0.61 to 1.04 | 0.73 to 1.05 |
+| 8 bytes | cold | 1024 | 0.93 to 1.19 | 0.83 to 1.13 | 1.00 to 1.09 | 0.79 to 1.15 | 0.77 to 1.20 |
+| 1 KiB | warm | 16 | 0.92 to 1.08 | 0.89 to 1.06 | 0.96 to 1.03 | 0.96 to 1.03 | 0.79 to 0.99 |
+| 1 KiB | warm | 256 | 0.98 to 1.06 | 0.93 to 1.06 | 0.96 to 1.07 | 0.88 to 1.07 | 0.91 to 1.15 |
+| 1 KiB | cold | 16 | 0.90 to 1.07 | 0.88 to 1.10 | 0.97 to 1.11 | 0.94 to 1.20 | 0.84 to 1.01 |
+| 1 KiB | cold | 256 | 0.88 to 1.18 | 0.96 to 1.07 | 0.97 to 1.08 | 0.96 to 1.06 | 0.93 to 1.04 |
+
+Each cell is the range of each divided by api-given over the six cases of that length.
+
+- **Where the branch cache helps.** Warm, with 8-byte values and ranges of 16 keys, each took
+  as little as 0.45 of api-given. The descent is most of such a scan, and the cache saves
+  reading and decoding its branches.
+- **Where it does not.** For ranges of 1024 keys, for 1 KiB values, and cold, the ratios stay
+  within what the session without a cache shows.
+- **Buffers alone.** reuse, which shares the buffers but admits nothing, showed no gain.
+- **`All`.** The session held its root and nothing else: a range scan does not fill it.
+- **Capacity.** A limit below the branches of the batch (64 KiB of 74 KiB) gained about as
+  much as a limit above them.
+
+The library's schedules do not get this gain, because they do not use the cache.
+
+Not measured: a device with a real seek time (this disk is virtual); a session kept across
+batches, whose cache would already hold the branches; the sessions interleaved within one
+rotation; concurrent readers; other engines.

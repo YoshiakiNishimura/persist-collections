@@ -9,6 +9,7 @@ default-run = "persist-bench"
 persist-collections = { path = "../..", features = ["mmap"] }
 redb = "5"
 rusqlite = { version = "0.44", features = ["bundled"] }
+serde = "1"
 tempfile = "3"
 libc = "0.2"
 memmap2 = "0.9"
