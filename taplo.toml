@@ -1,12 +1,6 @@
 # TOML layout: `taplo fmt --check`. Lockfiles are written by Cargo and Lake.
 include = ["**/*.toml"]
-exclude = [
-    "**/target/**",
-    "**/.lake/**",
-    "tests/fixtures/**",
-    # Not formatted yet: its owner applies the layout first.
-    "lean/lakefile.toml",
-]
+exclude = ["**/target/**", "**/.lake/**", "tests/fixtures/**"]
 
 [formatting]
 column_width = 100

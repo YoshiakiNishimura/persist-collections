@@ -109,8 +109,8 @@ A commit that only changes layout is listed in
 [`.git-blame-ignore-revs`](../.git-blame-ignore-revs), which GitHub's blame view reads. Locally:
 `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
-The script also prints reports that do not fail it: crates that are checked but not yet
-formatted, and the number of Lean lines longer than 100 columns. Once a week, textlint reads the
+The script also prints a report that does not fail it: the number of Lean lines longer than
+100 columns. Once a week, textlint reads the
 Japanese documents with a general preset for technical writing
 ([`.textlintrc.json`](../.textlintrc.json)). This is a trial and a report: the first run found
 388 points, a third of them long sentences, and the rules have not been chosen for these

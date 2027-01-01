@@ -40,13 +40,11 @@ markdownlint() {
     fi
 }
 
-# Checked here and not yet required: its owner applies the layout first.
-pending_rust="proof-kernel/Cargo.toml"
-
+manifests="Cargo.toml proof-kernel/Cargo.toml tools/bench/Cargo.toml tools/proof-map/Cargo.toml"
 scripts=$(git ls-files '*.sh')
 
 if $fix; then
-    for manifest in Cargo.toml tools/bench/Cargo.toml tools/proof-map/Cargo.toml; do
+    for manifest in $manifests; do
         step cargo +"$toolchain" fmt --manifest-path "$manifest"
     done
     step taplo fmt
@@ -55,7 +53,7 @@ if $fix; then
     step shfmt -w $scripts
 fi
 
-for manifest in Cargo.toml tools/bench/Cargo.toml tools/proof-map/Cargo.toml; do
+for manifest in $manifests; do
     step cargo +"$toolchain" fmt --manifest-path "$manifest" --check
 done
 step taplo fmt --check
@@ -74,12 +72,7 @@ fi
 step actionlint
 step zizmor --offline --quiet .github/workflows
 
-# Reports that do not fail the run.
-for manifest in $pending_rust; do
-    if ! cargo +"$toolchain" fmt --manifest-path "$manifest" --check >/dev/null 2>&1; then
-        echo "report: $manifest is not formatted yet" >&2
-    fi
-done
+# A report that does not fail the run.
 # shellcheck disable=SC2016 # The dollar sign belongs to awk.
 long=$(git ls-files '*.lean' ':!verification/lean/Generated' | xargs awk 'length($0) > 100' | wc -l)
 echo "report: $long lines of Lean are longer than 100 columns" >&2
