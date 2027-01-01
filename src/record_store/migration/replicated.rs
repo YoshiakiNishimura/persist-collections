@@ -1,4 +1,20 @@
 //! One generation covers the selector, allocation cursor and every primary file.
+
+// Safety lints required for this module. A value that comes from outside is
+// checked and reported as an error. An exception needs #[expect] with the
+// invariant that makes it safe. Tests are not restricted.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use super::{Persistence, RecordStore, StoreOptions, WalFormat, invalid, is_image};
 use crate::{ReplicatedBytes, Replication, ReplicationUnit};
 use std::{fs, io, path::Path};

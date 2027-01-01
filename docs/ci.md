@@ -73,6 +73,49 @@ release with `Path::with_added_extension`). The script builds all targets with e
 that release, and Clippy uses the same field to reject newer standard library APIs.
 Raise it in Cargo.toml when a change needs a newer release.
 
+## Safety lints
+
+Code that reads bytes from disk must answer damaged input with an error, not a panic. Clippy
+lints that find the places where a panic can start are required module by module, in the order
+below, once a module is free of them. The requirement is an attribute at the top of the module,
+so it is visible next to the code:
+
+```rust
+#![cfg_attr(not(test), deny(clippy::indexing_slicing, ...))]
+```
+
+| Lint | Rejects |
+| --- | --- |
+| `indexing_slicing` | `a[i]` and `a[i..j]`, which panic out of range |
+| `arithmetic_side_effects` | `+`, `-`, `*`, `/` that can overflow or divide by zero |
+| `unwrap_used`, `expect_used` | `unwrap()` and `expect()` |
+| `cast_possible_truncation` | `as` to a narrower integer |
+| `unreachable` | `unreachable!()` |
+| `panic`, `string_slice` | `panic!()` and byte ranges of a `str` |
+
+A length, offset or count that comes from disk is handled with `checked_*` arithmetic and an
+error. Where an invariant of the program makes the operation safe, the line carries
+`#[expect(clippy::..., reason = "...")]` with that invariant; `expect` warns when the exception
+is no longer needed. No lint is allowed for a whole crate. Tests are not restricted.
+
+| Step | Modules | State |
+| --- | --- | --- |
+| 1 | the whole library: `panic`, `string_slice` | required |
+| 2 | checksum.rs, receipt_codec.rs, record_store/migration/replicated.rs | required |
+| 3 | wal.rs, daemon.rs, sector/replicas.rs, replication/units.rs | open |
+| 4 | durable_bplus_tree/redo.rs, history.rs | open |
+| 5 | durable_bplus_tree.rs, session.rs, session/binary_index.rs | open |
+| 6 | the other replication, in-memory and logical modules | open |
+
+To count what is left in a module:
+
+```sh
+cargo clippy --all-features --lib -- -W clippy::indexing_slicing -W clippy::arithmetic_side_effects \
+    -W clippy::unwrap_used -W clippy::expect_used -W clippy::cast_possible_truncation -W clippy::unreachable
+```
+
+`as_conversions` and `missing_debug_implementations` are not required.
+
 ## Layout
 
 [`scripts/format.sh`](../scripts/format.sh) checks that every text file has the one layout its

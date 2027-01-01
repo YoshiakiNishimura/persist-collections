@@ -1,4 +1,8 @@
 #![doc = include_str!("../README.md")]
+// Safety lints required for the whole library, outside tests. Modules that are
+// already free of the stricter ones require those at their top; docs/ci.md
+// gives the order in which the remaining modules follow.
+#![cfg_attr(not(test), deny(clippy::panic, clippy::string_slice))]
 
 pub mod concurrency;
 pub mod representation;

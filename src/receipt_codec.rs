@@ -1,6 +1,22 @@
 //! Versioned binary receipts for [crate::ReplicatedBytes::open_with_receipts].
 //! Framing detects truncation, not arbitrary corruption or missing attempts.
 //! Keep the trusted initial generation and store identity separately.
+
+// Safety lints required for this module. A value that comes from outside is
+// checked and reported as an error. An exception needs #[expect] with the
+// invariant that makes it safe. Tests are not restricted.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use persist_collections_proof_kernel::replica::{
     ReceiptCursor, encode_receipts, encode_receipts_bounded, receipt_body, receipt_header,
     receipt_next, receipt_output, receipt_reserved, receipt_word,
