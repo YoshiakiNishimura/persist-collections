@@ -15,6 +15,7 @@ use crate::{stats::sorted, table};
 pub mod contracts;
 pub mod mixed_contracts;
 pub mod multi_range;
+pub mod multi_range_kept;
 pub mod size_reads;
 
 pub type Outcome = Result<String, String>;
@@ -33,6 +34,8 @@ pub const ALL: &[Entry] = &[
     contracts::ENTRY,
     mixed_contracts::ENTRY,
     multi_range::ENTRY,
+    multi_range_kept::ENTRY,
+    multi_range_kept::BREAK_EVEN,
     size_reads::ENTRY,
 ];
 

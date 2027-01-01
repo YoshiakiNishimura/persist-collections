@@ -1,20 +1,27 @@
 //! Batches of ranges against one pinned B+ tree session: the ranges lie
 //! densely or scattered, overlap to a chosen degree, and are answered in
-//! seven ways. Three are the strategies of `persist_bench::ranges`, built
+//! eleven ways. Three are the strategies of `persist_bench::ranges`, built
 //! from single-range scans; they are the reference. Four are the schedules
-//! of the library's own `try_visit_ranges`: `Given`, `Ascending`, `Auto`,
-//! and `Auto` with a bridge that joins ranges of adjacent integer keys.
+//! of the library's `try_visit_ranges`: `Given`, `Ascending`, `Auto`, and
+//! `Auto` with a bridge that joins ranges of adjacent integer keys. Four
+//! more are the same schedules through `try_visit_ranges_cached`, which
+//! reuses the caller's buffers and, in a `Branches` session, the branches
+//! the session has cached.
 //!
 //! `multi_range <directory> build <value-bytes>` loads generated rows.
-//! `multi_range <directory> measure <value-bytes> plain|sessions` prints one
-//! CSV row per batch and strategy: `plain` with a session that caches
-//! nothing, `sessions` with every session of [`SESSIONS`] in turn.
+//! `multi_range <directory> measure <value-bytes> <mode>` prints one CSV row
+//! per batch and strategy:
 //!
-//! Every strategy receives the same batch, and over the rounds of a case it
-//! takes every position once. After the clock has stopped, what each range
-//! received is compared with the generated rows: how many, and a digest of
-//! their keys and values that depends on their order. A strategy that
-//! delivers a different row, or the same rows in another order within a
+//! - `plain`: a new session for every trial, which caches nothing.
+//! - `sessions`: a new session for every trial, of every kind in
+//!   [`SESSIONS`], interleaved with the strategies in one rotation.
+//! - `kept`: one session per arm, kept over the batches of a case, as a
+//!   long-lived reader would hold it. See [`kept`].
+//!
+//! Every strategy receives the same batch. After the clock has stopped, what
+//! each range received is compared with the generated rows: how many, and a
+//! digest of their keys and values that depends on their order. A strategy
+//! that delivers a different row, or the same rows in another order within a
 //! range, fails the run. The digest of a byte value takes its length and
 //! its first and last eight bytes.
 //!
@@ -22,9 +29,9 @@
 //! a `u64` for eight bytes and a byte string for a larger size. Every case
 //! runs twice. Warm, the whole store is in the operating system's page
 //! cache. Cold, the files of the store, and no other file, are dropped from
-//! the page cache before each trial, and the trial is rejected unless none
-//! of their pages is left. Every trial opens a new session, so a session's
-//! own cache starts empty and holds what the batch itself brought in.
+//! the page cache before each trial, and the trial starts only when none of
+//! their pages is left. A session's own cache is not the page cache: a
+//! kept session goes into a cold trial with the branches it holds.
 use persist_bench::{
     cast,
     host::cache::{evict, resident},
@@ -41,16 +48,21 @@ use std::{
     fs::File,
     io::{self, Write as _},
     path::Path,
-    time::Instant,
+    thread,
+    time::{Duration, Instant},
 };
 
 const RANGES: usize = 256;
 const DEGREES: [u64; 3] = [1, 4, 16];
-/// As many rounds as strategies: the position of a strategy moves by one
-/// from trial to trial, so every strategy takes every position in a case.
-const ROUNDS: u64 = 7;
+/// Rounds of a case with one session: as many as strategies. The first arm
+/// moves by one from trial to trial, so every strategy takes every position
+/// in a case.
+const ROUNDS: u64 = 11;
+/// Rounds of a case with five sessions. There are 55 arms, and the 84
+/// trials of a cache state take the first position through all of them.
+const SESSION_ROUNDS: u64 = 7;
 const SEED: u64 = 0x6d75_6c74_6972;
-const STRATEGIES: [&str; 7] = [
+const STRATEGIES: [&str; 11] = [
     "each",
     "ascending",
     "coalesced",
@@ -58,18 +70,24 @@ const STRATEGIES: [&str; 7] = [
     "api-ascending",
     "api-auto",
     "api-auto-bridge",
+    "cached-given",
+    "cached-ascending",
+    "cached-auto",
+    "cached-auto-bridge",
 ];
 /// The read window of `try_visit_range`, for the scans that bring their own.
 const WINDOW: usize = 16 * 1024;
+const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels";
 const PAGES: usize = 1 << 20;
 const KIB: usize = 1024;
 
 /// The sessions of a `sessions` run: a name, what the session may cache,
 /// and whether the reference strategies scan through `try_visit_range_cached`
-/// with one set of buffers for the batch. Only that call consults a cache,
-/// and only the branch cache, for the descent to the first leaf of a scan.
-/// `try_visit_ranges` does not use it, so the four schedules of the library
-/// read the same way in every session.
+/// with one set of buffers for the batch. Only that call and
+/// `try_visit_ranges_cached`, which is built on it, consult a cache, and
+/// only the branch cache, for the descent to the first leaf of a scan.
+/// `try_visit_ranges` does not use it, so its four schedules read the same
+/// way in every session.
 ///
 /// `reuse` admits nothing: it differs from `none` by the reused buffers
 /// alone, and from the `branches` sessions by the cache alone.
@@ -186,7 +204,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -196,6 +214,9 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "sessions" => {
             (directory, mode, bytes, SESSIONS.len())
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "kept" => {
+            (directory, mode, bytes, usize::MAX)
         }
         _ => return Err(usage()),
     };
@@ -229,76 +250,148 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
         store_bytes += path.metadata()?.len();
     }
     let mut out = io::stdout().lock();
-    writeln!(
-        out,
-        "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes"
-    )?;
-    for &(name, policy, cached) in &SESSIONS[..sessions] {
-        for cold in [false, true] {
-            if !cold {
-                // One pass over the file, so that no warm batch is the first
-                // to read a page.
-                let mut rows = 0;
-                db.read_session(CachePolicy::Disabled)?.try_visit_range(
-                    &0,
-                    &(keys - 1),
-                    |_, _| {
-                        rows += 1;
-                        Ok(())
-                    },
-                )?;
-                assert_eq!(rows, keys);
-            }
-            let cache = if cold { "cold" } else { "warm" };
-            let mut trial = 0;
-            for round in 0..ROUNDS {
-                for layout in Layout::ALL {
-                    for len in lens {
-                        for degree in DEGREES {
-                            let shape = Shape {
-                                keys,
-                                ranges: RANGES,
-                                len,
-                                degree,
-                                layout,
+    writeln!(out, "{HEADER}")?;
+    let store = Store {
+        db: &db,
+        directory,
+        bytes,
+        size: store_bytes,
+        levels: levels(&db)?,
+    };
+    if sessions == usize::MAX {
+        return kept(&store, keys, lens, &mut out);
+    }
+    // Every session with every strategy is one arm. The arms of a case run
+    // one after the other on the same batch, and the first arm moves by one
+    // from trial to trial, so no session has a time of its own.
+    let arms: Vec<(usize, &str)> = (0..sessions)
+        .flat_map(|session| STRATEGIES.map(|strategy| (session, strategy)))
+        .collect();
+    let rounds = if sessions == 1 {
+        ROUNDS
+    } else {
+        SESSION_ROUNDS
+    };
+    for cold in [false, true] {
+        store.warm(cold, keys)?;
+        let mut trial = 0;
+        for round in 0..rounds {
+            for layout in Layout::ALL {
+                for len in lens {
+                    for degree in DEGREES {
+                        let shape = Shape {
+                            keys,
+                            ranges: RANGES,
+                            len,
+                            degree,
+                            layout,
+                        };
+                        let case = Case::new(&store, SEED + round, shape);
+                        for (session, strategy) in rotated(&arms, trial) {
+                            let (name, policy, cached) = SESSIONS[session];
+                            let mut arm = Arm {
+                                name,
+                                policy,
+                                cached,
+                                session: db.read_session(policy)?,
+                                buffers: ScanBuffers::dual(WINDOW, 0)?,
                             };
-                            let batch = ranges::batch(SEED + round, &shape);
-                            let (rows, distinct) = ranges::coverage(&batch);
-                            let answers: Vec<Fold> = batch
-                                .iter()
-                                .map(|&(first, last)| {
-                                    (first..=last).fold((0, 0), |fold, key| {
-                                        folded(fold, key, V::mark(key, bytes))
-                                    })
-                                })
-                                .collect();
-                            for strategy in rotated(&STRATEGIES, trial) {
-                                if cold && evict(directory)?.after != 0 {
-                                    return Err(io::Error::other(
-                                        "pages of the store stayed in the page cache",
-                                    ));
-                                }
-                                let mut session = db.read_session(policy)?;
-                                let found =
-                                    measure(&mut session, directory, cached, &batch, strategy)?;
-                                if found.folds != answers {
-                                    return Err(io::Error::other(format!(
-                                        "{strategy} delivered other rows than the store holds"
-                                    )));
-                                }
-                                let stats = session.stats();
-                                writeln!(
-                                    out,
-                                    "{bytes},{store_bytes},{name},{},{cache},{round},{},{len},{degree},{RANGES},{rows},{distinct},{strategy},{},{},{},{}",
-                                    limit(policy),
-                                    layout.name(),
-                                    found.ns,
-                                    found.pages,
-                                    stats.pages,
-                                    stats.bytes
-                                )?;
+                            store.trial(&mut out, cold, round, &case, &mut arm, strategy)?;
+                        }
+                        trial += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Batches of a case in `kept` mode.
+const BATCHES: u64 = 50;
+/// The byte limits of the kept `Branches` sessions.
+const LIMITS: [(&str, usize); 5] = [
+    ("kept-4k", 4 * KIB),
+    ("kept-16k", 16 * KIB),
+    ("kept-64k", 64 * KIB),
+    ("kept-1m", KIB * KIB),
+    ("kept-16m", 16 * KIB * KIB),
+];
+/// The schedules of a kept session: one scan per range, and as few scans as
+/// the batch allows.
+const KEPT: [&str; 2] = ["given", "auto-bridge"];
+const KEPT_RANGES: [usize; 3] = [16, 64, 256];
+const KEPT_DEGREES: [u64; 2] = [1, 16];
+
+/// Long-lived sessions. A case is a layout, a range length, a degree and a
+/// number of ranges; it runs [`BATCHES`] batches, each with new ranges. An
+/// arm is a session and a schedule, and it keeps its session and its buffers
+/// for all batches of the case: `kept-none` caches nothing and reads through
+/// `try_visit_ranges`, the others hold a branch cache of a byte limit and
+/// read through `try_visit_ranges_cached`. All arms answer the same batch,
+/// one after the other, and the first arm moves by one from batch to batch.
+///
+/// The round of a row is the number of the batch, so the first rows of an
+/// arm show its cache filling.
+fn kept<V: Cell>(
+    store: &Store<'_, V>,
+    keys: u64,
+    lens: [u64; 2],
+    out: &mut impl io::Write,
+) -> io::Result<()> {
+    let sessions: Vec<(&str, CachePolicy)> = [("kept-none", CachePolicy::Disabled)]
+        .into_iter()
+        .chain(LIMITS.map(|(name, bytes)| {
+            (
+                name,
+                CachePolicy::Branches {
+                    pages: PAGES,
+                    bytes,
+                },
+            )
+        }))
+        .collect();
+    for cold in [false, true] {
+        store.warm(cold, keys)?;
+        for layout in Layout::ALL {
+            for len in lens {
+                for degree in KEPT_DEGREES {
+                    for ranges in KEPT_RANGES {
+                        let shape = Shape {
+                            keys,
+                            ranges,
+                            len,
+                            degree,
+                            layout,
+                        };
+                        let mut arms = Vec::new();
+                        for &(name, policy) in &sessions {
+                            for schedule in KEPT {
+                                let cached = policy != CachePolicy::Disabled;
+                                let strategy = if cached {
+                                    format!("cached-{schedule}")
+                                } else {
+                                    format!("api-{schedule}")
+                                };
+                                arms.push((
+                                    Arm {
+                                        name,
+                                        policy,
+                                        cached,
+                                        session: store.db.read_session(policy)?,
+                                        buffers: ScanBuffers::dual(WINDOW, 0)?,
+                                    },
+                                    strategy,
+                                ));
                             }
-                            trial += 1;
+                        }
+                        let order: Vec<usize> = (0..arms.len()).collect();
+                        for batch in 0..BATCHES {
+                            let case = Case::new(store, SEED + batch, shape);
+                            for at in rotated(&order, cast::to_usize(batch)) {
+                                let (arm, strategy) = &mut arms[at];
+                                store.trial(out, cold, batch, &case, arm, strategy)?;
+                            }
                         }
                     }
                 }
@@ -306,6 +399,170 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
         }
     }
     Ok(())
+}
+
+/// The store under measurement and what every row says about it.
+struct Store<'a, V> {
+    db: &'a DurableBPlusTree<u64, V, Postcard>,
+    directory: &'a Path,
+    bytes: usize,
+    /// Bytes of the store's files.
+    size: u64,
+    /// Branch pages that the descent of one scan admits to an empty cache.
+    levels: u64,
+}
+
+/// One batch with what every range must receive.
+struct Case {
+    shape: Shape,
+    batch: Vec<Range>,
+    rows: u64,
+    distinct: u64,
+    answers: Vec<Fold>,
+}
+
+impl Case {
+    fn new<V: Cell>(store: &Store<'_, V>, seed: u64, shape: Shape) -> Self {
+        let batch = ranges::batch(seed, &shape);
+        let (rows, distinct) = ranges::coverage(&batch);
+        let answers = batch
+            .iter()
+            .map(|&(first, last)| {
+                (first..=last).fold((0, 0), |fold, key| {
+                    folded(fold, key, V::mark(key, store.bytes))
+                })
+            })
+            .collect();
+        Self {
+            shape,
+            batch,
+            rows,
+            distinct,
+            answers,
+        }
+    }
+
+    /// Scans the strategy makes for this batch: one per range, or one per
+    /// run of ranges that it joins.
+    fn scans(&self, strategy: &str) -> usize {
+        let joins_touching = strategy == "coalesced" || strategy.ends_with("auto-bridge");
+        let joins_overlap = strategy.ends_with("auto") && self.shape.degree > 1;
+        if joins_touching || joins_overlap {
+            ranges::runs(&self.batch).len()
+        } else {
+            self.batch.len()
+        }
+    }
+}
+
+/// A session with the buffers its cached scans use.
+struct Arm<'a, V> {
+    name: &'a str,
+    policy: CachePolicy,
+    /// Whether the reference strategies scan through the session's cache.
+    cached: bool,
+    session: ReadSession<u64, V, Postcard>,
+    buffers: ScanBuffers<false>,
+}
+
+impl<V: Cell> Store<'_, V> {
+    /// Before the warm trials: one pass over the file, so that no warm batch
+    /// is the first to read a page.
+    fn warm(&self, cold: bool, keys: u64) -> io::Result<()> {
+        if cold {
+            return Ok(());
+        }
+        let mut rows = 0;
+        self.db
+            .read_session(CachePolicy::Disabled)?
+            .try_visit_range(&0, &(keys - 1), |_, _| {
+                rows += 1;
+                Ok(())
+            })?;
+        assert_eq!(rows, keys);
+        Ok(())
+    }
+
+    /// One strategy over one batch in one session: evict when cold, measure,
+    /// check the rows and print the CSV row.
+    fn trial(
+        &self,
+        out: &mut impl io::Write,
+        cold: bool,
+        round: u64,
+        case: &Case,
+        arm: &mut Arm<'_, V>,
+        strategy: &str,
+    ) -> io::Result<()> {
+        if cold {
+            drop_store(self.directory)?;
+        }
+        let before = arm.session.stats();
+        let found = measure(arm, self.directory, &case.batch, strategy)?;
+        if found.folds != case.answers {
+            return Err(io::Error::other(format!(
+                "{strategy} delivered other rows than the store holds"
+            )));
+        }
+        let stats = arm.session.stats();
+        // A page enters the cache by an admission and leaves it by an
+        // eviction, so the two counters give the admissions of this trial.
+        let admitted = (cast::to_u64(stats.pages) + stats.evictions)
+            .saturating_sub(cast::to_u64(before.pages) + before.evictions);
+        let Shape {
+            ranges,
+            len,
+            degree,
+            layout,
+            ..
+        } = case.shape;
+        writeln!(
+            out,
+            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{}",
+            self.bytes,
+            self.size,
+            arm.name,
+            limit(arm.policy),
+            if cold { "cold" } else { "warm" },
+            layout.name(),
+            case.rows,
+            case.distinct,
+            found.ns,
+            found.pages,
+            stats.pages,
+            stats.bytes,
+            case.scans(strategy),
+            self.levels
+        )
+    }
+}
+
+/// Drop the files of the store from the page cache, and no other file.
+/// Read-ahead that the previous trial left in flight can bring pages in
+/// after the request, so it is repeated until none is left.
+fn drop_store(directory: &Path) -> io::Result<()> {
+    for _ in 0..1000 {
+        if evict(directory)?.after == 0 {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Err(io::Error::other(
+        "pages of the store stayed in the page cache",
+    ))
+}
+
+/// Branch pages that one descent admits to an empty branch cache with room
+/// for all of them: the most a scan can miss.
+fn levels<V: Cell>(db: &DurableBPlusTree<u64, V, Postcard>) -> io::Result<u64> {
+    let mut session = db.read_session(CachePolicy::Branches {
+        pages: PAGES,
+        bytes: KIB * KIB,
+    })?;
+    let before = session.stats().pages;
+    let mut buffers = ScanBuffers::<false>::dual(WINDOW, 0)?;
+    session.try_visit_range_cached(&0, &0, &mut buffers, |_, _| Ok(()))?;
+    Ok(cast::to_u64(session.stats().pages - before))
 }
 
 /// Pages of the store's files now in the page cache.
@@ -329,50 +586,75 @@ struct Found {
     folds: Vec<Fold>,
 }
 
-/// One strategy over the batch in a session that has read nothing yet.
-/// With `cached`, the reference strategies scan through the session's
-/// branch cache and share one set of buffers.
+/// One strategy over the batch in the arm's session.
 fn measure<V: Cell>(
-    session: &mut ReadSession<u64, V, Postcard>,
+    arm: &mut Arm<'_, V>,
     directory: &Path,
-    cached: bool,
     batch: &[Range],
     strategy: &str,
 ) -> io::Result<Found> {
+    let Arm {
+        session,
+        buffers,
+        cached,
+        ..
+    } = arm;
     let before = resident_pages(directory)?;
     let mut folds: Vec<Fold> = vec![(0, 0); batch.len()];
+    let deliver = |folds: &mut Vec<Fold>, slot: usize, key: u64, seen: u64| {
+        folds[slot] = folded(folds[slot], key, seen);
+    };
     let start = Instant::now();
     if let Some(schedule) = strategy.strip_prefix("api-") {
-        let deliver = |slot: usize, key: &u64, value: &V| {
-            folds[slot] = folded(folds[slot], *key, value.seen());
+        let emit = |slot: usize, key: &u64, value: &V| {
+            deliver(&mut folds, slot, *key, value.seen());
             Ok(())
         };
         match schedule {
-            "given" => session.try_visit_ranges(batch, RangeBatch::Given, deliver),
-            "ascending" => session.try_visit_ranges(batch, RangeBatch::Ascending, deliver),
-            "auto" => session.try_visit_ranges(batch, RangeBatch::Auto, deliver),
+            "given" => session.try_visit_ranges(batch, RangeBatch::Given, emit),
+            "ascending" => session.try_visit_ranges(batch, RangeBatch::Ascending, emit),
+            "auto" => session.try_visit_ranges(batch, RangeBatch::Auto, emit),
             "auto-bridge" => session.try_visit_ranges_by(
                 batch,
                 RangeBatch::Auto,
                 |last: &u64, first: &u64| last.checked_add(1) == Some(*first),
-                deliver,
+                emit,
+            ),
+            other => return Err(io::Error::other(format!("no schedule {other:?}"))),
+        }?;
+    } else if let Some(schedule) = strategy.strip_prefix("cached-") {
+        let emit = |slot: usize, key: &u64, value: &V| {
+            deliver(&mut folds, slot, *key, value.seen());
+            Ok(())
+        };
+        match schedule {
+            "given" => session.try_visit_ranges_cached(batch, RangeBatch::Given, buffers, emit),
+            "ascending" => {
+                session.try_visit_ranges_cached(batch, RangeBatch::Ascending, buffers, emit)
+            }
+            "auto" => session.try_visit_ranges_cached(batch, RangeBatch::Auto, buffers, emit),
+            "auto-bridge" => session.try_visit_ranges_cached_by(
+                batch,
+                RangeBatch::Auto,
+                buffers,
+                |last: &u64, first: &u64| last.checked_add(1) == Some(*first),
+                emit,
             ),
             other => return Err(io::Error::other(format!("no schedule {other:?}"))),
         }?;
     } else {
-        let mut buffers = ScanBuffers::<false>::dual(WINDOW, 0)?;
         let scan = |first: u64, last: u64, row: &mut dyn FnMut(u64, V)| {
             let emit = |key, value| {
                 row(key, value);
                 Ok(())
             };
-            if cached {
-                session.try_visit_range_cached(&first, &last, &mut buffers, emit)
+            if *cached {
+                session.try_visit_range_cached(&first, &last, buffers, emit)
             } else {
                 session.try_visit_range(&first, &last, emit)
             }
         };
-        let emit = |i: usize, key: u64, value: V| folds[i] = folded(folds[i], key, value.seen());
+        let emit = |i: usize, key: u64, value: V| deliver(&mut folds, i, key, value.seen());
         match strategy {
             "each" => ranges::each(batch, scan, emit),
             "ascending" => ranges::ascending(batch, scan, emit),

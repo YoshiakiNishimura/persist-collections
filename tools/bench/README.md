@@ -819,11 +819,11 @@ The replay test checks the archived CSV order and exact SVG bytes.
 ## Batches of ranges
 
 A caller often holds several key ranges at once. [`examples/multi_range.rs`](examples/multi_range.rs)
-measures how one pinned B+ tree session answers such a batch, in seven ways.
+measures how one pinned B+ tree session answers such a batch, in eleven ways.
 
 The input is a batch of inclusive ranges in the order the caller hands them over. The result is,
 for each range in that order, its rows in ascending key order. A range that overlaps another
-receives the shared rows too, so the number of delivered rows is part of the result. All seven
+receives the shared rows too, so the number of delivered rows is part of the result. All eleven
 return the same rows to the same ranges and differ only in how they read. None promises an
 order between rows of different ranges.
 
@@ -845,6 +845,10 @@ Four are the schedules of the library's `ReadSession::try_visit_ranges`:
 | api-auto | `RangeBatch::Auto` | one per run of ranges that overlap |
 | api-auto-bridge | `try_visit_ranges_by` with `Auto` and a bridge for adjacent integers | one per run of ranges that overlap or touch |
 
+Four more, `cached-given` to `cached-auto-bridge`, are the same schedules through
+`try_visit_ranges_cached`, which reuses the caller's buffers and the branches a `Branches`
+session holds. They are reported under [Sessions that cache](#sessions-that-cache).
+
 A batch varies in three ways:
 
 | Parameter | Values | Meaning |
@@ -863,8 +867,10 @@ application data is involved. The value size is chosen when the store is built:
 | 1 KiB | 2^18 | 16, 256 | 257 MiB |
 | 4 KiB | 2^18 | 16, 256 | 1026 MiB |
 
-A batch has 256 ranges and is shuffled. Every case runs for seven rounds with a new batch each,
-and every strategy takes every position once. Every trial opens a new session.
+A batch has 256 ranges and is shuffled. Every case runs for as many rounds as there are
+strategies, with a new batch each, and every strategy takes every position once. Every trial
+opens a new session. The runs in this part were made with the seven strategies of the first
+two tables, before the `cached-` ones existed, so they have seven rounds.
 
 Every case runs in two cache states, with the same batches in both:
 
@@ -960,7 +966,8 @@ No more than these runs. Cold ratios of single cases moved by up to 0.3 between 
 Agreement:
 
 - **Results.** Every trial passed the comparison: seven strategies, four value sizes, warm and
-  cold, 1176 trials a run.
+  cold, 1176 trials a run. So did the later runs with all eleven strategies: 9240 trials in
+  each interleaved run and 28800 in each run of kept sessions.
 - **Schedules.** api-given followed each, api-ascending followed ascending and api-auto-bridge
   followed coalesced, at every value size. A schedule of the library was at most 1.44 times
   its reference in a single case, and the case was another one in each run.
@@ -1005,53 +1012,166 @@ where ranges overlap (degree 4 and 16):
 ### Sessions that cache
 
 `try_visit_ranges` reads through `try_visit_range`, which does not consult a session's cache.
-Only `try_visit_range_cached` does, and only the branch cache of a `Branches` session, for the
-descent to the first leaf of a scan. `measure <bytes> sessions` therefore runs five sessions.
-In the last three the reference strategies scan through `try_visit_range_cached` with one set
-of buffers for the batch; the schedules of the library read as they always do.
+`try_visit_ranges_cached` reads through `try_visit_range_cached`: it reuses the caller's
+buffers and, in a `Branches` session, the branches the session holds, for the descent to the
+first leaf of a scan. The four `cached-` strategies are its schedules; the reference strategies
+scan through `try_visit_range_cached` too where the table says so.
+
+`measure <bytes> sessions` runs five kinds of session. Every trial opens a new one, so a cache
+holds only what the batch itself brought in.
 
 | Session | Policy | Reference strategies | Held, 8 bytes | Held, 1 KiB |
 | --- | --- | --- | ---: | ---: |
 | none | `Disabled` | `try_visit_range` | 0 | 0 |
 | all | `All`, 64 MiB | `try_visit_range` | 39 B, the root | 41 B, the root |
 | reuse | `Branches`, 0 bytes | cached scan, nothing admitted | 0 | 0 |
-| branches-small | `Branches`, 64 KiB | cached scan | 64 KiB in 504 pages | 40 KiB in 325 pages |
-| branches-large | `Branches`, 64 MiB | cached scan | 74 KiB in 581 pages | 40 KiB in 325 pages |
+| branches-small | `Branches`, 64 KiB | cached scan | 64 KiB | 40 KiB |
+| branches-large | `Branches`, 64 MiB | cached scan | 74 KiB | 40 KiB |
 
-The branches a batch touches are small beside the store: 74 KiB of a 34 MiB store with 8-byte
-values, and 40 KiB of a 257 MiB store with 1 KiB values, whose batches cover fewer rows. A
-limit of 64 KiB holds all of them in the second store and evicts in the first.
-
-The sessions ran one after the other, and the time of strategies that read the same way in
-every session drifted by up to 1.6 times between them. The comparison is therefore within a
-session: each against api-given, which scans the same ranges in the same order without the
-cache. One run:
+The 55 arms, five sessions with eleven strategies, answer the same batch one after the other,
+and the first arm moves by one from trial to trial, so no session has a time of its own. One
+run, stored as `measurements/multi-range-interleaved-<bytes>.csv`. Each cell is cached-given
+in that session divided by api-given in the session without a cache, as a range over the six
+cases of that length:
 
 | Value | Cache state | Keys per range | none | all | reuse | branches-small | branches-large |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 bytes | warm | 16 | 0.90 to 1.04 | 0.88 to 1.06 | 0.97 to 1.16 | 0.46 to 0.82 | 0.45 to 1.08 |
-| 8 bytes | warm | 1024 | 0.88 to 1.06 | 0.93 to 1.03 | 0.86 to 1.07 | 0.83 to 0.97 | 0.84 to 1.03 |
-| 8 bytes | cold | 16 | 0.93 to 1.31 | 1.00 to 1.42 | 0.81 to 1.25 | 0.61 to 1.04 | 0.73 to 1.05 |
-| 8 bytes | cold | 1024 | 0.93 to 1.19 | 0.83 to 1.13 | 1.00 to 1.09 | 0.79 to 1.15 | 0.77 to 1.20 |
-| 1 KiB | warm | 16 | 0.92 to 1.08 | 0.89 to 1.06 | 0.96 to 1.03 | 0.96 to 1.03 | 0.79 to 0.99 |
-| 1 KiB | warm | 256 | 0.98 to 1.06 | 0.93 to 1.06 | 0.96 to 1.07 | 0.88 to 1.07 | 0.91 to 1.15 |
-| 1 KiB | cold | 16 | 0.90 to 1.07 | 0.88 to 1.10 | 0.97 to 1.11 | 0.94 to 1.20 | 0.84 to 1.01 |
-| 1 KiB | cold | 256 | 0.88 to 1.18 | 0.96 to 1.07 | 0.97 to 1.08 | 0.96 to 1.06 | 0.93 to 1.04 |
+| 8 bytes | warm | 16 | 0.88 to 1.04 | 0.90 to 1.41 | 0.90 to 1.01 | 0.38 to 0.88 | 0.36 to 0.94 |
+| 8 bytes | warm | 1024 | 0.87 to 1.14 | 0.91 to 1.05 | 0.93 to 1.16 | 0.78 to 1.14 | 0.80 to 1.02 |
+| 8 bytes | cold | 16 | 0.89 to 1.69 | 0.83 to 1.64 | 0.88 to 1.46 | 0.65 to 1.22 | 0.59 to 1.11 |
+| 8 bytes | cold | 1024 | 0.73 to 0.99 | 0.65 to 1.16 | 0.76 to 0.95 | 0.77 to 0.96 | 0.73 to 1.04 |
+| 1 KiB | warm | 16 | 0.91 to 1.22 | 0.73 to 1.19 | 0.71 to 1.31 | 0.74 to 1.30 | 0.79 to 1.03 |
+| 1 KiB | warm | 256 | 0.93 to 1.28 | 0.90 to 1.16 | 0.78 to 1.08 | 0.85 to 1.18 | 0.94 to 1.22 |
+| 1 KiB | cold | 16 | 0.88 to 1.33 | 0.89 to 1.62 | 0.96 to 1.52 | 0.96 to 1.33 | 0.91 to 1.32 |
+| 1 KiB | cold | 256 | 0.84 to 1.09 | 0.66 to 1.11 | 0.90 to 1.30 | 0.74 to 1.40 | 0.82 to 1.14 |
 
-Each cell is the range of each divided by api-given over the six cases of that length.
-
-- **Where the branch cache helps.** Warm, with 8-byte values and ranges of 16 keys, each took
-  as little as 0.45 of api-given. The descent is most of such a scan, and the cache saves
-  reading and decoding its branches.
-- **Where it does not.** For ranges of 1024 keys, for 1 KiB values, and cold, the ratios stay
-  within what the session without a cache shows.
-- **Buffers alone.** reuse, which shares the buffers but admits nothing, showed no gain.
-- **`All`.** The session held its root and nothing else: a range scan does not fill it.
+- **Where the branch cache helps.** Warm, with 8-byte values and ranges of 16 keys, cached-given
+  took as little as 0.36 of api-given. In the same session it stayed within 0.93 to 1.08 of
+  each read through the cached scan: the library's call gets what the reference gets.
+- **Where it does not show.** For long ranges, for 1 KiB values, and cold, the `Branches`
+  columns are not apart from the columns that cache nothing.
+- **Buffers alone, and `All`.** reuse and all stayed within what none shows. An `All` session
+  held its root and nothing else.
 - **Capacity.** A limit below the branches of the batch (64 KiB of 74 KiB) gained about as
   much as a limit above them.
 
-The library's schedules do not get this gain, because they do not use the cache.
+### Sessions kept over batches
 
-Not measured: a device with a real seek time (this disk is virtual); a session kept across
-batches, whose cache would already hold the branches; the sessions interleaved within one
-rotation; concurrent readers; other engines.
+`measure <bytes> kept` keeps one session per arm over the 50 batches of a case, each batch
+with new ranges, as a long-lived reader would. The arms are a session without a cache, read
+through `try_visit_ranges`, and `Branches` sessions with limits of 4 KiB, 16 KiB, 64 KiB, 1 MiB
+and 16 MiB, read through `try_visit_ranges_cached`; each with `Given` and with `Auto` and the
+bridge. A case is a layout, a range length, a degree of 1 or 16 and 16, 64 or 256 ranges. All
+arms answer the same batch one after the other, and the first arm moves by one from batch to
+batch. Cold, the files of the store are dropped before every trial; the session keeps its
+branches.
+
+The library does not count the lookups of a scan, so the hit rate is derived: a batch needs
+its scans times the branch levels below the root (4 with 8-byte values, 3 with the larger
+ones), and the branches it did not admit to the cache it already had.
+
+```sh
+target/release/examples/multi_range /tmp/multi-range measure 8 kept > /tmp/kept.csv
+target/release/lab summary multi-range-kept < /tmp/kept.csv
+target/release/lab summary multi-range-break-even < /tmp/kept.csv
+```
+
+`multi-range-kept` prints for every arm what its cache held, the hit rate over all batches
+and over the last ten, the pages read, and the median and the 95th percentile of the batch
+time. `multi-range-break-even` prints the time of every limit as a ratio to the session
+without a cache, the ratio of the 95th percentiles in brackets. One run each with values of
+8 bytes, 256 bytes and 1 KiB is stored as `measurements/multi-range-kept-<bytes>.csv.gz`;
+4 KiB was not run. With 8-byte values and `Given`:
+
+Values of 8 bytes, page cache warm, schedule given
+
+| layout | keys per range | degree | ranges | none ms | 4 KiB | 16 KiB | 64 KiB | 1 MiB | 16 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 16 | 1 | 16 | 0.048 | 0.50 (0.60) | 0.49 (0.54) | 0.48 (0.49) | 0.47 (0.53) | 0.47 (0.52) |
+| dense | 16 | 1 | 64 | 0.188 | 0.48 (0.44) | 0.44 (0.38) | 0.45 (0.39) | 0.45 (0.41) | 0.46 (0.45) |
+| dense | 16 | 1 | 256 | 0.760 | 0.44 (0.50) | 0.45 (0.51) | 0.46 (0.56) | 0.47 (0.53) | 0.45 (0.51) |
+| dense | 16 | 16 | 16 | 0.049 | 0.50 (0.44) | 0.46 (0.54) | 0.46 (0.46) | 0.46 (0.52) | 0.47 (0.55) |
+| dense | 16 | 16 | 64 | 0.190 | 0.42 (0.51) | 0.43 (0.55) | 0.42 (0.53) | 0.42 (0.38) | 0.43 (0.38) |
+| dense | 16 | 16 | 256 | 0.731 | 0.42 (0.38) | 0.42 (0.42) | 0.41 (0.36) | 0.41 (0.37) | 0.41 (0.37) |
+| dense | 1024 | 1 | 16 | 0.216 | 0.97 (0.59) | 0.96 (0.63) | 0.94 (0.61) | 0.95 (0.75) | 0.93 (0.96) |
+| dense | 1024 | 1 | 64 | 0.873 | 0.93 (0.95) | 0.93 (1.01) | 0.92 (0.91) | 0.91 (0.91) | 0.92 (0.99) |
+| dense | 1024 | 1 | 256 | 3.751 | 0.97 (1.10) | 0.93 (0.83) | 0.92 (0.99) | 0.91 (1.04) | 0.93 (1.13) |
+| dense | 1024 | 16 | 16 | 0.207 | 0.90 (0.91) | 0.90 (0.96) | 0.90 (0.83) | 0.89 (1.02) | 0.88 (0.83) |
+| dense | 1024 | 16 | 64 | 0.827 | 0.90 (0.69) | 0.92 (0.81) | 0.90 (0.78) | 0.90 (0.72) | 0.89 (0.77) |
+| dense | 1024 | 16 | 256 | 3.348 | 0.91 (0.87) | 0.88 (0.92) | 0.87 (0.83) | 0.88 (0.86) | 0.88 (0.81) |
+| scattered | 16 | 1 | 16 | 0.066 | 1.05 (1.25) | 1.03 (1.23) | 0.92 (1.12) | 0.84 (1.05) | 0.88 (0.84) |
+| scattered | 16 | 1 | 64 | 0.249 | 0.93 (0.92) | 0.98 (1.03) | 0.91 (0.93) | 0.81 (0.80) | 0.80 (0.82) |
+| scattered | 16 | 1 | 256 | 1.534 | 0.90 (0.88) | 0.85 (0.81) | 0.86 (0.83) | 0.79 (0.67) | 0.74 (0.71) |
+| scattered | 16 | 16 | 16 | 0.049 | 0.49 (0.57) | 0.47 (0.55) | 0.47 (0.52) | 0.46 (0.53) | 0.47 (0.54) |
+| scattered | 16 | 16 | 64 | 0.227 | 0.50 (0.60) | 0.47 (0.51) | 0.45 (0.51) | 0.48 (0.57) | 0.46 (0.52) |
+| scattered | 16 | 16 | 256 | 1.035 | 0.69 (0.70) | 0.47 (0.48) | 0.47 (0.42) | 0.48 (0.47) | 0.46 (0.40) |
+| scattered | 1024 | 1 | 16 | 0.306 | 1.00 (1.12) | 0.98 (1.22) | 0.95 (1.39) | 0.98 (0.99) | 0.94 (1.40) |
+| scattered | 1024 | 1 | 64 | 1.000 | 0.96 (0.87) | 0.98 (0.86) | 0.96 (0.89) | 0.94 (0.85) | 0.96 (0.81) |
+| scattered | 1024 | 1 | 256 | 4.214 | 0.98 (1.51) | 0.96 (0.97) | 0.97 (1.10) | 0.91 (1.25) | 0.94 (0.92) |
+| scattered | 1024 | 16 | 16 | 0.304 | 0.91 (1.93) | 0.95 (0.96) | 0.89 (0.97) | 0.90 (0.93) | 0.97 (1.16) |
+| scattered | 1024 | 16 | 64 | 1.081 | 0.89 (0.80) | 0.88 (0.74) | 0.89 (0.80) | 0.87 (0.71) | 0.88 (0.70) |
+| scattered | 1024 | 16 | 256 | 4.170 | 0.97 (0.95) | 0.93 (1.22) | 0.90 (1.17) | 0.90 (1.15) | 0.90 (1.05) |
+
+Values of 8 bytes, page cache cold, schedule given
+
+| layout | keys per range | degree | ranges | none ms | 4 KiB | 16 KiB | 64 KiB | 1 MiB | 16 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 16 | 1 | 16 | 1.484 | 0.80 (0.85) | 0.86 (0.77) | 0.77 (0.84) | 0.80 (0.96) | 0.77 (0.76) |
+| dense | 16 | 1 | 64 | 2.182 | 0.88 (0.86) | 0.76 (0.97) | 0.76 (1.09) | 0.78 (0.98) | 0.80 (1.01) |
+| dense | 16 | 1 | 256 | 3.392 | 0.86 (0.73) | 0.79 (1.17) | 0.80 (0.78) | 0.75 (0.79) | 0.76 (0.77) |
+| dense | 16 | 16 | 16 | 1.666 | 0.89 (0.78) | 0.78 (0.81) | 0.77 (0.79) | 0.80 (0.67) | 0.76 (0.72) |
+| dense | 16 | 16 | 64 | 2.080 | 0.83 (1.20) | 0.78 (0.77) | 0.78 (0.76) | 0.72 (0.66) | 0.74 (0.72) |
+| dense | 16 | 16 | 256 | 2.779 | 0.66 (0.65) | 0.65 (0.68) | 0.67 (0.79) | 0.66 (0.77) | 0.63 (0.73) |
+| dense | 1024 | 1 | 16 | 3.067 | 1.02 (0.68) | 1.00 (0.57) | 1.00 (0.80) | 1.03 (0.75) | 0.98 (0.81) |
+| dense | 1024 | 1 | 64 | 11.018 | 0.99 (1.09) | 0.98 (1.06) | 0.99 (1.46) | 1.04 (1.28) | 0.99 (1.12) |
+| dense | 1024 | 1 | 256 | 26.081 | 0.99 (0.90) | 1.04 (1.03) | 1.01 (0.91) | 1.00 (0.97) | 1.03 (1.02) |
+| dense | 1024 | 16 | 16 | 1.488 | 1.03 (0.80) | 0.86 (0.74) | 0.86 (0.84) | 1.00 (0.82) | 0.87 (0.78) |
+| dense | 1024 | 16 | 64 | 2.424 | 0.93 (1.13) | 0.90 (1.96) | 0.87 (0.89) | 0.91 (0.88) | 0.91 (0.73) |
+| dense | 1024 | 16 | 256 | 7.310 | 0.91 (1.02) | 0.85 (0.97) | 0.89 (0.85) | 0.88 (0.97) | 0.86 (0.84) |
+| scattered | 16 | 1 | 16 | 13.045 | 1.11 (0.86) | 1.01 (0.85) | 0.98 (0.83) | 0.88 (0.76) | 0.87 (0.74) |
+| scattered | 16 | 1 | 64 | 83.490 | 0.94 (0.98) | 0.99 (1.04) | 1.02 (0.99) | 0.90 (0.95) | 0.94 (0.89) |
+| scattered | 16 | 1 | 256 | 236.143 | 0.87 (1.03) | 1.00 (1.10) | 0.93 (1.03) | 0.87 (0.95) | 0.74 (1.00) |
+| scattered | 16 | 16 | 16 | 1.057 | 0.78 (1.10) | 0.71 (0.86) | 0.83 (0.97) | 0.84 (0.89) | 0.74 (0.93) |
+| scattered | 16 | 16 | 64 | 5.857 | 0.91 (1.18) | 0.93 (0.99) | 0.80 (0.78) | 0.80 (0.75) | 0.90 (3.04) |
+| scattered | 16 | 16 | 256 | 17.066 | 0.98 (0.81) | 0.94 (0.65) | 0.98 (0.67) | 0.87 (0.70) | 0.89 (0.70) |
+| scattered | 1024 | 1 | 16 | 14.898 | 1.06 (1.11) | 1.02 (0.97) | 0.99 (1.65) | 1.02 (1.03) | 0.99 (0.96) |
+| scattered | 1024 | 1 | 64 | 72.945 | 0.97 (1.11) | 0.93 (0.94) | 1.01 (1.15) | 0.91 (1.06) | 0.99 (0.96) |
+| scattered | 1024 | 1 | 256 | 197.461 | 1.07 (1.18) | 1.13 (1.20) | 1.01 (1.30) | 1.02 (1.17) | 0.99 (1.09) |
+| scattered | 1024 | 16 | 16 | 1.667 | 0.91 (0.96) | 0.92 (1.04) | 0.86 (0.86) | 0.89 (0.94) | 0.87 (0.90) |
+| scattered | 1024 | 16 | 64 | 6.588 | 1.02 (1.14) | 0.98 (0.63) | 0.98 (0.60) | 0.95 (0.67) | 0.95 (0.71) |
+| scattered | 1024 | 16 | 256 | 36.115 | 0.91 (0.85) | 0.93 (1.04) | 0.94 (0.98) | 0.88 (0.92) | 0.94 (0.84) |
+
+### When the branch cache pays
+
+From the kept sessions, as the median batch time against the session without a cache. A
+ratio within 0.9 to 1.1 is not a finding: arms that differ in nothing moved that much.
+
+| Condition | Effect on the gain |
+| --- | --- |
+| Schedule | `Given` gains. `Auto` with the bridge stayed within 0.91 to 1.14 where it joins ranges, and gains like `Given` where it cannot |
+| Keys per range | 16 keys gain; 1024 keys with 8-byte values stayed at 0.87 to 1.00 |
+| Value size | 8 bytes: 0.41 to 0.50 for dense ranges of 16 keys, warm. 256 bytes: 0.84 to 0.95. 1 KiB: 0.93 to 0.99 |
+| Layout | dense ranges share their branches: hit rate 0.93 to 1.00 at every limit. Scattered: 0.15 to 0.98, by limit and ranges |
+| Limit, dense | 4 KiB gained as much as 16 MiB |
+| Limit, scattered | with 8-byte values, 16-key ranges of degree 1, warm: 0.90 to 1.05 at 4 KiB, 0.79 to 0.84 at 1 MiB, 0.74 to 0.88 at 16 MiB |
+| Ranges in a batch | scattered, at 16 MiB: 0.88 with 16 ranges, 0.80 with 64, 0.74 with 256. Dense: the same at every count |
+| Degree | with `Given`, overlapping ranges gain like touching ones: the scans are as many |
+| Cache state | cold, dense ranges of 16 keys with 8-byte values: 0.63 to 0.89. Elsewhere cold ratios are within the noise |
+
+- **Break-even.** No limit made a case slower beyond the noise: the worst median was 1.14, for
+  a schedule that gains nothing. The cache pays where a batch makes many scans whose time is
+  mostly the descent: one scan per range, short ranges, small values. There a limit of 4 KiB is
+  enough when the ranges lie together, and a limit near the branches the reader will touch,
+  about 1 MiB of a 34 MiB store, when they are scattered.
+- **Pages read.** The cache barely changes them: 4180 without a cache and 4064 with 16 MiB for
+  256 scattered ranges of 16 keys, cold. Branches are few beside the leaves, so the gain is in
+  decoding, not in I/O.
+- **95th percentile.** It follows the median where the gain is clear (0.36 to 0.60 for dense
+  ranges of 16 keys with 8-byte values, warm). Elsewhere it moved between 0.32 and 3.04 with 50
+  batches a case, and says nothing.
+- **Filling.** With scattered ranges the cache was still growing after 50 batches: 1.2 MiB
+  held of a limit of 16 MiB, and a hit rate of 0.65 to 0.98 over the last ten batches.
+
+Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
+values; the `cached-` strategies at 256 bytes and 4 KiB with a new session per trial;
+concurrent readers; other engines.

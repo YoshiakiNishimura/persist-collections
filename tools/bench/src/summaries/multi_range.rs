@@ -7,10 +7,12 @@
 //! and the byte limit of its cache, cache state, round, layout, keys per
 //! range, degree, ranges in the batch, rows the batch delivers, distinct
 //! keys among them, strategy, nanoseconds, pages read, and the pages and
-//! bytes the session's cache held afterwards. Every case must hold the same
-//! rounds for every strategy. The report has a part per value size and
-//! session, in the order of the input; a part has, per cache state, a table
-//! of times and, when any trial read a page, a table of pages.
+//! bytes the session's cache held afterwards. A part of the input may hold
+//! some of the strategies only; every case of it must hold the same rounds
+//! for each of them. The report has a part per value size and session, in
+//! the order of the input; a part has, per cache state, a table of times
+//! and, when any trial read a page, a table of pages. The ratios are to the
+//! first strategy of the part.
 use super::{Entry, Outcome, integer};
 use crate::{stats::median, table::Table};
 use std::{collections::BTreeMap, fmt::Write as _};
@@ -22,9 +24,9 @@ pub const ENTRY: Entry = Entry {
 };
 
 /// The strategies in report order: three built from single-range scans,
-/// then the four schedules of the library. The first is the reference of
-/// the ratios.
-const STRATEGIES: [&str; 7] = [
+/// the four schedules of the library, and the same four through its cached
+/// call.
+const STRATEGIES: [&str; 11] = [
     "each",
     "ascending",
     "coalesced",
@@ -32,6 +34,10 @@ const STRATEGIES: [&str; 7] = [
     "api-ascending",
     "api-auto",
     "api-auto-bridge",
+    "cached-given",
+    "cached-ascending",
+    "cached-auto",
+    "cached-auto-bridge",
 ];
 /// The cache states in report order: the one without I/O first.
 const STATES: [&str; 2] = ["warm", "cold"];
@@ -48,6 +54,8 @@ struct Part {
     limit: i64,
     /// The most bytes the session's cache held after a trial.
     held: i64,
+    /// Whether any row of the part names the strategy.
+    present: [bool; STRATEGIES.len()],
     cases: BTreeMap<Case, Measured>,
 }
 
@@ -72,19 +80,21 @@ struct Measured {
     rounds: [BTreeMap<i64, (f64, f64)>; STRATEGIES.len()],
 }
 
-/// The medians of one case: milliseconds and pages of each strategy.
+/// The medians of one case: milliseconds and pages of each strategy of the
+/// part.
 struct Medians {
     label: String,
-    millis: [f64; STRATEGIES.len()],
-    pages: [f64; STRATEGIES.len()],
+    millis: Vec<f64>,
+    pages: Vec<f64>,
 }
 
-fn heading(out: &mut String, title: &str) {
+fn heading(out: &mut String, title: &str, columns: &[usize]) {
+    let names: Vec<&str> = columns.iter().map(|&at| STRATEGIES[at]).collect();
     writeln!(
         out,
         "\n{title}\n\n| layout | keys per range | degree | rows per key | {} |\n| --- | ---: | ---: | ---: |{}",
-        STRATEGIES.join(" | "),
-        " ---: |".repeat(STRATEGIES.len())
+        names.join(" | "),
+        " ---: |".repeat(names.len())
     )
     .expect("write to a string");
 }
@@ -114,13 +124,13 @@ pub fn summarize(input: &str) -> Outcome {
                 store_bytes: field("store_bytes")?,
                 limit: field("cache_limit")?,
                 held: 0,
+                present: [false; STRATEGIES.len()],
                 cases: BTreeMap::new(),
             });
             parts.len() - 1
         };
         let part = &mut parts[at];
         part.held = part.held.max(field("cached_bytes")?);
-        let cases = &mut part.cases;
         let case = (
             row.get("cache").to_owned(),
             row.get("layout").to_owned(),
@@ -132,7 +142,8 @@ pub fn summarize(input: &str) -> Outcome {
             .iter()
             .position(|name| *name == row.get("strategy"))
             .ok_or_else(|| format!("unknown strategy {:?}", row.get("strategy")))?;
-        let measured = cases.entry(case.clone()).or_insert_with(|| Measured {
+        part.present[strategy] = true;
+        let measured = part.cases.entry(case.clone()).or_insert_with(|| Measured {
             sizes,
             rounds: Default::default(),
         });
@@ -181,13 +192,22 @@ pub fn summarize(input: &str) -> Outcome {
             .expect("write to a string");
         }
         out.push('\n');
-        tables(&mut out, &part.cases)?;
+        let columns: Vec<usize> = (0..STRATEGIES.len())
+            .filter(|&at| part.present[at])
+            .collect();
+        tables(&mut out, &part.cases, &columns)?;
     }
     Ok(out)
 }
 
-/// The tables of one part, warm before cold.
-fn tables(out: &mut String, cases: &BTreeMap<Case, Measured>) -> Result<(), String> {
+/// The tables of one part, warm before cold, with a column for each of its
+/// strategies.
+fn tables(
+    out: &mut String,
+    cases: &BTreeMap<Case, Measured>,
+    columns: &[usize],
+) -> Result<(), String> {
+    let first = STRATEGIES[columns[0]];
     if let Some(other) = cases.keys().find(|case| !STATES.contains(&case.0.as_str())) {
         return Err(format!("unknown cache state {:?}", other.0));
     }
@@ -196,19 +216,20 @@ fn tables(out: &mut String, cases: &BTreeMap<Case, Measured>) -> Result<(), Stri
         for ((_, layout, len, degree), measured) in cases.iter().filter(|(case, _)| case.0 == state)
         {
             let name = format!("{state} / {layout} / {len} / {degree}");
-            let reference: Vec<&i64> = measured.rounds[0].keys().collect();
-            if measured
-                .rounds
+            let reference: Vec<&i64> = measured.rounds[columns[0]].keys().collect();
+            if columns
                 .iter()
-                .any(|rounds| !rounds.keys().eq(reference.iter().copied()))
+                .any(|&at| !measured.rounds[at].keys().eq(reference.iter().copied()))
             {
                 return Err(format!(
                     "{name}: the strategies do not hold the same rounds"
                 ));
             }
             let (delivered, distinct) = measured.sizes;
-            let millis = [0, 1, 2, 3, 4, 5, 6]
-                .map(|s: usize| median(measured.rounds[s].values().map(|found| found.0)));
+            let millis: Vec<f64> = columns
+                .iter()
+                .map(|&at| median(measured.rounds[at].values().map(|found| found.0)))
+                .collect();
             if millis[0] == 0.0 || distinct == 0 {
                 return Err(format!("{name}: a zero measurement"));
             }
@@ -218,8 +239,10 @@ fn tables(out: &mut String, cases: &BTreeMap<Case, Measured>) -> Result<(), Stri
                     delivered as f64 / distinct as f64
                 ),
                 millis,
-                pages: [0, 1, 2, 3, 4, 5, 6]
-                    .map(|s: usize| median(measured.rounds[s].values().map(|found| found.1))),
+                pages: columns
+                    .iter()
+                    .map(|&at| median(measured.rounds[at].values().map(|found| found.1)))
+                    .collect(),
             });
         }
         if rows.is_empty() {
@@ -227,7 +250,8 @@ fn tables(out: &mut String, cases: &BTreeMap<Case, Measured>) -> Result<(), Stri
         }
         heading(
             out,
-            &format!("Page cache {state}: milliseconds, and the ratio to each"),
+            &format!("Page cache {state}: milliseconds, and the ratio to {first}"),
+            columns,
         );
         for row in &rows {
             out.push_str(&row.label);
@@ -239,7 +263,7 @@ fn tables(out: &mut String, cases: &BTreeMap<Case, Measured>) -> Result<(), Stri
             out.push('\n');
         }
         if rows.iter().any(|row| row.pages.iter().any(|&p| p > 0.0)) {
-            heading(out, &format!("Page cache {state}: pages read"));
+            heading(out, &format!("Page cache {state}: pages read"), columns);
             for row in &rows {
                 out.push_str(&row.label);
                 for pages in &row.pages {
@@ -336,10 +360,14 @@ mod tests {
     fn incomplete_and_inconsistent_runs_are_rejected() {
         assert!(summarize(HEADER).is_err());
         let full = round("warm", 0, [(4, 0); 7]);
-        let missing = full
+        // A strategy that a part never names is left out of its tables.
+        let fewer = full
             .lines()
             .take(6)
             .fold(HEADER.to_owned(), |text, line| text + line + "\n");
+        assert!(!summarize(&fewer).unwrap().contains("api-auto-bridge"));
+        // One that it names must be there in every round.
+        let missing = format!("{fewer}{}", round("warm", 1, [(4, 0); 7]));
         assert!(summarize(&missing).unwrap_err().contains("same rounds"));
         let repeated = format!("{HEADER}{full}{full}");
         assert!(summarize(&repeated).unwrap_err().contains("repeats"));
