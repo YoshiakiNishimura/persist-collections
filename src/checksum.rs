@@ -122,7 +122,10 @@ struct ChecksumWriter<W> {
 impl<W: Write> Write for ChecksumWriter<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         let len = self.writer.write(data)?;
-        self.hasher.update(&data[..len]);
+        let written = data
+            .get(..len)
+            .ok_or_else(|| invalid("writer reported more bytes than supplied"))?;
+        self.hasher.update(written);
         Ok(len)
     }
 
@@ -168,7 +171,11 @@ impl<F: SnapshotFormat> Checked<F> {
             fn body(&mut self) -> io::Result<u32> {
                 let start = self.bytes.len();
                 F::encode(&mut *self.bytes, self.data)?;
-                Ok(crc32fast::hash(&self.bytes[start..]))
+                let body = self
+                    .bytes
+                    .get(start..)
+                    .ok_or_else(|| invalid("missing encoded payload"))?;
+                Ok(crc32fast::hash(body))
             }
 
             fn trailer(&mut self, digest: u32) -> io::Result<()> {
@@ -284,4 +291,24 @@ fn checked_slice_rejects_unread_bytes_even_with_valid_crc() {
     ] {
         assert_eq!(error.unwrap_err().to_string(), "trailing snapshot payload");
     }
+}
+
+#[test]
+fn excessive_write_count_fails_before_hashing() {
+    struct BadWriter;
+    impl Write for BadWriter {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Ok(usize::MAX)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut sink = ChecksumWriter {
+        writer: BadWriter,
+        hasher: Hasher::new(),
+    };
+    let error = sink.write(b"data").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(sink.hasher.finalize(), crc32fast::hash(b""));
 }
