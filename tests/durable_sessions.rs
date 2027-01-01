@@ -5070,8 +5070,8 @@ fn reused_pages_follow_the_new_root_through_rotations() -> io::Result<()> {
             .with_pinned_page_reuse();
         #[cfg(feature = "mmap")]
         if mapped {
-            // SAFETY: this temporary store has no external writers.
             use persist_collections::FrozenPrefault;
+            // SAFETY: this temporary store has no external writers.
             db = unsafe { db.with_frozen_mapping(persist_collections::AccessPattern::Random) };
             db = db.with_frozen_prefault(if pages == 1 {
                 FrozenPrefault::Inline { bytes: 1 }
