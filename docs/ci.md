@@ -66,12 +66,14 @@ Raise it in Cargo.toml when a change needs a newer release.
 
 ## Lean warnings
 
-[`lean/check.sh`](../lean/check.sh) builds the models with `lake build --wfail`, so a warning
-from Lean or one of its linters fails the Lean models workflow: an unused variable or simp
-argument, a deprecated name, an experimental tactic. The same script runs locally.
+[`lean/check.sh`](../lean/check.sh) and [`verification/lean/check.sh`](../verification/lean/check.sh)
+build with `lake build --wfail`, so a warning from Lean or one of its linters fails the Lean
+models and Rust to Lean workflows: an unused variable or simp argument, a deprecated name, an
+experimental tactic. The same scripts run locally.
 
-The proofs over extracted Rust in verification/lean do not use `--wfail` yet. They build the
-same models with a newer Lean, which reports deprecations that the older one does not.
+The two folders use different Lean versions, and verification/lean builds some of the models
+in lean/ again. A change to those models must be free of warnings under both versions: the
+newer one reports deprecations that the older one does not know.
 
 ## Spelling and links
 
