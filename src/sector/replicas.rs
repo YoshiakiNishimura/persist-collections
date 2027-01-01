@@ -1,5 +1,20 @@
 //! Publish and retire whole sets. Individual copies are never deleted
 //! while their directory can still be selected by recovery.
+// Safety lints required for this module. A value that comes from outside is
+// checked and reported as an error. An exception needs #[expect] with the
+// invariant that makes it safe. Tests are not restricted.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use super::{Checked, File, FileSnapshot, Json, Path, Undo, fs, invalid, io};
 #[cfg(test)]
 use crate::SnapshotFormat;
@@ -74,7 +89,7 @@ impl SyncWorkers {
         let mut files = files.into_iter();
         let first = files.next().ok_or_else(invalid)?;
         let (done, replies) = channel();
-        let mut sent = 0;
+        let mut sent = Some(0usize);
         let mut result = Ok(());
         for (i, file) in files.enumerate() {
             if i == self.0.len()
@@ -82,23 +97,23 @@ impl SyncWorkers {
             {
                 self.0.push(worker);
             }
-            let Some(worker) = self.0.get(i) else {
+            let Some(jobs) = self.0.get(i).and_then(|w| w.jobs.as_ref()) else {
                 result = result.and(sync(&file));
                 continue;
             };
-            if let Err(e) = worker.jobs.as_ref().unwrap().send((file, done.clone())) {
+            if let Err(e) = jobs.send((file, done.clone())) {
                 result = result.and(sync(&e.0.0));
             } else {
-                sent += 1;
+                sent = sent.and_then(|n| n.checked_add(1));
             }
         }
         drop(done);
         result = result.and(sync(&first));
         for reply in replies {
-            sent -= 1;
+            sent = sent.and_then(|n| n.checked_sub(1));
             result = result.and(reply);
         }
-        if sent != 0 {
+        if sent != Some(0) {
             // A panicking thread can drop its reply before dropping the job
             // receiver. Join the pool so no future flush can enqueue work
             // into that dying receiver. Never retry the uncertain batch.
@@ -128,13 +143,14 @@ fn scoped_flush(
     let sync = &sync;
     std::thread::scope(|scope| -> io::Result<()> {
         let mut workers = Vec::new();
-        for file in &pending[1..] {
+        let (first, rest) = pending.split_first().ok_or_else(invalid)?;
+        for file in rest {
             match std::thread::Builder::new().spawn_scoped(scope, move || sync(file)) {
                 Ok(worker) => workers.push(worker),
                 Err(_) => sync(file)?,
             }
         }
-        sync(&pending[0])?;
+        sync(first)?;
         for worker in workers {
             worker
                 .join()
@@ -147,10 +163,9 @@ fn scoped_flush(
 
 fn encode_undo(undo: &Undo) -> io::Result<Vec<u8>> {
     // At most four JSON bytes per sector byte, with room for metadata.
-    let hint = undo
-        .sectors
-        .first()
-        .map_or(128, |(_, b)| 256 + b.len().min(4096) * 4);
+    let hint = undo.sectors.first().map_or(128, |(_, b)| {
+        b.len().min(4096).saturating_mul(4).saturating_add(256)
+    });
     Checked::<Json>::encode_buffered(undo, hint)
 }
 

@@ -1,5 +1,20 @@
 //! Each committed directory contains all its own names. Reuse is limited
 //! to immutable files in the same slot at the same logical position.
+// Safety lints required for this module. A value that comes from outside is
+// checked and reported as an error. An exception needs #[expect] with the
+// invariant that makes it safe. Tests are not restricted.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use super::{Generation, invalid};
 use crate::folding::Input;
 use persist_collections_proof_kernel::{folding, replica};
@@ -61,11 +76,14 @@ fn part_name(i: usize, slot: usize) -> String {
 fn path(dir: &Path, i: usize, slot: usize) -> std::path::PathBuf {
     dir.join(part_name(i, slot))
 }
-fn frame(origin: u64, i: usize, data: &[u8]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(16 + data.len());
-    buf.extend(replica::frame_tag(origin, i));
+fn frame(origin: u64, i: usize, data: &[u8]) -> io::Result<Vec<u8>> {
+    let tag = replica::frame_tag(origin, i);
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(tag.len().checked_add(data.len()).ok_or_else(invalid)?)
+        .map_err(io::Error::other)?;
+    buf.extend(tag);
     buf.extend(data);
-    buf
+    Ok(buf)
 }
 #[cfg(any(test, not(unix)))]
 fn open_part(path: &Path) -> Option<File> {
@@ -128,7 +146,7 @@ impl replica::ReplayBuffer<&[u8]> for ReplayImage {
         if left > end || end > self.0.len() {
             return false;
         }
-        let growth = body.len().saturating_sub(end - left);
+        let growth = body.len().saturating_sub(end.saturating_sub(left));
         if self.0.try_reserve(growth).is_err() {
             return false;
         }
@@ -457,11 +475,13 @@ fn decode_pinned(parts: &PartDirectory, g: Generation, manifest: &[u8]) -> io::R
         let mut image = ReplayImage(bytes);
         // The manifest count and one accepted block per entry make both
         // tails equally long. Entry zero is the already-validated base.
-        let edits = plan.parts[1..]
+        let (base, remaining) = plan.parts.split_first().ok_or_else(invalid)?;
+        let (_, payloads) = blocks.split_first().ok_or_else(invalid)?;
+        let edits = remaining
             .iter()
-            .zip(&blocks[1..])
+            .zip(payloads)
             .map(|(e, b)| (e.left, e.right, e.origin, b.as_slice()));
-        if !replica::replay_edits(Input(edits), &mut image, plan.parts[0].origin, g.number) {
+        if !replica::replay_edits(Input(edits), &mut image, base.origin, g.number) {
             return Err(invalid());
         }
         bytes = image.0;
@@ -487,11 +507,10 @@ pub(super) fn read(
     }
 }
 
-pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> (usize, usize, &'a [u8]) {
+pub(super) fn edit<'a>(old: &[u8], new: &'a [u8]) -> io::Result<(usize, usize, &'a [u8])> {
     let (left, right) = replica::edges(old, new);
-    let (start, end) =
-        replica::bounds(old.len(), new.len(), left, right).expect("disjoint matched slices");
-    (start, right, &new[start..end])
+    let (start, end) = replica::bounds(old.len(), new.len(), left, right).ok_or_else(invalid)?;
+    Ok((start, right, new.get(start..end).ok_or_else(invalid)?))
 }
 
 struct UnitFiles<'a> {
@@ -578,8 +597,11 @@ pub(super) fn stage(
                 right,
             )
         });
-        let origin = reuse.map_or(next.number, |(_, img)| img.plan.parts[i].origin);
-        let expected = frame(origin, i, block);
+        let origin = match reuse {
+            Some((_, img)) => img.plan.parts.get(i).ok_or_else(invalid)?.origin,
+            None => next.number,
+        };
+        let expected = frame(origin, i, block)?;
         let mut sink = UnitFiles {
             dir,
             base: reuse.map(|(base, _)| base),
@@ -606,12 +628,12 @@ pub(super) fn stage(
                 .iter()
                 .zip(&image.blocks)
                 .map(|(entry, block)| (entry.left, entry.right, block.as_slice()));
-            let delta = std::iter::once_with(|| edit(&image.bytes, bytes));
+            let delta = std::iter::once(edit(&image.bytes, bytes)?);
             replica::emit_edits(Input(retained.chain(delta)), &mut sink)?;
         }
-        (Differential, Some((_, image))) if !image.blocks[0].is_empty() => {
-            let base = image.blocks[0].as_slice();
-            let delta = std::iter::once_with(|| edit(base, bytes));
+        (Differential, Some((_, image))) if image.blocks.first().is_some_and(|b| !b.is_empty()) => {
+            let base = image.blocks.first().ok_or_else(invalid)?.as_slice();
+            let delta = std::iter::once(edit(base, bytes)?);
             replica::emit_edits(Input(std::iter::once((0, 0, base)).chain(delta)), &mut sink)?;
         }
         _ => replica::emit_edits(Input(std::iter::once((0, 0, bytes))), &mut sink)?,
@@ -630,7 +652,7 @@ pub(super) fn observe(
         unit => {
             let image = decode_pinned(&dir, g, &envelope)?;
             let delta = if unit == ReplicationUnit::Differential {
-                replica::base_delta(&image.blocks[0], next)
+                replica::base_delta(image.blocks.first().ok_or_else(invalid)?, next)
             } else {
                 None
             };
@@ -640,7 +662,7 @@ pub(super) fn observe(
             (image.bytes, delta, history, image.blocks.len())
         }
     };
-    let (start, _, body) = edit(&old, next);
+    let (start, _, body) = edit(&old, next)?;
     let touched = usize::try_from(replica::changed_pages(&old, next)).map_err(|_| invalid())?;
     Ok(super::optimizer::Sample {
         size: next.len(),
@@ -661,7 +683,7 @@ fn reconstruct_all_short_binary_edits() {
         .collect();
     for a in &images {
         for b in &images {
-            let (l, r, body) = edit(a, b);
+            let (l, r, body) = edit(a, b).unwrap();
             assert_eq!([&a[..l], body, &a[a.len() - r..]].concat(), *b);
             assert_eq!(l, a.iter().zip(b).take_while(|(x, y)| x == y).count());
             assert_eq!(
@@ -743,7 +765,7 @@ fn frame_majority_binds_origin_index_and_payload() {
         }],
     })
     .unwrap();
-    let good = frame(origin, 0, body);
+    let good = frame(origin, 0, body).unwrap();
     assert_eq!(&good[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
     for policy in [Majority3, Majority5] {
         let dir = tempfile::tempdir().unwrap();
@@ -753,10 +775,10 @@ fn frame_majority_binds_origin_index_and_payload() {
             policy,
         };
         for bad in [
-            frame(origin - 1, 0, body),
-            frame(origin, 1, body),
-            frame(origin, 0, b"abd"),
-            frame(origin, 0, b"ab"),
+            frame(origin - 1, 0, body).unwrap(),
+            frame(origin, 1, body).unwrap(),
+            frame(origin, 0, b"abd").unwrap(),
+            frame(origin, 0, b"ab").unwrap(),
         ] {
             for count in 0..=policy.width() {
                 for slot in 0..policy.width() {
