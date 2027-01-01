@@ -8,4 +8,6 @@ for file in *.lean; do
         exit 1
     fi
 done
-exec lake build
+# A warning fails the build: an unused variable or simp argument, a deprecated
+# name, an experimental tactic. Fix the proof instead of silencing the linter.
+exec lake build --wfail

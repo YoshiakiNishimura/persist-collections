@@ -64,6 +64,15 @@ release with `Path::with_added_extension`). The script builds all targets with e
 that release, and Clippy uses the same field to reject newer standard library APIs.
 Raise it in Cargo.toml when a change needs a newer release.
 
+## Lean warnings
+
+[`lean/check.sh`](../lean/check.sh) builds the models with `lake build --wfail`, so a warning
+from Lean or one of its linters fails the Lean models workflow: an unused variable or simp
+argument, a deprecated name, an experimental tactic. The same script runs locally.
+
+The proofs over extracted Rust in verification/lean do not use `--wfail` yet. They build the
+same models with a newer Lean, which reports deprecations that the older one does not.
+
 ## Spelling and links
 
 The Spelling and links workflow runs two checks over the whole repository for every change.
