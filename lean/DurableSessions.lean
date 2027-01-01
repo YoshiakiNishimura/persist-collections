@@ -4,6 +4,7 @@ private theorem natSumAppend (a b : List Nat) : (a ++ b).sum = a.sum + b.sum := 
   induction a with
   | nil => simp
   | cons x xs ih => simp [ih, Nat.add_assoc]
+attribute [local simp] natSumAppend
 
 private theorem divMonotone {a b k : Nat} (h : a ≤ b) : a / k ≤ b / k := by
   by_cases hk : k = 0
@@ -246,7 +247,7 @@ def readAt (file : PageFile) (p : Pool) (addr : Address) :=
 theorem taggedRead_eq (file : PageFile) (slot : Frame) (overflow : Pool) (addr : Address) :
     (if slot.addr = addr then some slot.page else readAt file overflow addr) =
       readAt file (slot :: overflow) addr := by
-  by_cases h : slot.addr = addr <;> simp [readAt, List.find?_cons, h]
+  by_cases h : slot.addr = addr <;> simp [readAt, h]
 
 theorem hit_or_miss {file : PageFile} {lim : Limit} {p : Pool}
     (h : Good file lim p) (a : Address) : readAt file p a = file[a]?.join := by
@@ -352,7 +353,7 @@ theorem cachedFile_eq (file : PageFile) (lim : Limit) (reads : List Access) :
   apply List.ext_getElem
   · simp [cachedFile]
   · intro i _ hi
-    simp [cachedFile,hit_or_miss (warm_good file lim reads),hi]
+    simp [cachedFile,hit_or_miss (warm_good file lim reads)]
 
 theorem restart_with_pool {depth : Nat} {codec : String} {s next : History} {kind : RestartKind}
     {disk : Disk} (trace : Trace depth codec (initial codec) s)
@@ -384,7 +385,7 @@ theorem uniqueWrites (xs : List Change) :
     split
     · exact ⟨ih.1.cons _,ih.2⟩
     · rename_i absent
-      exact ⟨ih.1.cons₂ _, List.nodup_cons.mpr
+      exact ⟨List.cons_sublist_cons.mpr ih.1, List.nodup_cons.mpr
         ⟨fun h => absent ((ih.1.map Prod.fst).subset h), ih.2⟩⟩
 
 theorem commute (s : Values) (a b : Change) (ne : a.1 ≠ b.1) :
@@ -3307,7 +3308,7 @@ theorem retireRoot {file : PageFile} {lim : Limit} (front back : Pool) (root : F
     Good file lim (front ++ back) ∧
     used (front ++ back) + root.charge = used (front ++ root :: back) := by
   have size : used (front ++ back) + root.charge = used (front ++ root :: back) := by
-    simp [used, natSumAppend]
+    simp [used]
     omega
   obtain ⟨count, bytes, sound⟩ := valid
   refine ⟨⟨?_, by omega, ?_⟩, size⟩
@@ -3750,9 +3751,8 @@ theorem atomicFrameCut (decode : List UInt8 → Option (List Change))
       some (if cut < frame.length then [] else batch) := by
   unfold atomicRows
   by_cases h : cut < frame.length
-  · rw [if_pos h, if_pos (by rw [List.length_take]; omega)]
-  · rw [if_neg h, List.take_of_length_le (by omega)]
-    simp [valid]
+  · simp [h, List.length_take, show min cut frame.length < frame.length by omega]
+  · simp [h, List.take_of_length_le (Nat.le_of_not_gt h), valid]
 
 theorem atomicPipelineRecovery (s : Values) (sealed active batch later : List Change)
     (decode : List UInt8 → Option (List Change)) (frame : List UInt8)
@@ -3950,13 +3950,14 @@ theorem fillLiveExact (lim : Limit) (pool frames : Pool)
   | cons f fs ih =>
     have count : pool.length < lim.pages := by simp at pages; omega
     have size : used pool + f.charge ≤ lim.bytes := by
-      simp [used,natSumAppend] at bytes ⊢
+      simp [used] at bytes ⊢
       omega
     have keep : enqueue lim f pool = pool ++ [f] := by
       cases pool with
       | nil => rfl
-      | cons a as => rw [enqueue, if_pos ⟨count,size⟩]
-    rw [fillLive, if_pos ⟨count,size⟩, keep]
+      | cons a as => rw [enqueue]; simp only [count, size, and_self, ite_true]
+    rw [fillLive]
+    simp only [count, size, and_self, ite_true, keep]
     simpa using ih (pool ++ [f]) (by simpa using pages) (by simpa using bytes)
 
 end PersistCollections.BPlusTree.Cow.Sessions
@@ -4550,7 +4551,7 @@ theorem combineExact (all : Bool) (p q : Nat → Bool) (xs : List Nat)
         x :: combine all (xs.filter p) (xs.filter q) := by rw [combine]; simp
     specialize ih sorted
     cases all <;> cases hp : p x <;> cases hq : q x <;>
-      simp [List.filter_cons, hp, hq, left, right, both, ih]
+      simp [hp, hq, left, right, both, ih]
 
 theorem prefixExact (all : Bool) (p q : Nat → Bool) (xs : List Nat)
     (ordered : xs.Pairwise (· < ·)) (n : Nat) :
@@ -5071,7 +5072,7 @@ theorem keepBranches (lim : Limit) (leaf : Frame) (leaves branches : Pool)
     refine ⟨[], ?_⟩
     cases branches with
     | nil => rfl
-    | cons b bs => rw [List.nil_append, enqueue, if_pos ⟨slots,space⟩]
+    | cons b bs => rw [List.nil_append, enqueue]; simp only [slots, space, and_self, ite_true]
   | cons l ls ih =>
     rw [List.cons_append, enqueue]
     split
@@ -5095,7 +5096,7 @@ theorem priorityGood {file : PageFile} {lim : Limit} (leaves branches : Pool)
   refine ⟨?_, ?_, ?_⟩
   · simp at count ⊢
     omega
-  · simp [used, natSumAppend] at bytes ⊢
+  · simp [used] at bytes ⊢
     omega
   · intro f mem
     apply sound

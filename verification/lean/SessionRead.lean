@@ -111,7 +111,7 @@ theorem adaptiveWindow (size : Bytes → Nat) (bytes : Bytes)
       sized size bytes n = sized size bytes cap := by
   refine ⟨?_, ?_, by rw [anyWindow, anyWindow]⟩
   · cases tail <;> simp [nextWidth] at short <;> omega
-  · cases tail <;> simp [nextWidth] <;> omega
+  · cases tail <;> simp [nextWidth]; omega
 
 -- The old read begins at bytes[0]. The new read starts at the end of
 -- its valid prefix. A short suffix contributes only its actual length.

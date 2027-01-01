@@ -118,7 +118,7 @@ theorem readTree_relocated (before after : PageFile) (move : Address → Address
       split at read
       next wrong => contradiction
       next correct =>
-        rw [if_neg correct]
+        simp only [eq_false correct, ite_false]
         cases record with
         | leaf rows => exact read
         | branch links =>
@@ -252,7 +252,7 @@ theorem compact_candidate (depth : Nat) (codec : String) (s : History) (file : P
             link.1 < (movedManifest depth s file m).nextId ∧
             link.2 < (movedManifest depth s file m).endPos) := by
         simpa [movedManifest, root] using checks
-      rw [if_pos checkNew]
+      simp only [eq_true checkNew, ite_true]
       have content := congrArg (movedView depth s file) result
       simpa [readView, movedManifest, movedView, root] using congrArg some content
     | some link =>
@@ -321,7 +321,7 @@ theorem compact_candidate (depth : Nat) (codec : String) (s : History) (file : P
         have equal : moveLink move link = l := by simpa [movedManifest, root, keep, move] using hl
         subst l
         exact ⟨metadata.1, metadata.2.1, endNew.symm ▸ newBound⟩
-      rw [if_pos checkNew]
+      simp only [eq_true checkNew, ite_true]
       have rootNew : (movedManifest depth s file m).tree = some (moveLink move link) := by
         simp [movedManifest, root, move, keep]
       rw [readView, rootNew, endNew]

@@ -21,7 +21,7 @@ def read32 : Bytes → Option (Nat × Bytes)
 
 theorem read32_write (n : Nat) (rest : Bytes) (fits : n < 4294967296) :
     read32 (le32 n ++ rest) = some (n, rest) := by
-  simp [le32, read32, UInt8.toNat_ofNat]
+  simp [le32, read32]
   omega
 
 def magic : Bytes := [80, 67, 83, 67, 1]
@@ -171,7 +171,7 @@ theorem tree_roundtrip (stored : Stored codec file link tree) (tail : Bytes)
         exact ih c hc _ d (Nat.lt_of_lt_of_le smaller (Nat.le_of_lt_succ enough)))
       rw [List.append_assoc, read, hit]
       unfold branchRecord at checks
-      simp only [Bind.bind, Option.bind, checks, if_true, branchRecord, allChildren]
+      simp only [Bind.bind, Option.bind, checks, ite_true, branchRecord, allChildren]
       rfl
 
 /-- The caller supplies the root offset and the published byte boundary. -/

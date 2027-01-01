@@ -176,7 +176,7 @@ private theorem insertRow_spec (row : Row) (xs ys : List Row)
     split at result
     next lt =>
       cases result
-      refine ⟨List.pairwise_cons.mpr ⟨?_, ordered⟩, by simp [or_comm, or_left_comm]⟩
+      refine ⟨List.pairwise_cons.mpr ⟨?_, ordered⟩, by simp [or_comm]⟩
       intro r hr
       rcases List.mem_cons.mp hr with eq | mem
       · simpa [eq] using lt
@@ -238,9 +238,9 @@ theorem editChildren_eq_partition (key : Nat) (update : Child → Option (List C
       have ab := head b (by simp)
       by_cases hb : b.1 ≤ key
       · have ha : a.1 ≤ key := by omega
-        simp only [editChildren, if_pos hb]
+        simp only [editChildren, hb, ite_true]
         rw [ih tail]
-        simp only [List.takeWhile, ha, hb, decide_true, if_true, List.length_cons]
+        simp only [List.takeWhile, ha, hb, decide_true, List.length_cons]
         simp only [Nat.add_sub_cancel, List.drop_succ_cons, List.take_succ_cons]
         cases List.drop (List.takeWhile (fun c => decide (c.1 ≤ key)) rest).length (b :: rest) with
         | nil => rfl
@@ -358,7 +358,7 @@ private theorem pack_spec (depth : Nat) (edit : Edit) (items : List α)
     Forest depth ((chunks edit items).map link) ∧
       childRows depth ((chunks edit items).map link) = items.flatMap rows := by
   have flat : childRows depth ((chunks edit items).map link) = items.flatMap rows := by
-    simp only [childRows, List.flatMap_map, Function.comp_def, flattenLink]
+    simp only [childRows, List.flatMap_map, flattenLink]
     rw [← List.flatMap_assoc]
     change ((chunks edit items).flatMap id).flatMap rows = _
     rw [List.flatMap_id, chunks_flatten]
@@ -523,7 +523,7 @@ theorem updateRoot_spec (edit : Edit) (root next : Root)
       · intro c hc
         have eq : leafLink [row] = c := by simpa using hc
         subst c
-        exact ⟨⟨row, [], rfl, rfl⟩, by simp [orderedRows, flatten, leafLink], trivial⟩
+        exact ⟨⟨row, [], rfl, rfl⟩, by simp [orderedRows, flatten], trivial⟩
       · simp [Root.rows, Edit.Contains, leafLink, flatten]
   | some c =>
     cases eq : updatePage edit depth c.2 with

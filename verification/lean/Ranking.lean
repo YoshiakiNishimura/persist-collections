@@ -1,5 +1,5 @@
 import Histogram
-import Mathlib.Data.String.Basic
+import StringOrder
 
 namespace PersistCollectionsProofKernel.Maintenance.Allocator.Mutation.Recursive.Planner.Rank
 open Aeneas Aeneas.Std Result Histogram

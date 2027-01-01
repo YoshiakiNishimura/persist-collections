@@ -91,7 +91,7 @@ theorem seek_eq_partition (children : List Child) (lower : Nat)
       have ab := head b (by simp)
       by_cases hb : b.1 ≤ lower
       · have ha : a.1 ≤ lower := by omega
-        rw [seek, if_pos hb, ih tail]
+        simp only [seek, hb, ite_true, ih tail]
         simp [List.takeWhile, ha, hb]
       · by_cases ha : a.1 ≤ lower <;> simp [seek, List.takeWhile, ha, hb]
 

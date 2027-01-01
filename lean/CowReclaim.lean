@@ -181,7 +181,7 @@ theorem clearSlots_image (targets : List Address) (file : PageFile) :
     ReclaimImage targets file (clearSlots targets file) := by
   refine ⟨by simp [clearSlots], ?_⟩
   intro addr outside
-  simp only [clearSlots, List.getElem?_mapIdx, if_neg outside]
+  simp only [clearSlots, List.getElem?_mapIdx, outside, ite_false]
   cases file[addr]? <;> rfl
 
 /-- A partial reclaim preserves each candidate's complete image, not just the visible root. -/

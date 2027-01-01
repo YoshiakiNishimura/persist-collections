@@ -91,7 +91,7 @@ theorem reopen_prefix (depth : Nat) (codec : String) (m : Manifest)
   simp only [reopen] at read ⊢
   split at read
   next checks =>
-    rw [if_pos checks]
+    simp only [eq_true checks, ite_true]
     cases root : m.tree with
     | none => simpa [readView, root] using read
     | some link =>
@@ -127,7 +127,7 @@ theorem appended_record_at_tail (txn : Transaction) (index : Nat) :
 theorem old_prefix_survives_sync (txn : Transaction) :
     Extends txn.before (some txn.synced) := by
   cases prior : txn.before with
-  | none => simp [Extends, prior]
+  | none => simp [Extends]
   | some base => exact (by
       simp [Extends, Transaction.synced, prior])
 

@@ -68,7 +68,7 @@ theorem publish_backed (valid : s.Valid depth name) (backed : Backed codec s ima
   rcases List.mem_append.mp member with old | fresh
   · have ne := Nat.ne_of_lt (valid.2 candidate old).2.1
     obtain ⟨bound, prior⟩ := backed candidate old
-    simp only [publish, if_neg ne]
+    simp only [publish, ne, ite_false]
     constructor
     · rw [layout, List.length_append, List.length_append]
       omega
@@ -77,7 +77,7 @@ theorem publish_backed (valid : s.Valid depth name) (backed : Backed codec s ima
       exact prior _
   · have eq := List.mem_singleton.mp fresh
     subst candidate
-    simp only [publish, if_true]
+    simp only [publish, ite_true]
     exact ⟨Nat.le_refl _, read⟩
 
 /-- Each rename publishes a synced page image and its byte manifest as a
