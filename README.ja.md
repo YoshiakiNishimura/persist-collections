@@ -105,6 +105,11 @@ assert_eq!(report.get(&1), Some(&(600, &"B")));
 間隔を広く取ると読み取りが増えます。途中で失敗しても、実行済みの処理は取り消されません。
 [Leanモデル](lean/DurableSessions.lean) は添字付きの要求を過不足なく分ける前提で、区間ごとの結果の一致を証明します。Rust の走査順と配信処理はテストで検査します。
 
+`ScanBuffers` を再利用するときは `pin.try_visit_ranges_cached(&ranges, strategy, &mut buffers, emit)` を使います。
+区間の間隔も指定する場合は `try_visit_ranges_cached_by` の第4引数に判定関数を渡します。
+`CachePolicy::Branches` のときだけ各走査の最初の葉まで分岐ページを再利用します。ほかの設定ではバッファだけを再利用します。
+既存の複数範囲走査はキャッシュを使いません。キャッシュ済みの分岐は再読込しない場合があるため、保存後の破損検査には使えません。
+
 `Auto.try_scan(&pin, low, high, estimate)` には、推定件数、実測で決めた先読みの損益分岐件数、バイト予算、`LeafDensity` への参照をまとめた `logical::typed::ScanEstimate` を渡します。分岐件数を下回るとページ読み取りを選び、それ以外は固定版の葉密度と配置単位から予算内で先読み幅を決めます。`Auto.scan_window(pin.generation(), estimate)` で選択結果を確認できます。推定が古くても0件でも検索範囲は変わりません。
 
 損益分岐点を測っていない場合は `ScanEstimate::new(rows, budget, &density)` を使うと、短い範囲にも件数に応じた先読み窓を割り当てます。`Auto.try_scan` は計画時に推定値を参照します。更新も行う場合は `Auto.try_scan_learning(&pin, low, high, rows, budget, &mut density)` を使います。各入力を正常に読み切った時点で両端を除く葉から密度を求めます。木とアクセス領域ごとに推定器を分けてください。世代が変わると事前値を使います。

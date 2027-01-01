@@ -368,3 +368,90 @@ fn batch_ranges_match_each_pinned_slice() -> io::Result<()> {
     assert_eq!(calls, 1);
     Ok(())
 }
+
+#[test]
+fn batch_cache_respects_policy_errors_and_pinned_versions() -> io::Result<()> {
+    use persist_collections::{RangeBatch, ScanBuffers};
+    let dir = tempfile::tempdir()?;
+    let mut tree = Tree::open(dir.path(), 1)?;
+    tree.load_sorted(0, (0..8192).map(|k| (k, k)))?;
+    let branches = CachePolicy::Branches {
+        pages: 128,
+        bytes: 64 * 1024,
+    };
+    let ranges = [(4, 12), (0, 3), (6, 8), (6, 8), (20, 19), (8191, 8191)];
+    let mut buffers = ScanBuffers::dual(4096, 0)?;
+    let mut streaming = ScanBuffers::streaming(16384, 0)?;
+    let mut old = tree.read_session(branches)?;
+    tree.publish(
+        tree.generation(),
+        [MapChange::Associate { key: 6, value: 100 }],
+    )?;
+    for policy in [
+        branches,
+        CachePolicy::Disabled,
+        CachePolicy::All {
+            pages: 128,
+            bytes: 65536,
+        },
+    ] {
+        let mut pin = tree.read_session(policy)?;
+        let initial = pin.stats();
+        for strategy in [RangeBatch::Given, RangeBatch::Ascending, RangeBatch::Auto] {
+            let mut expected = Vec::new();
+            pin.try_visit_ranges(&ranges, strategy, |i, k, v| {
+                expected.push((i, *k, *v));
+                Ok(())
+            })?;
+            let mut seen = Vec::new();
+            pin.try_visit_ranges_cached(&ranges, strategy, &mut buffers, |i, k, v| {
+                seen.push((i, *k, *v));
+                Ok(())
+            })?;
+            assert_eq!(seen, expected);
+            let bridge = |hi: &u64, lo: &u64| hi.checked_add(1) == Some(*lo);
+            expected.clear();
+            pin.try_visit_ranges_by(&ranges, strategy, bridge, |i, k, v| {
+                expected.push((i, *k, *v));
+                Ok(())
+            })?;
+            seen.clear();
+            let err = pin
+                .try_visit_ranges_cached_by(&ranges, strategy, &mut streaming, bridge, |i, k, v| {
+                    if seen.len() == 5 {
+                        return Err(io::Error::other("stop"));
+                    }
+                    seen.push((i, *k, *v));
+                    Ok(())
+                })
+                .unwrap_err();
+            assert_eq!(err.to_string(), "stop");
+            assert_eq!(seen, expected[..5]);
+            seen.clear();
+            pin.try_visit_ranges_cached_by(
+                &ranges,
+                strategy,
+                &mut streaming,
+                bridge,
+                |i, k, v| {
+                    seen.push((i, *k, *v));
+                    Ok(())
+                },
+            )?;
+            assert_eq!(seen, expected);
+            assert!(seen.contains(&(2, 6, 100)));
+            old.try_visit_ranges_cached(&ranges, strategy, &mut buffers, |_, k, v| {
+                assert_eq!(k, v);
+                Ok(())
+            })?;
+        }
+        assert_eq!(pin.stats().hits, initial.hits);
+        assert_eq!(pin.stats().misses, initial.misses);
+        if matches!(policy, CachePolicy::Branches { .. }) {
+            assert!(pin.stats().pages > initial.pages);
+        } else {
+            assert_eq!(pin.stats().pages, initial.pages);
+        }
+    }
+    Ok(())
+}

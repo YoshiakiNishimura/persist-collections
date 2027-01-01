@@ -1,5 +1,5 @@
 //! Scheduling closed intervals on one pinned tree.
-use super::{DeserializeOwned, ReadSession, SnapshotFormat, io};
+use super::{DeserializeOwned, ReadSession, ScanBuffers, SnapshotFormat, io};
 
 /// Schedule closed intervals. Each input position is a distinct destination.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +46,62 @@ where
         &mut self,
         ranges: &[(K, K)],
         strategy: RangeBatch,
+        bridge: impl FnMut(&K, &K) -> bool,
+        emit: impl FnMut(usize, &K, &V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.scan_batch::<false>(ranges, strategy, None, bridge, emit)
+    }
+
+    /// Like [Self::try_visit_ranges], reusing scratch buffers across scans.
+    /// With [super::CachePolicy::Branches], each run can reuse branch pages
+    /// during descent to its first leaf. Other policies only reuse buffers.
+    ///
+    /// # Errors
+    /// Stops at the first read or callback error. Prior deliveries remain visible.
+    pub fn try_visit_ranges_cached<const PREFETCH: bool>(
+        &mut self,
+        ranges: &[(K, K)],
+        strategy: RangeBatch,
+        buffers: &mut ScanBuffers<PREFETCH>,
+        emit: impl FnMut(usize, &K, &V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.try_visit_ranges_cached_by(ranges, strategy, buffers, |_, _| false, emit)
+    }
+
+    /// Combine the gap predicate of [Self::try_visit_ranges_by] with the
+    /// physical read strategy of [Self::try_visit_range_cached].
+    ///
+    /// # Errors
+    /// A read or callback error stops delivery, including in a bridged gap.
+    pub fn try_visit_ranges_cached_by<const PREFETCH: bool>(
+        &mut self,
+        ranges: &[(K, K)],
+        strategy: RangeBatch,
+        buffers: &mut ScanBuffers<PREFETCH>,
+        bridge: impl FnMut(&K, &K) -> bool,
+        emit: impl FnMut(usize, &K, &V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.scan_batch(ranges, strategy, Some(buffers), bridge, emit)
+    }
+
+    fn scan_run<const PREFETCH: bool>(
+        &mut self,
+        lo: &K,
+        hi: &K,
+        buffers: Option<&mut ScanBuffers<PREFETCH>>,
+        emit: impl FnMut(K, V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        match buffers {
+            Some(scratch) => self.try_visit_range_cached(lo, hi, scratch, emit),
+            None => self.try_visit_range(lo, hi, emit),
+        }
+    }
+
+    fn scan_batch<const PREFETCH: bool>(
+        &mut self,
+        ranges: &[(K, K)],
+        strategy: RangeBatch,
+        mut buffers: Option<&mut ScanBuffers<PREFETCH>>,
         mut bridge: impl FnMut(&K, &K) -> bool,
         mut emit: impl FnMut(usize, &K, &V) -> io::Result<()>,
     ) -> io::Result<()> {
@@ -74,12 +130,14 @@ where
             let (run, rest) = remaining.split_at(count);
             remaining = rest;
             if count == 1 {
-                self.try_visit_range(lo, hi, |key, value| emit(index, &key, &value))?;
+                self.scan_run(lo, hi, buffers.as_deref_mut(), |key, value| {
+                    emit(index, &key, &value)
+                })?;
                 continue;
             }
             active.clear();
             let mut pending = run.iter().peekable();
-            self.try_visit_range(lo, hi, |key, value| {
+            self.scan_run(lo, hi, buffers.as_deref_mut(), |key, value| {
                 while let Some(&(slot, (_, last))) =
                     pending.next_if(|(_, (start, _))| start <= &key)
                 {

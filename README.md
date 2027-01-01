@@ -108,6 +108,12 @@ argument of `try_visit_ranges_by`, before the visitor. Gaps can cost extra reads
 preceding an error remain visible. The [Lean model](lean/DurableSessions.lean) proves per-slot
 equivalence for any partition preserving tagged requests. Rust tests check scheduling and dispatch.
 
+To reuse scratch windows, call `pin.try_visit_ranges_cached(&ranges, strategy, &mut buffers, emit)`
+with `ScanBuffers`. For gap bridging use `try_visit_ranges_cached_by` with the predicate before
+the visitor. Only `CachePolicy::Branches` reuses branch pages on descent to the first leaf of
+each run. Other policies reuse just the buffers. The original methods still bypass the cache.
+A cached branch need not be reread, so this is not a check for later disk damage.
+
 `Auto.try_scan(&pin, low, high, estimate)` uses a `logical::typed::ScanEstimate` with estimated output rows, a measured read-ahead break-even count, a byte budget and a borrowed `LeafDensity`. Below the threshold it requests page reads. Otherwise it sizes the window in layout units using the density for the pin's generation, capped by the budget. Inspect the decision with `Auto.scan_window(pin.generation(), estimate)`. A stale or zero estimate never limits the rows returned.
 
 Use `ScanEstimate::new(rows, budget, &density)` for proportional read-ahead without a measured cutoff. `Auto.try_scan` reads the estimate once. To update it, use `Auto.try_scan_learning(&pin, low, high, rows, budget, &mut density)`. Each fully consumed input trains its own estimator on complete interior leaves. Keep one estimator per tree and workload region. A generation change uses the prior.
