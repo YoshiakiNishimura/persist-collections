@@ -22,6 +22,10 @@ impl Assignments {
     }
 
     /// Assign `name`, in place when it is already present, else at the end.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers pass literals and numbers; a reference would add a borrow at each of 70 calls"
+    )]
     pub fn set(&mut self, name: &str, value: impl ToString) -> &mut Self {
         let value = value.to_string();
         match self.0.iter_mut().find(|(known, _)| known == name) {
@@ -52,12 +56,20 @@ impl Assignments {
     }
 
     /// Put an assignment before all others.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers pass literals and numbers; a reference would add a borrow at each of 70 calls"
+    )]
     pub fn lead(&mut self, name: &str, value: impl ToString) -> &mut Self {
         self.0.insert(0, (name.to_owned(), value.to_string()));
         self
     }
 
     /// Add an assignment after all others, even when the name is present.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers pass literals and numbers; a reference would add a borrow at each of 70 calls"
+    )]
     pub fn trail(&mut self, name: &str, value: impl ToString) -> &mut Self {
         self.0.push((name.to_owned(), value.to_string()));
         self

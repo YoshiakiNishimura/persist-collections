@@ -39,6 +39,10 @@ trait Store {
     }
     fn ranges(&mut self, data: &[Tx]) -> Result<()>;
     fn put(&mut self, rows: &[Tx]) -> Result<bool>;
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "every engine takes the key by reference; the trait passes on what it is given"
+    )]
     fn get(&mut self, key: &[u8; 8]) -> Result<Option<Vec<u8>>>;
 }
 impl Store for Pc {

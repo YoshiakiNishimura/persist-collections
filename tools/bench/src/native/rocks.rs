@@ -186,6 +186,10 @@ impl From<Error> for io::Error {
 
 /// Take ownership of an error string the C interface allocated. The success
 /// test is inlined into every caller; the failure is out of line.
+#[expect(
+    clippy::inline_always,
+    reason = "the C++ programs this replaces inline the same test; a call here would be a difference between the two"
+)]
 #[inline(always)]
 fn taken(err: *mut c_char) -> Result<(), Error> {
     if err.is_null() {
@@ -208,6 +212,10 @@ fn failure(err: *mut c_char) -> Error {
 }
 
 /// Run a C function that reports through an error pointer.
+#[expect(
+    clippy::inline_always,
+    reason = "the C++ programs this replaces inline the same test; a call here would be a difference between the two"
+)]
 #[inline(always)]
 fn status<T>(call: impl FnOnce(Errptr) -> T) -> Result<T, Error> {
     let mut err = ptr::null_mut();
@@ -243,6 +251,7 @@ impl Options {
 
     /// `Options::create_if_missing`.
     #[inline]
+    #[must_use]
     pub fn create_if_missing(self, create: bool) -> Self {
         // SAFETY: `raw` is a live options object.
         unsafe { rocksdb_options_set_create_if_missing(self.raw, create.into()) };
@@ -252,6 +261,7 @@ impl Options {
     /// A block-based table whose block cache is an LRU cache of `bytes`:
     /// `BlockBasedTableOptions::block_cache = NewLRUCache(bytes)`.
     #[inline]
+    #[must_use]
     pub fn block_cache(self, bytes: usize) -> Self {
         // SAFETY: the options take shared ownership of the cache and copy the
         // table settings, so both temporaries are released here.
@@ -539,6 +549,10 @@ impl Iter<'_> {
         self.part(rocksdb_iter_value)
     }
 
+    #[expect(
+        clippy::inline_always,
+        reason = "the C++ programs this replaces inline the same test; a call here would be a difference between the two"
+    )]
     #[inline(always)]
     fn part(&self, of: unsafe extern "C" fn(*const RawIter, *mut usize) -> *const c_char) -> &[u8] {
         assert!(self.valid);
@@ -683,7 +697,7 @@ impl Handle {
     /// `DB::NewIterator`. The iterator may not outlive the database or the
     /// snapshot its options read at.
     #[inline]
-    pub fn iter<'a>(&'a self, options: &ReadOptions<'a>) -> Iter<'a> {
+    pub fn new_iterator<'a>(&'a self, options: &ReadOptions<'a>) -> Iter<'a> {
         // SAFETY: both handles are live; the iterator copies the options.
         let raw = unsafe { rocksdb_create_iterator(self.raw, options.raw) };
         Iter {
@@ -957,7 +971,7 @@ mod tests {
 
         db.flush().unwrap();
         db.compact_all();
-        let mut iter = db.iter(&old);
+        let mut iter = db.new_iterator(&old);
         let mut seen = Vec::new();
         iter.seek(&key(97));
         while iter.valid() {

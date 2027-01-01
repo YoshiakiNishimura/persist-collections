@@ -132,7 +132,7 @@ impl Store for Rd {
     }
 
     fn range(&self, pin: &rocks::View<'_>, key: u64, width: u64) -> Res<Rows> {
-        let mut iter = self.db.iter(pin.options());
+        let mut iter = self.db.new_iterator(pin.options());
         let mut out = Rows::new();
         iter.seek(&key.to_be_bytes());
         while iter.valid() && (out.len() as u64) < width {
@@ -192,7 +192,7 @@ pub(crate) fn run<S: Store>(path: &Path, width: u64) -> Res {
 
 /// `trace` holds, for each of the 128 steps, the key to write and then
 /// `width` keys to read.
-pub(crate) fn points<S: Store>(path: &Path, width: u64, trace: Vec<u64>) -> Res {
+pub(crate) fn points<S: Store>(path: &Path, width: u64, trace: &[u64]) -> Res {
     require(matches!(width, 1 | 19 | 99))?;
     let (steps, width) = (cast::to_usize(STEPS), cast::to_usize(width));
     require(trace.len() >= steps * (width + 1))?;

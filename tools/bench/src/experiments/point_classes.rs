@@ -194,6 +194,7 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     /// Event lines and archived totals for a trace, from the log model: a
     /// logged key touches no page, any other key hits two pages, and keys
@@ -214,7 +215,7 @@ mod tests {
                     (false, false) => (2, 0),
                 };
                 totals = (totals.0 + hits, totals.1 + misses);
-                stderr.push_str(&format!("{hits},{misses}\n"));
+                writeln!(stderr, "{hits},{misses}").expect("write to a string");
             }
             if phase.epoch >= 2 {
                 let key = (

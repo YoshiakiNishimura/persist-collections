@@ -21,9 +21,9 @@ unused_qualifications = "deny"
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
-# The pedantic group is required, one lint at a time. A lint leaves the last
-# list below when its final finding is fixed. Nothing joins a list without a
-# reason, and no other lint is allowed for the whole crate.
+# The pedantic group is required. Nothing joins a list below without a
+# reason, and no other lint is allowed for the whole crate: an exception is an
+# `#[expect]` with its reason at the item it covers.
 pedantic = { level = "deny", priority = -1 }
 
 # Not adopted for this repository. assert_is_empty, for one, rewrites
@@ -39,6 +39,3 @@ too_many_lines = "allow"
 # Adopted later, starting with the public API of the library.
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
-
-# Not fixed yet, with the number of findings on Rust 1.100.0.
-cast_possible_wrap = "allow" # 1

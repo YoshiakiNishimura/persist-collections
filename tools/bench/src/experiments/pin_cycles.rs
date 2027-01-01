@@ -234,6 +234,7 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn log() -> String {
         let mut text = String::from("running 1 test\n");
@@ -241,9 +242,14 @@ mod tests {
             for step in 0..UPDATES / CYCLES {
                 let n = cycle * (UPDATES / CYCLES) + step + 1;
                 let prefix = if n == 1 { HARNESS_PREFIX } else { "" };
-                text += &format!("{prefix}step,{cycle},{},{}\n", n, 2 * n);
+                writeln!(text, "{prefix}step,{cycle},{},{}", n, 2 * n).expect("write to a string");
             }
-            text += &format!("skipped,3\ncycle,{cycle},10,{},128,1000\n", 100 + cycle);
+            write!(
+                text,
+                "skipped,3\ncycle,{cycle},10,{},128,1000\n",
+                100 + cycle
+            )
+            .expect("write to a string");
         }
         text
     }

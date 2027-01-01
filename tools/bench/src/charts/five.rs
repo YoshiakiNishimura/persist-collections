@@ -128,6 +128,10 @@ const LOAD: [Panel; 4] = [
 
 /// Which experiment a table holds, read from its columns. The tests are
 /// independent because the captions consult them in different orders.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is an independent property read from the columns, not a state"
+)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shape {
     /// Upserts of absent and existing neighbouring keys.
@@ -331,6 +335,7 @@ pub fn build(table: &Table) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn shape(header: &str) -> Shape {
         Shape::of(&header.split(',').map(str::to_owned).collect::<Vec<_>>())
@@ -372,7 +377,7 @@ mod tests {
                     } else {
                         2_000_000 + run * 1_000_000
                     };
-                    text.push_str(&format!("{engine},{width},{ns},{ns},{ns}\n"));
+                    writeln!(text, "{engine},{width},{ns},{ns},{ns}").expect("write to a string");
                 }
             }
         }

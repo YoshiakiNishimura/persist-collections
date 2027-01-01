@@ -55,7 +55,7 @@ For the library, the script also rejects an item that is more visible than it is
 The crates under tools/ declare both lints in their Cargo.toml.
 
 The library and the crates under tools/ also require Clippy's pedantic group, through
-`[lints.clippy]` in each Cargo.toml. Each manifest keeps three lists:
+`[lints.clippy]` in each Cargo.toml. Each manifest keeps up to three lists:
 
 - lints that are not adopted: `assert_is_empty`, `doc_markdown`, `items_after_statements`,
   `many_single_char_names`, `must_use_candidate`, `similar_names` and `too_many_lines`
@@ -63,7 +63,8 @@ The library and the crates under tools/ also require Clippy's pedantic group, th
   `missing_panics_doc`
 - lints that still have findings, each with its count
 
-A lint leaves the third list when its last finding is fixed, and is required from then on. A
+The crates under tools/ have no third list any more. In the library, a lint leaves it when its
+last finding is fixed, and is required from then on. A
 pedantic lint that is in none of the lists is already required. Nothing else is allowed for a
 whole crate: an exception belongs on the line it is about, with its reason.
 

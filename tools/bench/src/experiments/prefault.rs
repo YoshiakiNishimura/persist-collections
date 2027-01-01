@@ -134,6 +134,7 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn all_policy_orders_occur_four_times() {
@@ -172,7 +173,7 @@ mod tests {
         let trace = mixed_keys(0, 19);
         let mut report = String::from("5,6\n");
         for step in 1..=128 {
-            report.push_str(&format!("{step},40{}\n", ",2".repeat(19)));
+            writeln!(report, "{step},40{}", ",2".repeat(19)).expect("write to a string");
         }
         let faults = Faults {
             minor: 700,

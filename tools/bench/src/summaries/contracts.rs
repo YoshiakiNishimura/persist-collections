@@ -114,10 +114,12 @@ mod tests {
                     for op in 0..cast::to_i64(OPERATIONS) {
                         let elapsed = 0.5 + c as f64 + contract as f64 / 4.0 + trial as f64 / 64.0;
                         let latency = 1_000_000 + 1000 * (op + 128 * trial) + 100_000 * contract;
-                        text.push_str(&format!(
-                            "{trial},{clients},{shared},{contract},{elapsed},{},{latency}\n",
+                        writeln!(
+                            text,
+                            "{trial},{clients},{shared},{contract},{elapsed},{},{latency}",
                             trial % 3
-                        ));
+                        )
+                        .expect("write to a string");
                     }
                 }
             }

@@ -173,7 +173,7 @@ impl Store for Rocks {
 
     fn scan(&mut self) -> Res {
         let latest = rocks::ReadOptions::latest();
-        let mut iter = self.db.iter(&latest);
+        let mut iter = self.db.new_iterator(&latest);
         run_ranges(|lo, hi, rows| {
             iter.seek(&lo.to_be_bytes());
             while iter.valid() {
@@ -351,8 +351,8 @@ fn main() -> Res {
     require(engine == "lmdb" || engine == "rocksdb")?;
     let lmdb = engine == "lmdb";
     match mode {
-        "points" if lmdb => return pinned::points::<pinned::Lm>(path, width, read_trace()?),
-        "points" => return pinned::points::<pinned::Rd>(path, width, read_trace()?),
+        "points" if lmdb => return pinned::points::<pinned::Lm>(path, width, &read_trace()?),
+        "points" => return pinned::points::<pinned::Rd>(path, width, &read_trace()?),
         "pinned" if lmdb => return pinned::run::<pinned::Lm>(path, width),
         "pinned" => return pinned::run::<pinned::Rd>(path, width),
         _ => {}

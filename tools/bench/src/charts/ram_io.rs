@@ -136,6 +136,10 @@ enum Arm<'a> {
 }
 
 /// Which experiment the file belongs to, read from its header and plans.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is an independent property read from the columns, not a state"
+)]
 struct Shape {
     /// A value cache reports hits, misses and bypasses.
     values: bool,

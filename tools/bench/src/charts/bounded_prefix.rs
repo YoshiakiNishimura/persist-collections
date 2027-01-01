@@ -86,9 +86,8 @@ impl Range {
         match (self, arm) {
             (_, 0) => size == 0,
             (Range::Forward, 1) => size > cap,
-            (Range::Forward, 2) => size == share,
+            (Range::Forward, 2) | (Range::Reverse, _) => size == share,
             (Range::Forward, _) => false,
-            (Range::Reverse, _) => size == share,
         }
     }
 }

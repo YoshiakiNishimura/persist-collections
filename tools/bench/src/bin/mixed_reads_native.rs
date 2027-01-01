@@ -302,7 +302,7 @@ fn run(engine: &str, path: &Path, seed: u32, budget: usize) -> Res<ExitCode> {
                 db.flush()?;
             } else {
                 let view = db.view(rocks::ReadOptions::latest());
-                let mut iter = db.iter(view.options());
+                let mut iter = db.new_iterator(view.options());
                 pairs(&table, open, seed, |lo, hi, n| {
                     let mut out = Rows::with_capacity(cast::to_usize(n));
                     if n == 1 {

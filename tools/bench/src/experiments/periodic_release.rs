@@ -134,17 +134,19 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn log(skips: impl Fn(usize) -> usize) -> String {
-        (0..CYCLES)
-            .map(|i| {
-                format!(
-                    "test x ... period,{},4,8,100,9,{},5,6,77\n",
-                    i + 1,
-                    skips(i)
-                )
-            })
-            .collect()
+        (0..CYCLES).fold(String::new(), |mut text, i| {
+            writeln!(
+                text,
+                "test x ... period,{},4,8,100,9,{},5,6,77",
+                i + 1,
+                skips(i)
+            )
+            .expect("write to a string");
+            text
+        })
     }
 
     #[test]

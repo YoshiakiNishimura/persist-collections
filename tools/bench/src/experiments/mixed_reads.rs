@@ -306,6 +306,7 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn engines_are_balanced_and_pc_arms_move() {
@@ -400,7 +401,10 @@ mod tests {
         );
         assert!(Reads::parse("1,7,100\n", "mapped_index", true).is_err());
         assert!(Reads::parse("1,7\n", "pc", false).is_err());
-        let full: String = (0..PAIRS).map(|i| format!("1,{i},5\n32,{i},9\n")).collect();
+        let full = (0..PAIRS).fold(String::new(), |mut text, i| {
+            writeln!(text, "1,{i},5\n32,{i},9").expect("write to a string");
+            text
+        });
         Reads::parse(&full, "pc", false)
             .unwrap()
             .check_shape()

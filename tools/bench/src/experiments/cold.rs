@@ -144,10 +144,9 @@ impl Options {
     /// True when any option outside `allowed` was given with a non-empty
     /// value. Most comparisons fix every other choice and accept no company.
     fn mixes(&self, allowed: &[&str]) -> bool {
-        let given = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty());
         self.on.iter().any(|name| !allowed.contains(name))
-            || (given(&self.budget) && !allowed.contains(&"budget"))
-            || (given(&self.baseline) && !allowed.contains(&"baseline"))
+            || (given(self.budget.as_deref()) && !allowed.contains(&"budget"))
+            || (given(self.baseline.as_deref()) && !allowed.contains(&"baseline"))
     }
 }
 
@@ -210,28 +209,35 @@ impl Plan {
             ),
             (
                 o("layout_matrix")
-                    && (o("align") || o("advice") || o("five_page") || given(&options.baseline)),
+                    && (o("align")
+                        || o("advice")
+                        || o("five_page")
+                        || given(options.baseline.as_deref())),
                 "--layout-matrix cannot be combined with another comparison",
             ),
             (
                 o("align")
-                    && (o("advice") || o("five_page") || o("repack") || given(&options.baseline)),
+                    && (o("advice")
+                        || o("five_page")
+                        || o("repack")
+                        || given(options.baseline.as_deref())),
                 "--align requires ordinary point reads",
             ),
             (
-                o("advice") && (o("five_page") || o("repack") || given(&options.baseline)),
+                o("advice")
+                    && (o("five_page") || o("repack") || given(options.baseline.as_deref())),
                 "--advice requires point reads without --five-page",
             ),
             (
                 o("five_page")
                     && (o("leaf")
-                        || given(&options.budget)
+                        || given(options.budget.as_deref())
                         || o("repack")
-                        || given(&options.baseline)),
+                        || given(options.baseline.as_deref())),
                 "--five-page is a standalone comparison",
             ),
             (
-                o("fragments") && !given(&options.baseline),
+                o("fragments") && !given(options.baseline.as_deref()),
                 "--fragments requires --baseline",
             ),
         ];
@@ -264,7 +270,7 @@ impl Plan {
             policy = Some("os-page".into());
             engines[0] = "budget";
         }
-        if given(&options.baseline) {
+        if given(options.baseline.as_deref()) {
             if !repack {
                 return Err(invalid("--baseline requires --repack"));
             }
@@ -404,8 +410,8 @@ impl Plan {
     }
 }
 
-fn given(value: &Option<String>) -> bool {
-    value.as_deref().is_some_and(|v| !v.is_empty())
+fn given(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.is_empty())
 }
 
 /// Which executable runs an arm.

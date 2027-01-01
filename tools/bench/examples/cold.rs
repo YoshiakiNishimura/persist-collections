@@ -434,8 +434,7 @@ fn main() -> Result<()> {
                                 }
                                 BinaryBatch::Direct
                             }
-                            "merged" => BinaryBatch::Ahead { keys, bytes },
-                            "ahead" => BinaryBatch::Ahead { keys, bytes },
+                            "merged" | "ahead" => BinaryBatch::Ahead { keys, bytes },
                             "adaptive" => BinaryBatch::Adaptive {
                                 keys,
                                 bytes,
@@ -620,7 +619,7 @@ fn main() -> Result<()> {
                 if let Ok(window) = std::env::var("PC_LOCALITY_WINDOW") {
                     let width = window.parse::<usize>()?;
                     let slots = std::env::var("PC_PAGE_SLOTS")?.parse()?;
-                    let mut sample = Default::default();
+                    let mut sample = persist_collections::result_cache::Locality::default();
                     assert!(width > 0 && width <= std::env::var("PC_PROBES")?.parse::<usize>()?);
                     let period = std::env::var("PC_REPEAT")
                         .map_or(Ok(usize::MAX), |s| s.parse::<usize>())?;

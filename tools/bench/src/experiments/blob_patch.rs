@@ -8,7 +8,9 @@
 //! process reopens the store and prints the object, which must equal the
 //! patched object computed here.
 use super::{
-    Entry, NATIVE, Programs, csv,
+    Entry, NATIVE, Programs,
+    confined::sha256,
+    csv,
     report::{broken, int},
     usage,
 };
@@ -18,7 +20,6 @@ use crate::{
     pyrandom::PyRandom,
     schedule::rotated,
 };
-use sha2::{Digest, Sha256};
 use std::{io, path::Path, time::Duration};
 
 pub const ENTRY: Entry = Entry {
@@ -71,10 +72,7 @@ pub fn workload(round: u64) -> Workload {
         input.extend_from_slice(&value);
         expected[offset..offset + PATCH].copy_from_slice(&value);
     }
-    let digest = Sha256::digest(&input)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest = sha256(&input);
     Workload {
         input,
         expected,
@@ -204,10 +202,7 @@ mod tests {
         );
         assert_eq!(work.offsets[..3], [909_312, 356_352, 618_496]);
         assert_eq!(work.input.len(), TOTAL + PATCHES * (8 + PATCH));
-        let expected: String = Sha256::digest(&work.expected)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let expected = sha256(&work.expected);
         assert_eq!(
             expected,
             "9dc9f48d5a2cd597f10e555cdced8c66d1a60be105608c7b1383540d059682b9"

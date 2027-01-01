@@ -276,6 +276,7 @@ pub fn rotated_fully(phases: &[Phase]) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::workload::mixed_keys;
+    use std::fmt::Write as _;
 
     #[test]
     fn rotation_follows_distinct_pending_keys() {
@@ -369,7 +370,7 @@ mod tests {
         );
         let mut text = String::from("11,22\n");
         for i in 0..STEPS {
-            text.push_str(&format!("{},5,1,2\n", i + 1));
+            writeln!(text, "{},5,1,2", i + 1).expect("write to a string");
         }
         let log = Log::of(&text).unwrap();
         assert_eq!(log.totals().unwrap(), (11, 22));

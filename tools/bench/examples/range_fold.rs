@@ -6,6 +6,7 @@
     clippy::cast_precision_loss,
     reason = "timings and counts are averaged for the printed result"
 )]
+use std::fmt::Write as _;
 use std::{
     env,
     fs::{self, File},
@@ -162,7 +163,7 @@ fn measure(trial: Trial, path: &Path) -> io::Result<()> {
 
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
-    (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.
+    f64::midpoint(v[(v.len() - 1) / 2], v[v.len() / 2])
 }
 
 fn chart(trial: Trial, csv: &str) -> String {
@@ -246,19 +247,20 @@ fn chart(trial: Trial, csv: &str) -> String {
     );
     for (i, (label, vals)) in data.iter().enumerate() {
         let y = 76 + i * 46 + i / trial.methods().len() * 8;
-        svg += &format!("<text x=\"20\" y=\"{}\">{label}</text>\n", y + 17);
+        writeln!(svg, "<text x=\"20\" y=\"{}\">{label}</text>", y + 17).expect("write to a string");
         for (j, (x, color)) in [(202.0, "#167569"), (540.0, "#995321")]
             .into_iter()
             .enumerate()
         {
             let v = vals[j];
             let width = 224. * v / data.iter().map(|d| d.1[j]).fold(0., f64::max);
-            svg += &format!(
-                r#"<rect x="{x}" y="{y}" width="{width:?}" height="22" fill="{color}"/><text x="{:?}" y="{}">{v:.1}</text>
-"#,
+            writeln!(
+                svg,
+                r#"<rect x="{x}" y="{y}" width="{width:?}" height="22" fill="{color}"/><text x="{:?}" y="{}">{v:.1}</text>"#,
                 x + width + 6.,
                 y + 17
-            );
+            )
+            .expect("write to a string");
         }
     }
     svg + "</g></svg>\n"

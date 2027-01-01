@@ -7,7 +7,7 @@ use crate::{
     workload::{HOT_SHARE, skewed},
 };
 use sha2::{Digest, Sha256};
-use std::{env, io, path::PathBuf};
+use std::{env, fmt::Write as _, io, path::PathBuf};
 
 /// Rows in the store the `cold` example loads.
 pub const ROWS: u64 = 1 << 18;
@@ -50,8 +50,10 @@ pub fn mirrored(ranks: &[u64]) -> Vec<u64> {
 pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .fold(String::new(), |mut text, byte| {
+            write!(text, "{byte:02x}").expect("write to a string");
+            text
+        })
 }
 
 #[cfg(test)]

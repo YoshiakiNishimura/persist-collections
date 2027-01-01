@@ -122,7 +122,9 @@ pub(crate) fn module_name(path: &str) -> &str {
 
 /// Net number of braces a line opens.
 fn brace_delta(line: &str) -> i64 {
-    let count = |brace| line.matches(brace).count() as i64;
+    let count = |brace| {
+        i64::try_from(line.matches(brace).count()).expect("a line has fewer than 2^63 braces")
+    };
     count('{') - count('}')
 }
 

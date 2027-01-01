@@ -212,12 +212,14 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn log() -> String {
         let mut text = String::from("running 1 test\nrolling,gate,2,3,8,10,11,12,13,14,15\n");
         // After the handoff at commit 3 the backlog clears at the second commit.
         for (i, waiting) in [1, 2, 3, 4, 2, 3].into_iter().enumerate() {
-            text += &format!("request,{},{},{waiting}\n", 10 * (i + 1), 100 * (i + 1));
+            writeln!(text, "request,{},{},{waiting}", 10 * (i + 1), 100 * (i + 1))
+                .expect("write to a string");
         }
         text + "validation,7\nvalidation,9\nsweeps,5,4096\ntest result: ok\n"
     }

@@ -450,11 +450,13 @@ mod tests {
             } else {
                 ",,".into()
             };
-            text.push_str(&format!(
-                "{step},{},{},{points},500,1500,{counters}\n",
+            writeln!(
+                text,
+                "{step},{},{},{points},500,1500,{counters}",
                 step * 2000,
                 step * 100
-            ));
+            )
+            .expect("write to a string");
         }
         Table::parse(&text)
     }

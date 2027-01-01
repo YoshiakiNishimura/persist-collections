@@ -88,6 +88,7 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn width_and_arm_orders_combine_evenly() {
@@ -112,7 +113,7 @@ mod tests {
         let trace = mixed_keys(4, 1);
         let mut report = String::from("5,6\n");
         for step in 1..=128 {
-            report.push_str(&format!("{step},9,7\n"));
+            writeln!(report, "{step},9,7").expect("write to a string");
         }
         let found = rows(job, &trace, &report).unwrap();
         assert_eq!(found.len(), 128);

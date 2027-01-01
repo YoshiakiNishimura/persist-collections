@@ -113,6 +113,10 @@ const BATCH_COLUMN: usize = 4;
 
 /// Properties of the selected comparison. A field is true when the option
 /// that introduced the property, or any option built on it, was given.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is an independent command-line option, not a state"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Flags {
     /// Batched reads: three `pc` plans, or seven arms with `five`.
@@ -1538,7 +1542,7 @@ mod tests {
         let pipeline = request("64", &["--pipeline-trace", "p"]).unwrap().flags;
         assert_eq!(
             pipeline.second_seed(0),
-            11_400_714_819_323_198_502 ^ 0x368 ^ 0x455
+            0x9e37_79b9_7f4a_7c26 ^ 0x368 ^ 0x455
         );
         // sorted({(s:=(s*6364136223846793005+1)%2**64)>>46 ...}) from seed 17
         assert_eq!(

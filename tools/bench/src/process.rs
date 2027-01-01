@@ -52,11 +52,13 @@ impl Trial {
         }
     }
 
+    #[must_use]
     pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
         self.args.push(arg.as_ref().to_owned());
         self
     }
 
+    #[must_use]
     pub fn args<S: AsRef<OsStr>>(mut self, args: impl IntoIterator<Item = S>) -> Self {
         self.args
             .extend(args.into_iter().map(|a| a.as_ref().to_owned()));
@@ -64,18 +66,21 @@ impl Trial {
     }
 
     /// Replace the inherited environment with exactly this one.
+    #[must_use]
     pub fn env(mut self, env: &Environment) -> Self {
         self.env = Some(env.0.clone());
         self
     }
 
     /// Text written to the child's standard input, then closed.
+    #[must_use]
     pub fn input(mut self, text: impl Into<String>) -> Self {
         self.input = Some(text.into());
         self
     }
 
     /// Kill the child if it runs longer than this.
+    #[must_use]
     pub fn limit(mut self, limit: Duration) -> Self {
         self.limit = Some(limit);
         self
@@ -238,11 +243,13 @@ impl Environment {
         )
     }
 
+    #[must_use]
     pub fn with(mut self, name: &str, value: impl AsRef<OsStr>) -> Self {
         self.0.insert(name.into(), value.as_ref().to_owned());
         self
     }
 
+    #[must_use]
     pub fn without(mut self, name: &str) -> Self {
         self.0.remove(OsStr::new(name));
         self
@@ -324,6 +331,7 @@ impl Faults {
         })
     }
 
+    #[must_use]
     pub fn since(self, before: Self) -> Self {
         Self {
             minor: self.minor - before.minor,

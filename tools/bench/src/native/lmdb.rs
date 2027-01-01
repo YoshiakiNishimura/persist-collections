@@ -107,6 +107,10 @@ unsafe extern "C" {
 }
 
 /// The success test is inlined into every caller; the failure is out of line.
+#[expect(
+    clippy::inline_always,
+    reason = "the C++ programs this replaces inline the same test; a call here would be a difference between the two"
+)]
 #[inline(always)]
 fn check(code: c_int) -> io::Result<()> {
     if code == 0 {
@@ -297,6 +301,10 @@ impl<'txn> Cursor<'txn> {
         Self::entry(code, key, data)
     }
 
+    #[expect(
+        clippy::inline_always,
+        reason = "the C++ programs this replaces inline the same test; a call here would be a difference between the two"
+    )]
     #[inline(always)]
     fn entry(
         code: c_int,

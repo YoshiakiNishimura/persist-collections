@@ -307,6 +307,7 @@ fn run(args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn modes_choose_arms_widths_and_switches() {
@@ -395,7 +396,7 @@ mod tests {
         let mut text = String::from("70,80\n");
         for step in 1..=STEPS {
             let reads = vec![step.to_string(); width].join(",");
-            text.push_str(&format!("{},{},{reads}\n", 1000 + step, step * width));
+            writeln!(text, "{},{},{reads}", 1000 + step, step * width).expect("write to a string");
         }
         text
     }
@@ -414,7 +415,10 @@ mod tests {
             ["4", "2", "prime", "70", "80", "3", "1003", "6", "3 3"]
         );
         assert!(rows(Mode::Skew, job(Plan::Prime), &report(2), "1,2,3,4,5\n").is_err());
-        let counters: String = (0..96).map(|i| format!("{i},1,2,3,4\n")).collect();
+        let counters = (0..96).fold(String::new(), |mut text, i| {
+            writeln!(text, "{i},1,2,3,4").expect("write to a string");
+            text
+        });
         let counted = rows(Mode::Cache, job(Plan::Engine("hot")), &report(2), &counters).unwrap();
         assert_eq!(counted[31][9..], ["", "", "", "", ""]);
         assert_eq!(counted[32][9..], ["0", "1", "2", "3", "4"]);

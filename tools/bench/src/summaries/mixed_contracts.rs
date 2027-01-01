@@ -217,10 +217,10 @@ mod tests {
                                     0.001 * (1 + clients + contract) as f64 + 0.0001 * trial as f64;
                                 let read = reads == 100 || op % 2 == 0;
                                 let latency = 1_000_000 + 10_000 * op + 100_000 * trial + shared;
-                                text.push_str(&format!(
-                                    "{trial},{clients},{shared},{reads},{contract},{seconds},{},{read},{latency}\n",
+                                writeln!(text,
+                                    "{trial},{clients},{shared},{reads},{contract},{seconds},{},{read},{latency}",
                                     contract + trial
-                                ));
+                                ).expect("write to a string");
                             }
                         }
                     }

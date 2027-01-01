@@ -22,6 +22,7 @@ use crate::{
     workload::{STEPS, mixed_keys},
 };
 use persist_collections::group_by;
+use std::fmt::Write as _;
 use std::{collections::BTreeMap, io};
 
 pub const ENTRY: Entry = Entry {
@@ -132,10 +133,8 @@ pub fn summarize(table: &Table) -> io::Result<String> {
                 }
                 let cells = [0, 1, 2]
                     .map(|q| format!("{:.2}", median(rounds.iter().map(|round| round[q]))));
-                out.push_str(&format!(
-                    "|{width} / {engine} / {name}|{}|\n",
-                    cells.join("|")
-                ));
+                writeln!(out, "|{width} / {engine} / {name}|{}|", cells.join("|"))
+                    .expect("write to a string");
             }
         }
     }

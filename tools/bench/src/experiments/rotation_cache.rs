@@ -134,6 +134,7 @@ fn run(args: &[String]) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::workload::STEPS;
+    use std::fmt::Write as _;
 
     #[test]
     fn all_plan_orders_occur_twice() {
@@ -153,13 +154,13 @@ mod tests {
         let mut stderr = String::new();
         let mut steps = 0;
         for (index, phase) in phases(writes(trace, width)).iter().enumerate() {
-            stdout.push_str(&format!("{},90{}\n", index + 1, ",4".repeat(width)));
+            writeln!(stdout, "{},90{}", index + 1, ",4".repeat(width)).expect("write to a string");
             if phase.rotated {
                 steps = 0;
             }
             if phase.epoch > 0 {
                 steps += 1;
-                stderr.push_str(&format!("{},{},0,17,1024\n", 2 * steps, steps));
+                writeln!(stderr, "{},{},0,17,1024", 2 * steps, steps).expect("write to a string");
             }
         }
         (stdout, stderr)

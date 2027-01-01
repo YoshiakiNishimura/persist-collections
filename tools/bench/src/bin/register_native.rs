@@ -147,7 +147,7 @@ impl Store for Rocks {
     }
 
     fn ranges(&self, data: &[Tx]) -> Res {
-        let mut iter = self.db.iter(&self.latest);
+        let mut iter = self.db.new_iterator(&self.latest);
         scans(data, |lo, hi, n| {
             let mut out = Rows::with_capacity(n);
             iter.seek(lo);
