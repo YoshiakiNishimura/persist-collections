@@ -1021,7 +1021,9 @@ pub use redo::{
 pub use session::{IndexAccess, MappedBinaryIndex, MappedLeafIndex};
 #[cfg(target_os = "linux")]
 pub use session::{RedoUpdateInbox, RedoUpdates};
+mod ranges;
 mod session;
+pub use ranges::RangeBatch;
 #[cfg(all(target_os = "linux", feature = "postcard"))]
 pub use session::BinaryBatch;
 #[cfg(all(target_os = "linux", feature = "mmap"))]

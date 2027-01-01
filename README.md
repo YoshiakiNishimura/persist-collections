@@ -98,6 +98,16 @@ For `join_keys`, Auto always chooses merge when the types establish ascending ke
 
 Single-input plans push rows through the visitor. Merge pulls from independent cursors. Both paths validate order inside decoded leaves and compare the previous last key with the next first key. [Lean proves this boundary rule](lean/KeyEvidence.lean) for lists with natural keys. File reads and decoding are tested in Rust.
 
+For a batch of inclusive intervals on one pinned version, use
+`pin.try_visit_ranges(&ranges, RangeBatch::Auto, |slot, key, value| { /* consume */ Ok(()) })`.
+The slot is the original zero-based position. Keys ascend within each slot. Repeated or overlapping
+intervals receive every matching row independently. Reversed intervals receive none.
+`Given` scans in input order, `Ascending` scans separately by lower bound, and `Auto` combines overlaps.
+For adjacent integer keys, pass `|hi: &u64, lo| hi.checked_add(1) == Some(*lo)` as the third
+argument of `try_visit_ranges_by`, before the visitor. Gaps can cost extra reads. Callback effects
+preceding an error remain visible. The [Lean model](lean/DurableSessions.lean) proves per-slot
+equivalence for any partition preserving tagged requests. Rust tests check scheduling and dispatch.
+
 `Auto.try_scan(&pin, low, high, estimate)` uses a `logical::typed::ScanEstimate` with estimated output rows, a measured read-ahead break-even count, a byte budget and a borrowed `LeafDensity`. Below the threshold it requests page reads. Otherwise it sizes the window in layout units using the density for the pin's generation, capped by the budget. Inspect the decision with `Auto.scan_window(pin.generation(), estimate)`. A stale or zero estimate never limits the rows returned.
 
 Use `ScanEstimate::new(rows, budget, &density)` for proportional read-ahead without a measured cutoff. `Auto.try_scan` reads the estimate once. To update it, use `Auto.try_scan_learning(&pin, low, high, rows, budget, &mut density)`. Each fully consumed input trains its own estimator on complete interior leaves. Keep one estimator per tree and workload region. A generation change uses the prior.

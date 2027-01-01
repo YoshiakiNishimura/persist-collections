@@ -5724,3 +5724,67 @@ theorem checkedExact (q first limit : Nat) (xs : List (Nat × V)) (complete : Bo
   cases valid <;> simp
 
 end PersistCollections.BPlusTree.Cow.Sessions.StreamLeaf
+
+namespace PersistCollections.BPlusTree.Batch
+
+-- src/durable_bplus_tree/ranges.rs. Tags identify original input slots.
+-- A group can bridge arbitrary gaps. Its bounding interval is read once.
+abbrev Request := Nat × Interval
+
+def hull (a b : Interval) : Interval :=
+  ⟨min a.first b.first, max a.last b.last⟩
+
+def bounds : List Request → Interval
+  | [] => ⟨1, 0⟩
+  | [r] => r.2
+  | r :: s :: rs => hull r.2 (bounds (s :: rs))
+
+theorem covers {r : Request} {group : List Request} (h : r ∈ group) :
+    (bounds group).first ≤ r.2.first ∧ r.2.last ≤ (bounds group).last := by
+  induction group with
+  | nil => simp at h
+  | cons a rest ih =>
+    cases rest with
+    | nil => simp at h; subst r; simp [bounds]
+    | cons b tail =>
+      simp only [bounds, hull]
+      rcases List.mem_cons.mp h with eq | mem
+      · subst r; omega
+      · obtain ⟨_, _⟩ := ih mem
+        omega
+
+theorem project {depth : Nat} {root : Page} (valid : Valid depth root)
+    {r : Request} {group : List Request} (h : r ∈ group) :
+    rangeRows (visit (bounds group) depth root) r.2 = visit r.2 depth root := by
+  rw [visit_eq_rangeRows _ _ _ valid, visit_eq_rangeRows _ _ _ valid]
+  obtain ⟨_, _⟩ := covers h
+  unfold rangeRows
+  rw [List.filter_filter]
+  congr 1
+  funext row
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true, Interval.contains, decide_eq_true_eq]
+  omega
+
+def deliver (depth : Nat) (root : Page) (group : List Request) : List (Nat × List Row) :=
+  let rows := visit (bounds group) depth root
+  group.map fun r => (r.1, rangeRows rows r.2)
+
+-- Every reordering and grouping preserving tagged requests delivers the
+-- same per-slot ordered lists, including repeated and reversed intervals.
+theorem schedule {depth : Nat} {root : Page} (valid : Valid depth root)
+    (groups : List (List Request)) (requests : List Request)
+    (partition : groups.flatten.Perm requests) :
+    (groups.flatMap (deliver depth root)).Perm
+      (requests.map fun r => (r.1, visit r.2 depth root)) := by
+  have same : ∀ group, deliver depth root group =
+      group.map (fun r => (r.1, visit r.2 depth root)) := by
+    intro group
+    apply List.map_congr_left
+    intro r hr
+    exact congrArg (Prod.mk r.1) (project valid hr)
+  rw [show deliver depth root = _ from funext same]
+  simpa only [List.map_flatten, List.flatMap_def, List.map_map, Function.comp_def] using
+    partition.map (fun r => (r.1, visit r.2 depth root))
+
+end PersistCollections.BPlusTree.Batch

@@ -306,3 +306,65 @@ fn pinned_feedback_matches_on_both_paths() -> io::Result<()> {
     assert_eq!(visit.predict(version), learned);
     Ok(())
 }
+
+#[test]
+fn batch_ranges_match_each_pinned_slice() -> io::Result<()> {
+    use persist_collections::RangeBatch;
+    let dir = tempfile::tempdir()?;
+    let mut db = Tree::open(dir.path(), 1)?;
+    let rows = (0..1024)
+        .map(|k| (k * 2, k))
+        .chain([(u64::MAX, 42)])
+        .collect::<Vec<_>>();
+    db.load_sorted(0, rows.iter().copied())?;
+    let mut pin = db.read_session(CachePolicy::Disabled)?;
+    db.publish(db.generation(), [MapChange::Associate { key: 1, value: 7 }])?;
+    let mut rng = Rng(19);
+    for n in 0..32 {
+        let mut ranges = vec![
+            (50, 90),
+            (5, 50),
+            (50, 90),
+            (17, 18),
+            (1, 1),
+            (8, 7),
+            (u64::MAX, u64::MAX),
+        ];
+        ranges.extend((0..n).map(|_| (rng.below(2100), rng.below(2100))));
+        let expected = ranges
+            .iter()
+            .map(|&(lo, hi)| {
+                rows.iter()
+                    .copied()
+                    .filter(|&(k, _)| lo <= k && k <= hi)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        for strategy in [RangeBatch::Given, RangeBatch::Ascending, RangeBatch::Auto] {
+            for gap in [0, 1, u64::MAX] {
+                let mut actual = vec![Vec::new(); ranges.len()];
+                pin.try_visit_ranges_by(
+                    &ranges,
+                    strategy,
+                    |a, b| b.saturating_sub(*a) <= gap,
+                    |i, k, v| {
+                        actual[i].push((*k, *v));
+                        Ok(())
+                    },
+                )?;
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+    pin.try_visit_ranges(&[], RangeBatch::Auto, |_, _, _| unreachable!())?;
+    let mut calls = 0;
+    let error = pin
+        .try_visit_ranges(&[(0, 10), (0, 10)], RangeBatch::Auto, |_, _, _| {
+            calls += 1;
+            Err(io::Error::other("stop"))
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), "stop");
+    assert_eq!(calls, 1);
+    Ok(())
+}
