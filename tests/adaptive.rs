@@ -17,14 +17,14 @@ fn failure_and_loss_of_capability() {
         || Some(2),
         |x| x + 1,
         choose,
-        |p, _| {
+        |p, ()| {
             assert_eq!(p, 0);
             Ok::<_, ()>(())
         },
     )
     .unwrap();
     assert_eq!(c.pending(), Some(3));
-    assert!(c.step(|| Some(3), |x| x, choose, |_, _| Err(())).is_err());
+    assert!(c.step(|| Some(3), |x| x, choose, |_, ()| Err(())).is_err());
     assert_eq!((c.active(), c.pending(), c.switches()), (0, Some(3), 0));
     c.step(
         || Some(1),
@@ -34,7 +34,7 @@ fn failure_and_loss_of_capability() {
             incumbent_valid: false,
             payload: (),
         },
-        |_, _| Ok::<_, ()>(()),
+        |_, ()| Ok::<_, ()>(()),
     )
     .unwrap();
     assert_eq!((c.active(), c.pending(), c.switches()), (1, None, 1));

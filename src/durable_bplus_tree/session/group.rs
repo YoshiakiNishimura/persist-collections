@@ -270,7 +270,7 @@ impl<K: Clone + Ord + Serialize + DeserializeOwned, A, R> CowUpdateInbox<K, A, R
             limit,
             window,
             bytes,
-            |_: &mut (), batch, key, arg, _| stage(batch, key, arg),
+            |(): &mut (), batch, key, arg, _| stage(batch, key, arg),
         )
     }
 
@@ -1505,11 +1505,11 @@ mod tests {
         impl RangeFold<u64, u64, ()> for Abort {
             type Acc = ();
             type Reply = ();
-            fn seed(&self, _: &u64, _: &()) {}
-            fn step(&self, _: &mut (), k: &u64, _: &u64) {
+            fn seed(&self, _: &u64, (): &()) {}
+            fn step(&self, (): &mut (), k: &u64, _: &u64) {
                 assert_ne!(*k, 2);
             }
-            fn finish(&self, _: &u64, _: (), _: ()) -> (u64, ()) {
+            fn finish(&self, _: &u64, (): (), (): ()) -> (u64, ()) {
                 (5, ())
             }
         }

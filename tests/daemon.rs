@@ -203,7 +203,7 @@ fn daemon_backup_can_use_another_format_and_restore_after_shutdown() {
     assert_eq!(success(&socket, "json", &["insert", "keep me"]), b"2\n");
     success(&socket, "json", &["delete", "1"]);
     let created = backup();
-    assert!(created.status.success(), "{:?}", created);
+    assert!(created.status.success(), "{created:?}");
     let original = fs::read(&archive).unwrap();
     assert!(!backup().status.success());
     assert_eq!(fs::read(&archive).unwrap(), original);
@@ -216,7 +216,7 @@ fn daemon_backup_can_use_another_format_and_restore_after_shutdown() {
         .arg(&archive)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{:?}", output);
+    assert!(output.status.success(), "{output:?}");
     let list = cli()
         .args(["--format", "msgpack"])
         .arg(&restored)

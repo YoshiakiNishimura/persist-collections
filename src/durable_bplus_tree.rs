@@ -2224,7 +2224,7 @@ fn crc32_table_matches_bitwise_format() {
 
 #[test]
 fn anchor_prefixes_preserve_old_or_new_or_reject() -> io::Result<()> {
-    for generation in [2, 256, u32::MAX as u64 + 1, u64::MAX] {
+    for generation in [2, 256, u64::from(u32::MAX) + 1, u64::MAX] {
         let next = Anchor {
             arena: 1,
             schema: 42,
@@ -2417,7 +2417,7 @@ mod tests {
             &2,
             &9,
             &mut budget,
-            &mut |k, _| {
+            &mut |k, ()| {
                 out.push(k);
                 Ok(())
             },
@@ -2454,7 +2454,7 @@ mod tests {
             &2,
             &9,
             &mut budget,
-            &mut |k, _| {
+            &mut |k, ()| {
                 out.push(k);
                 Ok(())
             },

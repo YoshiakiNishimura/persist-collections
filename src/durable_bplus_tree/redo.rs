@@ -818,7 +818,7 @@ impl<
         };
         self.log
             .write_all(physical)
-            .and_then(|_| match self.sync {
+            .and_then(|()| match self.sync {
                 RedoSync::Data => self.log.sync_data(),
                 RedoSync::FileOnWrite => Ok(()),
             })

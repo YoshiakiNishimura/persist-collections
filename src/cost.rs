@@ -384,11 +384,11 @@ impl Constraints {
         // for enabled bounds when no distribution is available.
         let disk = PredicateCost {
             work: 2,
-            rejects: self.disk_bytes.is_some() as u32,
+            rejects: u32::from(self.disk_bytes.is_some()),
         };
         let latency = PredicateCost {
             work: 1,
-            rejects: self.latency.is_some() as u32,
+            rejects: u32::from(self.latency.is_some()),
         };
         let tail = conjunction(
             |x: &CostEstimate| {

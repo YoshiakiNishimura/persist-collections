@@ -674,7 +674,7 @@ fn wal_body_latency() -> io::Result<()> {
                 println!(
                     "body,{},{len},{count},{ms:.3},{:.0}",
                     if buffered { "new" } else { "old" },
-                    count as f64 * 1000. / ms
+                    f64::from(count) * 1000. / ms
                 );
             }
         }

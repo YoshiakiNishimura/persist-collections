@@ -161,10 +161,10 @@ fn plan<'a, K: Ord + Hash + Clone, R>(
                 *count = hint(t, key, len).unwrap_or(*count).min(len);
             }
             // Inconsistent hints must not assign more than the live mass.
-            let mass: u128 = f.values().map(|&x| x as u128).sum();
-            if mass > len as u128 {
+            let mass: u128 = f.values().map(|&x| u128::from(x)).sum();
+            if mass > u128::from(len) {
                 for count in f.values_mut() {
-                    *count = (*count as u128 * len as u128 / mass) as u64;
+                    *count = (u128::from(*count) * u128::from(len) / mass) as u64;
                 }
             }
             f

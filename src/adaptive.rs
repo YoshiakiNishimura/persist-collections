@@ -245,7 +245,7 @@ impl<P: Copy + Eq> Controller<P> {
         next.step(
             || Some(()),
             std::convert::identity,
-            |_, _| Choice {
+            |(), _| Choice {
                 best,
                 incumbent_valid,
                 payload: (),
@@ -639,8 +639,8 @@ mod controller_transition_tests {
                                 let mut calls = 0;
                                 let outcome = c.step(
                                     || Some(()),
-                                    |_| (),
-                                    |_, _| Choice {
+                                    |()| (),
+                                    |(), _| Choice {
                                         best,
                                         incumbent_valid: valid,
                                         payload: 17,
@@ -674,7 +674,7 @@ mod controller_transition_tests {
     #[test]
     fn confirmed_retry_survives_failure_and_empty_window() {
         let mut c = Controller::new(0);
-        let choose = |_, _| Choice {
+        let choose = |(), _| Choice {
             best: 1,
             incumbent_valid: true,
             payload: (),
@@ -685,7 +685,7 @@ mod controller_transition_tests {
                 || sample,
                 |x| x,
                 choose,
-                |target, _| {
+                |target, ()| {
                     attempted = Some(target);
                     if success { Ok(()) } else { Err(()) }
                 },

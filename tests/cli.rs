@@ -66,7 +66,7 @@ fn historical_snapshots_are_readable_and_backups_restore_ids() {
         };
         fs::write(&source, bytes).unwrap();
         let listed = invoke(&source, "list", None);
-        assert!(listed.status.success(), "{format}: {:?}", listed);
+        assert!(listed.status.success(), "{format}: {listed:?}");
         assert_eq!(
             serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
             json!([{"id": 2, "text": "kept"}])
@@ -80,7 +80,7 @@ fn historical_snapshots_are_readable_and_backups_restore_ids() {
         assert!(invoke(&restored, "restore", Some(&backup)).status.success());
         assert!(!invoke(&restored, "backup", Some(&backup)).status.success());
         let inserted = invoke(&restored, "insert", Some(Path::new("new")));
-        assert!(inserted.status.success(), "{:?}", inserted);
+        assert!(inserted.status.success(), "{inserted:?}");
         assert_eq!(inserted.stdout, b"3\n");
 
         fs::remove_file(&source).unwrap();
@@ -103,7 +103,7 @@ fn checksummed_postcard_store_can_be_backed_up_and_restored() {
             .arg(argument)
             .output()
             .unwrap();
-        assert!(output.status.success(), "{:?}", output);
+        assert!(output.status.success(), "{output:?}");
         output.stdout
     };
     assert_eq!(run_checked(&source, "insert", Path::new("kept")), b"1\n");
@@ -153,7 +153,7 @@ fn explicit_messagepack_format_round_trips_and_rejects_json() {
     };
 
     let inserted = run_binary(&binary, &["insert", "記録"]);
-    assert!(inserted.status.success(), "{:?}", inserted);
+    assert!(inserted.status.success(), "{inserted:?}");
     assert_eq!(inserted.stdout, b"1\n");
     let data = fs::read(&binary).unwrap();
     assert_eq!(data[0], 0x82); // MessagePack map with two fields.

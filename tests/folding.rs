@@ -75,7 +75,7 @@ fn compare_all_small_inputs() {
                     x
                 })
                 .collect();
-            assert_eq!(count(&xs), Ok(n as u64));
+            assert_eq!(count(&xs), Ok(u64::from(n)));
             let expected = xs.iter().map(|&x| u128::from(x)).sum::<u128>();
             assert_eq!(
                 sum(xs.iter().copied()),

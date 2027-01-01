@@ -289,7 +289,7 @@ fn covering_range_keeps_ties_and_the_pinned_version() -> io::Result<()> {
         7
     );
     assert_eq!(
-        view.try_fold_covered_range(&lo, &hi, n, (), |_, _, _| Err(io::Error::other("stop")))
+        view.try_fold_covered_range(&lo, &hi, n, (), |(), _, _| Err(io::Error::other("stop")))
             .unwrap_err()
             .kind(),
         io::ErrorKind::Other

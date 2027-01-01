@@ -238,7 +238,7 @@ impl<F: WalFormat> RecordStore<F> {
         };
         let _ = session
             .cleanup()
-            .and_then(|_| sync(&session.root.join("images")));
+            .and_then(|()| sync(&session.root.join("images")));
         store.managed = Some(session);
         Ok(store)
     }

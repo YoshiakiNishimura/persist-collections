@@ -137,7 +137,7 @@ impl Optimizer {
         let result = trial.step(
             || Some(()),
             std::convert::identity,
-            |_, _| Choice {
+            |(), _| Choice {
                 best,
                 incumbent_valid,
                 payload: (),
@@ -164,7 +164,7 @@ impl Optimizer {
     }
 }
 fn micros(d: Duration) -> u64 {
-    d.as_micros().min(u64::MAX as u128) as u64
+    d.as_micros().min(u128::from(u64::MAX)) as u64
 }
 impl Sample {
     fn estimate(

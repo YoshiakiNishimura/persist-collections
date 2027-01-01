@@ -1196,7 +1196,7 @@ impl HistoryGcStrategy {
                 let mut gaps = Vec::new();
                 if oldest.is_some() {
                     let available =
-                        mark_candidates(stop, state.generation, deltas.iter().map(|(g, _)| *g))?;
+                        mark_candidates(stop, state.generation, deltas.iter().map(|(g, ())| *g))?;
                     let mut end = available.len();
                     let mut upper = state.generation;
                     walk(dir, state, stop, |g, _, _, inline| {
@@ -1939,7 +1939,7 @@ where
             } else {
                 deltas
                     .iter()
-                    .filter(|(g, _)| protected.removable(Some(*g), cutoff, current, no_pins))
+                    .filter(|(g, ())| protected.removable(Some(*g), cutoff, current, no_pins))
                     .take(limit.saturating_sub(stage_count))
                     .count()
             };
