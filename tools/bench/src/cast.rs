@@ -28,28 +28,44 @@ fn out_of_range(value: &dyn Debug, target: &str) -> ! {
     panic!("{value:?} does not fit {target}")
 }
 
-/// An index, length or capacity. Panics when `value` is negative or too large.
+/// An index, length or capacity.
+///
+/// # Panics
+///
+/// When `value` is negative or too large.
 #[inline]
 #[track_caller]
 pub fn to_usize<T: Copy + Debug + TryInto<usize>>(value: T) -> usize {
     fit(value, "usize")
 }
 
-/// A count or a key. Panics when `value` is negative or too large.
+/// A count or a key.
+///
+/// # Panics
+///
+/// When `value` is negative or too large.
 #[inline]
 #[track_caller]
 pub fn to_u64<T: Copy + Debug + TryInto<u64>>(value: T) -> u64 {
     fit(value, "u64")
 }
 
-/// A value for a signed column or a signed coordinate. Panics when `value` is too large.
+/// A value for a signed column or a signed coordinate.
+///
+/// # Panics
+///
+/// When `value` is too large.
 #[inline]
 #[track_caller]
 pub fn to_i64<T: Copy + Debug + TryInto<i64>>(value: T) -> i64 {
     fit(value, "i64")
 }
 
-/// A small count, such as a row of a chart. Panics when `value` is negative or too large.
+/// A small count, such as a row of a chart.
+///
+/// # Panics
+///
+/// When `value` is negative or too large.
 #[inline]
 #[track_caller]
 pub fn to_u32<T: Copy + Debug + TryInto<u32>>(value: T) -> u32 {
@@ -73,8 +89,10 @@ pub const fn low_u32(value: u64) -> u32 {
 
 /// The integer part of a finite, non-negative `value` below 2^53, as an index.
 ///
-/// Panics on any other value: a NaN, a negative number or a fraction would
-/// otherwise turn into a plausible index.
+/// # Panics
+///
+/// On any other value: a NaN, a negative number or a fraction would otherwise
+/// turn into a plausible index.
 #[inline]
 #[track_caller]
 #[expect(
@@ -93,7 +111,9 @@ pub fn whole_to_usize(value: f64) -> usize {
 
 /// The integer part of a finite `value` of magnitude below 2^53 with no fraction.
 ///
-/// Panics on any other value.
+/// # Panics
+///
+/// On any other value.
 #[inline]
 #[track_caller]
 #[expect(

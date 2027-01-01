@@ -302,6 +302,12 @@ const VALUE_GAP: f64 = 5.0;
 /// Colours of the first arm, the second arm and all others.
 const COLORS: [&str; 3] = ["#38759c", "#ac5022", "#13765b"];
 
+/// The chart and the table of one study, from the rows of its runs.
+///
+/// # Panics
+///
+/// On a table that lacks a column the study reads, or holds text where it
+/// reads a number.
 pub fn build(table: &Table, study: Study) -> Outcome {
     let grouped_rows = group_by(table.rows(), |r| {
         (r.int("width"), r.get("engine"), r.int("round"))

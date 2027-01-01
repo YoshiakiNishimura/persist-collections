@@ -58,6 +58,10 @@ pub fn repr(x: f64) -> String {
 }
 
 /// `f"{x:g}"`: six significant digits without trailing zeros.
+///
+/// # Panics
+///
+/// When `x` is infinite or not a number.
 pub fn general(x: f64) -> String {
     if x == 0.0 {
         return if x.is_sign_negative() { "-0" } else { "0" }.into();

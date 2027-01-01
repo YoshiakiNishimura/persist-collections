@@ -525,7 +525,11 @@ impl Iter<'_> {
         self.valid
     }
 
-    /// `Iterator::Next`, then `Iterator::Valid`. Only for a valid iterator.
+    /// `Iterator::Next`, then `Iterator::Valid`.
+    ///
+    /// # Panics
+    ///
+    /// When the iterator is not valid: RocksDB leaves `Next` undefined there.
     #[inline]
     pub fn step(&mut self) {
         assert!(self.valid);
@@ -673,6 +677,11 @@ impl Handle {
     }
 
     /// `DB::GetSnapshot`.
+    ///
+    /// # Panics
+    ///
+    /// When the database returns no snapshot, which it does only if it was
+    /// opened without support for them.
     #[inline]
     pub fn snapshot(&self) -> Snapshot<'_> {
         // SAFETY: the database is live and the snapshot borrows it.

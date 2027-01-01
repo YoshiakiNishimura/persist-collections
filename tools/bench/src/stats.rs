@@ -17,6 +17,10 @@ pub fn sorted(values: impl IntoIterator<Item = f64>) -> Vec<f64> {
 }
 
 /// `statistics.median` of floats: the middle value, or the mean of the two.
+///
+/// # Panics
+///
+/// When there are no values.
 pub fn median(values: impl IntoIterator<Item = f64>) -> f64 {
     let values = sorted(values);
     assert!(!values.is_empty(), "median of no values");
@@ -30,6 +34,10 @@ pub fn median(values: impl IntoIterator<Item = f64>) -> f64 {
 
 /// `statistics.median` of integers. An odd count keeps the integer; an even
 /// count divides and becomes a float, which changes how the result prints.
+///
+/// # Panics
+///
+/// When there are no values.
 pub fn median_int(values: impl IntoIterator<Item = i64>) -> Num {
     let mut values: Vec<i64> = values.into_iter().collect();
     assert!(!values.is_empty(), "median of no values");
@@ -81,6 +89,10 @@ pub fn smallest(values: impl IntoIterator<Item = f64>) -> f64 {
 }
 
 /// `statistics.mean` of integers: the exact sum divided once.
+///
+/// # Panics
+///
+/// When there are no values.
 pub fn mean_int(values: impl IntoIterator<Item = i64>) -> f64 {
     let (total, count) = fold(values, (0i128, 0u64), |(total, count), x| {
         (total + i128::from(x), count + 1)
@@ -91,6 +103,10 @@ pub fn mean_int(values: impl IntoIterator<Item = i64>) -> f64 {
 
 /// The value at nearest rank `numerator / denominator` of ascending values:
 /// index `ceil(n * numerator / denominator) - 1`.
+///
+/// # Panics
+///
+/// When there are no values, or the rank is not a fraction between 0 and 1.
 pub fn nearest_rank<T: Copy>(ascending: &[T], numerator: usize, denominator: usize) -> T {
     assert!(!ascending.is_empty() && numerator <= denominator && denominator > 0);
     ascending[(numerator * ascending.len()).saturating_sub(1) / denominator]

@@ -23,7 +23,11 @@ pub struct Row<'a> {
 }
 
 impl<'a> Row<'a> {
-    /// The text of a column. Panics on a name the header lacks, like `row["name"]`.
+    /// The text of a column, like `row["name"]`.
+    ///
+    /// # Panics
+    ///
+    /// On a name the header lacks.
     pub fn get(&self, column: &str) -> &'a str {
         let index = self
             .header
@@ -34,6 +38,10 @@ impl<'a> Row<'a> {
     }
 
     /// `int(row[column])`.
+    ///
+    /// # Panics
+    ///
+    /// On a name the header lacks, and on text that is not an integer.
     pub fn int(&self, column: &str) -> i64 {
         let text = self.get(column);
         text.trim()
@@ -42,6 +50,10 @@ impl<'a> Row<'a> {
     }
 
     /// `float(row[column])`.
+    ///
+    /// # Panics
+    ///
+    /// On a name the header lacks, and on text that is not a number.
     pub fn float(&self, column: &str) -> f64 {
         let text = self.get(column);
         text.trim()

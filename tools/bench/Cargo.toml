@@ -77,4 +77,3 @@ too_many_lines = "allow"
 
 # Adopted later, starting with the public API of the library.
 missing_errors_doc = "allow" # 133
-missing_panics_doc = "allow" # 15

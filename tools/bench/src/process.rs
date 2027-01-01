@@ -105,6 +105,11 @@ impl Trial {
     }
 
     /// Run to completion and capture both streams, whatever the exit status.
+    ///
+    /// # Panics
+    ///
+    /// When the thread that writes the child's input, or the one that reads
+    /// its error stream, panicked.
     pub fn run(&self) -> io::Result<Output> {
         let mut command = self.command();
         command

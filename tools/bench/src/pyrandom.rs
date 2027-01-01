@@ -85,6 +85,10 @@ impl PyRandom {
     }
 
     /// `getrandbits(k)` for 1 <= k <= 64.
+    ///
+    /// # Panics
+    ///
+    /// When `k` is outside that range.
     pub fn bits(&mut self, k: u32) -> u64 {
         assert!((1..=64).contains(&k));
         if k <= 32 {
@@ -95,6 +99,10 @@ impl PyRandom {
     }
 
     /// `_randbelow(n)`: rejection sampling on the bit length of n.
+    ///
+    /// # Panics
+    ///
+    /// When `n` is zero.
     pub fn below(&mut self, n: u64) -> u64 {
         assert!(n > 0);
         let k = 64 - n.leading_zeros();
@@ -137,6 +145,10 @@ impl PyRandom {
     }
 
     /// `sample(population, k)`.
+    ///
+    /// # Panics
+    ///
+    /// When `k` exceeds the size of the population.
     #[expect(
         clippy::cast_precision_loss,
         reason = "CPython computes this in double precision; a length is far below 2^53"
