@@ -5,67 +5,67 @@
 //! page's first generator, so that the same sources give the same page.
 
 /// A character that can be part of an identifier or a number.
-pub fn is_word(c: char) -> bool {
+pub(crate) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
 /// White space, including the four ASCII information separators.
-pub fn is_space(c: char) -> bool {
+pub(crate) fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-pub fn char_before(text: &str, pos: usize) -> Option<char> {
+pub(crate) fn char_before(text: &str, pos: usize) -> Option<char> {
     text[..pos].chars().next_back()
 }
 
-pub fn char_at(text: &str, pos: usize) -> Option<char> {
+pub(crate) fn char_at(text: &str, pos: usize) -> Option<char> {
     text[pos..].chars().next()
 }
 
 /// Whether `pos` lies between a word character and a non-word character.
 /// The two ends of the text count as non-word.
-pub fn is_boundary(text: &str, pos: usize) -> bool {
+pub(crate) fn is_boundary(text: &str, pos: usize) -> bool {
     char_before(text, pos).is_some_and(is_word) != char_at(text, pos).is_some_and(is_word)
 }
 
 /// Whether `pos` is the first position of a line.
-pub fn is_line_start(text: &str, pos: usize) -> bool {
+pub(crate) fn is_line_start(text: &str, pos: usize) -> bool {
     pos == 0 || text.as_bytes()[pos - 1] == b'\n'
 }
 
 /// Byte length of the longest prefix whose characters all satisfy `belongs`.
-pub fn run_len(text: &str, belongs: impl Fn(char) -> bool) -> usize {
+pub(crate) fn run_len(text: &str, belongs: impl Fn(char) -> bool) -> usize {
     text.find(|c| !belongs(c)).unwrap_or(text.len())
 }
 
 /// The longest non-empty prefix made of word characters.
-pub fn leading_word(text: &str) -> Option<&str> {
+pub(crate) fn leading_word(text: &str) -> Option<&str> {
     let len = run_len(text, is_word);
     (len > 0).then(|| &text[..len])
 }
 
 /// The first position at or after `pos` that is not white space.
-pub fn skip_spaces(text: &str, pos: usize) -> usize {
+pub(crate) fn skip_spaces(text: &str, pos: usize) -> usize {
     pos + run_len(&text[pos..], is_space)
 }
 
 /// Like [`skip_spaces`], but at least one white space character is required.
-pub fn skip_required_spaces(text: &str, pos: usize) -> Option<usize> {
+pub(crate) fn skip_required_spaces(text: &str, pos: usize) -> Option<usize> {
     let end = skip_spaces(text, pos);
     (end > pos).then_some(end)
 }
 
-pub fn trim(text: &str) -> &str {
+pub(crate) fn trim(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
 /// Offsets of the first character of every line. A line ends at `\n` only.
-pub fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
     std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1))
 }
 
 /// Every offset at which `needle` occurs, overlapping occurrences included.
-pub fn occurrences<'a>(text: &'a str, needle: &'a str) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn occurrences<'a>(text: &'a str, needle: &'a str) -> impl Iterator<Item = usize> + 'a {
     let mut from = 0;
     std::iter::from_fn(move || {
         if needle.is_empty() {
@@ -82,7 +82,7 @@ pub fn occurrences<'a>(text: &'a str, needle: &'a str) -> impl Iterator<Item = u
 /// `matcher(text, pos)` returns a value and the end of the match that starts
 /// at `pos`. The search resumes at that end, or one character further when
 /// nothing matches at `pos`.
-pub fn leftmost_matches<'a, T>(
+pub(crate) fn leftmost_matches<'a, T>(
     text: &'a str,
     matcher: impl Fn(&'a str, usize) -> Option<(T, usize)>,
 ) -> Vec<T> {
@@ -103,7 +103,7 @@ pub fn leftmost_matches<'a, T>(
 }
 
 /// Like [`leftmost_matches`], but a match may only start at a line start.
-pub fn line_anchored_matches<'a, T>(
+pub(crate) fn line_anchored_matches<'a, T>(
     text: &'a str,
     matcher: impl Fn(&'a str, usize) -> Option<(T, usize)>,
 ) -> Vec<T> {
@@ -122,19 +122,19 @@ pub fn line_anchored_matches<'a, T>(
 }
 
 /// The comment delimiters of one language.
-pub struct CommentSyntax {
+pub(crate) struct CommentSyntax {
     pub block_open: &'static str,
     pub block_close: &'static str,
     pub line: &'static str,
 }
 
-pub const RUST_COMMENTS: CommentSyntax = CommentSyntax {
+pub(crate) const RUST_COMMENTS: CommentSyntax = CommentSyntax {
     block_open: "/*",
     block_close: "*/",
     line: "//",
 };
 
-pub const LEAN_COMMENTS: CommentSyntax = CommentSyntax {
+pub(crate) const LEAN_COMMENTS: CommentSyntax = CommentSyntax {
     block_open: "/-",
     block_close: "-/",
     line: "--",
@@ -146,7 +146,7 @@ pub const LEAN_COMMENTS: CommentSyntax = CommentSyntax {
 /// nest block comments. A block comment ends at the first closer after its
 /// opener, and an opener with no closer is left in place. A line comment
 /// keeps its line break, so line numbers and line starts are preserved.
-pub fn strip_comments(text: &str, syntax: &CommentSyntax) -> String {
+pub(crate) fn strip_comments(text: &str, syntax: &CommentSyntax) -> String {
     let mut without_blocks = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find(syntax.block_open) {
@@ -176,7 +176,7 @@ const LINE_BREAKS: [char; 10] = [
 ];
 
 /// Splits at every Unicode line break. A final line break adds no empty line.
-pub fn split_lines(text: &str) -> Vec<&str> {
+pub(crate) fn split_lines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
@@ -201,14 +201,14 @@ pub fn split_lines(text: &str) -> Vec<&str> {
 }
 
 /// Turns `\r\n` and a lone `\r` into `\n`.
-pub fn normalize_newlines(text: &str) -> String {
+pub(crate) fn normalize_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// Splits at blank lines: a line break, optional white space, a line break.
 /// White space after the last line break of a separator stays with the next
 /// paragraph.
-pub fn paragraphs(text: &str) -> Vec<&str> {
+pub(crate) fn paragraphs(text: &str) -> Vec<&str> {
     let mut blocks = Vec::new();
     let mut block_start = 0;
     let mut pos = 0;

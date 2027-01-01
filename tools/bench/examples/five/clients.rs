@@ -2,7 +2,7 @@ use std::time::Instant;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 // Identical FIFO owner for every engine. Input is indexed by dequeue order,
 // so scheduling cannot change the sequence of keys written to storage.
-pub fn clients_run(
+pub(crate) fn clients_run(
     mut put: impl FnMut(usize, usize) -> Result<bool>,
     len: usize,
     clients: usize,

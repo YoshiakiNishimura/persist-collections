@@ -12,6 +12,11 @@ description = "Generates docs/proof-map.md: which Rust code each Lean proof is a
 # Standalone crate: keep it out of any enclosing workspace.
 [workspace]
 
+[lints.rust]
+# An item is as visible as it is reachable, and a path says no more than it needs to.
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
 # Every unsafe block states, in a SAFETY comment directly above it, why it is sound.
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

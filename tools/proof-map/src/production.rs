@@ -10,11 +10,11 @@ use crate::text::{
 };
 
 /// Source files of the main crate that name each kernel function or trait.
-pub type Callers = BTreeMap<KernelPath, BTreeSet<String>>;
+pub(crate) type Callers = BTreeMap<KernelPath, BTreeSet<String>>;
 
 /// One name a `use` declaration brings into scope.
 #[derive(Debug, PartialEq, Eq)]
-pub struct UseItem {
+pub(crate) struct UseItem {
     /// The path segments after the common prefix was distributed.
     pub path: Vec<String>,
     /// The local name: the `as` alias, or the last segment.
@@ -22,7 +22,7 @@ pub struct UseItem {
 }
 
 /// Expands a use tree such as `a::{b, c::d as e}` into one item per leaf.
-pub fn expand_use(tree: &str) -> Vec<UseItem> {
+pub(crate) fn expand_use(tree: &str) -> Vec<UseItem> {
     let mut items = Vec::new();
     expand_use_into(tree, &[], &mut items);
     items
@@ -213,7 +213,7 @@ fn kernel_imports(text: &str, modules: &BTreeSet<&str>) -> Imports {
 
 /// Every kernel path one production file names, whether or not the kernel
 /// has such an item. `modules` are the kernel's module names.
-pub fn kernel_names(text: &str, modules: &BTreeSet<&str>) -> BTreeSet<KernelPath> {
+pub(crate) fn kernel_names(text: &str, modules: &BTreeSet<&str>) -> BTreeSet<KernelPath> {
     let text = strip_comments(text, &RUST_COMMENTS);
     if !text.contains(KERNEL_CRATE) {
         return BTreeSet::new();
@@ -233,7 +233,7 @@ pub fn kernel_names(text: &str, modules: &BTreeSet<&str>) -> BTreeSet<KernelPath
 }
 
 /// Source files of the main crate that name each kernel function or trait.
-pub fn production_callers(files: &[SourceFile], items: &KernelItems) -> Callers {
+pub(crate) fn production_callers(files: &[SourceFile], items: &KernelItems) -> Callers {
     let known = || items.functions.iter().chain(&items.traits);
     let modules: BTreeSet<&str> = known().map(|path| path.module.as_str()).collect();
     let mut callers = Callers::new();

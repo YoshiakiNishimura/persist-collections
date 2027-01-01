@@ -20,11 +20,11 @@ const README_LINK_PREFIX: &str = "](../";
 
 /// Rust files that documents link next to a Lean file, by Lean path without
 /// its extension.
-pub type DocumentLinks = BTreeMap<String, BTreeSet<String>>;
+pub(crate) type DocumentLinks = BTreeMap<String, BTreeSet<String>>;
 
 /// A handwritten model in `lean/`.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct ModelFile {
+pub(crate) struct ModelFile {
     pub summary: LeanSummary,
     /// The Rust files the model describes.
     pub sources: BTreeSet<String>,
@@ -32,7 +32,7 @@ pub struct ModelFile {
 
 /// A model whose link to Rust code needs a decision by a person.
 #[derive(Debug, PartialEq, Eq)]
-pub enum ModelError {
+pub(crate) enum ModelError {
     /// The model is not in the hand-maintained table.
     Unmapped { file: String },
     /// The model is mapped to Rust files that do not exist.
@@ -117,7 +117,7 @@ fn mentions_lean_file(text: &str, stem: &str) -> bool {
 /// Handwritten models in `lean/`, by stem: theorem counts and the Rust files
 /// each one describes. The files are those the model text names, those its
 /// section of `lean/README.md` links, and those the `table` lists.
-pub fn model_files(
+pub(crate) fn model_files(
     files: &[SourceFile],
     readme: &str,
     table: &[Model],
@@ -190,7 +190,7 @@ fn link_targets(unit: &str) -> Vec<&str> {
 
 /// The repository path a link in `document` points at, resolved without the
 /// file system. A link that leaves the repository has no path.
-pub fn resolve_link(document: &str, target: &str) -> Option<String> {
+pub(crate) fn resolve_link(document: &str, target: &str) -> Option<String> {
     if target.starts_with('/') {
         return None;
     }
@@ -237,7 +237,10 @@ fn link_units(text: &str) -> Vec<&str> {
 ///
 /// Two links count as related when they share a paragraph or a table row.
 /// A Lean file linked with no production file beside it gets an empty entry.
-pub fn documented_links(documents: &[&SourceFile], exists: impl Fn(&str) -> bool) -> DocumentLinks {
+pub(crate) fn documented_links(
+    documents: &[&SourceFile],
+    exists: impl Fn(&str) -> bool,
+) -> DocumentLinks {
     let mut links = DocumentLinks::new();
     for document in documents {
         for unit in link_units(&document.text) {
@@ -260,7 +263,7 @@ pub fn documented_links(documents: &[&SourceFile], exists: impl Fn(&str) -> bool
 
 /// Production files named by any proof document, Lean file, table entry or
 /// documented link.
-pub fn documented_sources(
+pub(crate) fn documented_sources(
     texts: &[&str],
     table: &[Model],
     links: &DocumentLinks,

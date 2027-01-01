@@ -18,7 +18,7 @@ use crate::text::split_lines;
 
 /// Everything the page reports, as relations between names.
 #[derive(Debug)]
-pub struct Facts {
+pub(crate) struct Facts {
     /// Public functions and traits of the kernel.
     pub items: KernelItems,
     /// Kernel paths Aeneas translated. Some are not public functions.
@@ -41,7 +41,7 @@ pub struct Facts {
 
 /// A source state the generator refuses to describe without a review.
 #[derive(Debug, PartialEq, Eq)]
-pub enum FactError {
+pub(crate) enum FactError {
     Model(ModelError),
     Dispatch(DispatchError),
 }
@@ -69,7 +69,7 @@ impl From<DispatchError> for FactError {
 
 /// Extracts every fact from the sources. `table` is the hand-maintained
 /// model table.
-pub fn extract(sources: &Sources, table: &[Model]) -> Result<Facts, FactError> {
+pub(crate) fn extract(sources: &Sources, table: &[Model]) -> Result<Facts, FactError> {
     let exists = |path: &str| sources.existing.contains(path);
     let items = kernel_items(&sources.kernel);
     let extracted = extracted_functions(&sources.generated_funs);

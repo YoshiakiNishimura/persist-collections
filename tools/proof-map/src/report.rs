@@ -10,7 +10,7 @@ use crate::kernel::{KernelPath, reached};
 
 /// The counts of the summary table.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Summary {
+pub(crate) struct Summary {
     pub functions: usize,
     pub translated: usize,
     pub proved_about: usize,
@@ -25,7 +25,7 @@ pub struct Summary {
 
 /// One kernel module: counts over its public functions.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ModuleRow {
+pub(crate) struct ModuleRow {
     pub module: String,
     pub functions: usize,
     pub translated: usize,
@@ -36,7 +36,7 @@ pub struct ModuleRow {
 
 /// Public kernel functions for which one of the links is absent.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Gaps {
+pub(crate) struct Gaps {
     /// Used by production but named by no proof file.
     pub unproved: Vec<KernelPath>,
     /// Reached from production only through another kernel function.
@@ -48,7 +48,7 @@ pub struct Gaps {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct FunctionRow {
+pub(crate) struct FunctionRow {
     pub path: KernelPath,
     pub translated: bool,
     pub proof_files: Vec<String>,
@@ -56,14 +56,14 @@ pub struct FunctionRow {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct TraitRow {
+pub(crate) struct TraitRow {
     pub path: KernelPath,
     pub production_files: Vec<String>,
 }
 
 /// A Lean file with its theorem count and the Rust files linked to it.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ModelRow {
+pub(crate) struct ModelRow {
     pub stem: String,
     pub theorems: usize,
     pub rust_files: Vec<String>,
@@ -71,7 +71,7 @@ pub struct ModelRow {
 
 /// Files in `verification/lean` that name no translated kernel function.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Standalone {
+pub(crate) struct Standalone {
     pub count: usize,
     /// Those a document links next to a production file.
     pub linked: Vec<ModelRow>,
@@ -81,7 +81,7 @@ pub struct Standalone {
 
 /// A production file with no Lean link.
 #[derive(Debug, PartialEq, Eq)]
-pub struct UnlinkedRow {
+pub(crate) struct UnlinkedRow {
     pub path: String,
     pub lines: usize,
     /// Lean files whose name matches the Rust file.
@@ -89,7 +89,7 @@ pub struct UnlinkedRow {
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Unlinked {
+pub(crate) struct Unlinked {
     /// Longest file first; files of equal length keep the listing order.
     pub rows: Vec<UnlinkedRow>,
     /// Total lines of the files that do have a link.
@@ -98,7 +98,7 @@ pub struct Unlinked {
 
 /// Everything the generated section shows.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Report {
+pub(crate) struct Report {
     pub summary: Summary,
     pub modules: Vec<ModuleRow>,
     pub gaps: Gaps,
@@ -152,7 +152,7 @@ fn select(functions: &BTreeSet<KernelPath>, keep: impl Fn(&KernelPath) -> bool) 
 }
 
 /// Derives the report from the facts.
-pub fn derive(facts: &Facts) -> Report {
+pub(crate) fn derive(facts: &Facts) -> Report {
     let functions = &facts.items.functions;
     let callers = |path: &KernelPath| facts.callers.get(path);
     let used = |path: &KernelPath| callers(path).is_some_and(|files| !files.is_empty());

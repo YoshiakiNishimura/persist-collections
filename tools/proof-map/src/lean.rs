@@ -23,7 +23,7 @@ const PRIVATE: [&str; 1] = ["private"];
 
 /// What the scan finds in one Lean file, comments excluded.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct LeanSummary {
+pub(crate) struct LeanSummary {
     /// Number of `theorem` and `lemma` declarations.
     pub theorems: usize,
     /// Which of `sorry`, `native_decide`, `axiom`, `opaque` and `unsafe` occur.
@@ -32,7 +32,7 @@ pub struct LeanSummary {
 
 /// A handwritten file in `verification/lean`.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct ProofFile {
+pub(crate) struct ProofFile {
     pub summary: LeanSummary,
     /// Translated kernel functions the file names.
     pub named: BTreeSet<KernelPath>,
@@ -41,7 +41,7 @@ pub struct ProofFile {
 }
 
 /// The stem of a Lean file path: `lean/Model.lean` gives `Model`.
-pub fn lean_stem(path: &str) -> &str {
+pub(crate) fn lean_stem(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
     file.strip_suffix(".lean").unwrap_or(file)
 }
@@ -105,17 +105,17 @@ fn unproved_at(text: &str, pos: usize) -> Option<(&'static str, usize)> {
     })
 }
 
-pub fn theorem_count(stripped: &str) -> usize {
+pub(crate) fn theorem_count(stripped: &str) -> usize {
     line_anchored_matches(stripped, theorem_at).len()
 }
 
-pub fn unproved_kinds(stripped: &str) -> BTreeSet<&'static str> {
+pub(crate) fn unproved_kinds(stripped: &str) -> BTreeSet<&'static str> {
     leftmost_matches(stripped, unproved_at)
         .into_iter()
         .collect()
 }
 
-pub fn opens_classical(stripped: &str) -> bool {
+pub(crate) fn opens_classical(stripped: &str) -> bool {
     stripped.contains("open Classical") || stripped.contains("open scoped Classical")
 }
 
@@ -128,7 +128,7 @@ fn local_definitions(stripped: &str) -> BTreeSet<&str> {
 }
 
 /// Summary of a Lean source after its comments are removed.
-pub fn summarize(stripped: &str) -> LeanSummary {
+pub(crate) fn summarize(stripped: &str) -> LeanSummary {
     LeanSummary {
         theorems: theorem_count(stripped),
         unproved: unproved_kinds(stripped),
@@ -192,7 +192,7 @@ fn named_functions(
 
 /// For each handwritten verification file, by stem: theorem count, unproved
 /// steps and the functions of `translated` it names.
-pub fn proofs_about(
+pub(crate) fn proofs_about(
     files: &[SourceFile],
     translated: &BTreeSet<KernelPath>,
 ) -> BTreeMap<String, ProofFile> {

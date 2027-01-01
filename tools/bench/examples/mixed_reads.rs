@@ -7,7 +7,7 @@ use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use rusqlite::Connection;
 use std::{env, path::Path, time::Instant};
 fn row_count() -> u64 {
-    if std::env::var_os("MIXED_LARGE").is_some() {
+    if env::var_os("MIXED_LARGE").is_some() {
         262144
     } else {
         32768

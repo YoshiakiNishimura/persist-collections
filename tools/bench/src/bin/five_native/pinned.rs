@@ -15,7 +15,7 @@ const MAP_BYTES: usize = 512 << 20;
 const SIMULTANEOUS_PINS: usize = 2;
 
 /// An engine that can hold several read snapshots while it writes.
-pub trait Store: Sized {
+pub(crate) trait Store: Sized {
     type Pin<'a>
     where
         Self: 'a;
@@ -30,7 +30,7 @@ pub trait Store: Sized {
 
 /// LMDB opened with `MDB_NOTLS`, which lets this thread hold an old and a new
 /// read transaction at once. The database handle is shared by all of them.
-pub struct Lm {
+pub(crate) struct Lm {
     env: lmdb::Env,
     db: lmdb::Dbi,
 }
@@ -83,7 +83,7 @@ impl Store for Lm {
 }
 
 /// RocksDB with snapshots from `DB::GetSnapshot`.
-pub struct Rd {
+pub(crate) struct Rd {
     db: rocks::Db,
     sync: rocks::WriteOptions,
     /// Read options for the pins, created before any clock starts.
@@ -143,7 +143,7 @@ impl Store for Rd {
     }
 }
 
-pub fn run<S: Store>(path: &Path, width: u64) -> Res {
+pub(crate) fn run<S: Store>(path: &Path, width: u64) -> Res {
     require(width == 16 || width == STRIDE)?;
     let mut samples = Vec::with_capacity(STEPS as usize);
     let db = S::open(path)?;
@@ -191,7 +191,7 @@ pub fn run<S: Store>(path: &Path, width: u64) -> Res {
 
 /// `trace` holds, for each of the 128 steps, the key to write and then
 /// `width` keys to read.
-pub fn points<S: Store>(path: &Path, width: u64, trace: Vec<u64>) -> Res {
+pub(crate) fn points<S: Store>(path: &Path, width: u64, trace: Vec<u64>) -> Res {
     require(matches!(width, 1 | 19 | 99))?;
     let (steps, width) = (STEPS as usize, width as usize);
     require(trace.len() >= steps * (width + 1))?;

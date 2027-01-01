@@ -51,6 +51,11 @@ required-features = ["native-engines"]
 name = "blob_patch_native"
 required-features = ["native-engines"]
 
+[lints.rust]
+# An item is as visible as it is reachable, and a path says no more than it needs to.
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
 # Every unsafe block states, in a SAFETY comment directly above it, why it is sound.
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

@@ -12,7 +12,7 @@ use crate::kernel::KERNEL_DIR;
 use crate::text::normalize_newlines;
 
 /// The generated page, relative to the repository root.
-pub const PAGE: &str = "docs/proof-map.md";
+pub(crate) const PAGE: &str = "docs/proof-map.md";
 const GENERATED_FUNS: &str = "verification/lean/Generated/Funs.lean";
 const PROOF_DIR: &str = "verification/lean";
 const MODEL_DIR: &str = "lean";
@@ -22,14 +22,14 @@ const DOCS_DIR: &str = "docs";
 
 /// One text file. The path is relative to the repository root and uses `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceFile {
+pub(crate) struct SourceFile {
     pub path: String,
     pub text: String,
 }
 
 /// Everything the generator reads, with line ends normalized to `\n`.
 #[derive(Debug)]
-pub struct Sources {
+pub(crate) struct Sources {
     /// `proof-kernel/src/*.rs`, by file name.
     pub kernel: Vec<SourceFile>,
     /// The Lean file Aeneas generated from the kernel.
@@ -53,7 +53,7 @@ pub struct Sources {
 
 impl Sources {
     /// The documents whose links relate Lean files to Rust files.
-    pub fn link_documents(&self) -> Vec<&SourceFile> {
+    pub(crate) fn link_documents(&self) -> Vec<&SourceFile> {
         [&self.readme, &self.lean_readme, &self.verification_readme]
             .into_iter()
             .chain(&self.docs)
@@ -127,7 +127,7 @@ fn read_all(root: &Path, entries: &[Entry], extension: &str) -> Result<Vec<Sourc
 }
 
 /// Reads every source of the page from the repository at `root`.
-pub fn load(root: &Path) -> Result<Sources, String> {
+pub(crate) fn load(root: &Path) -> Result<Sources, String> {
     let kernel = list(root, KERNEL_DIR, true)?;
     let production = list(root, PRODUCTION_DIR, true)?;
     let tests = list(root, TEST_DIR, true)?;
@@ -162,7 +162,7 @@ pub fn load(root: &Path) -> Result<Sources, String> {
 }
 
 /// The committed page, or an empty text when there is none.
-pub fn read_page(root: &Path) -> Result<String, String> {
+pub(crate) fn read_page(root: &Path) -> Result<String, String> {
     match fs::read_to_string(root.join(PAGE)) {
         Ok(text) => Ok(normalize_newlines(&text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
@@ -170,6 +170,6 @@ pub fn read_page(root: &Path) -> Result<String, String> {
     }
 }
 
-pub fn write_page(root: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_page(root: &Path, text: &str) -> Result<(), String> {
     in_context(PAGE, fs::write(root.join(PAGE), text))
 }

@@ -33,7 +33,10 @@ step() {
 
 step cargo +"$toolchain" fmt --check
 # Every feature combination of the library, including none and mmap alone.
-RUSTFLAGS="-D warnings" step cargo +"$toolchain" hack check --locked --lib --feature-powerset
+# The library also keeps items no more visible than they are reachable and
+# paths no longer than needed.
+RUSTFLAGS="-D warnings -D unreachable_pub -D unused_qualifications" \
+    step cargo +"$toolchain" hack check --locked --lib --feature-powerset
 # Every unsafe block needs a SAFETY comment directly above it.
 step cargo +"$toolchain" clippy --locked --all-features --all-targets -- \
     -D warnings -D clippy::undocumented_unsafe_blocks

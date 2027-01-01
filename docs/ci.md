@@ -50,6 +50,10 @@ cargo install --locked cargo-hack   # once
 It rejects formatting differences, warnings in every feature combination of the library,
 Clippy warnings for all features and targets, and rustdoc warnings. It does not run tests.
 
+For the library, the script also rejects an item that is more visible than it is reachable
+(`unreachable_pub`) and a path that is longer than it needs to be (`unused_qualifications`).
+The crates under tools/ declare both lints in their Cargo.toml.
+
 Clippy also rejects an `unsafe` block without a `// SAFETY:` comment directly above it
 (`clippy::undocumented_unsafe_blocks`). The script passes the lint for the library, its tests
 and examples; the crates under tools/ declare it in their Cargo.toml. Write one comment per
@@ -157,6 +161,9 @@ and unknown sources:
 cargo install --locked cargo-deny   # once
 cargo deny --manifest-path Cargo.toml --config deny.toml --locked check
 ```
+
+The same job runs [cargo-machete](https://github.com/bnjbvr/cargo-machete), which fails when a
+manifest lists a dependency that no source file uses.
 
 This job runs when a manifest or lockfile changes and every Monday. Four more jobs run only
 on the schedule or manually, so they cannot block ordinary development:

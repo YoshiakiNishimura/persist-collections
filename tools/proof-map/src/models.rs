@@ -1,7 +1,7 @@
 //! The hand-maintained link between each model in `lean/` and production code.
 
 /// One model: the stem of `lean/<stem>.lean` and the Rust files it describes.
-pub type Model = (&'static str, &'static [&'static str]);
+pub(crate) type Model = (&'static str, &'static [&'static str]);
 
 /// What each handwritten model in `lean/` describes.
 ///
@@ -9,7 +9,7 @@ pub type Model = (&'static str, &'static [&'static str]);
 /// with the files that `lean/README.md` or the model itself names. An empty
 /// entry means the model has no production code. A model in `lean/` that is
 /// absent from this table stops the tool, so a new model must be added here.
-pub const MODELS: &[Model] = &[
+pub(crate) const MODELS: &[Model] = &[
     ("AdjacentTrace", &[]),
     ("BPlusTree", &["src/bptree.rs"]),
     ("BPlusUpdate", &["src/bptree.rs"]),
@@ -55,4 +55,4 @@ pub const MODELS: &[Model] = &[
 ];
 
 /// The source file that holds [`MODELS`], named in error messages.
-pub const MODELS_HOME: &str = "tools/proof-map/src/models.rs";
+pub(crate) const MODELS_HOME: &str = "tools/proof-map/src/models.rs";

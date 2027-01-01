@@ -28,7 +28,7 @@ mod probe {
     const HOT_SHARE: u64 = 10;
 
     /// Exit statuses, one per way the probe can fail.
-    pub const USAGE: u8 = 2;
+    pub(crate) const USAGE: u8 = 2;
     const SHORT_WARM: u8 = 3;
     const OPEN: u8 = 4;
     const RESIDENCY: u8 = 5;
@@ -136,7 +136,7 @@ mod probe {
         Ok(bits)
     }
 
-    pub fn run(args: &[String]) -> Result<String, u8> {
+    pub(crate) fn run(args: &[String]) -> Result<String, u8> {
         let [directory, order, command @ ..] = args else {
             return Err(USAGE);
         };

@@ -36,7 +36,7 @@ fn main() -> io::Result<()> {
             .map(|k| (k, vec![k as u8; size]))
             .collect(),
     )?;
-    if std::env::var_os("PC_PIN_BASE").is_some() {
+    if env::var_os("PC_PIN_BASE").is_some() {
         db.checkpoint()?;
     }
     db.put(33, vec![33; size])?;

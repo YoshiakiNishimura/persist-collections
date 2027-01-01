@@ -1,13 +1,13 @@
 //! Optional per-commit point reads. Expected bytes are checked outside timing.
 use std::{io, time::Instant};
-pub struct Probes {
+pub(crate) struct Probes {
     data: Vec<u8>,
     count: usize,
     cursor: usize,
     times: Vec<u128>,
 }
 impl Probes {
-    pub fn load() -> io::Result<Self> {
+    pub(crate) fn load() -> io::Result<Self> {
         let (data, count) = match std::env::var_os("PC_MIX_TRACE") {
             None => (vec![], 0),
             Some(path) => (
@@ -22,7 +22,7 @@ impl Probes {
             times: vec![],
         })
     }
-    pub fn verify<E>(
+    pub(crate) fn verify<E>(
         &mut self,
         size: usize,
         mut read: impl FnMut(u64) -> Result<Vec<u8>, E>,
@@ -33,7 +33,7 @@ impl Probes {
             Ok((value, start.elapsed().as_nanos()))
         })
     }
-    pub fn verify_timed<E>(
+    pub(crate) fn verify_timed<E>(
         &mut self,
         size: usize,
         mut read: impl FnMut(u64) -> Result<(Vec<u8>, u128), E>,
@@ -48,7 +48,7 @@ impl Probes {
         }
         Ok(())
     }
-    pub fn report(self) {
+    pub(crate) fn report(self) {
         assert_eq!(self.cursor, self.data.len());
         for t in self.times {
             eprintln!("{t}");

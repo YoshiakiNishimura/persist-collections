@@ -10,9 +10,9 @@ use crate::text::{
 };
 
 /// The kernel crate as Rust source names it.
-pub const KERNEL_CRATE: &str = "persist_collections_proof_kernel";
+pub(crate) const KERNEL_CRATE: &str = "persist_collections_proof_kernel";
 /// Where the kernel sources live, relative to the repository root.
-pub const KERNEL_DIR: &str = "proof-kernel/src";
+pub(crate) const KERNEL_DIR: &str = "proof-kernel/src";
 /// The kernel file that holds the reviewed dispatch sites.
 const REPLICA_FILE: &str = "proof-kernel/src/replica.rs";
 /// How a doc comment of the generated Lean file names a translated item.
@@ -23,13 +23,13 @@ const TRANSLATED_MARKER: &str = "/-- [persist_collections_proof_kernel::";
 /// The derived order (module, then name) is the order of every sorted list
 /// on the page.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct KernelPath {
+pub(crate) struct KernelPath {
     pub module: String,
     pub name: String,
 }
 
 impl KernelPath {
-    pub fn new(module: &str, name: &str) -> Self {
+    pub(crate) fn new(module: &str, name: &str) -> Self {
         Self {
             module: module.to_string(),
             name: name.to_string(),
@@ -49,13 +49,13 @@ impl fmt::Display for KernelPath {
 
 /// Public free functions and public traits of the kernel.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct KernelItems {
+pub(crate) struct KernelItems {
     pub functions: BTreeSet<KernelPath>,
     pub traits: BTreeSet<KernelPath>,
 }
 
 /// Which top-level kernel functions each top-level kernel function names.
-pub type CallGraph = BTreeMap<KernelPath, BTreeSet<KernelPath>>;
+pub(crate) type CallGraph = BTreeMap<KernelPath, BTreeSet<KernelPath>>;
 
 /// A method call the scan cannot see, reviewed by hand: `caller` reaches the
 /// `trait_name` implementation of `receiver`.
@@ -88,7 +88,7 @@ const REPLICA_DISPATCH: [DispatchSite; 3] = [
 
 /// A dispatch site that no longer matches the kernel source.
 #[derive(Debug, PartialEq, Eq)]
-pub enum DispatchError {
+pub(crate) enum DispatchError {
     MissingReplicaFile,
     Unreviewed {
         caller: &'static str,
@@ -111,7 +111,7 @@ impl fmt::Display for DispatchError {
 }
 
 /// The module a kernel file defines: its stem, or the crate root for `lib.rs`.
-pub fn module_name(path: &str) -> &str {
+pub(crate) fn module_name(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
     match file.strip_suffix(".rs") {
         Some("lib") => "",
@@ -167,7 +167,7 @@ fn continues_item(line: &str) -> bool {
 
 /// Public free functions and public trait names of the kernel, by module.
 /// Only items that start in the first column outside every brace count.
-pub fn kernel_items(files: &[SourceFile]) -> KernelItems {
+pub(crate) fn kernel_items(files: &[SourceFile]) -> KernelItems {
     let mut items = KernelItems::default();
     for file in files {
         let module = module_name(&file.path);
@@ -367,7 +367,7 @@ fn resolve_call<'a>(
 
 /// The call graph between top-level kernel functions, with the reviewed
 /// dispatch sites added.
-pub fn kernel_calls(files: &[SourceFile]) -> Result<CallGraph, DispatchError> {
+pub(crate) fn kernel_calls(files: &[SourceFile]) -> Result<CallGraph, DispatchError> {
     let mut bodies = function_bodies(files);
     add_dispatch_bodies(&mut bodies, files)?;
     let graph = bodies
@@ -386,7 +386,7 @@ pub fn kernel_calls(files: &[SourceFile]) -> Result<CallGraph, DispatchError> {
 }
 
 /// Everything reachable from `roots` along `calls`, roots included.
-pub fn reached(
+pub(crate) fn reached(
     roots: impl IntoIterator<Item = KernelPath>,
     calls: &CallGraph,
 ) -> BTreeSet<KernelPath> {
@@ -412,7 +412,7 @@ fn translated_path_at(text: &str, pos: usize) -> Option<(&str, usize)> {
 
 /// Kernel paths that Aeneas translated, read from the generated doc comments.
 /// Paths deeper than `module::name` are methods and are left out.
-pub fn extracted_functions(generated: &str) -> BTreeSet<KernelPath> {
+pub(crate) fn extracted_functions(generated: &str) -> BTreeSet<KernelPath> {
     leftmost_matches(generated, translated_path_at)
         .into_iter()
         .filter_map(|path| {
