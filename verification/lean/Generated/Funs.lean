@@ -6208,7 +6208,7 @@ def replica.receipt_append
   else ok (reserved, out)
 
 /-- [persist_collections_proof_kernel::replica::receipt_output]:
-    Source: 'src/replica.rs', lines 1221:0-1223:1
+    Source: 'src/replica.rs', lines 1221:0-1227:1
     Visibility: public -/
 def replica.receipt_output
   (accepted : Bool) (out : alloc.vec.Vec (Option Std.U64)) :
@@ -6219,7 +6219,7 @@ def replica.receipt_output
   else ok none
 
 /-- [persist_collections_proof_kernel::replica::receipt_reserved]:
-    Source: 'src/replica.rs', lines 1226:0-1235:1
+    Source: 'src/replica.rs', lines 1230:0-1239:1
     Visibility: public -/
 def replica.receipt_reserved
   {E : Type _} (out : alloc.vec.Vec (Option Std.U64)) (slot : Option Std.U64)
@@ -6235,7 +6235,7 @@ def replica.receipt_reserved
     ok ((b, some error), out1)
 
 /-- [persist_collections_proof_kernel::replica::write_receipt_word]: loop body 0:
-    Source: 'src/replica.rs', lines 1239:4-1244:5 -/
+    Source: 'src/replica.rs', lines 1243:4-1248:5 -/
 @[rust_loop_body]
 def replica.write_receipt_word_loop.body
   (out : alloc.vec.Vec Std.U8) (value : Std.U64) (remaining : Std.Usize) :
@@ -6251,7 +6251,7 @@ def replica.write_receipt_word_loop.body
   else ok (done out)
 
 /-- [persist_collections_proof_kernel::replica::write_receipt_word]: loop 0:
-    Source: 'src/replica.rs', lines 1239:4-1244:5 -/
+    Source: 'src/replica.rs', lines 1243:4-1248:5 -/
 @[rust_loop]
 def replica.write_receipt_word_loop
   (out : alloc.vec.Vec Std.U8) (value : Std.U64) (remaining : Std.Usize) :
@@ -6263,7 +6263,7 @@ def replica.write_receipt_word_loop
     (out, value, remaining)
 
 /-- [persist_collections_proof_kernel::replica::write_receipt_word]:
-    Source: 'src/replica.rs', lines 1237:0-1245:1 -/
+    Source: 'src/replica.rs', lines 1241:0-1249:1 -/
 @[reducible]
 def replica.write_receipt_word
   (out : alloc.vec.Vec Std.U8) (value : Std.U64) :
@@ -6272,7 +6272,7 @@ def replica.write_receipt_word
   replica.write_receipt_word_loop out value 8#usize
 
 /-- [persist_collections_proof_kernel::replica::encode_receipts]: loop body 0:
-    Source: 'src/replica.rs', lines 1252:4-1262:5
+    Source: 'src/replica.rs', lines 1256:4-1266:5
     Visibility: public -/
 @[rust_loop_body]
 def replica.encode_receipts_loop.body
@@ -6299,7 +6299,7 @@ def replica.encode_receipts_loop.body
     ok (cont (slots1, out1))
 
 /-- [persist_collections_proof_kernel::replica::encode_receipts]: loop 0:
-    Source: 'src/replica.rs', lines 1252:4-1262:5
+    Source: 'src/replica.rs', lines 1256:4-1266:5
     Visibility: public -/
 @[rust_loop]
 def replica.encode_receipts_loop
@@ -6311,7 +6311,7 @@ def replica.encode_receipts_loop
     (slots, out)
 
 /-- [persist_collections_proof_kernel::replica::encode_receipts]:
-    Source: 'src/replica.rs', lines 1248:0-1265:1
+    Source: 'src/replica.rs', lines 1252:0-1269:1
     Visibility: public -/
 def replica.encode_receipts
   (slots : Slice (Option Std.U64)) : Result (alloc.vec.Vec Std.U8) := do
@@ -6321,7 +6321,7 @@ def replica.encode_receipts
   alloc.vec.Vec.push out2 255#u8
 
 /-- [persist_collections_proof_kernel::replica::receipt_fits]: loop body 0:
-    Source: 'src/replica.rs', lines 1268:4-1282:1 -/
+    Source: 'src/replica.rs', lines 1272:4-1286:1 -/
 @[rust_loop_body]
 def replica.receipt_fits_loop.body
   (slots : Slice (Option Std.U64)) (budget : Std.Usize) :
@@ -6346,7 +6346,7 @@ def replica.receipt_fits_loop.body
       ok (cont (slots1, budget1))
 
 /-- [persist_collections_proof_kernel::replica::receipt_fits]: loop 0:
-    Source: 'src/replica.rs', lines 1268:4-1282:1 -/
+    Source: 'src/replica.rs', lines 1272:4-1286:1 -/
 @[rust_loop]
 def replica.receipt_fits_loop
   (slots : Slice (Option Std.U64)) (budget : Std.Usize) : Result Bool := do
@@ -6355,14 +6355,14 @@ def replica.receipt_fits_loop
     (slots, budget)
 
 /-- [persist_collections_proof_kernel::replica::receipt_fits]:
-    Source: 'src/replica.rs', lines 1267:0-1282:1 -/
+    Source: 'src/replica.rs', lines 1271:0-1286:1 -/
 @[reducible]
 def replica.receipt_fits
   (slots : Slice (Option Std.U64)) (budget : Std.Usize) : Result Bool := do
   replica.receipt_fits_loop slots budget
 
 /-- [persist_collections_proof_kernel::replica::encode_receipts_bounded]:
-    Source: 'src/replica.rs', lines 1285:0-1291:1
+    Source: 'src/replica.rs', lines 1289:0-1295:1
     Visibility: public -/
 def replica.encode_receipts_bounded
   (slots : Slice (Option Std.U64)) (budget : Std.Usize) :
@@ -6375,7 +6375,7 @@ def replica.encode_receipts_bounded
   else ok none
 
 /-- [persist_collections_proof_kernel::replica::replay_receipts]: loop body 0:
-    Source: 'src/replica.rs', lines 1299:4-1310:1
+    Source: 'src/replica.rs', lines 1303:4-1314:1
     Visibility: public -/
 @[rust_loop_body]
 def replica.replay_receipts_loop.body
@@ -6413,7 +6413,7 @@ def replica.replay_receipts_loop.body
           ok (cont (receipts1, window1))
 
 /-- [persist_collections_proof_kernel::replica::replay_receipts]: loop 0:
-    Source: 'src/replica.rs', lines 1299:4-1310:1
+    Source: 'src/replica.rs', lines 1303:4-1314:1
     Visibility: public -/
 @[rust_loop]
 def replica.replay_receipts_loop
@@ -6426,7 +6426,7 @@ def replica.replay_receipts_loop
     (receipts, window)
 
 /-- [persist_collections_proof_kernel::replica::replay_receipts]:
-    Source: 'src/replica.rs', lines 1294:0-1310:1
+    Source: 'src/replica.rs', lines 1298:0-1314:1
     Visibility: public -/
 def replica.replay_receipts
   (initial : Std.U64) (receipts : Slice (Option Std.U64)) :
