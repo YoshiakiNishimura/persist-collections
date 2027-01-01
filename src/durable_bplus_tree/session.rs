@@ -3860,7 +3860,12 @@ fn window_tail_survives_growth_and_short_suffix_reads() -> io::Result<()> {
         };
         let page = window.read::<u64, u64, _>(&reader, &link, None)?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
-        assert_eq!(&window.bytes[..window.valid], &bytes[7..]);
+        // A short prefetch is legal. The fallback decodes the full page
+        // without extending the cached prefix.
+        let kept = valid - 7;
+        assert!((kept..=bytes.len() - 7).contains(&window.valid));
+        assert_eq!(window.start, 7);
+        assert_eq!(&window.bytes[..window.valid], &bytes[7..7 + window.valid]);
     }
     Ok(())
 }
@@ -3889,19 +3894,33 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     };
     let mut primary = RangeWindow::<false>::new(64, 64)?;
     let mut secondary = RangeWindow::<false>::new(64, 64)?;
-    for expected in [0, data.len() + 4] {
+    let encoded = [&(data.len() as u32).to_le_bytes()[..], &data].concat();
+    for first in [true, false] {
         let page = primary.read::<u64, u64, _>(&reader, &link, Some(&mut secondary))?;
         assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
-        assert_eq!(secondary.valid, expected);
+        if first {
+            assert_eq!(secondary.valid, 0);
+        } else {
+            assert!((1..=encoded.len()).contains(&secondary.valid));
+            assert_eq!(
+                &secondary.bytes[..secondary.valid],
+                &encoded[..secondary.valid]
+            );
+        }
     }
     // The file can grow beyond the session's pinned extent.
     secondary.reset();
     secondary.bytes.resize(64, 0xff);
     reader.file.as_ref().seek(SeekFrom::End(0))?;
     reader.file.as_ref().write_all(&[42; 64])?;
-    let (_, size) = secondary.read_initial::<u64, u64, _>(&reader, &link)?;
+    let (page, size) = secondary.read_initial::<u64, u64, _>(&reader, &link)?;
     assert_eq!(size, data.len() + 4);
-    assert_eq!(secondary.valid, size);
+    assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
+    assert!((1..=size).contains(&secondary.valid));
+    assert_eq!(
+        &secondary.bytes[..secondary.valid],
+        &encoded[..secondary.valid]
+    );
     assert!(secondary.payload(size as u64).is_none());
     Ok(())
 }

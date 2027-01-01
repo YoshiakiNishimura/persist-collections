@@ -2956,6 +2956,22 @@ fn borrowed_history_names_match_regular_utf8_across_buffers() -> io::Result<()> 
     use std::os::unix::{ffi::OsStrExt, fs::symlink};
     let dir = tempfile::tempdir()?;
     let path = dir.path();
+    // Probe before creating 1,300 files. Only classify ENOSYS from an empty
+    // Linux directory walk as unsupported under the interpreter.
+    #[cfg(miri)]
+    {
+        let file = File::open(path)?;
+        history_names(&file, |_| Ok(())).map_err(|error| {
+            if error.raw_os_error() == Some(rustix::io::Errno::NOSYS.raw_os_error()) {
+                io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "unsupported operation: Linux RawDir directory enumeration (getdents64)",
+                )
+            } else {
+                error
+            }
+        })?;
+    }
     fs::create_dir(path.join("8.pin"))?;
     symlink("0.delta", path.join("9.pin"))?;
     File::create(path.join(std::ffi::OsStr::from_bytes(b"\xff.delta")))?;
