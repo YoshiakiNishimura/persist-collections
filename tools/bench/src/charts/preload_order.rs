@@ -50,6 +50,11 @@ fn wall_ms(pair: &Passes<'_>) -> f64 {
     pair.first.int("wall_ns") as f64 / NS_PER_MS
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     for row in table.rows() {
         ensure(

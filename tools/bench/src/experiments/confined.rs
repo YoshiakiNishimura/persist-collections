@@ -26,6 +26,10 @@ pub struct Site {
 impl Site {
     /// The archived method: a transient user service per probe, pinned with
     /// `taskset`, and the `timed_probe` program built beside this one.
+    ///
+    /// # Errors
+    ///
+    /// When the path of the running program is unknown.
     pub fn capped(cpus: &str) -> io::Result<Self> {
         Ok(Self {
             cap: MemoryCap::UserService,

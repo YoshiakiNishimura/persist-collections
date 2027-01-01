@@ -56,6 +56,12 @@ fn keys(clients: i64, shared: &str) -> &'static str {
     }
 }
 
+/// The Markdown report of the contract comparison, from its CSV without a header.
+///
+/// # Errors
+///
+/// When a record has the wrong number of fields or text for a number, or a group does not hold
+/// every operation of every trial.
 pub fn summarize(input: &str) -> Outcome {
     let samples = records(input)?
         .into_iter()

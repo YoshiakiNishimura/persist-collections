@@ -304,6 +304,10 @@ const COLORS: [&str; 3] = ["#38759c", "#ac5022", "#13765b"];
 
 /// The chart and the table of one study, from the rows of its runs.
 ///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
+///
 /// # Panics
 ///
 /// On a table that lacks a column the study reads, or holds text where it

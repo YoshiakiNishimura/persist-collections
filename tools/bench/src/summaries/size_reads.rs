@@ -38,6 +38,10 @@ const PHASES: [i64; 2] = [1, 2];
 const DEFAULT_PHASE: i64 = 2;
 
 /// A finite number above zero.
+///
+/// # Errors
+///
+/// When the text is not such a number.
 pub fn positive(text: &str) -> Result<f64, String> {
     let value = number(text)?;
     if !value.is_finite() || value <= 0.0 {
@@ -56,6 +60,10 @@ pub struct Targets {
 impl Targets {
     /// Read `--qps`, `--p99-us` and `--phase`, each as `--name value` or
     /// `--name=value`. The two targets are required.
+    ///
+    /// # Errors
+    ///
+    /// On an unknown option, a missing or malformed value, or a missing target.
     pub fn parse(arguments: &[String]) -> Result<Self, String> {
         let (mut qps, mut p99_us, mut phase) = (None, None, DEFAULT_PHASE);
         let mut rest = arguments.iter();
@@ -183,6 +191,10 @@ pub struct Screened {
 }
 
 /// Screen the rows of one pass. Groups come in order of plan and cap.
+///
+/// # Errors
+///
+/// When the traces of the groups do not pair up, a trial is repeated, or a group has no data.
 pub fn screen(table: &Table, qps: f64, p99_us: f64, phase: i64) -> Result<Vec<Screened>, String> {
     let runs = table
         .rows()

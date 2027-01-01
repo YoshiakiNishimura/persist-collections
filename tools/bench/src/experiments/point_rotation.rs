@@ -82,6 +82,10 @@ fn round_times(rows: &[Row<'_>], seen: &[Phase]) -> io::Result<[Vec<i64>; 2]> {
 }
 
 /// The Markdown rows for a recorded run.
+///
+/// # Errors
+///
+/// When the table is not one complete run. The message names the first difference.
 pub fn summarize(table: &Table) -> io::Result<String> {
     let samples: Samples<'_> = group_by(table.rows(), |row| {
         (

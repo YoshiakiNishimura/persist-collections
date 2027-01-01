@@ -110,6 +110,10 @@ pub fn schedule() -> Vec<Job> {
 }
 
 /// The patch times a child printed, one integer per line.
+///
+/// # Errors
+///
+/// When the report is not text or a line is not an integer.
 pub fn times(report: &[u8]) -> io::Result<Vec<i64>> {
     let text = std::str::from_utf8(report).map_err(|_| broken("patch times are not text"))?;
     text.lines().map(int).collect()

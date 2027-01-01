@@ -570,6 +570,10 @@ impl Iter<'_> {
     }
 
     /// `Iterator::status`.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports.
     #[inline]
     pub fn status(&self) -> Result<(), Error> {
         // SAFETY: the iterator is live.
@@ -599,6 +603,10 @@ unsafe impl Sync for Handle {}
 
 impl Handle {
     /// `DB::Get` into a `PinnableSlice`. `None` is `Status::NotFound`.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports. A key that is absent is `None`, not an error.
     #[inline]
     pub fn get(&self, options: &ReadOptions, key: &[u8]) -> Result<Option<Pinned<'_>>, Error> {
         // SAFETY: all handles are live; the key is read during the call.
@@ -614,6 +622,10 @@ impl Handle {
     /// This is the batched form that takes `PinnableSlice` outputs. The
     /// `std::vector<std::string>` form a C++ caller may use calls the same
     /// batched lookup and then copies each value into its string.
+    ///
+    /// # Errors
+    ///
+    /// With the first error RocksDB reports for a key.
     #[inline]
     pub fn multi_get(
         &self,
@@ -649,6 +661,10 @@ impl Handle {
     }
 
     /// `DB::Write`.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports.
     #[inline]
     pub fn write(&self, options: &WriteOptions, batch: &mut WriteBatch) -> Result<(), Error> {
         // SAFETY: all handles are live.
@@ -656,6 +672,10 @@ impl Handle {
     }
 
     /// `DB::Flush` with `FlushOptions::wait = true`, its default.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports.
     #[inline]
     pub fn flush(&self) -> Result<(), Error> {
         // SAFETY: the options live for the call only.
@@ -721,6 +741,11 @@ impl Handle {
 pub struct Db(Handle);
 
 impl Db {
+    /// `DB::Open` at `path`.
+    ///
+    /// # Errors
+    ///
+    /// When the path contains a NUL byte, and with the status RocksDB reports.
     #[inline]
     pub fn open(options: &Options, path: &Path) -> io::Result<Self> {
         let path = c_path(path)?;
@@ -761,6 +786,11 @@ unsafe impl Send for OptimisticDb {}
 unsafe impl Sync for OptimisticDb {}
 
 impl OptimisticDb {
+    /// `OptimisticTransactionDB::Open` at `path`.
+    ///
+    /// # Errors
+    ///
+    /// When the path contains a NUL byte, and with the status RocksDB reports.
     #[inline]
     pub fn open(options: &Options, path: &Path) -> io::Result<Self> {
         let path = c_path(path)?;
@@ -892,6 +922,10 @@ impl Txn<'_> {
     }
 
     /// `Transaction::GetForUpdate` (exclusive) into a `PinnableSlice`.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports. A key that is absent is `None`, not an error.
     #[inline]
     pub fn get_for_update(
         &self,
@@ -913,6 +947,10 @@ impl Txn<'_> {
     }
 
     /// `Transaction::Put`.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports.
     #[inline]
     pub fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), Error> {
         // SAFETY: the transaction copies both byte strings during the call.
@@ -929,6 +967,10 @@ impl Txn<'_> {
     }
 
     /// `Transaction::Commit`.
+    ///
+    /// # Errors
+    ///
+    /// With the status RocksDB reports. A conflict with another transaction is such a status.
     #[inline]
     pub fn commit(self) -> Result<(), Error> {
         // SAFETY: the transaction is live; `Drop` destroys it afterwards.

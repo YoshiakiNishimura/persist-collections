@@ -44,6 +44,11 @@ pub fn schedule() -> Vec<Job<Primed>> {
 }
 
 /// The CSV rows of one child.
+///
+/// # Errors
+///
+/// When the report does not have the lines and numbers the driver expects. The message names the
+/// first difference.
 pub fn rows(job: Job<Primed>, trace: &[u64], stdout: &str) -> io::Result<Vec<Vec<String>>> {
     let log = Log::of(stdout)?;
     let (setup, drain) = log.totals()?;

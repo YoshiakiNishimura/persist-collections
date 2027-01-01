@@ -103,6 +103,12 @@ pub struct Options {
 }
 
 impl Options {
+    /// The options of a command line: three paths and any number of switches.
+    ///
+    /// # Errors
+    ///
+    /// On an unknown switch, a switch with a missing or unexpected value, or a number of paths
+    /// other than three.
     pub fn parse(args: &[String]) -> io::Result<Self> {
         let mut options = Self::default();
         let mut positional = Vec::new();
@@ -164,6 +170,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The comparison the options select, with the switches each one implies.
+    ///
+    /// # Errors
+    ///
+    /// When the options combine comparisons that cannot run together, or leave out a switch another
+    /// one needs.
     pub fn new(mut options: Options) -> io::Result<Self> {
         // Implied switches first: each wider comparison is a special case of
         // the layout comparison.
@@ -436,6 +448,10 @@ pub struct Launch {
 /// different switches; the name is rewritten in stages, from the most
 /// specific comparison to the generic leaf options. `page` is the host's
 /// page size and `leaf` the resolved leaf budget.
+///
+/// # Errors
+///
+/// When the arm sizes its leaves and `leaf` is `None`.
 pub fn launch(
     plan: &Plan,
     arm: &'static str,

@@ -4,6 +4,10 @@
 use std::io;
 
 /// Fail with `message` unless `holds`.
+///
+/// # Errors
+///
+/// With `message` when `holds` is false.
 pub fn require(holds: bool, message: impl FnOnce() -> String) -> io::Result<()> {
     if holds {
         Ok(())
@@ -14,6 +18,10 @@ pub fn require(holds: bool, message: impl FnOnce() -> String) -> io::Result<()> 
 
 /// One integer as a measured program prints it. Wide enough for a sum of
 /// nanosecond counters.
+///
+/// # Errors
+///
+/// When the text is not an integer.
 pub fn int(text: &str) -> io::Result<i128> {
     text.trim()
         .parse()
@@ -21,6 +29,10 @@ pub fn int(text: &str) -> io::Result<i128> {
 }
 
 /// The integers of one comma-separated line.
+///
+/// # Errors
+///
+/// When a field is not an integer.
 pub fn ints(line: &str) -> io::Result<Vec<i128>> {
     line.split(',').map(int).collect()
 }
@@ -32,6 +44,10 @@ pub fn split(line: &str) -> Vec<String> {
 
 /// Remove and return line `index`, as the drivers peel optional lines off a
 /// report in a fixed order.
+///
+/// # Errors
+///
+/// When the report has no line `index`.
 pub fn take(lines: &mut Vec<String>, index: usize) -> io::Result<String> {
     require(index < lines.len(), || {
         format!(

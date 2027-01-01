@@ -54,6 +54,10 @@ pub fn trial(
 
 /// Run `keys` against the pipelined store in a fresh directory under `root`
 /// and require success. The directory is removed before this returns.
+///
+/// # Errors
+///
+/// When the directory cannot be created, and as [`Trial::check`].
 pub fn observe(
     program: &str,
     root: &Path,
@@ -67,6 +71,10 @@ pub fn observe(
 
 /// Require an empty standard error: without a counter switch the programs
 /// print nothing there, so any text is a warning that must not be ignored.
+///
+/// # Errors
+///
+/// When standard error is not empty. The message carries the text.
 pub fn silent(output: &Output) -> io::Result<()> {
     ensure(output.stderr.is_empty(), || {
         format!("unexpected standard error: {:?}", output.stderr)
@@ -155,6 +163,10 @@ pub struct Step {
 
 impl Step {
     /// `write,batch,read...` with exactly `width` reads that fit in the batch.
+    ///
+    /// # Errors
+    ///
+    /// When the line does not have that form.
     pub fn parse(line: &str, width: usize) -> io::Result<Self> {
         let numbers = ints(line)?;
         let [write, batch, reads @ ..] = numbers.as_slice() else {
@@ -175,6 +187,10 @@ impl Step {
 
     /// The stricter check of the engine comparison: a write takes time and
     /// no read reports a negative duration.
+    ///
+    /// # Errors
+    ///
+    /// When the step fails the check.
     pub fn plausible(&self) -> io::Result<()> {
         ensure(self.write > 0 && self.reads.iter().all(|&t| t >= 0), || {
             format!("implausible step: {self:?}")
@@ -190,6 +206,10 @@ pub struct Log<'a> {
 
 impl<'a> Log<'a> {
     /// Split standard output and require the header line and every step.
+    ///
+    /// # Errors
+    ///
+    /// When the number of lines differs.
     pub fn of(stdout: &'a str) -> io::Result<Self> {
         let lines: Vec<&str> = stdout.lines().collect();
         ensure(lines.len() == STEPS + 1, || {
@@ -199,12 +219,20 @@ impl<'a> Log<'a> {
     }
 
     /// `(setup, drain)`: time before the first step and after the last.
+    ///
+    /// # Errors
+    ///
+    /// When the first line is not two integers.
     pub fn totals(&self) -> io::Result<(i64, i64)> {
         let [setup, drain] = exactly(self.lines[0])?;
         Ok((setup, drain))
     }
 
     /// The step with the given number, counted from 1.
+    ///
+    /// # Errors
+    ///
+    /// As [`Step::parse`].
     pub fn step(&self, number: usize, width: usize) -> io::Result<Step> {
         Step::parse(self.lines[number], width)
     }
@@ -265,6 +293,10 @@ pub fn phases(writes: impl IntoIterator<Item = u64>) -> Vec<Phase> {
 }
 
 /// Require the number of rotations every archived trace has.
+///
+/// # Errors
+///
+/// When the number of rotations differs.
 pub fn rotated_fully(phases: &[Phase]) -> io::Result<()> {
     let epochs = phases.last().map_or(0, |phase| phase.epoch);
     ensure(epochs == ROTATIONS, || {

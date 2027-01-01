@@ -145,6 +145,10 @@ fn request(args: &[String]) -> io::Result<Request<'_>> {
 }
 
 /// The row of a traced run: call counts between the update markers.
+///
+/// # Errors
+///
+/// When the trace has no update marker.
 pub fn counted(job: Job, trace: &str) -> io::Result<Vec<String>> {
     let section =
         updates(trace).ok_or_else(|| broken("the traced program printed no update marker"))?;

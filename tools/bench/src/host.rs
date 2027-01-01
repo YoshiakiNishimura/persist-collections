@@ -17,6 +17,11 @@ pub enum LeafPolicy {
 }
 
 impl LeafPolicy {
+    /// A policy from its name: `os-page`, `fs-block` or a number of bytes.
+    ///
+    /// # Errors
+    ///
+    /// On any other text.
     pub fn parse(text: &str) -> Result<Self, String> {
         match text {
             "os-page" => Ok(Self::OsPage),
@@ -36,6 +41,10 @@ impl LeafPolicy {
     }
 
     /// The leaf budget in bytes on a host with these sizes.
+    ///
+    /// # Errors
+    ///
+    /// When the budget is zero.
     pub fn bytes(self, page: u64, block: u64) -> Result<u64, String> {
         let size = match self {
             Self::OsPage => page,
@@ -75,6 +84,11 @@ mod linux {
             .into_owned()
     }
 
+    /// The processors this process may run on, by `sched_getaffinity`.
+    ///
+    /// # Errors
+    ///
+    /// When the operating system refuses the call.
     pub fn affinity() -> io::Result<Vec<usize>> {
         // SAFETY: `cpu_set_t` is a bit set, valid when zeroed, and the call
         // writes at most the size it is given.
@@ -96,6 +110,11 @@ mod linux {
         unsafe { crate::cast::to_u64(libc::sysconf(libc::_SC_PAGESIZE)) }
     }
 
+    /// The preferred I/O block of the filesystem that holds `directory`, by `statvfs`.
+    ///
+    /// # Errors
+    ///
+    /// When the path contains a NUL byte or the operating system refuses the call.
     pub fn block_bytes(directory: &Path) -> io::Result<u64> {
         let path = std::ffi::CString::new(directory.as_os_str().as_bytes())?;
         // SAFETY: the path is NUL-terminated and `statvfs` is plain integers.
@@ -108,6 +127,11 @@ mod linux {
         }
     }
 
+    /// The kernel, the processors and the sizes a measurement depends on.
+    ///
+    /// # Errors
+    ///
+    /// When `uname`, `sched_getaffinity` or `statvfs` fails.
     pub fn profile(directory: &Path) -> io::Result<Profile> {
         // SAFETY: `utsname` is character arrays, valid when zeroed.
         let names = unsafe {
@@ -159,6 +183,10 @@ pub mod cache {
     use std::{fs::File, io, os::fd::AsRawFd, path::Path, ptr};
 
     /// Pages of `file` now in the page cache, by `mincore` on a private map.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be mapped or `mincore` fails.
     pub fn resident(file: &File) -> io::Result<u64> {
         let len = crate::cast::to_usize(file.metadata()?.len());
         if len == 0 {
@@ -205,6 +233,10 @@ pub mod cache {
     const ATTEMPTS: usize = 2;
 
     /// Drop every non-empty file below `directory` from the page cache.
+    ///
+    /// # Errors
+    ///
+    /// When a file below `directory` cannot be listed, opened, synced or advised.
     pub fn evict(directory: &Path) -> io::Result<Evicted> {
         let page = super::page_bytes();
         let mut total = Evicted::default();

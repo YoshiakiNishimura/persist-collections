@@ -178,6 +178,10 @@ pub fn environment(base: &Environment, job: Job) -> Environment {
 
 /// The row for one child's report, after checking that all sixteen group
 /// times are positive and fit, with the drain, in the wall time.
+///
+/// # Errors
+///
+/// When the report lacks a line, holds text for a number, or fails one of these checks.
 pub fn row(job: Job, report: &str) -> io::Result<Vec<String>> {
     let mut lines = report.lines();
     let [wall, drain, reopen] = exactly(lines.next().unwrap_or_default())?;

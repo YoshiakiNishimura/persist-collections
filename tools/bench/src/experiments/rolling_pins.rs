@@ -89,6 +89,12 @@ fn lags(pending: &[i128], cycles: usize, hold: usize) -> io::Result<Vec<i128>> {
         .collect()
 }
 
+/// The numbers of one child's log that become a row.
+///
+/// # Errors
+///
+/// When the log is of another mode, lacks a line the mode prints, holds a line without its
+/// integers, or its counts disagree with each other.
 pub fn digest(log: &str, mode: &str, release: bool) -> io::Result<Digest> {
     let lines: Vec<&str> = log.lines().collect();
     let row = split(only(&lines, "rolling,")?);

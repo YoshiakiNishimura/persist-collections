@@ -29,6 +29,10 @@ pub fn has(table: &Table, column: &str) -> bool {
 
 /// The largest of `values`, which a chart divides by to scale its bars. It
 /// must be positive: a chart without any length would divide by zero.
+///
+/// # Errors
+///
+/// When no value is above zero.
 pub fn longest(values: impl IntoIterator<Item = f64>) -> Result<f64, String> {
     let longest = fold(values, f64::NEG_INFINITY, f64::max);
     ensure(longest > 0.0, || {
@@ -38,6 +42,10 @@ pub fn longest(values: impl IntoIterator<Item = f64>) -> Result<f64, String> {
 }
 
 /// The value at nearest rank `numerator / denominator` of unordered values.
+///
+/// # Errors
+///
+/// When there are no values.
 pub fn quantile(
     values: impl IntoIterator<Item = f64>,
     numerator: usize,
@@ -241,6 +249,11 @@ pub struct Preloaded<'a, A> {
 /// from the cache before the preload, the preload covered the whole file, no
 /// process was killed for memory, a trace has one digest in every trial, and
 /// every process reported exactly its two passes.
+///
+/// # Errors
+///
+/// When a run breaks one of these conditions, or the traces of the plans and arms do not pair up.
+/// The message names the first difference.
 pub fn preloaded<'a, A: Ord + Clone>(
     table: &'a Table,
     arm: impl Fn(&Row<'a>) -> A,
@@ -289,6 +302,10 @@ pub fn preloaded<'a, A: Ord + Clone>(
 
 impl<'a, A: Ord + Clone> Preloaded<'a, A> {
     /// The process of every trace under one plan and arm, in trace order.
+    ///
+    /// # Errors
+    ///
+    /// When a trace has no trial under this plan and arm.
     pub fn subset(&self, plan: &'a str, arm: &A) -> Result<Vec<(Trace<'a>, Passes<'a>)>, String> {
         self.traces
             .iter()

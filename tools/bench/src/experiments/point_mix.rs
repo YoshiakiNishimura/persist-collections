@@ -226,6 +226,11 @@ const UNCOUNTED: [&str; 2] = ["redb", "lmdb"];
 const COUNTERS: usize = 5;
 
 /// The CSV rows of one child, from its report and its counter lines.
+///
+/// # Errors
+///
+/// When the report does not have the lines and numbers the driver expects. The message names the
+/// first difference.
 pub fn rows(mode: Mode, job: Job, stdout: &str, stderr: &str) -> io::Result<Vec<Vec<String>>> {
     let log = Log::of(stdout)?;
     let counters: Vec<&str> = stderr.lines().collect();

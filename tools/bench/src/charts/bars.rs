@@ -7,6 +7,10 @@ use std::collections::BTreeMap;
 /// `numerator / denominator`, refusing a zero denominator. A table whose
 /// measured total is zero has no rate or scale, and a chart drawn with an
 /// infinite length would mislead.
+///
+/// # Errors
+///
+/// When the denominator is zero.
 pub fn per(numerator: f64, denominator: f64) -> Result<f64, String> {
     if denominator == 0.0 {
         return Err(format!("cannot divide {numerator} by a zero measurement"));
@@ -43,6 +47,11 @@ impl<'a, K: Ord + std::fmt::Debug, V> Index<'a, K, V> {
         self.0.values().copied()
     }
 
+    /// The rows of one class.
+    ///
+    /// # Errors
+    ///
+    /// When no row has this key.
     pub fn get(&self, key: &K) -> Result<&'a [V], String> {
         self.0
             .get(key)

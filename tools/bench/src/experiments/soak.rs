@@ -44,6 +44,10 @@ pub fn delay(index: u64) -> Duration {
 
 /// The `list` output as location to count, required to hold exactly the two
 /// locations with `total` units between them. Returns the target's count.
+///
+/// # Errors
+///
+/// When a line is malformed, or the listing is not exactly those two locations and that total.
 pub fn moved(listing: &str, total: u64) -> io::Result<u64> {
     let rows = listing
         .lines()

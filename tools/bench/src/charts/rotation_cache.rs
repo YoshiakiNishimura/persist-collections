@@ -66,6 +66,11 @@ fn run(rows: &[Row<'_>]) -> Result<Run, String> {
     ])
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     let mut notes = String::new();
     let mut data: Vec<(String, Run)> = Vec::new();

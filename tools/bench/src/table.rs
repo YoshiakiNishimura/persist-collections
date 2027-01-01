@@ -82,6 +82,11 @@ impl Table {
         Self { header, rows }
     }
 
+    /// The table in the CSV file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read as text.
     pub fn read(path: impl AsRef<Path>) -> io::Result<Self> {
         Ok(Self::parse(&fs::read_to_string(path)?))
     }
@@ -162,15 +167,30 @@ pub struct Sink<W: Write> {
 }
 
 impl<W: Write> Sink<W> {
+    /// A sink that starts with the comma-separated `header`.
+    ///
+    /// # Errors
+    ///
+    /// When the header cannot be written.
     pub fn new(mut out: W, header: &str) -> io::Result<Self> {
         out.write_all(line(&header.split(',').collect::<Vec<_>>()).as_bytes())?;
         Ok(Self { out })
     }
 
+    /// Write one row.
+    ///
+    /// # Errors
+    ///
+    /// When the row cannot be written.
     pub fn row<S: AsRef<str>>(&mut self, fields: &[S]) -> io::Result<()> {
         self.out.write_all(line(fields).as_bytes())
     }
 
+    /// Flush the writer.
+    ///
+    /// # Errors
+    ///
+    /// When the writer cannot be flushed.
     pub fn flush(&mut self) -> io::Result<()> {
         self.out.flush()
     }

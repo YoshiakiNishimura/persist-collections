@@ -310,6 +310,12 @@ pub struct Request {
 }
 
 impl Request {
+    /// The request of a command line: six positional arguments, then options.
+    ///
+    /// # Errors
+    ///
+    /// With the usage text when an argument is missing, and on an unknown option or a combination
+    /// of options that cannot run together.
     pub fn parse(args: &[String]) -> io::Result<Self> {
         let [rust, native, output, mib, probes, cpu, tail @ ..] = args else {
             return Err(usage(&ENTRY));
@@ -553,6 +559,10 @@ fn arm(plan: &'static str, cap: u64) -> Arm {
 
 /// Rounds of arms. Within a comparison every plan, cap, layout and step
 /// variant takes every position equally often.
+///
+/// # Errors
+///
+/// When the flags need a different number of caps than `caps` holds.
 pub fn schedule(f: &Flags, plans: &[&'static str], caps: &[u64]) -> io::Result<Vec<Vec<Arm>>> {
     let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidInput, message.to_owned());
     let flip = |round: usize| round % 2 == 1;
@@ -736,6 +746,10 @@ pub struct HotTrace {
 /// key, `scattered` a fixed permutation of it. With `phase_change` a trace
 /// starts in the named layout and continues in the other one, and with
 /// `ranges` its keys are counted from the top.
+///
+/// # Errors
+///
+/// When `seed` does not fit the generator.
 pub fn hot_traces(
     seed: u64,
     count: usize,
@@ -847,6 +861,10 @@ impl Launch {
 
 /// The switches of `plan` in `mode` (`load` or `profile`). `allowance` is
 /// the cap a load may plan for.
+///
+/// # Errors
+///
+/// When the plan needs a size estimate the context lacks.
 pub fn launch(
     cx: &Context,
     plan: &str,
@@ -1086,6 +1104,11 @@ pub struct Expectation<'a> {
 /// Peel the optional lines off a report in the order the engine and the
 /// wrappers print them, check each against what the driver knows, and
 /// return the remaining seven lines and the trailing columns of both rows.
+///
+/// # Errors
+///
+/// When a line is missing, is not the numbers expected, or disagrees with what the driver knows.
+/// The message names the first difference.
 pub fn digest(
     cx: &Context,
     known: Expectation,
@@ -1312,6 +1335,11 @@ fn estimates(
 }
 
 /// The driver with its confinement given, so it can run without a cap.
+///
+/// # Errors
+///
+/// When a file or directory cannot be read or written, a child fails, or a report does not pass
+/// [`digest`].
 pub fn run_at(site: &Site, root: &Path, request: &Request) -> io::Result<()> {
     let f = &request.flags;
     require(!f.startup || site.timer.is_file(), || {

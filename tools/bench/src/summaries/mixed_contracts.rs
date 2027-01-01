@@ -130,6 +130,12 @@ fn wins(cells: &[Cell]) -> usize {
         .count()
 }
 
+/// The Markdown report of the mixed comparison for `mixes`, from its CSV without a header.
+///
+/// # Errors
+///
+/// When a record has the wrong number of fields or text for a number, or the number of operations
+/// differs from the design.
 pub fn summarize(input: &str, mixes: &[Mix]) -> Outcome {
     let samples = records(input)?
         .into_iter()

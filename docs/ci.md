@@ -63,10 +63,11 @@ The library and the crates under tools/ also require Clippy's pedantic group, th
   `missing_panics_doc`
 - lints that still have findings, each with its count
 
-The crates under tools/ have no third list any more. In the library, a lint leaves it when its
-last finding is fixed, and is required from then on. A
-pedantic lint that is in none of the lists is already required. Nothing else is allowed for a
-whole crate: an exception belongs on the line it is about, with its reason.
+The crates under tools/ keep only the first list: every public function there that returns an
+error or can panic says when. In the library, a lint leaves the third list when its last
+finding is fixed, and is required from then on. A pedantic lint that is in none of the lists
+is already required. Nothing else is allowed for a whole crate: an exception belongs on the
+line it is about, with its reason.
 
 tools/bench requires the four lints on numeric casts. An integer changes type through
 `persist_bench::cast`, which stops the program with the value that did not fit instead of

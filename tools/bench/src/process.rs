@@ -106,6 +106,10 @@ impl Trial {
 
     /// Run to completion and capture both streams, whatever the exit status.
     ///
+    /// # Errors
+    ///
+    /// When the child cannot be started, read or waited for, and when it outlives its time limit.
+    ///
     /// # Panics
     ///
     /// When the thread that writes the child's input, or the one that reads
@@ -155,6 +159,11 @@ impl Trial {
     }
 
     /// Run and require success, as `subprocess.run(check=True)` does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Trial::run`], and when the child exits with a failure. The message carries its standard
+    /// error.
     pub fn check(&self) -> io::Result<Output> {
         let output = self.run()?;
         if output.status.success() {
@@ -268,6 +277,10 @@ impl Environment {
 /// The directory measurements write under. It must be named explicitly: the
 /// default temporary directory is often memory-backed, which would turn a
 /// durability measurement into a memory benchmark.
+///
+/// # Errors
+///
+/// When `TMPDIR` is not set.
 pub fn scratch_root() -> io::Result<PathBuf> {
     std::env::var_os("TMPDIR")
         .map(PathBuf::from)
@@ -280,11 +293,19 @@ pub fn scratch_root() -> io::Result<PathBuf> {
 }
 
 /// A fresh private directory under `root`, removed when dropped.
+///
+/// # Errors
+///
+/// When the directory cannot be created.
 pub fn scratch(root: &Path) -> io::Result<tempfile::TempDir> {
     tempfile::Builder::new().prefix("tmp").tempdir_in(root)
 }
 
 /// Regular files below `directory`, in no particular order.
+///
+/// # Errors
+///
+/// When a directory below `directory` cannot be read.
 pub fn files(directory: &Path) -> io::Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     let mut pending = vec![directory.to_owned()];
@@ -303,6 +324,10 @@ pub fn files(directory: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// Total length of the regular files below `directory`.
+///
+/// # Errors
+///
+/// When a directory cannot be read or a file has no metadata.
 pub fn stored_bytes(directory: &Path) -> io::Result<u64> {
     files(directory)?
         .iter()
@@ -319,6 +344,10 @@ pub struct Faults {
 impl Faults {
     /// `getrusage(RUSAGE_CHILDREN)`. Take it before and after one child and
     /// subtract; the counter only moves when a child is reaped.
+    ///
+    /// # Errors
+    ///
+    /// When `getrusage` fails.
     #[cfg(unix)]
     pub fn of_children() -> io::Result<Self> {
         // SAFETY: `rusage` is plain integers, valid when zeroed, and
@@ -360,6 +389,10 @@ impl Faults {
 /// Blocks the kernel wrote to storage on behalf of children that have been
 /// waited for: `ru_oublock` of `getrusage(RUSAGE_CHILDREN)`. Like [`Faults`],
 /// take it before and after one child and subtract.
+///
+/// # Errors
+///
+/// When `getrusage` fails.
 #[cfg(unix)]
 pub fn output_blocks_of_children() -> io::Result<i64> {
     // SAFETY: `rusage` is plain integers, valid when zeroed, and
@@ -387,6 +420,10 @@ impl Trial {
     /// wrote, as `subprocess.check_output(input=bytes)` does. Unlike
     /// [`Trial::run`] nothing is decoded as text, and the child's standard
     /// error stays connected to the caller's.
+    ///
+    /// # Errors
+    ///
+    /// When the child cannot be started, fed, read or waited for, and when it exits with a failure.
     pub fn exchange(&self, input: &[u8]) -> io::Result<Vec<u8>> {
         let mut command = self.command();
         command
@@ -492,6 +529,10 @@ mod tests {
 ///
 /// The counter for all children only ever grows, so the child is reaped with
 /// `wait4`, which returns the usage of that one process.
+///
+/// # Errors
+///
+/// When the child cannot be started or read, or `wait4` fails.
 #[cfg(unix)]
 pub fn run_with_peak(trial: &Trial) -> io::Result<(Output, u64)> {
     use std::os::unix::process::ExitStatusExt;

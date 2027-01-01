@@ -52,6 +52,11 @@ fn summary(rows: &[Row<'_>], column: &str) -> Result<(f64, f64), String> {
     Ok((median(micros()), quantile(micros(), 99, 100)?))
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     let expected = WIDTHS.len() * KINDS.iter().map(|(_, count)| count).sum::<usize>();
     ensure(table.rows.len() == expected, || {

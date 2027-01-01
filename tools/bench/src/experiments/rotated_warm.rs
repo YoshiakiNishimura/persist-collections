@@ -254,6 +254,11 @@ pub struct Probe<'a> {
 /// The two rows of one probe after the round, hot, plan, cap and band
 /// columns. The report holds optional lines in a fixed order around seven
 /// fixed ones: warm-up, residency, open, two passes, wall time, kills.
+///
+/// # Errors
+///
+/// When a line is missing, is not the numbers expected, or disagrees with the probe or with
+/// `digest`.
 pub fn rows(probe: &Probe, mut lines: Vec<String>, digest: &str) -> io::Result<Vec<Vec<String>>> {
     let mut extra = Vec::new();
     if probe.variant.learns() {
@@ -323,6 +328,11 @@ fn page_file(db: &Path) -> io::Result<std::path::PathBuf> {
 }
 
 /// The driver with its confinement given, so it can run without a cap.
+///
+/// # Errors
+///
+/// With the usage text when `cap_mib` is not a number; when a file or directory cannot be read or
+/// written; when a child fails or its report is malformed.
 pub fn run_at(
     site: &Site,
     root: &Path,

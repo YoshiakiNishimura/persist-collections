@@ -130,6 +130,11 @@ const QUIET: &str = "#007467";
 /// Document height and footer baseline for six plans and for eight.
 const SIZES: [(u32, u32); 2] = [(430, 407), (540, 515)];
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table, variant: &Variant) -> Outcome {
     let runs = preloaded(table, |row| row.int("cap_bytes") >> MIB_SHIFT)?;
     let caps: BTreeSet<i64> = runs.trials.keys().map(|(_, cap, _)| *cap).collect();

@@ -41,6 +41,11 @@ pub fn beside(csv: &Path) -> std::path::PathBuf {
     csv.with_extension("svg")
 }
 
+/// Write a finished chart to `path`.
+///
+/// # Errors
+///
+/// When the file cannot be written.
 pub fn write(path: &Path, text: &str) -> io::Result<()> {
     fs::write(path, text)
 }

@@ -47,6 +47,10 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Copy the buildable sources below `root`.
+///
+/// # Errors
+///
+/// When a source cannot be read or the copy cannot be written.
 pub fn copy(root: &Path) -> io::Result<()> {
     for name in SOURCES {
         let destination = root.join(name);
@@ -59,6 +63,10 @@ pub fn copy(root: &Path) -> io::Result<()> {
 }
 
 /// Rewrite one file of the copy with a pure edit.
+///
+/// # Errors
+///
+/// When the file cannot be read or written, and with the error of `edit`.
 pub fn rewrite(path: &Path, edit: impl FnOnce(&str) -> io::Result<String>) -> io::Result<()> {
     fs::write(path, edit(&fs::read_to_string(path)?)?)
 }
@@ -66,6 +74,10 @@ pub fn rewrite(path: &Path, edit: impl FnOnce(&str) -> io::Result<String>) -> io
 /// Build the copy's `five` example and return the program. The target
 /// directory must be named, so the instrumented build never replaces the
 /// normal one.
+///
+/// # Errors
+///
+/// When `CARGO_TARGET_DIR` is not set, or the build cannot be started or fails.
 pub fn build(root: &Path) -> io::Result<PathBuf> {
     let target = env::var_os("CARGO_TARGET_DIR").ok_or_else(|| {
         io::Error::new(
@@ -84,6 +96,10 @@ pub fn build(root: &Path) -> io::Result<PathBuf> {
 }
 
 /// Byte offset of `marker` at or after `from`.
+///
+/// # Errors
+///
+/// When the marker does not occur there.
 pub fn locate(text: &str, marker: &str, from: usize) -> io::Result<usize> {
     text[from..]
         .find(marker)
@@ -92,6 +108,10 @@ pub fn locate(text: &str, marker: &str, from: usize) -> io::Result<usize> {
 }
 
 /// Replace `old`, which must occur exactly once.
+///
+/// # Errors
+///
+/// When `old` occurs more than once or not at all.
 pub fn replace_once(text: &str, old: &str, new: &str) -> io::Result<String> {
     let count = text.matches(old).count();
     require(count == 1, || {

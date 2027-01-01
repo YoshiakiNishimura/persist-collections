@@ -133,6 +133,11 @@ fn traces<'a>(row: &Row<'a>) -> (&'a str, &'a str) {
     (row.get("prior_hash"), row.get("sha256"))
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table, study: Study) -> Outcome {
     for ((hot, round), rows) in group_by(table.rows(), |r| (r.get("hot"), r.int("round"))).iter() {
         ensure(rows.iter().all(|r| traces(r) == traces(&rows[0])), || {

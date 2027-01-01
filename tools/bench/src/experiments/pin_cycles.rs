@@ -45,6 +45,11 @@ pub enum Event {
     },
 }
 
+/// The events of a child's log, in order. Lines of other kinds are skipped.
+///
+/// # Errors
+///
+/// On a `skipped`, `cycle` or `step` line that does not hold its integers.
 pub fn events(log: &str) -> io::Result<Vec<Event>> {
     let mut out = Vec::new();
     for line in log.lines() {

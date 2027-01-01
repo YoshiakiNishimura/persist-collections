@@ -60,6 +60,10 @@ std::thread_local! {
 
 /// The redo-log source with timers around the rotation stages. With `split`
 /// it instead reports, for every put, the log write and the sync after it.
+///
+/// # Errors
+///
+/// When the source no longer has a line this edit is anchored on.
 pub fn inject(source: &str, split: bool) -> io::Result<String> {
     let start = locate(source, "    fn finish(&mut self)", 0)?;
     let stop = locate(source, "    /// Sync independent puts", start)?;
@@ -150,6 +154,11 @@ pub fn schedule() -> Vec<(u64, usize)> {
 /// writer's per-step lines, whose first field is the whole put in
 /// nanoseconds; `marks` are the timer lines. A rotation is predicted from the
 /// trace alone and every prediction must meet a timer line.
+///
+/// # Errors
+///
+/// When the put lines are not one per step, a timer line is missing, surplus or malformed, or its
+/// stages take longer than the put they belong to.
 pub fn rows(
     trace: &[u64],
     width: usize,

@@ -117,6 +117,11 @@ fn cell(reads: &[Read], class: char) -> String {
     )
 }
 
+/// The chart of this experiment, from its archived tables.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(classes: &Table, timings: &Table) -> Outcome {
     let groups = group_by(join(classes, timings)?, |(group, _)| *group);
     ensure(groups.counts().len() == GROUPS, || {

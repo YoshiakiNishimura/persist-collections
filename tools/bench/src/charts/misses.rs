@@ -125,6 +125,11 @@ fn tail(group: &[Row<'_>]) -> Result<Tail, String> {
     })
 }
 
+/// The chart of this experiment, from its archived tables.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(misses: &Table, classes: &Table) -> Outcome {
     matched(misses, classes)?;
     let groups = group_by(misses.rows(), |r| {

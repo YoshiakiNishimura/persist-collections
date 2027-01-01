@@ -248,6 +248,11 @@ const REGULAR: u32 = 400;
 const SEMIBOLD: u32 = 600;
 const BOLD: u32 = 700;
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     ensure(!table.rows.is_empty(), || "the table has no rows".into())?;
     let shape = Shape::of(&table.header);

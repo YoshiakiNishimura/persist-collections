@@ -183,6 +183,10 @@ impl Reads {
     /// Parse a report. In an indexed comparison every row has two extra
     /// columns: empty for arms without an index, and what the index line
     /// states for the others.
+    ///
+    /// # Errors
+    ///
+    /// When the index line or a row does not have the expected form.
     pub fn parse(report: &str, arm: &str, indexed: bool) -> io::Result<Self> {
         let mut lines = report.lines().peekable();
         let mut extra = Vec::new();
@@ -214,6 +218,10 @@ impl Reads {
     }
 
     /// Require the fixed alternation of point and range reads.
+    ///
+    /// # Errors
+    ///
+    /// When the rows do not alternate that way.
     pub fn check_shape(&self) -> io::Result<()> {
         let shaped = self.rows.len() == WIDTHS.len() * PAIRS
             && self

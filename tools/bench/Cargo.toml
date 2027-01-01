@@ -74,6 +74,3 @@ many_single_char_names = "allow"
 must_use_candidate = "allow"
 similar_names = "allow"
 too_many_lines = "allow"
-
-# Adopted later, starting with the public API of the library.
-missing_errors_doc = "allow" # 133

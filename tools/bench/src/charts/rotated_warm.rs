@@ -47,6 +47,11 @@ fn total_ms(row: &Row<'_>) -> f64 {
     row.int("total_ns") as f64 / NS_PER_MS
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     let mut processes: BTreeMap<(&str, &str, i64), Vec<Row<'_>>> = BTreeMap::new();
     for row in table.rows() {

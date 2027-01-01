@@ -66,6 +66,11 @@ fn rounded(milliseconds: impl IntoIterator<Item = f64>) -> String {
 }
 
 /// The CSV line of one case from the child's report and its timed syncs.
+///
+/// # Errors
+///
+/// When the report or the timed syncs are not what the case must produce. The message names the
+/// first difference.
 pub fn line(case: Case, report: &str, calls: &[Sync]) -> io::Result<String> {
     let expected = SYNCS_PER_COMMIT * UPDATED_KEYS / case.width;
     ensure(calls.len() == expected, || {

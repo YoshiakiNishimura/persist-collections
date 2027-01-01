@@ -84,6 +84,11 @@ fn in_order_of_appearance<'a, K: Ord>(
         .collect()
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     let groups = in_order_of_appearance(table.rows(), |r| (r.get("case"), r.get("method")));
     ensure(groups.len() == GROUPS, || {

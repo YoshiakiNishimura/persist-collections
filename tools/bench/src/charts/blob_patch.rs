@@ -127,6 +127,11 @@ fn advantage(paged: &[f64], whole: &[f64]) -> Result<String, String> {
     ))
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     for (seed, rows) in group_by(table.rows(), |r| r.int("round")).iter() {
         ensure(

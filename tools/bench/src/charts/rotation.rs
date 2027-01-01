@@ -26,6 +26,11 @@ const NS_PER_US: f64 = 1000.0;
 /// Pixel width of the longest bar.
 const BAR: f64 = 610.0;
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     let expected = WIDTHS.len() * cast::to_usize(ROUNDS) * PER_ROUND;
     ensure(table.rows.len() == expected, || {

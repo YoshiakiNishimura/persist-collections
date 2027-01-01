@@ -155,6 +155,11 @@ fn arm(pairs: &[&[Row<'_>]]) -> Result<Arm, String> {
     Ok(out)
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table, range: Range) -> Outcome {
     let traces = group_by(table.rows(), |r| (r.get("layout"), r.get("round")));
     for ((layout, round), rows) in traces.iter() {

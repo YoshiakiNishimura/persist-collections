@@ -70,6 +70,10 @@ pub const NATIVE: [&str; 2] = ["rocksdb", "lmdb"];
 pub const CHILD_LIMIT: Duration = Duration::from_secs(180);
 
 /// Create the CSV at `path`, replacing an earlier file, and write its header.
+///
+/// # Errors
+///
+/// When the file cannot be created or the header cannot be written.
 pub fn csv(path: &Path, header: &str) -> io::Result<Sink<BufWriter<File>>> {
     Sink::new(BufWriter::new(File::create(path)?), header)
 }
@@ -80,6 +84,10 @@ pub fn fields(line: &str) -> Vec<String> {
 }
 
 /// Run a child that must succeed and return its standard output.
+///
+/// # Errors
+///
+/// As [`Trial::check`].
 pub fn measured(trial: &Trial) -> io::Result<String> {
     Ok(trial.check()?.stdout)
 }

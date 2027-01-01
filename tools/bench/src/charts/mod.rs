@@ -44,6 +44,10 @@ pub type Outcome = Result<Chart, String>;
 
 /// Fail with a message when an archived table lacks the expected shape. The
 /// checks are part of the method: a chart of an incomplete run would mislead.
+///
+/// # Errors
+///
+/// With `message` when `holds` is false.
 pub fn ensure(holds: bool, message: impl FnOnce() -> String) -> Result<(), String> {
     if holds { Ok(()) } else { Err(message()) }
 }

@@ -72,6 +72,11 @@ fn run(width: i64, rows: &[Row<'_>]) -> Result<Run, String> {
     ])
 }
 
+/// The chart of this experiment, from its archived table.
+///
+/// # Errors
+///
+/// When the table is not the complete run this chart draws. The message names the first difference.
 pub fn build(table: &Table) -> Outcome {
     let mut processes: BTreeMap<(i64, i64, i64), Vec<Row<'_>>> = BTreeMap::new();
     for row in table.rows() {

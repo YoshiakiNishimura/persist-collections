@@ -295,6 +295,10 @@ const GZIP_LEVEL: &str = "-9";
 /// Replace `path` by `path.gz` with the system `gzip`. Call it after the
 /// last measured child has exited, so compression never shares the machine
 /// with a measurement.
+///
+/// # Errors
+///
+/// When `gzip` cannot be started or exits with a failure.
 pub fn compress(path: &Path) -> io::Result<()> {
     let status = Command::new("gzip")
         .args([GZIP_LEVEL, "-f", "--"])

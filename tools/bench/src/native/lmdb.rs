@@ -141,6 +141,10 @@ unsafe impl Sync for Env {}
 
 impl Env {
     /// `mdb_env_create`, `mdb_env_set_mapsize`, `mdb_env_open`.
+    ///
+    /// # Errors
+    ///
+    /// When the path contains a NUL byte, and with the error LMDB reports, by its code.
     #[inline]
     pub fn open(path: &Path, map_bytes: usize, flags: c_uint) -> io::Result<Self> {
         let path = CString::new(path.as_os_str().as_bytes())?;
@@ -157,12 +161,20 @@ impl Env {
     }
 
     /// `mdb_txn_begin` for a read-only transaction.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code.
     #[inline]
     pub fn read(&self) -> io::Result<Txn<'_>> {
         self.begin(RDONLY)
     }
 
     /// `mdb_txn_begin` for a write transaction.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code.
     #[inline]
     pub fn write(&self) -> io::Result<Txn<'_>> {
         self.begin(0)
@@ -205,6 +217,10 @@ pub struct Txn<'env> {
 
 impl Txn<'_> {
     /// `mdb_dbi_open` of the unnamed database.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code.
     #[inline]
     pub fn dbi(&self) -> io::Result<Dbi> {
         let mut dbi = 0;
@@ -216,6 +232,10 @@ impl Txn<'_> {
     /// `mdb_get`. The bytes are the stored bytes inside the map, not a copy.
     /// They stay valid while this transaction is borrowed: an update needs
     /// `&mut self`, and ending the transaction consumes it.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code. A key that is absent is `None`, not an error.
     #[inline]
     pub fn get(&self, dbi: Dbi, key: &[u8]) -> io::Result<Option<&[u8]>> {
         let (mut key, mut data) = (Val::of(key), Val::empty());
@@ -228,6 +248,10 @@ impl Txn<'_> {
     }
 
     /// `mdb_put` with the given flags (0 or [`APPEND`]).
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code.
     #[inline]
     pub fn put(&mut self, dbi: Dbi, key: &[u8], value: &[u8], flags: c_uint) -> io::Result<()> {
         let (mut key, mut data) = (Val::of(key), Val::of(value));
@@ -243,6 +267,10 @@ impl Txn<'_> {
     }
 
     /// `mdb_cursor_open`.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code.
     #[inline]
     pub fn cursor(&self, dbi: Dbi) -> io::Result<Cursor<'_>> {
         let mut raw = ptr::null_mut();
@@ -255,6 +283,10 @@ impl Txn<'_> {
     }
 
     /// `mdb_txn_commit`.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code.
     #[inline]
     pub fn commit(self) -> io::Result<()> {
         let raw = self.raw;
@@ -281,6 +313,10 @@ pub struct Cursor<'txn> {
 
 impl<'txn> Cursor<'txn> {
     /// `mdb_cursor_get(MDB_SET_RANGE)`: the first entry at or after `key`.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code. The end of the database is `None`, not an error.
     #[inline]
     pub fn seek(&mut self, key: &[u8]) -> io::Result<Option<(&'txn [u8], &'txn [u8])>> {
         let (mut key, mut data) = (MaybeUninit::new(Val::of(key)), MaybeUninit::uninit());
@@ -291,6 +327,10 @@ impl<'txn> Cursor<'txn> {
     }
 
     /// `mdb_cursor_get(MDB_NEXT)`.
+    ///
+    /// # Errors
+    ///
+    /// With the error LMDB reports, by its code. The end of the database is `None`, not an error.
     #[inline]
     pub fn next_entry(&mut self) -> io::Result<Option<(&'txn [u8], &'txn [u8])>> {
         // `MDB_NEXT` reads neither value, so neither is initialized first,

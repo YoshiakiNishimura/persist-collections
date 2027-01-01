@@ -41,11 +41,19 @@ pub const CONTRACTS: [&str; 4] = ["Owner", "External", "Internal", "MVCC"];
 const NS_PER_MS: f64 = 1e6;
 
 /// A latency column in nanoseconds, as milliseconds.
+///
+/// # Errors
+///
+/// When the text is not an integer.
 pub fn millis(text: &str) -> Result<f64, String> {
     Ok(integer(text)? as f64 / NS_PER_MS)
 }
 
 /// A field that must be an integer.
+///
+/// # Errors
+///
+/// When it is not.
 pub fn integer(text: &str) -> Result<i64, String> {
     text.trim()
         .parse()
@@ -53,6 +61,10 @@ pub fn integer(text: &str) -> Result<i64, String> {
 }
 
 /// A field that must be a number.
+///
+/// # Errors
+///
+/// When it is not.
 pub fn number(text: &str) -> Result<f64, String> {
     text.trim()
         .parse()
@@ -60,6 +72,10 @@ pub fn number(text: &str) -> Result<f64, String> {
 }
 
 /// Records of a CSV without a header, each with exactly `N` fields.
+///
+/// # Errors
+///
+/// When a record has a different number of fields. The message names the line.
 pub fn records<const N: usize>(text: &str) -> Result<Vec<[String; N]>, String> {
     table::records(text)
         .into_iter()
@@ -74,6 +90,10 @@ pub fn records<const N: usize>(text: &str) -> Result<Vec<[String; N]>, String> {
 }
 
 /// An operation count over elapsed seconds.
+///
+/// # Errors
+///
+/// When `seconds` is zero.
 pub fn rate(operations: f64, seconds: f64) -> Result<f64, String> {
     if seconds == 0.0 {
         return Err("a trial reports zero elapsed time".into());

@@ -67,6 +67,11 @@ std::thread_local! {
 /// The read-session source with timers in the uncached descent: until the
 /// page bytes are loaded, until the page is decoded and routed, and until it
 /// is admitted to the cache.
+///
+/// # Errors
+///
+/// When the source no longer has a line this edit is anchored on. The current source has to be
+/// compared with the edit then.
 pub fn time_descent(source: &str) -> io::Result<String> {
     let start = locate(source, "    fn descend_decoded", 0)?;
     let end = locate(source, "levels = levels.saturating_sub", start)?;
@@ -107,6 +112,10 @@ pub fn time_descent(source: &str) -> io::Result<String> {
 }
 
 /// The point-read example printing one timer line per lookup on stderr.
+///
+/// # Errors
+///
+/// When the source no longer has a line this edit is anchored on.
 pub fn report_lookups(source: &str) -> io::Result<String> {
     const EDITS: [(&str, &str); 4] = [
         (
@@ -172,6 +181,11 @@ pub fn reference(table: &Table) -> BTreeMap<Batch, i128> {
 /// lookup that missed in a recorded epoch. `steps` are the example's step
 /// lines and `marks` its timer lines, one per lookup in order. Each recorded
 /// batch is removed from `expected` after its miss total has been matched.
+///
+/// # Errors
+///
+/// When a step has no output or timer line, a timer line is malformed or surplus, its stages take
+/// longer than the lookup, or a batch misses a different number of times than the reference.
 pub fn rows(
     trace: &[u64],
     (seed, width, plan): (u64, usize, &str),

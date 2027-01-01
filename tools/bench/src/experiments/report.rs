@@ -11,6 +11,10 @@ pub fn broken(message: impl Into<String>) -> io::Error {
 }
 
 /// A checked condition. The message is built only when the check fails.
+///
+/// # Errors
+///
+/// With the message when `holds` is false.
 pub fn ensure(holds: bool, message: impl FnOnce() -> String) -> io::Result<()> {
     if holds {
         Ok(())
@@ -20,6 +24,10 @@ pub fn ensure(holds: bool, message: impl FnOnce() -> String) -> io::Result<()> {
 }
 
 /// One integer, with surrounding blanks allowed.
+///
+/// # Errors
+///
+/// When the text is not an integer.
 pub fn int(text: &str) -> io::Result<i64> {
     text.trim()
         .parse()
@@ -27,11 +35,19 @@ pub fn int(text: &str) -> io::Result<i64> {
 }
 
 /// The integers of a comma-separated line.
+///
+/// # Errors
+///
+/// When a field is not an integer.
 pub fn ints(line: &str) -> io::Result<Vec<i64>> {
     line.split(',').map(int).collect()
 }
 
 /// A comma-separated line that must hold exactly `N` integers.
+///
+/// # Errors
+///
+/// When a field is not an integer or the count differs.
 pub fn exactly<const N: usize>(line: &str) -> io::Result<[i64; N]> {
     <[i64; N]>::try_from(ints(line)?).map_err(|found| {
         broken(format!(

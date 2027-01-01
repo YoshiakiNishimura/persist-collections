@@ -71,6 +71,11 @@ pub fn schedule() -> Vec<Job<Policy>> {
 }
 
 /// The CSV rows of one child.
+///
+/// # Errors
+///
+/// When the report does not have the lines and numbers the driver expects. The message names the
+/// first difference.
 pub fn rows(
     job: Job<Policy>,
     budget: &str,

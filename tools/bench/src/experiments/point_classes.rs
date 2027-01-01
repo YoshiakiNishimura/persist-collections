@@ -88,6 +88,11 @@ fn class(hits: i64, misses: i64) -> char {
 }
 
 /// The CSV rows of one replay. Each classified step is removed from `source`.
+///
+/// # Errors
+///
+/// When the report does not have the lines and numbers the driver expects. The message names the
+/// first difference.
 pub fn rows(
     job: Job<Reuse>,
     trace: &[u64],
