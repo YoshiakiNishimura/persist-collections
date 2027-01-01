@@ -338,7 +338,7 @@ impl<
                     generation,
                     |pages, state, journal| {
                         journal.inline_limit(placement.bounds());
-                        apply_changes(pages, state, journal, merged, budget)
+                        apply_changes(pages, state, journal, merged, (budget, BatchSplit::Packed))
                     },
                 )
                 .map_err(unknown)?;

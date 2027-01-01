@@ -162,6 +162,8 @@ cargo run --release --example inventory -- ./stock list
 
 `ReadSession::get_indexed` は同じ版で二次索引から本文を参照します。参照先を復号する関数と、索引キー全体を本文と照合する関数を渡します。索引項目がなければ `None`、参照の形式が不正、参照先がない、または照合が失敗した場合は `InvalidData` を返します。索引の網羅性は別途検査してください。
 
+索引の途中に繰り返し挿入する場合は `batch.commit_with_split(BatchSplit::Balanced)` を選べます。葉や分岐があふれたとき、末尾の2ページに件数を均等に割り振ります。葉のバイト上限は引き続き適用されます。通常のコミットは左から詰めるため、昇順の追記に向きます。どちらも未変更の兄弟ページとの間で再配分はしません。
+
 `begin_snapshot_write(policy)` は固定した版に自分の `put`・`remove` を重ねて読みます。`begin_write()` は未変更の値を読むたびに世代を検査します。どちらも `commit()` でまとめて公開し、破棄やロールバックで未確定の変更を捨てます。確定処理は排他制御され、別キーでも世代が変われば競合します。競合時は `refresh()` 後に読み取りと判断からやり直します。I/Oエラーで結果不明なら再オープンし、処理済み記録を確認してください。[在庫移動の例](examples/inventory.rs)と[APIテスト](tests/durable_sessions.rs)を参照してください。
 
 Linux の単一所有者向け `RedoTree` は事前の読み取りに依存しない put を同期確定できます。専用ディレクトリを用意し、`open_bounded` で保留キー数とログのバイト数に上限を設けます。更新前に `let mut view = db.read_session(CachePolicy::Disabled)?;` を取得すれば、put やチェックポイントの後も `view.get(&key)?` と `view.range(&low, &high)?` は取得時の版を参照します。各ビューが基底ページを固定し、保留キーと値を複製するため、同時に保持する数も別途管理してください。更新と並行しない点検索なら `lookup` で保留分を借用できます。

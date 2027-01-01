@@ -1,5 +1,17 @@
 //! Opt-in pinned reads and generation-checked, coalesced writes.
 use super::*;
+/// How a batch partitions rewritten leaves and branches by entry count.
+/// The encoded leaf byte limit can further subdivide either layout.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum BatchSplit {
+    /// Fill each page before starting the next. Useful for sorted appends.
+    #[default]
+    Packed,
+    /// Divide the last two pages evenly to leave room for interior inserts.
+    /// Does not rebalance untouched siblings after deletions.
+    Balanced,
+}
+
 use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 mod group;
@@ -3041,10 +3053,25 @@ where
         self.commit_with_buffer(None, placement.bounds())
     }
 
+    /// Publish with an explicit page split policy. Only new pages are affected.
+    /// Returns the generation with the same durability and error semantics as [Self::commit].
+    pub fn commit_with_split(self, split: BatchSplit) -> io::Result<u64> {
+        self.commit_options(None, None, split)
+    }
+
     fn commit_with_buffer(
         self,
         bytes: Option<std::num::NonZeroUsize>,
         inline: Option<(std::num::NonZeroUsize, u64)>,
+    ) -> io::Result<u64> {
+        self.commit_options(bytes, inline, BatchSplit::Packed)
+    }
+
+    fn commit_options(
+        self,
+        bytes: Option<std::num::NonZeroUsize>,
+        inline: Option<(std::num::NonZeroUsize, u64)>,
+        split: BatchSplit,
     ) -> io::Result<u64> {
         drop(self.snapshot);
         let generation = self.tree.generation();
@@ -3056,7 +3083,7 @@ where
             journal.inline_limit(inline);
             // Sorted rewrite visits only original links, never the staged tail.
             let build = |output: &mut PageWriter<F>| {
-                apply_changes(output, state, journal, self.changes, budget)
+                apply_changes(output, state, journal, self.changes, (budget, split))
             };
             match bytes {
                 Some(n) => pages.buffered_limit(n.get(), build),
@@ -3071,7 +3098,7 @@ pub(super) fn apply_changes<K, V, F>(
     state: State<K>,
     journal: &mut history::Journal<K>,
     changes: BTreeMap<K, Option<V>>,
-    budget: Option<usize>,
+    layout: (Option<usize>, BatchSplit),
 ) -> io::Result<(Option<Link<K>>, u64)>
 where
     K: Clone + Ord + DeserializeOwned + Serialize,
@@ -3081,7 +3108,7 @@ where
     let mut len = state.len;
     let mut edits = changes.into_iter().peekable();
     let mut level = if let Some(root) = state.root {
-        rewrite(pages, root, &mut edits, None, &mut len, journal, budget)?
+        rewrite(pages, root, &mut edits, None, &mut len, journal, layout)?
     } else {
         merge_leaf(
             pages,
@@ -3090,14 +3117,14 @@ where
             None,
             &mut len,
             journal,
-            budget,
+            layout,
         )?
     };
     if edits.peek().is_some() {
         return Err(invalid("unconsumed edits"));
     }
     while level.len() > 1 {
-        level = branches::<K, V, F>(pages, level)?;
+        level = branches::<K, V, F>(pages, level, layout.1)?;
     }
     Ok((level.pop(), len))
 }
@@ -3120,7 +3147,7 @@ fn rewrite<K, V, F>(
     upper: Option<&K>,
     len: &mut u64,
     journal: &mut history::Journal<K>,
-    budget: Option<usize>,
+    layout: (Option<usize>, BatchSplit),
 ) -> io::Result<Vec<Link<K>>>
 where
     K: Clone + Ord + Serialize + DeserializeOwned,
@@ -3128,19 +3155,19 @@ where
     F: SnapshotFormat,
 {
     match pages.read_page(&link)? {
-        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len, journal, budget),
+        Page::Leaf(rows) => merge_leaf(pages, rows, edits, upper, len, journal, layout),
         Page::Branch(children) => {
             let mut next = Vec::with_capacity(children.len());
             let mut children = children.into_iter().peekable();
             while let Some(child) = children.next() {
                 let end = children.peek().map(|p| &p.first).or(upper);
                 if before(edits, end) {
-                    next.extend(rewrite(pages, child, edits, end, len, journal, budget)?);
+                    next.extend(rewrite(pages, child, edits, end, len, journal, layout)?);
                 } else {
                     next.push(child);
                 }
             }
-            branches::<K, V, F>(pages, next)
+            branches::<K, V, F>(pages, next, layout.1)
         }
     }
 }
@@ -3148,13 +3175,20 @@ where
 fn branches<K: Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     pages: &mut PageWriter<F>,
     links: Vec<Link<K>>,
+    split: BatchSplit,
 ) -> io::Result<Vec<Link<K>>> {
     let mut result = Vec::new();
     let mut iter = links.into_iter();
     while iter.len() > 0 {
+        let count =
+            if split == BatchSplit::Balanced && iter.len() > FANOUT && iter.len() < 2 * FANOUT {
+                iter.len().div_ceil(2)
+            } else {
+                FANOUT
+            };
         result.push(write_branch::<K, V, F>(
             pages,
-            iter.by_ref().take(FANOUT).collect(),
+            iter.by_ref().take(count).collect(),
         )?);
     }
     Ok(result)
@@ -3167,7 +3201,7 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
     upper: Option<&K>,
     len: &mut u64,
     journal: &mut history::Journal<K>,
-    budget: Option<usize>,
+    (budget, split): (Option<usize>, BatchSplit),
 ) -> io::Result<Vec<Link<K>>> {
     let mut rows = rows.into_iter().peekable();
     let mut links = Vec::new();
@@ -3201,9 +3235,26 @@ fn merge_leaf<K: Ord + Clone + Serialize, V: Serialize, F: SnapshotFormat>(
             rows.next().unwrap()
         };
         block.push(entry);
-        if block.len() == FANOUT {
+        if split == BatchSplit::Balanced && block.len() == 2 * FANOUT {
+            let tail = block.split_off(FANOUT);
+            emit_leaves(
+                pages,
+                std::mem::replace(&mut block, tail),
+                budget,
+                &mut links,
+            )?;
+        } else if split == BatchSplit::Packed && block.len() == FANOUT {
             emit_leaves(pages, std::mem::take(&mut block), budget, &mut links)?;
         }
+    }
+    if block.len() > FANOUT {
+        let tail = block.split_off(block.len().div_ceil(2));
+        emit_leaves(
+            pages,
+            std::mem::replace(&mut block, tail),
+            budget,
+            &mut links,
+        )?;
     }
     if !block.is_empty() {
         emit_leaves(pages, block, budget, &mut links)?;
@@ -3478,7 +3529,7 @@ where
         let budget = tree.leaf_budget;
         tree.publish_locked(lock, state, generation, |pages, state, journal| {
             journal.inline_limit(inline);
-            apply_changes(pages, state, journal, changes, budget)
+            apply_changes(pages, state, journal, changes, (budget, BatchSplit::Packed))
         })
     }
 }

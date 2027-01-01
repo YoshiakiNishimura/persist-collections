@@ -491,7 +491,7 @@ where
                         state.clone(),
                         journal,
                         std::collections::BTreeMap::from([edit]),
-                        Some(budget),
+                        (Some(budget), BatchSplit::Packed),
                     )?;
                 }
                 Ok((state.root, state.len))
@@ -1033,11 +1033,11 @@ pub use session::LeafHeat;
 #[cfg(target_os = "linux")]
 pub use session::{AccessPattern, PrefixPlan};
 pub use session::{
-    CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply, CowPutInbox,
-    CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox, CowTransactions,
-    CowUpdateInbox, CowUpdates, IntervalSummary, LeafDensity, PageEviction, RangeFold, ReadSession,
-    ScanBuffers, SecondTouchFilter, SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering,
-    WarmPolicy, WriteBatch,
+    BatchSplit, CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply,
+    CowPutInbox, CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox,
+    CowTransactions, CowUpdateInbox, CowUpdates, IntervalSummary, LeafDensity, PageEviction,
+    RangeFold, ReadSession, ScanBuffers, SecondTouchFilter, SummaryPlanner, SummaryStrategy,
+    Transaction, UpdateGathering, WarmPolicy, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{
