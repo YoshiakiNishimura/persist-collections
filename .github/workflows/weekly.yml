@@ -96,3 +96,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: git ls-files -z '*.md' | xargs -0 lychee
+
+  miri:
+    name: Unit tests under Miri (report only)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    # A report, not a gate: many tests call operating system functions that Miri
+    # does not emulate. The summary lists every test that was not checked.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal --component miri --no-self-update
+      - run: cargo +nightly miri setup
+      - name: Run every unit test under Miri, one process per test
+        run: |
+          status=0
+          ./scripts/miri.sh > miri-report.txt || status=$?
+          cat miri-report.txt
+          { echo '```'; cat miri-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

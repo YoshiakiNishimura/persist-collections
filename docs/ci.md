@@ -113,15 +113,46 @@ cargo install --locked cargo-deny   # once
 cargo deny --manifest-path Cargo.toml --config deny.toml --locked check
 ```
 
-This job runs when a manifest or lockfile changes and every Monday. Two more jobs run only
+This job runs when a manifest or lockfile changes and every Monday. Four more jobs run only
 on the schedule or manually, so they cannot block ordinary development:
 
 - the warning gates and all-feature tests on the latest stable, to preview what raising
   the pinned toolchain would report
 - the all-feature tests after `cargo update -Z direct-minimal-versions`, to keep the
   minimums declared in Cargo.toml sufficient
+- links to other sites, described under [Spelling and links](#spelling-and-links)
+- the unit tests under [Miri](#miri)
 
 Dependabot proposes action and Cargo updates weekly.
+
+## Miri
+
+[`scripts/miri.sh`](../scripts/miri.sh) runs the library's unit tests under
+[Miri](https://github.com/rust-lang/miri), which interprets the compiled code and reports
+undefined behaviour, data races and leaks. The weekly workflow runs it and writes the result to
+the run summary. It is a report: the job may fail without failing the workflow.
+
+```sh
+rustup toolchain install nightly --component miri   # once
+./scripts/miri.sh                                   # every unit test
+./scripts/miri.sh checksum                          # tests whose name contains "checksum"
+```
+
+The script runs one process per test and skips none. A test ends as `ok`, as `unsupported`
+when it calls an operating system function that Miri does not emulate, as `timeout` after 180
+seconds, or as `failed`. Only `failed` makes the script fail. The first run, on a 12-thread
+machine with five tests at a time, took about 35 minutes:
+
+| State | Tests | Cause |
+| --- | ---: | --- |
+| ok | 182 | |
+| unsupported | 135 | `fsync` on a directory (76), starting a process (20), `lstat64` (19), `fstatat64` (11), other directory calls (9) |
+| timeout | 27 | The interpreter is several hundred times slower than the compiled test |
+| failed | 3 | Two tests expect one read to fill its buffer, and Miri returns short reads on purpose. One receives `ENOSYS` |
+
+Miri reported no undefined behaviour. It cannot run the library's own `unsafe` blocks, which
+map files into memory: Miri has no file-backed `mmap`. What it checks here is the safe code and
+the dependencies under the unit tests. The integration tests in tests/ are not run.
 
 ## Stored formats and damaged input
 
