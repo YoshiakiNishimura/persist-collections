@@ -815,3 +815,77 @@ drain), 16 KiB read-ahead for buffered folds, and a probe interval of 16 groups
 for auto. These are experiment parameters. The inline history limit comes
 from the host page size. Timing includes the workload measured by contend.
 The replay test checks the archived CSV order and exact SVG bytes.
+
+## Batches of ranges
+
+A caller often holds several key ranges at once. [`examples/multi_range.rs`](examples/multi_range.rs)
+measures how one pinned B+ tree session answers such a batch, and
+[`src/ranges.rs`](src/ranges.rs) holds the parts that do not touch a store: the generator of the
+batches and the three reading strategies.
+
+The input is a batch of inclusive ranges in the order the caller hands them over. The result is,
+for each range in that order, its rows in ascending key order. A range that overlaps another
+receives the shared rows too, so the number of delivered rows is part of the result. The
+strategies return the same rows to the same ranges and differ only in how they read:
+
+| Strategy | Scans | Stored rows read |
+| --- | --- | --- |
+| each | one per range, in the order given | every row once per range that holds it |
+| ascending | one per range, by first key | the same |
+| coalesced | one per run of touching ranges | every row once |
+
+None of them promises an order between rows of different ranges. A batch varies in three ways:
+
+| Parameter | Values | Meaning |
+| --- | --- | --- |
+| layout | dense, scattered | one run of ranges, or runs of `degree` ranges in separate strata of the key space |
+| keys per range | 16, 1024 | |
+| degree | 1, 4, 16 | a range starts `len / degree` keys after its neighbour; 1 means the ranges touch without sharing a key |
+
+The store holds 2^22 generated rows: the key is a `u64` and the value is computed from the key.
+No application data is involved. A batch has 256 ranges and is shuffled, every case runs for nine
+rounds with a new batch each, and the strategies take turns at every position. The page cache
+is warm and the session keeps no pages, so the times compare reading strategies, not caches.
+
+```sh
+cargo test --locked --lib -- ranges summaries::multi_range
+cargo build --locked --release --example multi_range --bin lab
+mkdir /tmp/multi-range
+target/release/examples/multi_range /tmp/multi-range build
+target/release/examples/multi_range /tmp/multi-range measure > /tmp/multi-range.csv
+target/release/lab summary multi-range < /tmp/multi-range.csv
+```
+
+The program checks every strategy's result against the generated rows after the clock has
+stopped. One run on a 13th Gen Core i7-1355U, Linux 6.18 under WSL2, ext4, with other work on
+the machine (load average 9 to 14), gave these medians:
+
+| layout | keys per range | degree | rows | distinct keys | rows per key | each ms | ascending ms | coalesced ms | ascending / each | coalesced / each |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 16 | 1 | 4096 | 4096 | 1.00 | 1.933 | 1.850 | 0.183 | 0.96 | 0.09 |
+| dense | 16 | 4 | 4096 | 1036 | 3.95 | 1.951 | 2.068 | 0.083 | 1.06 | 0.04 |
+| dense | 16 | 16 | 4096 | 271 | 15.11 | 1.885 | 1.909 | 0.046 | 1.01 | 0.02 |
+| dense | 1024 | 1 | 262144 | 262144 | 1.00 | 12.017 | 9.797 | 10.075 | 0.82 | 0.84 |
+| dense | 1024 | 4 | 262144 | 66304 | 3.95 | 10.402 | 9.900 | 3.102 | 0.95 | 0.30 |
+| dense | 1024 | 16 | 262144 | 17344 | 15.11 | 9.817 | 10.441 | 1.347 | 1.06 | 0.14 |
+| scattered | 16 | 1 | 4096 | 4096 | 1.00 | 2.868 | 2.633 | 2.760 | 0.92 | 0.96 |
+| scattered | 16 | 4 | 4096 | 1792 | 2.29 | 2.423 | 2.179 | 0.857 | 0.90 | 0.35 |
+| scattered | 16 | 16 | 4096 | 496 | 8.26 | 2.611 | 2.505 | 0.242 | 0.96 | 0.09 |
+| scattered | 1024 | 1 | 262144 | 262144 | 1.00 | 13.620 | 12.533 | 14.088 | 0.92 | 1.03 |
+| scattered | 1024 | 4 | 262144 | 114688 | 2.29 | 12.450 | 14.271 | 5.374 | 1.15 | 0.43 |
+| scattered | 1024 | 16 | 262144 | 31744 | 8.26 | 12.182 | 9.424 | 2.313 | 0.77 | 0.19 |
+
+What this run shows, and no more than this run:
+
+- **Overlap.** With a degree of 4 or 16, coalesced took 0.02 to 0.43 of the time of each. It
+  reads a shared row once and hands it to every range that holds it.
+- **Touching ranges.** Dense ranges of 16 keys that only touch took 0.09 of the time when
+  read as one scan: the time of a short range is mostly the descent to its first leaf.
+- **Nothing to share.** For scattered ranges that share no key, coalesced was no faster, and
+  for 1024 keys it was slower (1.03 here, 1.18 and 1.36 in two other runs). It pays for finding
+  the ranges of each row and saves no read.
+- **Order alone.** Ascending was within 0.77 to 1.15 of each, and three runs disagreed on the
+  sign in several rows. With a warm page cache the order of the scans did not matter.
+
+Not measured: a cold page cache, where the order of the scans decides how far the device has
+to seek; values larger than eight bytes; a session that caches pages; other engines.

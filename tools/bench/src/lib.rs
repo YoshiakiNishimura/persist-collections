@@ -4,7 +4,7 @@
 //!
 //! | stage | module | function shape |
 //! |---|---|---|
-//! | workload | [`workload`] | seed and parameters to a key sequence |
+//! | workload | [`workload`], [`ranges`] | seed and parameters to a key sequence or a batch of ranges |
 //! | schedule | [`schedule`] | arms and rounds to an ordered list of trials |
 //! | execution | [`process`], [`host`] | one trial to the raw output of a child |
 //! | observation | [`process`], [`host`], [`strace`] | counters read before and after a child |
@@ -33,6 +33,7 @@ pub mod platform;
 pub mod process;
 pub mod pyfmt;
 pub mod pyrandom;
+pub mod ranges;
 pub mod schedule;
 pub mod stats;
 pub mod strace;

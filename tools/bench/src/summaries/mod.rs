@@ -14,6 +14,7 @@ use crate::{stats::sorted, table};
 
 pub mod contracts;
 pub mod mixed_contracts;
+pub mod multi_range;
 pub mod size_reads;
 
 pub type Outcome = Result<String, String>;
@@ -28,7 +29,12 @@ pub struct Entry {
 }
 
 /// Every summary, by the name given on the command line.
-pub const ALL: &[Entry] = &[contracts::ENTRY, mixed_contracts::ENTRY, size_reads::ENTRY];
+pub const ALL: &[Entry] = &[
+    contracts::ENTRY,
+    mixed_contracts::ENTRY,
+    multi_range::ENTRY,
+    size_reads::ENTRY,
+];
 
 pub fn find(name: &str) -> Option<&'static Entry> {
     ALL.iter().find(|entry| entry.name == name)
