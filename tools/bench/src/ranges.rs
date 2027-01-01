@@ -1,5 +1,9 @@
 //! Batches of inclusive key ranges, and three ways to answer one batch.
 //!
+//! The library has its own schedules for a batch, `try_visit_ranges`. The
+//! three strategies here are built from single-range scans and stay as the
+//! reference it is measured against and checked with.
+//!
 //! A caller holds several ranges at once: the blocks of a report, the
 //! neighbourhoods of a set of points, the intervals of a filter. The batch is
 //! a function of a seed and a [`Shape`], so every strategy receives the same

@@ -1,11 +1,17 @@
 //! Batches of ranges against one pinned B+ tree session: the ranges lie
-//! densely or scattered, overlap to a chosen degree, and are answered by the
-//! three strategies of `persist_bench::ranges`.
+//! densely or scattered, overlap to a chosen degree, and are answered in
+//! seven ways. Three are the strategies of `persist_bench::ranges`, built
+//! from single-range scans; they are the reference. Four are the schedules
+//! of the library's own `try_visit_ranges`: `Given`, `Ascending`, `Auto`,
+//! and `Auto` with a bridge that joins ranges of adjacent integer keys.
 //!
 //! `multi_range <directory> build` loads generated rows; `multi_range
 //! <directory> measure` prints one CSV row per batch and strategy. Every
-//! strategy receives the same batch, in a rotated position, and its result
-//! is checked against the generated rows after the clock has stopped.
+//! strategy receives the same batch, and over the rounds of a case it takes
+//! every position once. After the clock has stopped, what each range
+//! received is compared with the generated rows: how many, and a digest that
+//! depends on their order. A strategy that delivers a different row, or the
+//! same rows in another order within a range, fails the run.
 //!
 //! The data is synthetic: keys `0..KEYS` and a value computed from the key.
 //! Every case runs twice. Warm, the whole store is in the operating system's
@@ -20,7 +26,7 @@ use persist_bench::{
     ranges::{self, Layout, Range, Shape},
     schedule::rotated,
 };
-use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
+use persist_collections::{CachePolicy, DurableBPlusTree, Postcard, RangeBatch};
 use std::{
     env,
     fs::File,
@@ -33,21 +39,39 @@ const KEYS: u64 = 1 << 22;
 const RANGES: usize = 256;
 const LENS: [u64; 2] = [16, 1024];
 const DEGREES: [u64; 3] = [1, 4, 16];
-const ROUNDS: u64 = 9;
+/// As many rounds as strategies: the position of a strategy moves by one
+/// from trial to trial, so every strategy takes every position in a case.
+const ROUNDS: u64 = 7;
 const SEED: u64 = 0x6d75_6c74_6972;
-const STRATEGIES: [&str; 3] = ["each", "ascending", "coalesced"];
+const STRATEGIES: [&str; 7] = [
+    "each",
+    "ascending",
+    "coalesced",
+    "api-given",
+    "api-ascending",
+    "api-auto",
+    "api-auto-bridge",
+];
 
 const fn value(key: u64) -> u64 {
     key.wrapping_mul(31).wrapping_add(7)
 }
 
-/// What a range folds its rows into: how many, and the sum of their values.
+/// What a range folds its rows into: how many, and a digest of their keys
+/// and values that changes when two rows swap places.
 type Fold = (u64, u64);
 
+const fn folded((count, digest): Fold, key: u64, value: u64) -> Fold {
+    (
+        count + 1,
+        digest
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .wrapping_add(key ^ value.rotate_left(32)),
+    )
+}
+
 fn expected((first, last): Range) -> Fold {
-    (first..=last).fold((0, 0), |(count, sum), key| {
-        (count + 1, sum.wrapping_add(value(key)))
-    })
+    (first..=last).fold((0, 0), |fold, key| folded(fold, key, value(key)))
 }
 
 fn main() -> io::Result<()> {
@@ -157,16 +181,33 @@ fn measure(
             Ok(())
         })
     };
-    let emit = |i: usize, _key: u64, value: u64| {
-        let fold = &mut folds[i];
-        *fold = (fold.0 + 1, fold.1.wrapping_add(value));
-    };
+    let emit = |i: usize, key: u64, value: u64| folds[i] = folded(folds[i], key, value);
     let start = Instant::now();
     match strategy {
         "each" => ranges::each(batch, scan, emit),
         "ascending" => ranges::ascending(batch, scan, emit),
         "coalesced" => ranges::coalesced(batch, scan, emit),
-        other => return Err(io::Error::other(format!("no strategy {other:?}"))),
+        _ => {
+            // The closures above borrow the session and the folds; the
+            // library's schedules take both directly.
+            drop((scan, emit));
+            let deliver = |slot: usize, key: &u64, value: &u64| {
+                folds[slot] = folded(folds[slot], *key, *value);
+                Ok(())
+            };
+            match strategy {
+                "api-given" => session.try_visit_ranges(batch, RangeBatch::Given, deliver),
+                "api-ascending" => session.try_visit_ranges(batch, RangeBatch::Ascending, deliver),
+                "api-auto" => session.try_visit_ranges(batch, RangeBatch::Auto, deliver),
+                "api-auto-bridge" => session.try_visit_ranges_by(
+                    batch,
+                    RangeBatch::Auto,
+                    |last: &u64, first: &u64| last.checked_add(1) == Some(*first),
+                    deliver,
+                ),
+                other => return Err(io::Error::other(format!("no strategy {other:?}"))),
+            }
+        }
     }?;
     let ns = cast::to_u64(start.elapsed().as_nanos());
     let pages = resident_pages(directory)?.saturating_sub(before);
