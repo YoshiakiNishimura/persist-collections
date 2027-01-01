@@ -12,11 +12,13 @@
 
 use persist_collections::{
     CachePolicy, DurableBPlusTree, Json, MapChange, MessagePack, Postcard, SnapshotFormat,
+    WriteBatch,
 };
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs, io,
+    num::NonZeroUsize,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -388,4 +390,139 @@ fn the_current_writer_reproduces_the_durable_bytes_of_cc86a31() -> io::Result<()
     write_durable::<Json>("durable.json")?;
     write_durable::<MessagePack>("durable.msgpack")?;
     write_durable::<Postcard>("durable.postcard")
+}
+
+/// How a write batch reaches the store.
+#[derive(Clone, Copy, Debug)]
+enum Commit {
+    Plain,
+    Buffered,
+    InlineHistory,
+}
+
+fn commit<F: SnapshotFormat>(
+    batch: WriteBatch<'_, u64, String, F>,
+    how: Commit,
+) -> io::Result<u64> {
+    let bytes = NonZeroUsize::new(64 * 1024).expect("not zero");
+    match how {
+        Commit::Plain => batch.commit(),
+        Commit::Buffered => batch.commit_buffered(bytes),
+        Commit::InlineHistory => batch.commit_inline_history(bytes),
+    }
+}
+
+/// A tree written by cc86a31 takes two write batches of the current version,
+/// and after each restart it holds the old rows with the staged changes.
+fn batch_durable<F: SnapshotFormat>(name: &str, how: Commit) -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = dir.path().join(name);
+    copy(&durable_fixtures().join(name), &store)?;
+    let mut rows = durable_rows();
+    let all = |rows: &BTreeMap<u64, String>| -> Vec<(u64, String)> {
+        rows.iter().map(|(k, v)| (*k, v.clone())).collect()
+    };
+    let tag = format!("{name} {how:?}");
+
+    // A batch against the generation the old version left.
+    let mut tree = Durable::<F>::open(&store, 7)?;
+    let mut batch = tree.begin_write();
+    let staged: [(u64, Option<&str>); 10] = [
+        (3, Some("replaced")),  // a row of the first old publication
+        (1, Some("replaced")),  // a row the old version had updated
+        (7, Some("restored")),  // a key the old version had removed
+        (0, Some("before")),    // below every old key
+        (2000, Some("after")),  // above every old key
+        (500, Some("between")), // in the gap between the old runs
+        (45, None),             // an old row
+        (1010, None),           // the last old row
+        (9999, None),           // a key that was never there
+        (14, None),             // a key the old version had removed
+    ];
+    for (key, change) in staged {
+        match change {
+            Some(text) => {
+                batch.put(key, format!("{text} {key}"));
+                rows.insert(key, format!("{text} {key}"));
+            }
+            None => {
+                batch.remove(key);
+                rows.remove(&key);
+            }
+        }
+    }
+    // The last operation for a key wins, in both directions.
+    batch.put(50, "first 50".to_owned());
+    batch.put(50, "second 50".to_owned());
+    rows.insert(50, "second 50".to_owned());
+    batch.put(60, "gone 60".to_owned());
+    batch.remove(60);
+    rows.remove(&60);
+    batch.remove(61);
+    batch.put(61, "kept 61".to_owned());
+    rows.insert(61, "kept 61".to_owned());
+    // Before the commit, the batch reads the old rows through its changes.
+    assert_eq!(batch.get(&3)?.as_deref(), Some("replaced 3"), "{tag}");
+    assert_eq!(batch.get(&4)?.as_deref(), Some("value 4"), "{tag}");
+    assert_eq!(batch.get(&1010)?, None, "{tag}");
+    assert_eq!(batch.range(&0, &u64::MAX)?, all(&rows), "{tag}");
+    assert_eq!(commit(batch, how)?, 4, "{tag}");
+    assert_eq!(tree.range(&0, &u64::MAX)?, all(&rows), "{tag}");
+    drop(tree);
+
+    let mut tree = Durable::<F>::open(&store, 7)?;
+    assert_eq!(tree.generation(), 4, "{tag}");
+    assert_eq!(tree.len(), rows.len() as u64, "{tag}");
+    assert_eq!(tree.range(&0, &u64::MAX)?, all(&rows), "{tag}");
+    assert_eq!(
+        tree.read_session(CachePolicy::Disabled)?
+            .range(&0, &u64::MAX)?,
+        all(&rows),
+        "{tag}"
+    );
+
+    // A batch over a snapshot, large enough to split the old leaves.
+    let mut batch = tree.begin_snapshot_write(CachePolicy::Disabled)?;
+    for key in 100..900 {
+        batch.put(key, format!("wide {key}"));
+        rows.insert(key, format!("wide {key}"));
+    }
+    for key in 1..=30 {
+        batch.remove(key);
+        rows.remove(&key);
+    }
+    assert_eq!(batch.range(&0, &u64::MAX)?, all(&rows), "{tag}");
+    assert_eq!(commit(batch, how)?, 5, "{tag}");
+    drop(tree);
+
+    let mut tree = Durable::<F>::open(&store, 7)?;
+    assert_eq!(tree.generation(), 5, "{tag}");
+    assert_eq!(tree.len(), rows.len() as u64, "{tag}");
+    assert_eq!(tree.range(&0, &u64::MAX)?, all(&rows), "{tag}");
+    for key in [0, 1, 31, 45, 50, 60, 61, 500, 899, 1000, 1010, 2000] {
+        assert_eq!(tree.get(&key)?, rows.get(&key).cloned(), "{tag} key {key}");
+    }
+
+    // A batch that is rolled back, and one that is dropped, change nothing.
+    let mut batch = tree.begin_write();
+    batch.put(31, "never 31".to_owned());
+    batch.remove(2000);
+    batch.rollback();
+    tree.begin_write().put(32, "never 32".to_owned());
+    drop(tree);
+    let tree = Durable::<F>::open(&store, 7)?;
+    assert_eq!(tree.generation(), 5, "{tag}");
+    assert_eq!(tree.range(&0, &u64::MAX)?, all(&rows), "{tag}");
+    assert!(Durable::<F>::open(&store, 8).is_err(), "{tag}");
+    Ok(())
+}
+
+#[test]
+fn write_batches_update_durable_trees_written_by_cc86a31() -> io::Result<()> {
+    for how in [Commit::Plain, Commit::Buffered, Commit::InlineHistory] {
+        batch_durable::<Json>("durable.json", how)?;
+        batch_durable::<MessagePack>("durable.msgpack", how)?;
+        batch_durable::<Postcard>("durable.postcard", how)?;
+    }
+    Ok(())
 }

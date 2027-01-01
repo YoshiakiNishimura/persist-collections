@@ -41,6 +41,10 @@ for t in first second third; do "$BIN" --format "$f" "snapshot.$f" insert "$t"; 
 `durable_history` in the test file holds the same changes. The files came from
 an example program that called `open` and `publish` at that commit.
 
+Besides reading them and publishing to them, the test updates a copy of each
+tree through the current `WriteBatch`, with `commit`, `commit_buffered` and
+`commit_inline_history` in turn, and compares the rows after every restart.
+
 ## Not covered
 
 - The redo log (`RedoTree`, Linux only), history deltas and pin files of the
