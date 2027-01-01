@@ -3,3 +3,9 @@
 
 # Apply the Markdown and shell layout
 4bab7055743e4263a3d05226939d30393698bd0b
+
+# Format proof-kernel/src/replica.rs
+a84cc5e453f4049834ade8708bf01ea65b637e5b
+
+# Format lean/lakefile.toml
+0cc45960178e2c332bf37fa2620596d3ba1f407d
