@@ -213,6 +213,27 @@ or the base of a pull request. It is report only: a breaking change marks the jo
 the run, because version 0.1 has no release to protect. Make it required, with a release
 tag as the baseline, once a version is published.
 
+## Public API documentation
+
+[`scripts/missing-docs.sh`](../scripts/missing-docs.sh), run by `scripts/check.sh`, counts the
+public items without documentation in the library and in proof-kernel, with all features, and
+fails when a crate has more than
+[`scripts/missing-docs.allowed`](../scripts/missing-docs.allowed) permits. A new public item
+therefore needs documentation, or an existing one has to gain it in the same change.
+
+The allowed numbers only go down. After a change that documents existing items,
+`./scripts/missing-docs.sh --lower` writes the new numbers, and `--list` prints the count of
+each file. When a crate reaches zero, `missing_docs` moves to its Cargo.toml as a plain `deny`.
+Both crates must reach zero before a version is published.
+
+| crate | allowed at the start |
+| --- | ---: |
+| persist-collections | 1040 |
+| persist-collections-proof-kernel | 394 |
+
+`missing_errors_doc` and `missing_panics_doc` are separate and listed in Cargo.toml as adopted
+later.
+
 ## Dependency and toolchain checks
 
 [`deny.toml`](../deny.toml) is the dependency policy. cargo-deny checks the three lockfiles

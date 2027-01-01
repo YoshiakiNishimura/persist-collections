@@ -1,0 +1,4 @@
+# Undocumented public items allowed in each crate, measured by
+# scripts/missing-docs.sh with all features. The numbers only go down.
+Cargo.toml 1040
+proof-kernel/Cargo.toml 394

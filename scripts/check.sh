@@ -41,5 +41,7 @@ RUSTFLAGS="-D warnings -D unreachable_pub -D unused_qualifications" \
 # every unsafe block, and the pedantic group one lint at a time.
 step cargo +"$toolchain" clippy --locked --all-features --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" step cargo +"$toolchain" doc --locked --no-deps --all-features
+# Public items without documentation may not increase.
+LINT_TOOLCHAIN="$toolchain" step ./scripts/missing-docs.sh
 # The declared minimum must still build every target, including tests and examples.
 step cargo +"$msrv" check --locked --all-features --all-targets
