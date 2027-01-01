@@ -278,15 +278,31 @@ rustup toolchain install nightly --component miri   # once
 
 The script runs one process per test and skips none. A test ends as `ok`, as `unsupported`
 when it calls an operating system function that Miri does not emulate, as `timeout` after 180
-seconds, or as `failed`. Only `failed` makes the script fail. The first run, on a 12-thread
-machine with five tests at a time, took about 35 minutes:
+seconds, or as `failed`. Only `failed` makes the script fail.
+
+The weekly job on a GitHub-hosted runner takes 40 to 46 minutes. Its three runs so far:
+
+| Commit | Tests | ok | unsupported | timeout | failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `4a98d79` | 347 | 191 | 134 | 18 | 4 |
+| `f5e312f` | 348 | 189 | 136 | 23 | 0 |
+| `fda6779` | 349 | 186 | 136 | 27 | 0 |
+
+| State | Cause in the run of `fda6779` |
+| --- | --- |
+| unsupported | `fsync` on a directory (76), starting a process (20), `lstat64` (19), `fstatat64` (11), other directory calls (10) |
+| timeout | The interpreter is several hundred times slower than the compiled test. Which tests cross 180 seconds varies with the runner: four did in the third run that had not in the second |
+| failed | None since `22da82c` and `9d78832`. The four of the first run were two tests that expected one read to fill its buffer, which Miri refuses on purpose, one that received `ENOSYS`, and one that reported an invalid replica set on the runner only |
+
+The first local run, before the weekly job existed, was on a 12-thread machine with five tests
+at a time and took about 35 minutes. It is kept for comparison with a developer's machine:
 
 | State | Tests | Cause |
 | --- | ---: | --- |
 | ok | 182 | |
 | unsupported | 135 | `fsync` on a directory (76), starting a process (20), `lstat64` (19), `fstatat64` (11), other directory calls (9) |
-| timeout | 27 | The interpreter is several hundred times slower than the compiled test |
-| failed | 3 | Two tests expect one read to fill its buffer, and Miri returns short reads on purpose. One receives `ENOSYS` |
+| timeout | 27 | |
+| failed | 3 | The first three of the four above |
 
 Miri reported no undefined behaviour. It cannot run the library's own `unsafe` blocks, which
 map files into memory: Miri has no file-backed `mmap`. What it checks here is the safe code and
