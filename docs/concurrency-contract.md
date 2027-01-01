@@ -17,7 +17,7 @@ fn increment(c: &mut impl ConcurrencyContract<u64, u64>, key: u64)
 ```
 
 | Representation | Who provides exclusion or validation |
-|---|---|
+| --- | --- |
 | SingleOwner(tree) | One owner borrows the handle mutably |
 | ExternalExclusive::new(&mut *guard) | Caller supplies an exclusive borrow, e.g. from a mutex guard |
 | InternalLock::new(tree) | Pass a mutable binding to a shared reference. The library takes one mutex across read, compute and publication |

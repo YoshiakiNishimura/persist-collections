@@ -7,7 +7,7 @@ Compare pc with pc-pin to measure the effect of a pinned file and positional rea
 Medians of three separate release processes per configuration on WSL Linux storage under the home directory, Intel i7-1355U, 15 GiB RAM, Rust 1.102.0-nightly. [Raw measurements](results.csv) include exact byte counts and peak resident memory. Times are milliseconds. Disk is the total logical file length after updates and close. MiB uses 1,048,576 bytes.
 
 | Store | Rows | Load | 10k reads | 10k updates | Reopen + get | Disk MiB | Peak RSS MiB |
-|---|---:|---:|---:|---:|---:|---:|---:|
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | pc-row | 10,000 | 81.813 | 41.095 | 96.910 | 0.044 | 5.16 | 3.30 |
 | pc | 10,000 | 5.461 | 36.277 | 80.923 | 0.040 | 2.90 | 3.34 |
 | pc | 1,000,000 | 85.301 | 47.046 | 108.784 | 0.045 | 13.49 | 4.20 |
@@ -27,11 +27,11 @@ Medians of three separate release processes per configuration on WSL Linux stora
 
 Each process uses a new temporary directory. The keys run from zero up to the row count minus one. Values are 31 times the key plus seven. One durable batch loads the data. A deterministic stride of 7,919 selects ten thousand distinct keys. Reads verify the expected values. A second durable batch increments these values. After reopening, the program verifies every updated key. The timer for reopen includes the first lookup and excludes the remaining verification. OS caches are warm. This measures clean restart, not recovery time after a crash.
 
-* **pc** uses `DurableBPlusTree<u64, u64, Postcard>` with `load_sorted` and then `publish`. **pc-row** uses ordinary `publish` for both batches at ten thousand rows. Its intermediate pages increase disk usage. Neither case compacts.
-* **pc-pin** opens one MVCC view with caching disabled and updates with publish. **pc-fast** caches up to 4096 branch pages and 4 MiB encoded during that view. It uses begin_write and commit to merge sorted edits in one traversal. Timings include view creation and staging.
-* **sqlite** uses bundled SQLite 3.54.1 through rusqlite 0.43, DELETE journaling, FULL synchronization, an integer primary key, prepared statements and a single read transaction.
-* **redb** uses 5.0.1 with immediate durability, a u64 table and a single read transaction.
-* Database handles and SQL or redb tables are created before timing. The first pc publication also creates the anchor and page file. The pc bulk builder takes advantage of sorted input. SQLite and redb receive the same ordered pairs through their normal APIs. Peak RSS includes caches, mapped pages and verification. These timings do not predict performance on random inserts, large values or other machines.
+- **pc** uses `DurableBPlusTree<u64, u64, Postcard>` with `load_sorted` and then `publish`. **pc-row** uses ordinary `publish` for both batches at ten thousand rows. Its intermediate pages increase disk usage. Neither case compacts.
+- **pc-pin** opens one MVCC view with caching disabled and updates with publish. **pc-fast** caches up to 4096 branch pages and 4 MiB encoded during that view. It uses begin_write and commit to merge sorted edits in one traversal. Timings include view creation and staging.
+- **sqlite** uses bundled SQLite 3.54.1 through rusqlite 0.43, DELETE journaling, FULL synchronization, an integer primary key, prepared statements and a single read transaction.
+- **redb** uses 5.0.1 with immediate durability, a u64 table and a single read transaction.
+- Database handles and SQL or redb tables are created before timing. The first pc publication also creates the anchor and page file. The pc bulk builder takes advantage of sorted input. SQLite and redb receive the same ordered pairs through their normal APIs. Peak RSS includes caches, mapped pages and verification. These timings do not predict performance on random inserts, large values or other machines.
 
 ## Reproduction on Linux
 
@@ -55,9 +55,9 @@ The Rust tests also kill a child deterministically after a leaf write during ini
 
 Everything here is Rust. Three kinds of program take part in a measurement:
 
-* **Measured programs** are the engine adapters in [examples/](examples) and, for RocksDB and LMDB, the `*_native` programs in [src/bin/](src/bin). Each runs one workload against one engine in a fresh directory and prints the times it measured itself.
-* **`lab run <name>`** drives an experiment: it fixes the order of trials, generates the key trace, starts one measured program per trial with explicit arguments and environment, and writes one CSV. It times nothing inside a child. `lab runs` lists the drivers.
-* **`lab chart <name>`** and **`lab summary <name>`** turn a CSV into an SVG, a Markdown table or a screening report. They read no clock and start no process, so an archived CSV always gives the archived chart. `lab charts` and `lab summaries` list them.
+- **Measured programs** are the engine adapters in [examples/](examples) and, for RocksDB and LMDB, the `*_native` programs in [src/bin/](src/bin). Each runs one workload against one engine in a fresh directory and prints the times it measured itself.
+- **`lab run <name>`** drives an experiment: it fixes the order of trials, generates the key trace, starts one measured program per trial with explicit arguments and environment, and writes one CSV. It times nothing inside a child. `lab runs` lists the drivers.
+- **`lab chart <name>`** and **`lab summary <name>`** turn a CSV into an SVG, a Markdown table or a screening report. They read no clock and start no process, so an archived CSV always gives the archived chart. `lab charts` and `lab summaries` list them.
 
 `preload_order` and `timed_probe` are small probes that a driver places inside a memory-capped group next to the measured program.
 
@@ -75,10 +75,10 @@ The drivers take the path of the program they need (`target/release/five_native`
 
 [src/native](src/native/mod.rs) declares the C functions these programs call and nothing else. LMDB is called through `lmdb.h`; RocksDB through `rocksdb/c.h`, the C interface it ships, whose functions forward to the C++ methods of the same name. The wrappers add no buffer, cache or conversion:
 
-* An LMDB read returns the bytes inside the memory map. The borrow ends with the transaction, so the compiler enforces what LMDB documents.
-* A RocksDB read returns a pinned slice of the engine's own bytes. A program that keeps a value copies it once, as `DB::Get` into a `std::string` does.
-* Read, write and transaction options are created before a clock starts and reused. Taking a snapshot inside a timed region stores one pointer.
-* Conflicts of `OptimisticTransactionDB` are recognized from the status text, the only form in which the C interface reports them.
+- An LMDB read returns the bytes inside the memory map. The borrow ends with the transaction, so the compiler enforces what LMDB documents.
+- A RocksDB read returns a pinned slice of the engine's own bytes. A program that keeps a value copies it once, as `DB::Get` into a `std::string` does.
+- Read, write and transaction options are created before a clock starts and reused. Taking a snapshot inside a timed region stores one pointer.
+- Conflicts of `OptimisticTransactionDB` are recognized from the status text, the only form in which the C interface reports them.
 
 RocksDB keeps its build: version, compiler flags and allocator are those of the installed `librocksdb`, exactly as for a C++ program linked against it. These programs replaced C++ ones (in the repository up to commit `12b3f3d`), and the results recorded before that were measured with the C++ ones. [Measured differences](#differences-from-the-earlier-c-programs) are below.
 
@@ -91,7 +91,7 @@ Each Rust program was run alternately with the C++ program it replaced, on Rocks
 Times were compared on the paths that do not wait for the disk, taking the fastest of 15 alternating runs per program on one pinned CPU. The same C++ program compared with itself differed by 2–5% on this machine, so smaller differences below are not resolved.
 
 | Path | Rust time / C++ time |
-|---|---:|
+| --- | ---: |
 | LMDB cursor scan of 1,000 rows (6 ns a row) | 1.06 |
 | RocksDB iterator scan of 1,000 rows | 1.00 |
 | LMDB point read in a pinned snapshot | 0.99–1.04 |
@@ -105,9 +105,9 @@ Times were compared on the paths that do not wait for the disk, taking the faste
 
 Where the two differ beyond the noise:
 
-* The LMDB scan is the tightest loop, and the Rust one spends about 0.4 ns more a row on returning each entry as a checked pair of slices.
-* A RocksDB point read through the C interface allocates a small holder for the pinned value, where C++ pins on the stack. That is at most a few percent of a read.
-* Programs that build owned rows are faster in Rust, by up to 15–20%. The engines do the same work; the rows are a `Vec` of fixed-size keys and byte vectors instead of a vector of `std::string` pairs. For these workloads (`mixed-reads` and the registration scans) the recorded RocksDB and LMDB times are therefore not directly comparable with new ones: rerun all engines together.
+- The LMDB scan is the tightest loop, and the Rust one spends about 0.4 ns more a row on returning each entry as a checked pair of slices.
+- A RocksDB point read through the C interface allocates a small holder for the pinned value, where C++ pins on the stack. That is at most a few percent of a read.
+- Programs that build owned rows are faster in Rust, by up to 15–20%. The engines do the same work; the rows are a `Vec` of fixed-size keys and byte vectors instead of a vector of `std::string` pairs. For these workloads (`mixed-reads` and the registration scans) the recorded RocksDB and LMDB times are therefore not directly comparable with new ones: rerun all engines together.
 
 Writes that wait for `fsync` showed no difference beyond their run-to-run variation, which is several times larger than any of the above.
 
@@ -140,7 +140,7 @@ the same harness and separate build directories. Times below are medians
 of process medians, with their minimum and maximum in parentheses.
 
 | Revision | Point (µs) | Range (ms) |
-|---|---:|---:|
+| --- | ---: | ---: |
 | 8a5c811 | 47.604 (45.770–52.464) | 2.076 (2.007–2.140) |
 | 9f27169 | 35.083 (33.531–38.683) | 1.331 (1.294–1.348) |
 
@@ -152,7 +152,7 @@ A second comparison used the same protocol for streaming repeated writes
 instead of building a per-generation map. The baseline was remeasured.
 
 | Version | Point (µs) | Range (ms) |
-|---|---:|---:|
+| --- | ---: | ---: |
 | 9f27169 | 36.116 (33.868–36.359) | 1.313 (1.307–1.405) |
 | Streaming fold | 34.349 (31.786–37.770) | 0.935 (0.930–1.009) |
 
@@ -162,7 +162,7 @@ A third paired run compared the streaming fold with direct comparison for
 keys first encountered at the pinned generation, using the same protocol.
 
 | Version | Point (µs) | Range (ms) |
-|---|---:|---:|
+| --- | ---: | ---: |
 | 83b467d | 33.652 (32.376–34.862) | 0.971 (0.947–0.992) |
 | Direct comparison | 30.886 (29.582–35.611) | 0.572 (0.550–0.587) |
 
@@ -309,12 +309,12 @@ LMDB (MDB_NORDAHEAD), redb, SQLite and RocksDB. All return owned bytes.
 Use --handoff on Linux/glibc for the following controlled comparisons
 (64 MiB limit, 32,768 lookups per pass). Rebuild the release example first.
 
-* repeat32 uses random advice with a 32 MiB local value payload ceiling.
-* trim additionally requests glibc malloc_trim(0) on exit from local caching.
+- repeat32 uses random advice with a 32 MiB local value payload ceiling.
+- trim additionally requests glibc malloc_trim(0) on exit from local caching.
   This affects the entire benchmark process. The library calls no allocator
   API itself. Choose a release callback only if that scope is appropriate.
-* normal changes bypass advice to NORMAL. both combines normal and trim.
-* reserve leaves 3/4 of the total outside the payload budget, which also
+- normal changes bypass advice to NORMAL. both combines normal and trim.
+- reserve leaves 3/4 of the total outside the payload budget, which also
   changes controller scores. reserveTrim adds the trim request.
 
 All handoff arms reassert file advice after each window, inside timing.

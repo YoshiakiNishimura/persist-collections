@@ -75,7 +75,6 @@ fn report(session: &persist_collections::ReadSession<u64,(u32,u32),persist_colle
 
 Scanning and mapping stream rows. Grouping buffers the orders in each group. I/O errors discard partial totals. On success, `OrderedRows` retains unique ascending keys for binary search with `get` or reuse via `totals.plan()`. Filtering preserves the guarantee. An arbitrary `map` drops it. Currently `Auto` operates on in-memory plans.
 
-
 ### Use output properties to choose the next operation
 
 Join totals with customer names by ID. Both inputs have strictly increasing keys, so the join needs no sort and its result supports lookup by ID.
@@ -201,7 +200,7 @@ Call `db.collect_history(policy)?` explicitly, for example during maintenance. T
 Use `collect_history_with(strategy, policy)` to select liveness independently from retention. The existing `collect_history(policy)` uses Watermark. All nine combinations protect the published changes required by active VersionHistory transactions. The policy can retain additional files.
 
 | HistoryGcStrategy | How it protects history |
-|---|---|
+| --- | --- |
 | `Watermark` | Keep generations at or above the oldest pin. Recommended for a linear history. |
 | `ReferenceCounting` | Recompute the first generation with a positive reference count from unsorted pins and check it against the scan minimum. This protects the same files as Watermark. The last reader releases a shared pin. |
 | `MarkAndSweep` | Trace checksummed predecessor links from the current manifest to the oldest pin before deleting. This costs extra reads but can release unreferenced files in compaction gaps. A broken link or missing reachable file aborts the sweep before delta deletion. |
@@ -222,7 +221,7 @@ let stats = db.collect_history_with(
 ```
 
 | HistoryGcPolicy | Eligible files removed per call |
-|---|---|
+| --- | --- |
 | `Eager` | All |
 | `KeepRecent(n)` | Preserve files based in the last n generation numbers as well |
 | `Incremental { max_files }` | At most max_files, oldest eligible deltas first |
@@ -268,7 +267,7 @@ worker.join().expect("GC thread panicked")?;
 RAW, WAR and WAW describe order, not necessarily anomalies. Both value strategies assume one tree, with all decision inputs read inside the transaction.
 
 | Name | Example and behavior |
-|---|---|
+| --- | --- |
 | Read After Write (RAW) | Read a previous write. Own edits are visible, other transactions are visible through the snapshot. |
 | Write After Read (WAR) | B writes what A read. If B commits a changed value first, A fails validation. A can commit first. |
 | Write After Write (WAW) | Writers target one key. Changed baseline values reject the later writer even for blind writes. |
@@ -309,7 +308,7 @@ Pin the `rev` field to a tested commit when you need reproducible dependency ver
 Use `RecordStore<F>` with the default features, or enable `json` and `checksum` plus the desired codec. The session uses the CLI file formats and lock paths. A competing open returns `WouldBlock`. Close the session before reopening. Changing the storage type does not convert files.
 
 | Persistence | Path | Saved | Rebuild | WalDelta |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `Snapshot` | File | Yes | Yes | No |
 | `Wal` | Existing directory | Yes | Yes | Yes |
 | `CowBTree` | Existing directory | Yes | Yes | No |
@@ -1148,7 +1147,7 @@ assert_eq!(report.joins.len(), 1);
 The output type of each expression determines the next operator's input. `rows` borrows a slice of arbitrary Rust values. `scan` preserves collection addresses. Neither requires an integer row encoding. Use the same `Auto.optimize` entry point as the checked column frontend below.
 
 | Operation | Required property |
-|---|---|
+| --- | --- |
 | scan / range | Collection / OrderedAddresses |
 | restrict / map | Predicate on a borrowed row / function to a new type |
 | join_eq | Same Eq key on both sides, nested loops |
@@ -1178,7 +1177,7 @@ assert_eq!(Auto.optimize(&coverage).execute(), [true]);
 Use `map_with` for a sealed mapping. `Checked<A, B, I, S, M>` requests injectivity, surjectivity and nondecreasing order, in that order. False leaves a property unknown. For bool and u8 domains and codomains, `verify` freezes one result per input and rejects any failed request. The table is the function used by both interpreters. In the example the threshold is monotone and onto. Sorting can be skipped, while distinct must still remove repeated booleans.
 
 | Evidence | Rewrite |
-|---|---|
+| --- | --- |
 | Unique input and injective map | Skip stable first-occurrence distinct |
 | Ascending input and nondecreasing map | Skip stable ascending sort |
 | Complete domain and surjective map | Answer covers_domain without enumeration |
@@ -1234,7 +1233,7 @@ Wrap an owned collection in `Incremental::new` to build one in-memory total. Use
 The wrapper reads the old value directly from its source, computes total − old contribution + new contribution modulo 2⁶⁴, and publishes the candidate only after success. Absent contributions are zero. `total()` is constant time. Updating the aggregate touches at most two values. Lookup, shifting positions and cloning a batch candidate still have their normal costs. Only values contribute, so shifting addresses does not invalidate the sum.
 
 | Source | Change semantics |
-|---|---|
+| --- | --- |
 | IdRecords | Allocated insert, ID delete, IdChange. A missing delete is an error. |
 | PersistentBPlusTree | Insert associates or replaces a key. Removing a missing key is a no-op. |
 | Vec | Push, insert, remove and replace by position |
@@ -1574,7 +1573,6 @@ g.visit(|e| assert_eq!(e.execute(), chain.execute()));
 assert_eq!(filtered.execute().len(), 1);
 ```
 
-
 #### Switching persistence strategies at runtime
 
 Use an existing empty directory on a local Unix filesystem with reliable
@@ -1712,7 +1710,7 @@ independently of the copy count. Existing `create` calls keep the original
 Reopen discovers its layout.
 
 | Unit | Reconstruction |
-|---|---|
+| --- | --- |
 | `Whole` | Read a complete copy. |
 | `Page` | Join ordered 4096-byte chunks of the serialized image. |
 | `Log` | Replay ordered byte edits from a base. Rebase on the update after 32 edits. |
@@ -1894,7 +1892,7 @@ but witnesses EG. On total graphs every state is enabled.
 For individual optimizer plans use `eu`, `au`, `eg`, `reachable`, `live`, or `safe`.
 
 | CTL | μ-calculus |
-|---|---|
+| --- | --- |
 | EX P / AX P | ◇P / □P |
 | EF P / AF P | μX. P ∪ ◇X / μX. P ∪ (enabled ∩ □X) |
 | EG P / AG P | νX. P ∩ (dead ∪ ◇X) / νX. P ∩ □X |
@@ -1920,7 +1918,7 @@ and `box_all()` (□, every successor) with Rule operations and μ or ν.
 At a sink □ is true and ◇ is false.
 
 | Query | Formula | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | reachable | μX. P ∪ ◇X | Some finite path reaches P, possibly now |
 | safe | νX. P ∩ □X | P holds at every reachable state |
 | live | μX. P ∪ (◇true ∩ □X) | Every maximal path eventually visits P |
@@ -2495,7 +2493,7 @@ assert_eq!(restrict(&rows, p.using(Auto)).count(), 0);
 Wrap `IdRecords` or `PersistentBPlusTree<u64, V>` with stable text values. Tree `insert(key, value)` also replaces a value. The same policy covers `delete` and `apply` (including `MapChange`). The wrapper owns the source. Use `source()` to read it or `into_inner()` to recover it.
 
 | Policy | After a successful change |
-|---|---|
+| --- | --- |
 | `Immediate` | Update the affected ID in the key and text lists. Sorted vector shifts may be linear. |
 | `Deferred` | Remember the original text once per touched ID. Until `flush()`, queries read current rows without using dirty postings or statistics. |
 | `Rebuild` | Rescan the whole current collection after every write. |
@@ -2532,7 +2530,7 @@ std::thread::scope(|scope| -> std::io::Result<()> {
 Use an existing directory with the JSON and checksum features enabled. The session holds the same exclusive lock as the WAL CLI. Drop it before reopening. The CLI still uses the original WAL path when the flag is omitted.
 
 | IndexRecovery / CLI | Publication and restart |
-|---|---|
+| --- | --- |
 | `Saved` / `saved` | Save `secondary.saved` after each durable write or checkpoint. Validate against the final recovered records. |
 | `Rebuild` / `rebuild` | Ignore index files. Rebuild once after primary replay. |
 | `WalDelta` / `wal-delta` | Save `secondary.base` at checkpoint. Validate or rebuild the base, then apply only complete newer WAL entries to records and index together. |

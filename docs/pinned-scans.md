@@ -42,7 +42,7 @@ rounds. Columns show the median of run medians and median of run p95s in µs.
 The two unbuffered paths explicitly request zero bytes.
 
 | Operation | 32 rows median / p95 | 131,072 rows median / p95 |
-|---|---:|---:|
+| --- | ---: | ---: |
 | Existing visitor | 3.056 / 3.783 | 1127.281 / 1514.658 |
 | Typed plan, unbuffered | 2.741 / 3.545 | 2942.403 / 3904.839 |
 | Typed plan, 16 KiB | 3.138 / 3.620 | 1155.361 / 1610.936 |

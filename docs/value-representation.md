@@ -5,7 +5,7 @@ with records, strings, numbers and binary values. Keep the result of `store`
 in the parent collection and pass it to `resolve` after reopening the store.
 
 | Strategy | Stored in the parent | Backing data |
-|---|---|---|
+| --- | --- | --- |
 | Direct | Original value | None required, resolution clones the value |
 | Internal | Tree key, schema and digest | Dedicated durable B+ tree subject to its page limits |
 | External | Random 128-bit ID, schema and digest | One immutable file per successful store |

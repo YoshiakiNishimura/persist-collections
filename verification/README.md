@@ -171,21 +171,21 @@ both reclaim and compaction. Aeneas emits a partial fixpoint. The proof
 unfolds it one iteration at a time and uses strong induction on the work
 measure above. No runtime fuel or depth limit is added.
 
-* `terminates` covers both return paths. Under `CheckedSteps`, each callback
+- `terminates` covers both return paths. Under `CheckedSteps`, each callback
   returns, and each successful visit schedules only bounded, backward links.
   The first Rust error is returned immediately.
-* `TreeData` describes a fixed decoded tree closed under child links.
+- `TreeData` describes a fixed decoded tree closed under child links.
   Subtree offsets and row IDs are specified by structural equations.
   `Normal` requires valid roots, no repeated offsets in the expansion,
   increasing positive IDs below the next ID and a page count that fits in
   `usize`. The remaining page count bounds pending stack length. Backward links alone
   would still allow two branches to point to the same page.
-* `total_exact` starts with an empty map, last ID zero and the root stack.
+- `total_exact` starts with an empty map, last ID zero and the root stack.
   The invariant keeps pending addresses distinct and disjoint from visited
   ones, and the remaining IDs valid. It derives a successful `Walk` and
   proves equality of the returned address set with `PathTo`, including
   for an empty tree. Physical offset order may differ from DFS order.
-* `loop_reuse_recovery` supplies that result to the byte recovery proof.
+- `loop_reuse_recovery` supplies that result to the byte recovery proof.
   The final interval overlap check and the first allocation from the
   resulting scan remain explicit conditions.
 
@@ -248,18 +248,18 @@ interrupted writes, reclaim, confirmation and restart on the same file.
 `Free` witness for all listed holes and the region beyond EOF, for every
 confirmed or pending candidate.
 
-* `sources` shows that every reservation and residual gap comes from the
+- `sources` shows that every reservation and residual gap comes from the
   starting pool. `consumed` excludes all reservations from the next pool.
-* `overwrite` uses the actual frame bytes to transport candidate coverage
+- `overwrite` uses the actual frame bytes to transport candidate coverage
   across changes confined to reservations in the previous prefix.
-* `published` retains the old candidates and adds the new one. Its walk
+- `published` retains the old candidates and adds the new one. Its walk
   must establish `Origins`: every frame is one exact reservation or each
   of its bytes was protected before the batch. The proof derives safety
   of the **remaining** list without a new reclaim scan.
-* `rescan` replaces the list using the ordered union of candidate walks.
+- `rescan` replaces the list using the ordered union of candidate walks.
   After confirmation only the visible root is required. The Rust CLI
   syncs the directory before reclaiming.
-* `next_batch` excludes overlap with candidate frames and between new
+- `next_batch` excludes overlap with candidate frames and between new
   reservations. `recover_updates` gives the confirmed floor and complete
   contents for every permitted restart, including a partial final batch
   and arbitrary unpublished suffix.
@@ -280,20 +280,20 @@ frame bytes across 48 updates with periodic reclaim and checks new gaps.
 construct an `Updates.commit` without supplying its global `Origins` premise.
 The resulting trace feeds directly into `next_batch` and `recover_updates`.
 
-* `root_shared` starts at the visible candidate. `child_shared` descends
+- `root_shared` starts at the visible candidate. `child_shared` descends
   through its decoded branches. `old_step` uses the reservation exclusion
   and the write footprint to recover the same frame in the final file.
-* `Rewrite.known` replaces one child by zero, one or two links and retains
+- `Rewrite.known` replaces one child by zero, one or two links and retains
   the untouched siblings. The proof works for any selected slot. It uses
   the extracted midpoint decision through `Pieces.exact` and the extracted
   single-child test for root promotion. The model also covers initial
   insertion, a new two-child root and removal of the last leaf.
-* Each write supplies an `Emitted` witness for its own frame, including
+- Each write supplies an `Emitted` witness for its own frame, including
   exact reservation, stored bytes and first key. `emitted_from_batch`
   constructs it from placement and a disjoint newest-first log when later
   changes are confined to later reservations. `derive` propagates these
   local facts through the output walk, including shared descendants.
-* The recursive trace used here follows from the extracted recursion below.
+- The recursive trace used here follows from the extracted recursion below.
   Concrete Vec edits and per-write effects remain separate. The child selection proof below checks routing.
   Missing deletes and failed writes do not publish. Interrupted batches
   retain the separate recovery theorem.
@@ -313,15 +313,15 @@ The result is `p.saturating_sub(1)`. Keys below the minimum go to slot zero,
 equality chooses that fence, and keys above the maximum go to the last slot.
 Empty branches fail page validation before indexing.
 
-* `Routing.search` maintains a half-open interval containing the target.
+- `Routing.search` maintains a half-open interval containing the target.
   Its width decreases, the midpoint is in bounds and all usize arithmetic
   is safe. The comparison callback only needs to implement the fence test
   at valid indices. `child_index_exact` proves termination with the expected
   result and `unique_slot` characterizes the answer independently.
-* `Selected.logical` matches the index used by the logical `editChildren`.
+- `Selected.logical` matches the index used by the logical `editChildren`.
   `Selected.existing` uses the forest's exact first keys and row separation
   to locate any existing row, assuming physical and logical fence lists agree.
-* The recursive adapter now records the extracted search and the actual
+- The recursive adapter now records the extracted search and the actual
   indexed child. Rebuilding uses the prefix and suffix around that same
   slot, including removals and two-link splits. `routed_descent` applies
   throughout a call path, including misses. `routed_existing` identifies
@@ -339,15 +339,15 @@ the implementation in this repository. Rust tests compare it with the
 standard library and a linear rank calculation for all lengths from zero
 through the maximum fanout, including queries at both u64 extremes.
 
-* `partition` decomposes rows into smaller keys, an optional match and
+- `partition` decomposes rows into smaller keys, an optional match and
   larger keys. `lower_bound` proves termination and safe usize arithmetic.
   `search_exact` returns the number of smaller keys in both cases. Equality
   is tested only in bounds, including for empty leaves and end gaps.
-* `Run.get_iff` identifies the matching row. `inserted` and `deleted`
+- `Run.get_iff` identifies the matching row. `inserted` and `deleted`
   prove that list insertion and removal at the returned index implement
   `editRows`. `EditAt.preserves` derives strict order and row membership.
   `duplicate` and `missing` show the corresponding logical edits fail.
-* [Recursive.lean](lean/Recursive.lean) uses `EditAt` in the leaf callback,
+- [Recursive.lean](lean/Recursive.lean) uses `EditAt` in the leaf callback,
   deriving the previous logical change premise. `routed_lookup` connects
   the final branch choice to the row in its corresponding decoded leaf.
   `missing_leaf` traces an unsuccessful delete to a gap at a reachable leaf
@@ -365,19 +365,19 @@ extracted function handles the empty tree, the minimum-key guard, the
 entire descent loop, both search calls and error propagation. Its reader
 owns each decoded page, so returning a value requires no clone.
 
-* `selected_iff` uses `Routing.Selected.existing` to show that membership
+- `selected_iff` uses `Routing.Selected.existing` to show that membership
   of a row with the queried ID in a branch is equivalent to membership in
   the selected child. This works in both directions, including gaps.
-* `loop_correct` inducts on remaining tree depth and uses the extracted
+- `loop_correct` inducts on remaining tree depth and uses the extracted
   leaf search and `LeafSearch.Run.get_iff` at the terminal page.
   `get_correct` proves termination with a successful result under the
   readable layout contract. `get_iff` and `none_iff` characterize hits
   and misses for all keys, including the empty and below-minimum cases.
-* `physical_layout` derives the recursive layout from physical decoding
+- `physical_layout` derives the recursive layout from physical decoding
   and local reader contracts. `first_key` proves the root fence matches the
   logical minimum. `candidate_get` applies the result to any confirmed or
   pending candidate in a maintained history, using its own published prefix.
-* `read_error` separately proves that a failing read on the selected path
+- `read_error` separately proves that a failing read on the selected path
   returns the original error and reader state. It requires no readable
   layout for the failed page.
 
@@ -398,19 +398,19 @@ The sibling step borrows its branch and advances one slot at a time, with
 at most 16 entries per validated branch. The Rust callback remains streaming.
 A ghost log records callback order in the proof.
 
-* `leaf_correct` uses the verified leaf search. A hit and a gap both
+- `leaf_correct` uses the verified leaf search. A hit and a gap both
   supply the inclusive lower bound. `rows_loop` stops at the first key
   greater than the upper bound or at the end of the leaf.
-* `page_correct` uses `child_index_exact` and `seek_eq_partition` for
+- `page_correct` uses `child_index_exact` and `seek_eq_partition` for
   the starting child. It inducts on tree depth and `children_correct`
   inducts on the remaining siblings. Together they produce precisely the
   concatenation specified by the original logical traversal.
-* `visit_correct` equates newly emitted rows to `restrict` with
+- `visit_correct` equates newly emitted rows to `restrict` with
   `idBetween`. `range_spec` proves both directions of membership, strict
   order and distinct IDs. Empty roots and reversed intervals emit nothing.
   `predicate_scan` uses `range_pushdown` to show that applying a predicate
   after visiting its candidate interval preserves the complete ordered result.
-* `candidate_visit` applies this to any maintained recovery candidate using
+- `candidate_visit` applies this to any maintained recovery candidate using
   its own published prefix. The local adapter contracts cover successful
   reads and callbacks, comparisons, lengths and indexed access. The proof
   assumes a valid tree and does not bound native stack consumption.
@@ -430,13 +430,13 @@ the parent and selects one child. Another callback rebuilds one parent.
 
 [Recursive.lean](lean/Recursive.lean) separates two results.
 
-* `exact_eval` proves an equivalence between the extracted computation and
+- `exact_eval` proves an equivalence between the extracted computation and
   the inductive `Eval` relation, including the returned state and Rust errors.
   `terminates` uses a decreasing rank. For the COW adapter this is the byte
   offset of the link. Valid child calls must preserve the adapter invariant
   and callbacks must return, possibly with an I/O error. An extraction
   failure is distinct from a Rust error.
-* `rewrite_refines` derives the previous `Rewrite` relation for successful
+- `rewrite_refines` derives the previous `Rewrite` relation for successful
   edits. This implication is one-way because that model permits arbitrary
   slots. `insert_change` and `delete_change` describe the outer result shapes.
   `commit_recursive` feeds the derived change to `commit_edit`, then the
@@ -464,19 +464,19 @@ state splits into a reader, stack and map. Only the reader can modify its
 file position and last ID. It returns the frame bounds and optional children.
 It has no access to the stack or map.
 
-* `pop_empty` and `pop_cons` relate the last element of an Aeneas vector to
+- `pop_empty` and `pop_cons` relate the last element of an Aeneas vector to
   the first pending link. `Step.visit` uses the extracted `queue_children`
   proof for every branch. The size invariant in `OuterLoop.lean` derives
   the capacity bound for each push from the unvisited page count.
-* The map model uses Lean's `Std.TreeMap` with unsigned 64-bit keys.
+- The map model uses Lean's `Std.TreeMap` with unsigned 64-bit keys.
   `lookup_insert` preserves lookups at other addresses. `insert_fresh`
   proves exact membership after insertion. `iteration_order` proves that
   iteration yields strictly increasing start addresses. This alone does
   not rule out overlapping frames.
-* On an existing key, insertion returns the old value and replaces it in
+- On an existing key, insertion returns the old value and replaces it in
   the temporary map. `Step.duplicate_stops` proves that the extracted loop
   immediately returns the duplicate error. The CLI discards that map.
-* `Collections.total_exact` and `Collections.recovery` reuse the outer-loop
+- `Collections.total_exact` and `Collections.recovery` reuse the outer-loop
   proofs without requiring a caller-supplied stack or insertion contract.
 
 The bridge trusts the correspondence between the Rust standard library and
@@ -553,7 +553,7 @@ For WAL-backed ID records, the request space is
 $Q = S \times T \times M \times R$.
 
 | Axis | Domain |
-|---|---|
+| --- | --- |
 | S | scan, ordered ID range, exact-text hash, automatic |
 | T | no distribution estimate, arbitrary histogram, current exact counts |
 | M | immediate, deferred, rebuild after each change |
@@ -588,7 +588,7 @@ force the same head and, inductively, the same tail (`ordered_ext` and
 logical state. Its witnesses come from three separate paths.
 
 | Witness | Recovery and observation |
-|---|---|
+| --- | --- |
 | `snapshot_read` | A valid change produces a complete replacement. The private file can contain any prefix. Before publication the old file survives, an uncertain rename can leave either file, and directory sync selects the new file. The read applies the ID interval and the residual predicate. |
 | `wal_read` | The accepted primary prefix selects the state. `Composition.restart_spec` supplies the actual result for arbitrary index images, estimates and configuration. |
 | `cow_read` | `recover_maintained` selects the post-crash view at or above the confirmed floor. Its physical load tolerates an arbitrary trailing suffix. The logical witness determines the flattening depth and the selected manifest supplies the next ID. `candidate_layout` and `visit_correct` establish a successful extracted visit. |
@@ -674,7 +674,6 @@ exact partition ranks, metadata, predicate bounds and posting observations
 remain adapter contracts. The general CostFormula interpreter, query execution
 and filesystem I/O are outside this arithmetic proof.
 
-
 ### From ordered input to a query plan
 
 [Histogram.lean](lean/Histogram.lean) instantiates the extracted
@@ -719,7 +718,6 @@ standard-library internals. [Tests](../tests/ranking.rs) compare against
 a BTreeMap and full sorting. The histogram reference test also checks
 the cutoff and discarded average.
 
-
 ### Stable sort
 
 [Sorting.lean](lean/Sorting.lean) models the [Rust adapter](../src/sorting.rs)
@@ -744,7 +742,6 @@ Less or Equal. Allocation failure and stack exhaustion are outside the model.
 [Tests](../tests/sorting.rs) compare short inputs against a stable reference
 and exercise non-Clone values and the Top-K connection.
 
-
 ### Equivalence classes
 
 [Grouping.lean](lean/Grouping.lean) interprets the extracted
@@ -768,7 +765,6 @@ corresponding linear order, unzip by two list projections, and split_at
 by take/drop. Rust iterator and allocation internals remain outside the
 extraction. [Tests](../tests/group_by.rs) check stable class membership,
 repeated values, non-Clone types, skipped slices and projection counts.
-
 
 ### Left fold and per-class aggregates
 
@@ -797,7 +793,6 @@ Iterator adapters, closure behavior, group traversal and Rust comparison
 are modeled by their list and function contracts. The Rust type Fn alone
 does not guarantee purity. See [fold tests](../tests/folding.rs).
 
-
 ### Projection and composition
 
 [Mapping.lean](lean/Mapping.lean) interprets the extracted [Rust adapters](../proof-kernel/src/mapping.rs)
@@ -824,7 +819,6 @@ and represents each borrowed address-value pair by its logical entry.
 The Fn and FnMut bounds do not enforce purity. The proof does not verify
 arbitrary closure bodies or physical I/O. [Rust tests](../tests/mapping.rs)
 also exercise early stopping and actual search strategies.
-
 
 ### Relational inner join
 
@@ -1213,14 +1207,14 @@ whole versions. `coverage` characterizes crash-to-recovery edges exactly.
 `verified` proves the same AG formula at all nodes via CTL.correct, and
 `allStrategies` instantiates it independently for each backend.
 
-* Snapshot uses Persistence.snapshot_read with an arbitrary private byte
+- Snapshot uses Persistence.snapshot_read with an arbitrary private byte
   prefix, atomic rename and a directory confirmation barrier.
-* WAL starts at a valid checkpoint and an arbitrary consecutive accepted
+- WAL starts at a valid checkpoint and an arbitrary consecutive accepted
   history. One more change may be absent, torn or complete before confirmation.
   Wal.decoded covers all index policies, including a checkpoint retaining
   the entire old log or trimming it. Complete corrupt frames, sequence gaps
   and arbitrary non-prefix damage are outside the successful replay model.
-* COW uses CowCTL.safe and cowCoverage for each permitted restart after a
+- COW uses CowCTL.safe and cowCoverage for each permitted restart after a
   maintained history, including earlier pending generations.
 
 These are per-publication proofs under the existing storage contracts.
@@ -1235,16 +1229,16 @@ protocol graphs with explicit update edges. The new graph can be infinite.
 AG ranges over every finite reachable prefix, EX over one actual successor.
 Each point also satisfies the previous finite CTL formula via CTL.spec.
 
-* `preserves` proves the local lower bound cannot decrease on an internal
+- `preserves` proves the local lower bound cannot decrease on an internal
   or handoff edge. Equal version numbers require equal whole payloads.
-* `Trace` starts with a trusted base. Only entering a running confirmation
+- `Trace` starts with a trusted base. Only entering a running confirmation
   phase updates its acknowledgement. `invariant` and `ackMono` show by
   induction that the bound covers the last acknowledgement and that
   acknowledgements never regress. A recovered pending version can be newer.
-* `restartSafe` constructs a recovery successor and checks every candidate.
+- `restartSafe` constructs a recovery successor and checks every candidate.
   `allStrategies` gives AG at every reachable point for each backend.
   `stream` applies this at every index of any legal infinite execution.
-* Each `continueAfter` constructs the next window given a legal operation.
+- Each `continueAfter` constructs the next window given a legal operation.
   Snapshot uses the selected whole state and a ghost publication counter.
   WAL uses the replayed state and sequence, allowing a normalized checkpoint
   or an equivalent accepted log. COW retains the exact history, pending
@@ -1266,14 +1260,14 @@ empty log, and COW reads backed by WrittenTree.spec or CowCTL.safe.
 Persistence.version_ext converts equality of membership and next ID to
 whole-state equality. Backend-local counters never order logical revisions.
 
-* `selectorCoverage` matches the crash edges to both possible atomic name
+- `selectorCoverage` matches the crash edges to both possible atomic name
   outcomes. `diskRecovery` covers arbitrary private contents during copying
   and an absent source after cleanup. `bothSurvive` proves both candidates
   decode identically during a migration switch.
-* `retry` and `continueFromCleanup` pin the exact selected store and revision.
+- `retry` and `continueFromCleanup` pin the exact selected store and revision.
   `anyRoute` constructs completed moves for every adjacent pair of different
   backends, given a representable tree and a round-tripping snapshot codec.
-* `arbitraryMigrations` and `infinite` give the shared AG/EX condition after
+- `arbitraryMigrations` and `infinite` give the shared AG/EX condition after
   every finite prefix and at every index of an infinite legal run.
 
 The proof assumes serialized writers, separate staging locations, validated
@@ -1319,15 +1313,15 @@ Charon and Aeneas generate the definitions imported by
 | Confirm | activated | target |
 | Cleanup | cleanup | target |
 
-* `verify` proves exact equality of the two ordered record streams and
+- `verify` proves exact equality of the two ordered record streams and
   allocation cursors, including exhaustion on both sides. The scan adapter
   models the slice iterator, unsigned IDs and exact string equality.
-* `driver` equals a list interpreter for arbitrary Aeneas effects.
+- `driver` equals a list interpreter for arbitrary Aeneas effects.
   `recorded` and `erase` relate the uninstrumented result and state to the
   completed command prefix for total callbacks. `witness` realizes every
   prefix length. Failure before publication aborts, a failed confirmation
   is uncertain, and cleanup failure leaves the installation committed.
-* `transfer` composes validation, error handling, `diskRefinement` and
+- `transfer` composes validation, error handling, `diskRefinement` and
   MigrationCTL.diskRecovery. A rejected comparison stops before publication.
   For a matching target each prefix preserves the repeated AG/EX condition
   from any legal starting trace, including after previous migrations.
@@ -1380,14 +1374,14 @@ outside extraction. Process interruption tests do not simulate power loss.
 [streaming snapshot buffer](../src/byte_writer.rs), including the temporary
 migration selector. [ByteWrite.lean](lean/ByteWrite.lean) proves the following.
 
-* `exactWrite` inducts over a finite script of device results. A positive
+- `exactWrite` inducts over a finite script of device results. A positive
   count consumes exactly the reported prefix. Interrupted retries the same
   slice. Zero, oversized counts and errors stop the loop. Exhausting a
   script with bytes pending models failure. This gives exact concatenation
   on success and a prefix on failure, for any previous output.
-* `blocks` composes that loop across arbitrary buffer boundaries. Even a
+- `blocks` composes that loop across arbitrary buffer boundaries. Even a
   complete prefix equal to the input cannot establish success if flush fails.
-* `byteRecovery` connects the stream to WriteTemp and the extracted driver.
+- `byteRecovery` connects the stream to WriteTemp and the extracted driver.
   Failure stops at cut 5. Success permits cuts 6 through 12. Before SyncTemp
   the private inode can recover as any fragment, including an absent file.
   After SyncTemp the decoder sees the complete payload. The selector and
@@ -1415,14 +1409,14 @@ Given a reachable writing point, `bridge` yields the repeated AG guarantee,
 the backend's complete-read property, the version lower bound (including
 contents on equal revisions), and a restart trace for the chosen survivor.
 
-* `snapshot` gates publication on successful writing and the rename after
+- `snapshot` gates publication on successful writing and the rename after
   the file barrier. Directory sync failure permits either name.
   `snapshotConfirmed` advances the floor after successful barriers.
-* `wal` classifies a prefix at a verified append boundary. The first
+- `wal` classifies a prefix at a verified append boundary. The first
   12 bytes form the header. The declared body length must match the encoded
   record. Reaching a full frame implies byte equality. A full but unconfirmed
   append can survive or disappear. `walSync` covers completed barriers.
-* `cowAppend` uses the arbitrary-tail lemma. `cowReuse` bounds the actual
+- `cowAppend` uses the arbitrary-tail lemma. `cowReuse` bounds the actual
   prefix by the reserved extent and applies the physical torn-write proof
   to every recovery candidate. `cowPublish` connects complete append bytes
   to the window's written tree and the two root publication phases.
@@ -1449,21 +1443,21 @@ choose old, new, zero or arbitrary bytes in each dirty sector. This includes
 out-of-order persistence and arbitrary mixtures inside a sector. The old
 file length is restored, so bytes beyond it need no persistence ordering.
 
-* `boundary` and `savedRange` show why only nonaligned endpoints matter.
+- `boundary` and `savedRange` show why only nonaligned endpoints matter.
   If a sector touched by an append or free extent contains protected bytes,
   the saved range covers them, including a short final sector.
-* `HistoryOn.retry` permits repeated crashes while restoring sectors.
+- `HistoryOn.retry` permits repeated crashes while restoring sectors.
   `repaired` proves equality outside the free extents by induction.
   For the WAL, `exactUndo` restores the entire verified prefix.
-* `walProtocol` distinguishes preparation, dirty writes, data sync, uncertain
+- `walProtocol` distinguishes preparation, dirty writes, data sync, uncertain
   journal removal and acknowledgement. A surviving journal rolls back even
   a plausible complete frame. After acknowledgement only the full log is
   possible. `walUndo` connects the prior log decoder to the CTL result.
-* `cowUndo` applies the physical protected-byte theorem to every candidate
+- `cowUndo` applies the physical protected-byte theorem to every candidate
   root. `cowProtocol` also covers the existing renamed and confirmed tree
   windows. The new pages must be durable and journal removal pinned before
   root publication. A private compaction target is isolated.
-* `snapshot` applies arbitrary sector choices only to the private inode.
+- `snapshot` applies arbitrary sector choices only to the private inode.
   A successful barrier precedes exposure. The existing snapshot confirmation
   proof applies after directory sync.
 
@@ -1488,12 +1482,12 @@ Missing slots count against the budget. The proof permits arbitrary
 replacement bytes, including other valid encodings. The majority is over
 the complete encoded journal before decoding, never over individual sectors.
 
-* `majority` selects the original bytes when at most k slots differ or are
+- `majority` selects the original bytes when at most k slots differ or are
   absent. `refuse` proves no result if no value has a strict majority.
-* `recover_eq` applies the codec contract only to the winning original
+- `recover_eq` applies the codec contract only to the winning original
   bytes and reconstructs the old length and boundary sectors. `retry`
   permits different fault locations on each restart within the budget.
-* `wal`, `cow`, `refinement` and `protocol` transfer the physical recovery
+- `wal`, `cow`, `refinement` and `protocol` transfer the physical recovery
   result to the previous CTL traces and their last acknowledged versions.
 
 A synced staging directory becomes active by rename and parent sync before
@@ -1519,16 +1513,16 @@ is [Replication](../src/replication.rs). The earlier UndoStrategy name is
 retained for compatibility. The undo setting and outer generation width
 are independent.
 
-* `majority` and `refuse` cover exact byte voting. `size_majority` proves
+- `majority` and `refuse` cover exact byte voting. `size_majority` proves
   that the encoded length itself has a majority before Rust reads slots.
   `whole` recovers an arbitrary typed payload from its winning envelope.
   `repair` permits different damage patterns in successive copies.
-* `latest_eq` bounds the effect of leftover generations. The published
+- `latest_eq` bounds the effect of leftover generations. The published
   directory name, including its width, is part of the trusted namespace.
   The parent is pinned under an exclusive lock before opening. Only after
   choosing the highest generation does the implementation vote. A failed
   vote cannot cause a fallback to an older revision.
-* `recovery` instantiates the generic vote with a bundle containing the
+- `recovery` instantiates the generic vote with a bundle containing the
   physical media and metadata for the same side of a MigrationCTL window.
   During an uncertain rename either side can be the highest. After durable
   publication only the new side is possible. The proof returns the decoded
@@ -1561,23 +1555,23 @@ name selects a different layout. Each part has an origin and position.
 The voted manifest orders the parts and records their lengths, checksums
 and edit boundaries. Each generation has all the names required to read it.
 
-* `splitCommon` and `spliceChange` prove that keeping the common prefix and
+- `splitCommon` and `spliceChange` prove that keeping the common prefix and
   a disjoint common suffix and replacing the middle reconstructs the target.
   Empty, shortened, extended and unchanged byte strings are included.
-* `pageJoin` and `logReplay` cover 4096-byte chunks and arbitrary finite
+- `pageJoin` and `logReplay` cover 4096-byte chunks and arbitrary finite
   consecutive changes. A fresh base is a literal. Rust limits a chain to 32
   edits and rebases on the next write. A differential is a single edit
   against the base. `roundtrip` covers all four choices.
-* `verifiedReuse` models the check of an immutable tagged frame after linking
+- `verifiedReuse` models the check of an immutable tagged frame after linking
   the same position and slot. A mismatch requires a fresh copy. Sharing
   does not supply additional votes. Faults on a shared inode count in every
   generation that references it.
-* `collect_ok`, `combine` and `load_ok` reconstruct the exact payload under
+- `collect_ok`, `combine` and `load_ok` reconstruct the exact payload under
   a strict majority per body and for the manifest. Faulty slot numbers can
   differ across parts. The proof abstracts validated tags and checksums into
   the group decoder. Whole copies and newly reset bases are modeled by
   literal parts. `switch` preserves the payload across layouts.
-* `recovery` uses the highest visible generation, the managed bundle codec
+- `recovery` uses the highest visible generation, the managed bundle codec
   and the MigrationCTL trace to return a valid complete version at or above
   the acknowledgement floor, with the matching metadata and restart trace.
 
@@ -1624,7 +1618,6 @@ feasible set. `stepSpec` links the extracted hold decision to the controller.
 `confirmed` proves adoption after two matching wins. `fromSample` joins
 feasibility, optimal nomination, immediate replacement of an infeasible
 incumbent and the existing CTL restart guarantee.
-
 
 ### Observation through recovery
 
@@ -1693,15 +1686,15 @@ history metadata are still supplied by the storage layer.
 
 [ReplicaStorage.lean](lean/ReplicaStorage.lean) covers three boundaries.
 
-* `replay` characterizes accepted edit windows including strictly increasing
+- `replay` characterizes accepted edit windows including strictly increasing
   origin numbers. `replayExact` folds an accepted chain of replacements.
   `deltaSpec` computes the base-relative span with no base for an empty
   image. `storedPlan` carries depth and the checked sum of retained lengths
   from a decoded chain through the slice optimizer to CTL recovery.
-* `slotSpec` composes exclusive creation, three extracted exact writes and
+- `slotSpec` composes exclusive creation, three extracted exact writes and
   file sync. An error leaves at most a prefix. `privateCut` maps failure of
   any slot to rejection before rename and recovery of the source.
-* `classify` checks directory admission flags. `headSpec` proves maximality
+- `classify` checks directory admission flags. `headSpec` proves maximality
   in arbitrary enumeration order. `directoryRecovery` connects a unique
   visible maximum and older debris to the packed generation and CTL.
 
@@ -3402,10 +3395,10 @@ budgetPrefixCTL splits the original execution with its budgets intact, as sugges
 
 [HistoryGc.lean](lean/HistoryGc.lean) reasons about the pure [Rust functions](../proof-kernel/src/history_gc.rs) called by the worker, using generated Aeneas definitions. Strategy slots are Watermark (0), ReferenceCounting (1), and MarkAndSweep (2). The gate defers, requires tracing, or admits all three. Policy codes are Eager (0), KeepRecent(2) (1), and Incremental (2).
 
-* `cost_nat` and `optimal_recommendation` minimize the saturated u64 prediction for one observation. Multiply microseconds per file by file count, add 20 for switching, and clamp to the u64 maximum. Ties favor the incumbent, then slot order.
-* `installation`, `confirmed_minimum` and `trace_only` check the hold. A valid incumbent may remain for the first observation of a different best strategy. The selected cost never exceeds that incumbent's estimate. A confirmed choice attains the minimum. Tracing is mandatory if it alone is eligible.
-* `policy_spec`, `budget_spec`, `delay_spec` and `backoff_spec` check file-budget and timer decisions. `budget_bounds` preserves 1–256 from the initial 16. `delay_bounds` preserves 250–30000 ms from the initial 250 ms.
-* `tick_spec` checks composition of the extracted calls against the model. `tick_safe` and `tick_equivalent` extend an arbitrary prior adaptive history, using the pin and link assumptions of [DurableSessions](../lean/DurableSessions.lean).
+- `cost_nat` and `optimal_recommendation` minimize the saturated u64 prediction for one observation. Multiply microseconds per file by file count, add 20 for switching, and clamp to the u64 maximum. Ties favor the incumbent, then slot order.
+- `installation`, `confirmed_minimum` and `trace_only` check the hold. A valid incumbent may remain for the first observation of a different best strategy. The selected cost never exceeds that incumbent's estimate. A confirmed choice attains the minimum. Tracing is mandatory if it alone is eligible.
+- `policy_spec`, `budget_spec`, `delay_spec` and `backoff_spec` check file-budget and timer decisions. `budget_bounds` preserves 1–256 from the initial 16. `delay_bounds` preserves 250–30000 ms from the initial 250 ms.
+- `tick_spec` checks composition of the extracted calls against the model. `tick_safe` and `tick_equivalent` extend an arbitrary prior adaptive history, using the pin and link assumptions of [DurableSessions](../lean/DurableSessions.lean).
 
 The optimum is for the supplied one-step estimates. Clock acquisition, slot conversion, installer side effects, wall-clock waits, OS lock enforcement and physical deletion are outside the extraction. Retention may only preserve additional files.
 
