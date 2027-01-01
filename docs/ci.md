@@ -118,7 +118,7 @@ is no longer needed. No lint is allowed for a whole crate. Tests are not restric
 | --- | --- | --- |
 | 1 | the whole library: `panic`, `string_slice` | required |
 | 2 | checksum.rs, receipt_codec.rs, record_store/migration/replicated.rs | required |
-| 3 | wal.rs, daemon.rs, sector/replicas.rs, replication/units.rs | open |
+| 3 | wal.rs, daemon.rs, sector/replicas.rs, replication/units.rs | required |
 | 4 | durable_bplus_tree/redo.rs, history.rs | open |
 | 5 | durable_bplus_tree.rs, session.rs, session/binary_index.rs | open |
 | 6 | the other replication, in-memory and logical modules | open |
