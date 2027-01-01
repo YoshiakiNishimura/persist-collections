@@ -844,8 +844,19 @@ None of them promises an order between rows of different ranges. A batch varies 
 
 The store holds 2^22 generated rows: the key is a `u64` and the value is computed from the key.
 No application data is involved. A batch has 256 ranges and is shuffled, every case runs for nine
-rounds with a new batch each, and the strategies take turns at every position. The page cache
-is warm and the session keeps no pages, so the times compare reading strategies, not caches.
+rounds with a new batch each, and the strategies take turns at every position. The session keeps
+no pages, so the times compare reading strategies, not caches.
+
+Every case runs in two cache states, with the same batches in both:
+
+- **warm**: the whole store is in the operating system's page cache.
+- **cold**: before each trial the files of the store are synced and dropped from the page cache,
+  and the trial is rejected unless none of their pages is left. Only the files below the store's
+  directory are dropped, which hold nothing but the generated rows. The dense and the scattered
+  layout go through the same eviction, rounds and rotation.
+
+`pages` is how many pages of the store entered the page cache during a trial, by `mincore`. It
+includes what the kernel read ahead, so it can exceed the pages a strategy asked for.
 
 ```sh
 cargo test --locked --lib -- ranges summaries::multi_range
@@ -857,35 +868,70 @@ target/release/lab summary multi-range < /tmp/multi-range.csv
 ```
 
 The program checks every strategy's result against the generated rows after the clock has
-stopped. One run on a 13th Gen Core i7-1355U, Linux 6.18 under WSL2, ext4, with other work on
-the machine (load average 9 to 14), gave these medians:
+stopped. One run on a 13th Gen Core i7-1355U, Linux 6.18 under WSL2, ext4 on a virtual disk,
+with other work on the machine (load average 4 to 8), gave these medians:
 
-| layout | keys per range | degree | rows | distinct keys | rows per key | each ms | ascending ms | coalesced ms | ascending / each | coalesced / each |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| dense | 16 | 1 | 4096 | 4096 | 1.00 | 1.933 | 1.850 | 0.183 | 0.96 | 0.09 |
-| dense | 16 | 4 | 4096 | 1036 | 3.95 | 1.951 | 2.068 | 0.083 | 1.06 | 0.04 |
-| dense | 16 | 16 | 4096 | 271 | 15.11 | 1.885 | 1.909 | 0.046 | 1.01 | 0.02 |
-| dense | 1024 | 1 | 262144 | 262144 | 1.00 | 12.017 | 9.797 | 10.075 | 0.82 | 0.84 |
-| dense | 1024 | 4 | 262144 | 66304 | 3.95 | 10.402 | 9.900 | 3.102 | 0.95 | 0.30 |
-| dense | 1024 | 16 | 262144 | 17344 | 15.11 | 9.817 | 10.441 | 1.347 | 1.06 | 0.14 |
-| scattered | 16 | 1 | 4096 | 4096 | 1.00 | 2.868 | 2.633 | 2.760 | 0.92 | 0.96 |
-| scattered | 16 | 4 | 4096 | 1792 | 2.29 | 2.423 | 2.179 | 0.857 | 0.90 | 0.35 |
-| scattered | 16 | 16 | 4096 | 496 | 8.26 | 2.611 | 2.505 | 0.242 | 0.96 | 0.09 |
-| scattered | 1024 | 1 | 262144 | 262144 | 1.00 | 13.620 | 12.533 | 14.088 | 0.92 | 1.03 |
-| scattered | 1024 | 4 | 262144 | 114688 | 2.29 | 12.450 | 14.271 | 5.374 | 1.15 | 0.43 |
-| scattered | 1024 | 16 | 262144 | 31744 | 8.26 | 12.182 | 9.424 | 2.313 | 0.77 | 0.19 |
+Page cache: warm
 
-What this run shows, and no more than this run:
+| layout | keys per range | degree | rows per key | each ms | ascending ms | coalesced ms | ascending / each | coalesced / each | each pages | ascending pages | coalesced pages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 16 | 1 | 1.00 | 1.649 | 1.735 | 0.187 | 1.05 | 0.11 | 0 | 0 | 0 |
+| dense | 16 | 4 | 3.95 | 2.171 | 1.617 | 0.087 | 0.74 | 0.04 | 0 | 0 | 0 |
+| dense | 16 | 16 | 15.11 | 1.901 | 2.140 | 0.063 | 1.13 | 0.03 | 0 | 0 | 0 |
+| dense | 1024 | 1 | 1.00 | 9.110 | 7.740 | 8.184 | 0.85 | 0.90 | 0 | 0 | 0 |
+| dense | 1024 | 4 | 3.95 | 9.386 | 7.778 | 2.722 | 0.83 | 0.29 | 0 | 0 | 0 |
+| dense | 1024 | 16 | 15.11 | 8.824 | 8.210 | 1.300 | 0.93 | 0.15 | 0 | 0 | 0 |
+| scattered | 16 | 1 | 1.00 | 3.086 | 3.008 | 3.188 | 0.97 | 1.03 | 0 | 0 | 0 |
+| scattered | 16 | 4 | 2.29 | 2.430 | 1.536 | 0.798 | 0.63 | 0.33 | 0 | 0 | 0 |
+| scattered | 16 | 16 | 8.26 | 2.130 | 2.157 | 0.236 | 1.01 | 0.11 | 0 | 0 | 0 |
+| scattered | 1024 | 1 | 1.00 | 9.555 | 9.634 | 11.326 | 1.01 | 1.19 | 0 | 0 | 0 |
+| scattered | 1024 | 4 | 2.29 | 7.695 | 9.755 | 4.306 | 1.27 | 0.56 | 0 | 0 | 0 |
+| scattered | 1024 | 16 | 8.26 | 8.239 | 8.224 | 1.313 | 1.00 | 0.16 | 0 | 0 | 0 |
 
-- **Overlap.** With a degree of 4 or 16, coalesced took 0.02 to 0.43 of the time of each. It
+Page cache: cold
+
+| layout | keys per range | degree | rows per key | each ms | ascending ms | coalesced ms | ascending / each | coalesced / each | each pages | ascending pages | coalesced pages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 16 | 1 | 1.00 | 5.344 | 4.732 | 2.368 | 0.89 | 0.44 | 84 | 84 | 21 |
+| dense | 16 | 4 | 3.95 | 4.540 | 4.213 | 1.876 | 0.93 | 0.41 | 83 | 83 | 20 |
+| dense | 16 | 16 | 15.11 | 4.116 | 4.284 | 1.776 | 1.04 | 0.43 | 22 | 20 | 20 |
+| dense | 1024 | 1 | 1.00 | 50.231 | 16.201 | 17.126 | 0.32 | 0.34 | 3400 | 1736 | 1985 |
+| dense | 1024 | 4 | 3.95 | 24.228 | 12.679 | 7.146 | 0.52 | 0.29 | 2487 | 885 | 901 |
+| dense | 1024 | 16 | 15.11 | 14.434 | 11.940 | 4.110 | 0.83 | 0.28 | 371 | 349 | 215 |
+| scattered | 16 | 1 | 1.00 | 292.209 | 185.779 | 177.453 | 0.64 | 0.61 | 4140 | 4578 | 4578 |
+| scattered | 16 | 4 | 2.29 | 87.290 | 73.774 | 74.649 | 0.85 | 0.86 | 1155 | 1193 | 1152 |
+| scattered | 16 | 16 | 8.26 | 27.076 | 27.717 | 25.082 | 1.02 | 0.93 | 312 | 311 | 296 |
+| scattered | 1024 | 1 | 1.00 | 304.206 | 212.501 | 211.649 | 0.70 | 0.70 | 4589 | 4634 | 4634 |
+| scattered | 1024 | 4 | 2.29 | 120.222 | 90.990 | 82.697 | 0.76 | 0.69 | 2937 | 4105 | 1208 |
+| scattered | 1024 | 16 | 8.26 | 41.097 | 36.497 | 30.988 | 0.89 | 0.75 | 867 | 1189 | 756 |
+
+What this run shows, and no more than this run. Two further runs showed the same pattern with
+other numbers; their cold times as a whole were up to 1.8 times apart.
+
+Warm:
+
+- **Overlap.** With a degree of 4 or 16, coalesced took 0.03 to 0.56 of the time of each. It
   reads a shared row once and hands it to every range that holds it.
-- **Touching ranges.** Dense ranges of 16 keys that only touch took 0.09 of the time when
+- **Touching ranges.** Dense ranges of 16 keys that only touch took 0.11 of the time when
   read as one scan: the time of a short range is mostly the descent to its first leaf.
-- **Nothing to share.** For scattered ranges that share no key, coalesced was no faster, and
-  for 1024 keys it was slower (1.03 here, 1.18 and 1.36 in two other runs). It pays for finding
-  the ranges of each row and saves no read.
-- **Order alone.** Ascending was within 0.77 to 1.15 of each, and three runs disagreed on the
-  sign in several rows. With a warm page cache the order of the scans did not matter.
+- **Nothing to share.** For scattered ranges that share no key, coalesced was not faster, and
+  for 1024 keys it was slower (1.19). It pays for finding the ranges of each row and saves no
+  read.
+- **Order alone.** Ascending was within 0.63 to 1.27 of each, and the runs disagreed on the
+  sign in several rows.
 
-Not measured: a cold page cache, where the order of the scans decides how far the device has
-to seek; values larger than eight bytes; a session that caches pages; other engines.
+Cold:
+
+- **Layout.** The time follows the pages read. The same 256 ranges of 16 keys took 5 ms dense
+  and 292 ms scattered when read one by one, with 84 and 4140 pages.
+- **Order.** Ascending took 0.32 of the time of each for dense ranges of 1024 keys that touch,
+  and read half the pages, which fits a read-ahead that scans in shuffled order cannot use.
+  Scattered, it took 0.64 to 0.85 at degree 1 and 4, and 0.89 to 1.02 at degree 16.
+- **Coalescing beyond order.** Dense, coalesced took 0.28 to 0.44 of each, below ascending in
+  five of six cases and level with it in the sixth. Scattered, it took 0.61 to 0.93, at most
+  0.14 below ascending: most of its gain there is the order of the scans.
+- **No loss.** Coalesced was never slower than each in a cold case. The cost it showed warm is
+  small beside a read.
+
+Not measured: a device with a real seek time (this disk is virtual); values larger than eight
+bytes; a session that caches pages; concurrent readers; other engines.

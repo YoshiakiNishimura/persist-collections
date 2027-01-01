@@ -8,17 +8,24 @@
 //! is checked against the generated rows after the clock has stopped.
 //!
 //! The data is synthetic: keys `0..KEYS` and a value computed from the key.
-//! The operating system's page cache is warm, and the session keeps no pages
-//! of its own, so the times compare the reading strategies and not a cache.
+//! Every case runs twice. Warm, the whole store is in the operating system's
+//! page cache. Cold, the files of the store, and no other file, are dropped
+//! from the page cache before each trial, and the trial is rejected unless
+//! none of their pages is left. The session keeps no pages of its own in
+//! either state, so the times compare reading strategies and not a cache.
 use persist_bench::{
     cast,
+    host::cache::{evict, resident},
+    process::files,
     ranges::{self, Layout, Range, Shape},
     schedule::rotated,
 };
 use persist_collections::{CachePolicy, DurableBPlusTree, Postcard};
 use std::{
     env,
+    fs::File,
     io::{self, Write as _},
+    path::Path,
     time::Instant,
 };
 
@@ -59,44 +66,51 @@ fn main() -> io::Result<()> {
     if mode != "measure" || db.len() != KEYS {
         return Err(io::Error::other("build the store first, then measure"));
     }
-    // One pass over the file, so that no batch is the first to read a page.
-    let mut rows = 0;
-    db.read_session(CachePolicy::Disabled)?
-        .try_visit_range(&0, &(KEYS - 1), |_, _| {
-            rows += 1;
-            Ok(())
-        })?;
-    assert_eq!(rows, KEYS);
-
+    let directory = Path::new(directory);
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "round,layout,len,degree,ranges,rows,distinct,strategy,ns"
+        "cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read"
     )?;
-    let mut trial = 0;
-    for round in 0..ROUNDS {
-        for layout in Layout::ALL {
-            for len in LENS {
-                for degree in DEGREES {
-                    let shape = Shape {
-                        keys: KEYS,
-                        ranges: RANGES,
-                        len,
-                        degree,
-                        layout,
-                    };
-                    let batch = ranges::batch(SEED + round, &shape);
-                    let (rows, distinct) = ranges::coverage(&batch);
-                    let answers: Vec<Fold> = batch.iter().copied().map(expected).collect();
-                    for strategy in rotated(&STRATEGIES, trial) {
-                        let ns = measure(&db, &batch, strategy, &answers)?;
-                        writeln!(
-                            out,
-                            "{round},{},{len},{degree},{RANGES},{rows},{distinct},{strategy},{ns}",
-                            layout.name()
-                        )?;
+    for cold in [false, true] {
+        if !cold {
+            // One pass over the file, so that no warm batch is the first to
+            // read a page.
+            let mut rows = 0;
+            db.read_session(CachePolicy::Disabled)?
+                .try_visit_range(&0, &(KEYS - 1), |_, _| {
+                    rows += 1;
+                    Ok(())
+                })?;
+            assert_eq!(rows, KEYS);
+        }
+        let cache = if cold { "cold" } else { "warm" };
+        let mut trial = 0;
+        for round in 0..ROUNDS {
+            for layout in Layout::ALL {
+                for len in LENS {
+                    for degree in DEGREES {
+                        let shape = Shape {
+                            keys: KEYS,
+                            ranges: RANGES,
+                            len,
+                            degree,
+                            layout,
+                        };
+                        let batch = ranges::batch(SEED + round, &shape);
+                        let (rows, distinct) = ranges::coverage(&batch);
+                        let answers: Vec<Fold> = batch.iter().copied().map(expected).collect();
+                        for strategy in rotated(&STRATEGIES, trial) {
+                            let (ns, pages) =
+                                measure(&db, directory, cold, &batch, strategy, &answers)?;
+                            writeln!(
+                                out,
+                                "{cache},{round},{},{len},{degree},{RANGES},{rows},{distinct},{strategy},{ns},{pages}",
+                                layout.name()
+                            )?;
+                        }
+                        trial += 1;
                     }
-                    trial += 1;
                 }
             }
         }
@@ -104,14 +118,38 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-/// Nanoseconds one strategy takes for the batch in a fresh session.
+/// Pages of the store's files now in the page cache.
+fn resident_pages(directory: &Path) -> io::Result<u64> {
+    files(directory)?.iter().try_fold(0, |total, path| {
+        let file = File::open(path)?;
+        Ok(total
+            + if file.metadata()?.len() == 0 {
+                0
+            } else {
+                resident(&file)?
+            })
+    })
+}
+
+/// Nanoseconds one strategy takes for the batch in a fresh session, and the
+/// pages of the store that entered the page cache meanwhile. A cold trial
+/// starts with none of the store's pages cached except those that opening
+/// the session reads.
 fn measure(
     db: &DurableBPlusTree<u64, u64, Postcard>,
+    directory: &Path,
+    cold: bool,
     batch: &[Range],
     strategy: &str,
     answers: &[Fold],
-) -> io::Result<u64> {
+) -> io::Result<(u64, u64)> {
+    if cold && evict(directory)?.after != 0 {
+        return Err(io::Error::other(
+            "pages of the store stayed in the page cache",
+        ));
+    }
     let mut session = db.read_session(CachePolicy::Disabled)?;
+    let before = resident_pages(directory)?;
     let mut folds: Vec<Fold> = vec![(0, 0); batch.len()];
     let scan = |first: u64, last: u64, row: &mut dyn FnMut(u64, u64)| {
         session.try_visit_range(&first, &last, |key, value| {
@@ -131,10 +169,11 @@ fn measure(
         other => return Err(io::Error::other(format!("no strategy {other:?}"))),
     }?;
     let ns = cast::to_u64(start.elapsed().as_nanos());
+    let pages = resident_pages(directory)?.saturating_sub(before);
     if folds != answers {
         return Err(io::Error::other(format!(
             "{strategy} delivered other rows than the store holds"
         )));
     }
-    Ok(ns)
+    Ok((ns, pages))
 }
