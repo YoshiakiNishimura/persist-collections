@@ -45,10 +45,10 @@ pub fn repr(x: f64) -> String {
     }
     let (negative, digits, exponent) = digits(x);
     // CPython switches to an exponent outside 1e-4 <= |x| < 1e16.
-    let mut body = if !(-4..16).contains(&exponent) {
-        scientific(&digits, exponent)
-    } else {
+    let mut body = if (-4..16).contains(&exponent) {
         positional(&digits, exponent)
+    } else {
+        scientific(&digits, exponent)
     };
     if !body.contains(['.', 'e']) {
         body.push_str(".0");
@@ -65,10 +65,10 @@ pub fn general(x: f64) -> String {
     let (negative, digits, exponent) = digits(rounded);
     let digits = digits.trim_end_matches('0');
     let digits = if digits.is_empty() { "0" } else { digits };
-    let body = if !(-4..6).contains(&exponent) {
-        scientific(digits, exponent)
-    } else {
+    let body = if (-4..6).contains(&exponent) {
         positional(digits, exponent)
+    } else {
+        scientific(digits, exponent)
     };
     if negative { format!("-{body}") } else { body }
 }
@@ -166,10 +166,10 @@ mod tests {
             (5.0, "5.0"),
             (-0.0, "-0.0"),
             (1e16, "1e+16"),
-            (123456789012345680.0, "1.2345678901234568e+17"),
-            (9999999999999998.0, "9999999999999998.0"),
+            (123_456_789_012_345_680.0, "1.2345678901234568e+17"),
+            (9_999_999_999_999_998.0, "9999999999999998.0"),
             (0.0001, "0.0001"),
-            (0.00001234, "1.234e-05"),
+            (0.000_012_34, "1.234e-05"),
             (610.0 * 3.7 / 9.1, "248.02197802197804"),
             (1.5e300, "1.5e+300"),
             (f64::INFINITY, "inf"),
@@ -180,20 +180,20 @@ mod tests {
             (0.0, "0"),
             (3.0, "3"),
             (2.5, "2.5"),
-            (1234567.0, "1.23457e+06"),
-            (123456.0, "123456"),
-            (0.0001234, "0.0001234"),
-            (0.00001234, "1.234e-05"),
-            (999999.5, "1e+06"),
+            (1_234_567.0, "1.23457e+06"),
+            (123_456.0, "123456"),
+            (0.000_123_4, "0.0001234"),
+            (0.000_012_34, "1.234e-05"),
+            (999_999.5, "1e+06"),
             (-12.340, "-12.34"),
         ] {
             assert_eq!(general(x), text);
         }
-        assert_eq!(grouped(1234567.891, 0), "1,234,568");
+        assert_eq!(grouped(1_234_567.891, 0), "1,234,568");
         assert_eq!(grouped(-1234.5, 2), "-1,234.50");
         assert_eq!(grouped(999.4, 0), "999");
         assert_eq!(grouped_int(1000), "1,000");
-        assert_eq!(grouped_int(-123456), "-123,456");
+        assert_eq!(grouped_int(-123_456), "-123,456");
         assert_eq!(format!("{:+.1}", 0.04), "+0.0");
         assert_eq!(format!("{:.1}", 0.25), "0.2");
         assert_eq!(format!("{:.1}", 0.35), "0.3");

@@ -10,7 +10,7 @@ const POST: u64 = 1 << 48;
 fn item(id: u64) -> Vec<Row> {
     let mut s = id + 17;
     let mut next = || {
-        s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+        s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         s >> 32
     };
     let body = (0..1024).map(|_| next() as u8).collect();
@@ -265,7 +265,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
         .map(|v| v.parse::<u64>())
         .transpose()?
         .unwrap_or(0);
-    assert!(base <= u32::MAX as u64 - 864);
+    assert!(base <= u64::from(u32::MAX) - 864);
     let decode = std::env::var_os("PC_COMPARE_DECODE").is_some();
     let eager = std::env::var_os("PC_EAGER_BASE").is_some();
     let mapped = std::env::var_os("PC_MAP_BASE").is_some();
@@ -526,8 +526,8 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
             for i in 0..144 {
                 let offset = i * 73 % 144;
                 let old = if random {
-                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    ((rng as u128 * ((base + cycle * 144).max(144)) as u128) >> 64) as u64
+                    rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    ((u128::from(rng) * u128::from((base + cycle * 144).max(144))) >> 64) as u64
                 } else if drift {
                     cycle.saturating_sub(1) * 72 + offset
                 } else {
@@ -658,7 +658,7 @@ fn cycles() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 mod registration {
-    use super::*;
+    use super::{CachePolicy, Payload, REQUEST, Redo, Row, io, record_with};
     use std::collections::{BTreeMap, VecDeque};
     // Only immutable 1 KiB bodies. Keys and request markers must be fresh.
     pub(super) struct Store {

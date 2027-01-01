@@ -380,9 +380,9 @@ mod tests {
         let trace = uniform_keys(3, 19);
         assert_eq!(trace[..6], [2176, 7797, 4273, 12122, 15533, 2147]);
         assert_eq!(trace[20..23], [12288, 8461, 9928]);
-        assert_eq!((trace.len(), trace.iter().sum::<u64>()), (2560, 21286610));
+        assert_eq!((trace.len(), trace.iter().sum::<u64>()), (2560, 21_286_610));
         let wide = uniform_keys(11, 99);
-        assert_eq!((wide.len(), wide.iter().sum::<u64>()), (12800, 104814478));
+        assert_eq!((wide.len(), wide.iter().sum::<u64>()), (12800, 104_814_478));
         assert_eq!(wide[100..102], [12288, 10779]);
         let mut written: Vec<u64> = points::writes(&wide, 99).collect();
         written.sort_unstable();

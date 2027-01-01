@@ -29,8 +29,8 @@ type Rows = Vec<(Key, Vec<u8>)>;
 const WIDTH: u64 = 32;
 const LMDB_MAP_BYTES: usize = 1 << 30;
 /// The 32-bit congruential generator that picks rows.
-const LCG_MUL: u32 = 1664525;
-const LCG_ADD: u32 = 1013904223;
+const LCG_MUL: u32 = 1_664_525;
+const LCG_ADD: u32 = 1_013_904_223;
 
 struct Table {
     rows: u64,

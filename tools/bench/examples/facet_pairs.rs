@@ -12,7 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut rows = Vec::new();
     let mut state = 17u64;
     let mut next = || {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         (state >> 32) as u32
     };
     for id in 0..32768u32 {
@@ -29,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     rows.dedup();
     {
         let mut ins = tx.prepare("INSERT INTO p VALUES(?,?,?,?,?)")?;
-        for &((a, b, t, x, y), _) in &rows {
+        for &((a, b, t, x, y), ()) in &rows {
             ins.execute((a, b, t, !x, !y))?;
         }
     }
@@ -87,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     view.try_visit_range(
                         &(a, b, t, 0, 0),
                         &(a, b, t, u32::MAX, u32::MAX),
-                        |(_, _, _, x, y), _| {
+                        |(_, _, _, x, y), ()| {
                             left.push((x, y));
                             Ok(())
                         },
@@ -99,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         view.try_visit_range(
                             &(a, b, u, 0, 0),
                             &(a, b, u, u32::MAX, u32::MAX),
-                            |(_, _, _, x, y), _| {
+                            |(_, _, _, x, y), ()| {
                                 acc.accept((x, y));
                                 Ok(())
                             },
@@ -118,7 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(view
                             .range(&(a, b, tag, 0, 0), &(a, b, tag, u32::MAX, u32::MAX))?
                             .into_iter()
-                            .map(|((_, _, _, x, y), _)| (x, y))
+                            .map(|((_, _, _, x, y), ())| (x, y))
                             .collect())
                     };
                     let mut left = fetch(t)?;
@@ -127,7 +129,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         view.try_visit_range(
                             &(a, b, u, 0, 0),
                             &(a, b, u, u32::MAX, u32::MAX),
-                            |(_, _, _, x, y), _| {
+                            |(_, _, _, x, y), ()| {
                                 acc.accept((x, y));
                                 Ok(())
                             },
@@ -213,7 +215,7 @@ impl<'a> Prefix<'a> {
     fn emit(&mut self, x: Rank) {
         self.count += 1;
         if self.first.len() < 32 {
-            self.first.push(x)
+            self.first.push(x);
         }
     }
     fn accept(&mut self, right: Rank) {
@@ -227,11 +229,11 @@ impl<'a> Prefix<'a> {
                 return;
             }
             if !self.all {
-                self.emit(x)
+                self.emit(x);
             }
         }
         if !self.all {
-            self.emit(right)
+            self.emit(right);
         }
     }
     fn finish(mut self) -> (usize, Vec<Rank>) {

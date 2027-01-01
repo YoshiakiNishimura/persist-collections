@@ -253,7 +253,7 @@ mod tests {
         assert!(rows(job, &trace, &stderr, &mut source).is_err());
         let (stderr, mut source) = replay(job, &trace);
         let missing = stderr
-            .rsplit_once("\n")
+            .rsplit_once('\n')
             .unwrap()
             .0
             .rsplit_once('\n')

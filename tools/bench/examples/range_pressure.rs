@@ -26,7 +26,7 @@ fn main() -> io::Result<()> {
                 for trial in 0..10 {
                     let mut state = 482u32 + trial;
                     let mut draw = |limit: u64| {
-                        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                         (u64::from(state) * limit) >> 32
                     };
                     let trace: Vec<_> = (0..2 * SAMPLES)

@@ -19,7 +19,7 @@ fn main() -> io::Result<()> {
         let mut seed = 17u64;
         let trace: Vec<_> = (0..33 * 2048)
             .map(|i| {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
                 let bound = if hot && i % 10 != 0 { 64 } else { 16384 };
                 (seed >> 32) % bound
             })

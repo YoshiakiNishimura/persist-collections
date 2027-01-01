@@ -1,5 +1,8 @@
 //! A single synchronous write, followed by a batch of independent point reads.
-use super::*;
+use super::{
+    CachePolicy, Connection, Database, Instant, Path, Postcard, ReadableDatabase, Result, Store,
+    TABLE,
+};
 use persist_collections::{PipelinedRedo, RedoLayout, RedoLimits, RedoSync};
 
 const N: usize = 16384;

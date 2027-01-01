@@ -2,7 +2,7 @@
 use persist_collections::{CachePolicy, Postcard, RedoLimits, RedoTree};
 use std::{path::Path, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const BASE: u64 = 100000;
+const BASE: u64 = 100_000;
 const INSERTS: u64 = 1024;
 fn key(i: u64) -> u64 {
     (i * 7919 + 17) % BASE

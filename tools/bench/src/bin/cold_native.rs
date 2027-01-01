@@ -20,7 +20,7 @@ const ROCKS_LOAD_BATCH: u64 = 8192;
 const DEFAULT_PROBES: u64 = 2048;
 const FIRST_SEED: u64 = 17;
 /// Multiplier of the 64-bit congruential generator that picks keys.
-const LCG: u64 = 6364136223846793005;
+const LCG: u64 = 6_364_136_223_846_793_005;
 
 fn key(k: u64) -> [u8; 8] {
     k.to_be_bytes()
@@ -217,7 +217,7 @@ fn run(engine: &str, path: &Path, mode: &str) -> Res<ExitCode> {
                 if env::var_os("PC_BATCH_SIZE").is_some() {
                     batches(|keys| {
                         let storage: Vec<[u8; 8]> = keys.iter().map(|&k| key(k)).collect();
-                        let slices: Vec<&[u8]> = storage.iter().map(|k| k.as_slice()).collect();
+                        let slices: Vec<&[u8]> = storage.iter().map(<[u8; 8]>::as_slice).collect();
                         let values = db.multi_get(&latest, &slices)?;
                         let copy = |v: &Option<rocks::Pinned>| {
                             Ok(v.as_ref().ok_or("missing key")?.bytes().to_vec())

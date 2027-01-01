@@ -135,7 +135,7 @@ fn same_name_stems(path: &str, stems: &BTreeSet<&str>) -> Vec<String> {
             let lower = stem.to_lowercase();
             lower == last || lower == last_two
         })
-        .map(|stem| stem.to_string())
+        .map(ToString::to_string)
         .collect()
 }
 
@@ -234,7 +234,7 @@ pub(crate) fn derive(facts: &Facts) -> Report {
                 .get(path)
                 .into_iter()
                 .flatten()
-                .map(|stem| stem.to_string())
+                .map(ToString::to_string)
                 .collect(),
             production_files: sorted(callers(path)),
         })

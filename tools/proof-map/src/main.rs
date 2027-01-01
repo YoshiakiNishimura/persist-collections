@@ -107,7 +107,7 @@ mod tests {
     use super::*;
 
     fn parsed(arguments: &[&str]) -> Result<Options, String> {
-        parse_options(arguments.iter().map(|argument| argument.to_string()))
+        parse_options(arguments.iter().map(ToString::to_string))
     }
 
     #[test]

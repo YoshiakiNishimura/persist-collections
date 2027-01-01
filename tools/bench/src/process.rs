@@ -312,7 +312,7 @@ impl Faults {
         // `getrusage` writes only into the struct it is handed.
         let usage = unsafe {
             let mut usage: libc::rusage = std::mem::zeroed();
-            if libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) != 0 {
+            if libc::getrusage(libc::RUSAGE_CHILDREN, &raw mut usage) != 0 {
                 return Err(io::Error::last_os_error());
             }
             usage
@@ -352,7 +352,7 @@ pub fn output_blocks_of_children() -> io::Result<i64> {
     // `getrusage` writes only into the struct it is handed.
     let usage = unsafe {
         let mut usage: libc::rusage = std::mem::zeroed();
-        if libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) != 0 {
+        if libc::getrusage(libc::RUSAGE_CHILDREN, &raw mut usage) != 0 {
             return Err(io::Error::last_os_error());
         }
         usage
@@ -496,7 +496,13 @@ pub fn run_with_peak(trial: &Trial) -> io::Result<(Output, u64)> {
     let (status, usage) = unsafe {
         let mut status = 0;
         let mut usage: libc::rusage = std::mem::zeroed();
-        if libc::wait4(child.id() as libc::pid_t, &mut status, 0, &mut usage) < 0 {
+        if libc::wait4(
+            child.id() as libc::pid_t,
+            &raw mut status,
+            0,
+            &raw mut usage,
+        ) < 0
+        {
             return Err(io::Error::last_os_error());
         }
         (ExitStatus::from_raw(status), usage)

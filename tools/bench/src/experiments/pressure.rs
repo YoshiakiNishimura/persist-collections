@@ -1518,16 +1518,16 @@ mod tests {
         assert_eq!(plain.second_seed(3), FIRST_SEED);
         let fresh = request("64,128", &["--fresh"]).unwrap().flags;
         // (17 + 0x9E3779B97F4A7C15) % 2**64
-        assert_eq!(fresh.second_seed(0), 11400714819323198502);
+        assert_eq!(fresh.second_seed(0), 11_400_714_819_323_198_502);
         let pipeline = request("64", &["--pipeline-trace", "p"]).unwrap().flags;
         assert_eq!(
             pipeline.second_seed(0),
-            11400714819323198502 ^ 0x368 ^ 0x455
+            11_400_714_819_323_198_502 ^ 0x368 ^ 0x455
         );
         // sorted({(s:=(s*6364136223846793005+1)%2**64)>>46 ...}) from seed 17
         assert_eq!(
             keys(17, 3).into_iter().collect::<Vec<_>>(),
-            [72364, 126962, 226756]
+            [72364, 126_962, 226_756]
         );
         assert_eq!(overlap(17, 128), ["17", "128", "128", "128"]);
     }
@@ -1651,7 +1651,7 @@ mod tests {
             ..arm("pread", 64 << 20)
         };
         let mut launch = launch(&cx, "pread", "profile", 5, None, 0).unwrap();
-        for (name, value) in warm_switches(&ranges.flags, &warmed, None, 131072) {
+        for (name, value) in warm_switches(&ranges.flags, &warmed, None, 131_072) {
             launch.switches.trail(name, value);
         }
         let words = command(&site, &cx, &warmed, &launch, Path::new("/t/db"));

@@ -62,7 +62,7 @@ impl Trial {
             for w in widths {
                 for i in order {
                     if let Some(&method) = self.methods().get(i) {
-                        jobs.push((r + 1, w, method))
+                        jobs.push((r + 1, w, method));
                     }
                 }
             }
@@ -189,7 +189,7 @@ fn chart(trial: Trial, csv: &str) -> String {
                 .map(|f| UPDATES as f64 * 1e9 / f[0] as f64)
                 .collect();
             if base.is_empty() {
-                base = rates.clone();
+                base.clone_from(&rates);
             }
             let ratio = median(rates.iter().zip(&base).map(|(x, y)| x / y).collect());
             let min = rates.iter().copied().fold(f64::INFINITY, f64::min);

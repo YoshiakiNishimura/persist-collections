@@ -65,7 +65,7 @@ pub struct Profile {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::*;
+    use super::{BTreeMap, Path, Profile, fs, io};
     use std::{ffi::CStr, os::unix::ffi::OsStrExt};
 
     fn text(field: &[libc::c_char]) -> String {
@@ -80,7 +80,7 @@ mod linux {
         // writes at most the size it is given.
         let set = unsafe {
             let mut set: libc::cpu_set_t = std::mem::zeroed();
-            if libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), &mut set) != 0 {
+            if libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), &raw mut set) != 0 {
                 return Err(io::Error::last_os_error());
             }
             set
@@ -101,7 +101,7 @@ mod linux {
         // SAFETY: the path is NUL-terminated and `statvfs` is plain integers.
         unsafe {
             let mut stat: libc::statvfs = std::mem::zeroed();
-            if libc::statvfs(path.as_ptr(), &mut stat) != 0 {
+            if libc::statvfs(path.as_ptr(), &raw mut stat) != 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(stat.f_bsize as u64)
@@ -112,7 +112,7 @@ mod linux {
         // SAFETY: `utsname` is character arrays, valid when zeroed.
         let names = unsafe {
             let mut names: libc::utsname = std::mem::zeroed();
-            if libc::uname(&mut names) != 0 {
+            if libc::uname(&raw mut names) != 0 {
                 return Err(io::Error::last_os_error());
             }
             names

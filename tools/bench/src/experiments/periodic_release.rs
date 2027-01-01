@@ -42,7 +42,7 @@ fn parse(args: &[String]) -> Option<Options> {
         };
         match name {
             "--interval-ms" => {
-                interval = Some(inline.or_else(|| words.next().cloned())?.parse().ok()?)
+                interval = Some(inline.or_else(|| words.next().cloned())?.parse().ok()?);
             }
             "--pairs" => pairs = inline.or_else(|| words.next().cloned())?.parse().ok()?,
             _ => positional.push(word.clone()),

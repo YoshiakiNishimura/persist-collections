@@ -23,9 +23,9 @@ fn main() {
         eprintln!("AVX2 unavailable");
         return;
     }
-    for n in [0, 1, 7, 8, 9, 31, 32, 33, 65539, 4194307] {
+    for n in [0, 1, 7, 8, 9, 31, 32, 33, 65539, 4_194_307] {
         let xs: Vec<u32> = (0..n)
-            .map(|i| (i as u32).wrapping_mul(2654435761))
+            .map(|i| (i as u32).wrapping_mul(2_654_435_761))
             .collect();
         for (lo, hi) in [(0, 0), (0, u32::MAX), (8, 7), (1 << 30, 3 << 30)] {
             let reference =
@@ -37,7 +37,7 @@ fn main() {
         if n < 65536 {
             continue;
         }
-        let reps = if n < 100000 { 512 } else { 8 };
+        let reps = if n < 100_000 { 512 } else { 8 };
         for i in 0..7 {
             for accelerated in [i % 2 != 0, i % 2 == 0] {
                 let mut times = Vec::new();

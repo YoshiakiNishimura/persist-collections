@@ -217,7 +217,7 @@ mod tests {
     fn the_tail_is_the_slowest_tenth() {
         let mut text = String::from("load_ns,route_ns,admit_ns,total_ns\n");
         for i in (1..=20).rev() {
-            text.push_str(&format!("{0}000,{0}00,{0}0,{0}0000\n", i));
+            text.push_str(&format!("{i}000,{i}00,{i}0,{i}0000\n"));
         }
         let table = Table::parse(&text);
         let rows: Vec<Row<'_>> = table.rows().collect();

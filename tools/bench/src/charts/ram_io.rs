@@ -384,7 +384,7 @@ pub fn build(table: &Table) -> Outcome {
         };
         if shape.values {
             if second[0].get("hits_both").is_empty() {
-                suffix = "—|—".to_owned();
+                "—|—".clone_into(&mut suffix);
             } else {
                 ensure(
                     second.iter().all(|row| {

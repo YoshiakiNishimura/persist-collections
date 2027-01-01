@@ -7,8 +7,8 @@ const N: u64 = 65536;
 const SAMPLE: u64 = N / 64;
 const RESERVE: u64 = 1 << 20;
 fn mix(mut x: u64) -> u64 {
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
 }
 fn length(case: &str, k: u64) -> usize {
@@ -80,7 +80,7 @@ fn main() -> io::Result<()> {
                     (SAMPLE / block).try_into().unwrap(),
                     block.try_into().unwrap(),
                     || {
-                        state = state.wrapping_add(0x9e3779b97f4a7c15);
+                        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
                         if method == "stride" { 0 } else { mix(state) }
                     },
                 )?;

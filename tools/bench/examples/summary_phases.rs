@@ -1,7 +1,9 @@
 //! Run one controller through repeated and changing interval phases.
 use persist_collections::{
     AnchorSync, CachePolicy, ConcurrencyControl, CowRangeUpdates, DurableBPlusTree,
-    IntervalSummary, Postcard, SummaryPlanner, SummaryStrategy::*, UpdateGathering,
+    IntervalSummary, Postcard, SummaryPlanner,
+    SummaryStrategy::{Incremental, Rescan},
+    UpdateGathering,
 };
 use std::{
     env, io,

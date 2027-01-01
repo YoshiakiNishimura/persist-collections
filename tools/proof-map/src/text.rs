@@ -180,21 +180,18 @@ pub(crate) fn split_lines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
-        match rest.find(LINE_BREAKS) {
-            Some(end) => {
-                lines.push(&rest[..end]);
-                let after = &rest[end..];
-                let width = if after.starts_with("\r\n") {
-                    2
-                } else {
-                    char_at(after, 0).map_or(0, char::len_utf8)
-                };
-                rest = &after[width..];
-            }
-            None => {
-                lines.push(rest);
-                rest = "";
-            }
+        if let Some(end) = rest.find(LINE_BREAKS) {
+            lines.push(&rest[..end]);
+            let after = &rest[end..];
+            let width = if after.starts_with("\r\n") {
+                2
+            } else {
+                char_at(after, 0).map_or(0, char::len_utf8)
+            };
+            rest = &after[width..];
+        } else {
+            lines.push(rest);
+            rest = "";
         }
     }
     lines

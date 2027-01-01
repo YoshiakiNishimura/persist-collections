@@ -233,7 +233,7 @@ mod tests {
             ["r", "n", "o"]
                 .iter()
                 .chain(flags)
-                .map(|s| s.to_string())
+                .map(ToString::to_string)
                 .collect()
         };
         assert_eq!(request(&args(&[])).unwrap().workload, Workload::Updates);

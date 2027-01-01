@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use std::{env, path::Path, time::Instant};
 fn row_count() -> u64 {
     if env::var_os("MIXED_LARGE").is_some() {
-        262144
+        262_144
     } else {
         32768
     }
@@ -22,7 +22,7 @@ fn row(i: u64) -> Row {
     if *SKEW.get_or_init(|| env::var_os("RANGE_SKEW").is_some()) {
         return (
             i.to_be_bytes(),
-            i.to_le_bytes().repeat(if i < 131072 { 64 } else { 192 }),
+            i.to_le_bytes().repeat(if i < 131_072 { 64 } else { 192 }),
         );
     }
     (i.to_be_bytes(), i.to_le_bytes().repeat(128))
@@ -79,14 +79,14 @@ fn pairs(
         let percent: usize = percent.parse()?;
         assert!(percent <= 100);
         let n = 32768usize;
-        let base = u64::from(seed.wrapping_mul(2654435761)) % (count - n as u64 + 1);
+        let base = u64::from(seed.wrapping_mul(2_654_435_761)) % (count - n as u64 + 1);
         let mut keys: Vec<_> = (base..base + n as u64).collect();
         // Shuffle only the selected slots, preserving the key multiset.
         let slots: Vec<_> = (0..n)
             .filter(|i| i * percent / 100 != (i + 1) * percent / 100)
             .collect();
         for i in (1..slots.len()).rev() {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let j = ((u64::from(seed) * (i + 1) as u64) >> 32) as usize;
             keys.swap(slots[i], slots[j]);
         }
@@ -113,7 +113,7 @@ fn pairs(
         let mut seen = std::collections::HashSet::new();
         let mut times = Vec::new();
         while times.len() < 1024 {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let id = (u64::from(seed) * count) >> 32;
             if !seen.insert(id) {
                 continue;
@@ -155,7 +155,7 @@ fn pairs(
         } else {
             129
         } {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let width = match mix {
                 Some(0) => 1,
                 Some(step) if j == 0 || j % step != 0 => 1,
@@ -187,7 +187,7 @@ fn pairs(
             samples.clear();
             seed = initial;
             for j in 0..512 {
-                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let first = (u64::from(seed) * (count - 127)) >> 32;
                 let mut widths = [1u64, 8, 32, 128, 0];
                 widths.rotate_left(j % 5);
@@ -220,7 +220,7 @@ fn pairs(
         samples.clear();
         for _ in 0..4096 {
             for width in [1, WIDTH] {
-                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let first = (u64::from(seed) * (count + 1 - width)) >> 32;
                 let lo = first.to_be_bytes();
                 let hi = (width > 1).then(|| (first + width - 1).to_be_bytes());
@@ -306,10 +306,10 @@ fn main() -> Result<()> {
                     db.load_sorted(0, entries)?;
                 }
             } else {
-                let eviction = if args[1] != "fifo" {
-                    PageEviction::BranchPriority
-                } else {
+                let eviction = if args[1] == "fifo" {
                     PageEviction::Fifo
+                } else {
+                    PageEviction::BranchPriority
                 };
                 let branches = args[1].ends_with("branch");
                 let policy = if matches!(args[1].as_str(), "mapped_index" | "mapped_leaf") {
@@ -379,7 +379,7 @@ fn main() -> Result<()> {
                         .collect();
                     let mut rng = seed;
                     for i in (1..keys.len()).rev() {
-                        rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                         keys.swap(i, ((u64::from(rng) * (i + 1) as u64) >> 32) as usize);
                     }
                     for phase in 0..if extended { 5 } else { 3 } {
@@ -682,7 +682,7 @@ fn main() -> Result<()> {
                         if !learned.is_empty() {
                             let mut rows = Vec::new();
                             let start = u64::from_be_bytes(k);
-                            let index = usize::from(learned.len() > 1 && start >= 131072);
+                            let index = usize::from(learned.len() > 1 && start >= 131_072);
                             let estimate = u64::from_be_bytes(last) - start + 1;
                             let estimate = match shift {
                                 -1 => estimate.div_ceil(2),

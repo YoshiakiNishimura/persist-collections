@@ -79,7 +79,9 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
             for _ in 0..n {
                 let keys: Vec<_> = (0..width)
                     .map(|_| {
-                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        state = state
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(1);
                         state >> 46
                     })
                     .collect();
@@ -127,7 +129,9 @@ fn probe(open: Option<(u64, Instant)>, mut get: impl FnMut(u64) -> Result<Vec<u8
         let mut times = Vec::with_capacity(count);
         let before = io_bytes();
         for _ in 0..count {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
             let k = keys.next().copied().unwrap_or(state >> 46);
             let t = Instant::now();
             let got = get(k)?;
@@ -393,7 +397,9 @@ fn main() -> Result<()> {
                                 if scheduled {
                                     return stream.next().unwrap();
                                 }
-                                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                                state = state
+                                    .wrapping_mul(6_364_136_223_846_793_005)
+                                    .wrapping_add(1);
                                 state >> 46
                             })
                             .collect();
@@ -503,7 +509,9 @@ fn main() -> Result<()> {
                     let before = io_bytes();
                     for _ in 0..32 {
                         let keys: [u64; 64] = std::array::from_fn(|_| {
-                            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                            state = state
+                                .wrapping_mul(6_364_136_223_846_793_005)
+                                .wrapping_add(1);
                             state >> 46
                         });
                         let t = Instant::now();

@@ -121,7 +121,7 @@ mod tests {
         assert_eq!(sum_compensated(mixed), 2.3);
         assert_eq!(sum(mixed), 0.7);
         assert_eq!(sum_compensated([0.1; 10]), 1.0);
-        assert_eq!(sum([0.1; 10]), 0.9999999999999999);
+        assert_eq!(sum([0.1; 10]), 0.999_999_999_999_999_9);
         assert_eq!(sum_compensated([1e308, 1e308, -1e308]), f64::INFINITY);
         assert_eq!(largest([1.0, 3.0, 2.0]), 3.0);
         assert_eq!(smallest([1.0, 3.0, 2.0]), 1.0);

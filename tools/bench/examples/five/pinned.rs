@@ -1,5 +1,8 @@
 //! One pinned reader, one writer, one new reader, then repeat.
-use super::*;
+use super::{
+    CachePolicy, Connection, Database, Instant, Path, Postcard, ReadableDatabase, Result, Store,
+    TABLE, Tree,
+};
 use redb::ReadableTable;
 
 const ROWS: u64 = 16384;

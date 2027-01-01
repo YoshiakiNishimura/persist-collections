@@ -172,7 +172,7 @@ fn main() -> io::Result<()> {
                             "half" => db.repeat_fixed_preparation(cap / 2, vec![0; size])?,
                             "sparse" => {}
                             "full" | "expected" => {
-                                db.repeat_fixed_preparation(prefix, vec![0; size])?
+                                db.repeat_fixed_preparation(prefix, vec![0; size])?;
                             }
                             _ => panic!("unknown storage"),
                         }

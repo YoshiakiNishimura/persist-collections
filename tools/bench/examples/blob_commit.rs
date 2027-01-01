@@ -31,10 +31,10 @@ impl Storage {
                         bytes: 1 << 20,
                     },
                     RedoSync::Data,
-                    if plan != "append" {
-                        RedoLayout::Fixed
-                    } else {
+                    if plan == "append" {
                         RedoLayout::Append
+                    } else {
+                        RedoLayout::Fixed
                     },
                 )?))
             }

@@ -20,3 +20,20 @@ unused_qualifications = "deny"
 # Every unsafe block states, in a SAFETY comment directly above it, why it is sound.
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
+
+# The pedantic group is required, one lint at a time. A lint leaves the second
+# list below when its last finding is fixed; nothing is added to either list
+# without a reason.
+pedantic = { level = "deny", priority = -1 }
+
+# Not adopted for this repository.
+must_use_candidate = "allow"
+doc_markdown = "allow"
+# Its fix compares with `[] as [T; 0]`, which is harder to read than is_empty().
+assert_is_empty = "allow"
+# Adopted later, starting with the public API of the library.
+missing_errors_doc = "allow"
+
+# Not fixed yet, with the number of findings on Rust 1.100.0.
+too_many_lines = "allow" # 2
+cast_possible_wrap = "allow" # 1

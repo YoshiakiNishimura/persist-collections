@@ -1,6 +1,9 @@
 use persist_collections::{
     CachePolicy, DurableBPlusTree, Postcard,
-    result_cache::{Group, Plan, Replacement::*},
+    result_cache::{
+        Group, Plan,
+        Replacement::{Fifo, Lru},
+    },
 };
 use std::{io, sync::Barrier, time::Instant};
 fn main() -> io::Result<()> {
@@ -62,7 +65,9 @@ fn main() -> io::Result<()> {
                                 let mut totals = reader.sample();
                                 let mut window = start;
                                 for i in 1..=8192 {
-                                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                                    seed = seed
+                                        .wrapping_mul(6_364_136_223_846_793_005)
+                                        .wrapping_add(1);
                                     let k = (seed >> 32) % keys;
                                     let t = Instant::now();
                                     let v = if let Some(view) = direct.as_mut() {

@@ -50,9 +50,9 @@ fn main() -> io::Result<()> {
             })?;
             let ns = t.elapsed().as_nanos();
             if wide {
-                long.push(ns)
+                long.push(ns);
             } else {
-                short.push(ns)
+                short.push(ns);
             }
             assert_eq!(next, lo + n);
         }
@@ -161,12 +161,12 @@ fn main() -> io::Result<()> {
         let n = if args[2] == "large" {
             4_000_000
         } else {
-            524288
+            524_288
         };
         let mut lat = Vec::new();
         let start = Instant::now();
         for i in 0..8 {
-            let lo = i * 1500000;
+            let lo = i * 1_500_000;
             let hi = lo + n - 1;
             let mut next = lo;
             let mut check = |k: u64, v: u64| -> io::Result<()> {
@@ -221,7 +221,7 @@ fn main() -> io::Result<()> {
         "{},64,{:.3},{:.1},{},{}",
         args[2],
         total * 1000.,
-        1048576. / total,
+        1_048_576. / total,
         lat[31],
         lat[60]
     );

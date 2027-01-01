@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().collect();
     let engine = args.get(1).ok_or("engine: pc, sqlite or redb")?.as_str();
     let n: u64 = args.get(2).ok_or("missing count")?.parse()?;
-    if ![10000, 1000000, 10000000].contains(&n) {
+    if ![10000, 1_000_000, 10_000_000].contains(&n) {
         return Err("expected 10000, 1000000 or 10000000".into());
     }
     let dir = tempfile::tempdir()?;
@@ -48,13 +48,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         "pc" | "pc-row" | "pc-fast" | "pc-pin" => {
             let mut db = Tree::open(dir.path(), 1)?;
             let t = Instant::now();
-            if engine != "pc-row" {
-                db.load_sorted(0, initial)?;
-            } else {
+            if engine == "pc-row" {
                 db.publish(
                     0,
                     initial.map(|(key, value)| MapChange::Associate { key, value }),
                 )?;
+            } else {
+                db.load_sorted(0, initial)?;
             }
             load = ms(t);
             let t = Instant::now();

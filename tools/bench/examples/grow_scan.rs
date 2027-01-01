@@ -42,7 +42,7 @@ fn main() -> io::Result<()> {
             };
             match args[2].as_str() {
                 "fixed" => {
-                    s.try_visit_range_with_window(&lo, &(lo + n - 1), width * 1024, check)?
+                    s.try_visit_range_with_window(&lo, &(lo + n - 1), width * 1024, check)?;
                 }
                 "grow" => s.try_visit_range_adaptive(&lo, &(lo + n - 1), width * 1024, check)?,
                 _ => panic!("unknown mode"),

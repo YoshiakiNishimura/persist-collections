@@ -44,7 +44,7 @@ fn code_names<T: Display>(paths: &[T]) -> String {
 }
 
 fn push_all(out: &mut Vec<String>, lines: &[&str]) {
-    out.extend(lines.iter().map(|line| line.to_string()));
+    out.extend(lines.iter().map(ToString::to_string));
 }
 
 fn summary(out: &mut Vec<String>, summary: &Summary) {

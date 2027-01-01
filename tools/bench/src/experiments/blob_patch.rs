@@ -201,7 +201,7 @@ mod tests {
             work.digest,
             "3d7d97f52a822102cc84f8b7becd7a0e99c8e6639291814b3ad44cef4025a0fd"
         );
-        assert_eq!(work.offsets[..3], [909312, 356352, 618496]);
+        assert_eq!(work.offsets[..3], [909_312, 356_352, 618_496]);
         assert_eq!(work.input.len(), TOTAL + PATCHES * (8 + PATCH));
         let expected: String = Sha256::digest(&work.expected)
             .iter()
@@ -216,7 +216,7 @@ mod tests {
             later.digest,
             "c277a156cfcad42a7e34f8b8b8356229c4e35b6425197624f79ae3f674154928"
         );
-        assert_eq!(later.offsets[..3], [811008, 704512, 503808]);
+        assert_eq!(later.offsets[..3], [811_008, 704_512, 503_808]);
         let mut distinct = later.offsets.clone();
         distinct.sort_unstable();
         distinct.dedup();

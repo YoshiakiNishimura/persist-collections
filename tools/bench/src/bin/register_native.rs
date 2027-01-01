@@ -35,8 +35,8 @@ const ENTRY_BYTES: usize = 8;
 /// The first two keys of a registration must be new.
 const UNIQUE_KEYS: usize = 2;
 const LMDB_MAP_BYTES: usize = 1 << 30;
-const LCG_MUL: u32 = 1664525;
-const LCG_ADD: u32 = 1013904223;
+const LCG_MUL: u32 = 1_664_525;
+const LCG_ADD: u32 = 1_013_904_223;
 /// Lookups that `REGISTER_EXIT` times after reopening.
 const REOPEN_PROBES: usize = 34;
 

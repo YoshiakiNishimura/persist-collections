@@ -63,7 +63,7 @@ fn run<C: Send>(clients: Vec<C>, hot: bool, inc: impl Fn(&mut C, u64) -> bool + 
                         while !inc(&mut db, k) {
                             n += 1;
                             assert!(n < 1024);
-                            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
                             let cap = 100u64 << (n - 1).min(6);
                             thread::sleep(Duration::from_micros((seed >> 32) % (cap + 1)));
                         }
@@ -115,7 +115,7 @@ struct CounterFold(u64);
 impl persist_collections::RangeFold<u64, u64, ()> for CounterFold {
     type Acc = (u64, u64, u64, Option<u64>);
     type Reply = u64;
-    fn seed(&self, k: &u64, _: &()) -> Self::Acc {
+    fn seed(&self, k: &u64, (): &()) -> Self::Acc {
         (*k, 0, 0, None)
     }
     fn step(&self, a: &mut Self::Acc, k: &u64, v: &u64) {
@@ -126,7 +126,7 @@ impl persist_collections::RangeFold<u64, u64, ()> for CounterFold {
             a.3 = Some(*v);
         }
     }
-    fn finish(&self, _: &u64, a: Self::Acc, _: ()) -> (u64, u64) {
+    fn finish(&self, _: &u64, a: Self::Acc, (): ()) -> (u64, u64) {
         assert_eq!(a.1, self.0);
         (a.3.unwrap() + 1, a.2)
     }
@@ -148,7 +148,7 @@ impl persist_collections::IntervalSummary<u64, u64, ()> for CountSummary<'_> {
         s.0 -= 1;
         s.1 -= v;
     }
-    fn finish(&self, _: &u64, old: Option<&u64>, s: &Self::Summary, _: ()) -> (u64, u64) {
+    fn finish(&self, _: &u64, old: Option<&u64>, s: &Self::Summary, (): ()) -> (u64, u64) {
         assert_eq!(s.0, self.0);
         (*old.unwrap() + 1, s.1)
     }
@@ -420,7 +420,10 @@ fn main() {
                 Duration::from_micros(std::env::var("PC_CERTIFY_US").unwrap().parse().unwrap());
             let server = thread::spawn(move || {
                 if let Ok(plan) = std::env::var("PC_PLAN") {
-                    use persist_collections::{SummaryPlanner, SummaryStrategy::*};
+                    use persist_collections::{
+                        SummaryPlanner,
+                        SummaryStrategy::{Incremental, Rescan},
+                    };
                     let bytes = ahead.unwrap();
                     let mut planner = match plan.as_str() {
                         "scan" => SummaryPlanner::fixed(bytes, Rescan),

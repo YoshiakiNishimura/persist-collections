@@ -144,7 +144,7 @@ impl Env {
         // SAFETY: `raw` receives a fresh environment. On any later failure
         // the `Env` built here closes it, which LMDB requires even then.
         unsafe {
-            check(mdb_env_create(&mut raw))?;
+            check(mdb_env_create(&raw mut raw))?;
             let env = Self { raw };
             check(mdb_env_set_mapsize(raw, map_bytes))?;
             check(mdb_env_open(raw, path.as_ptr(), flags, MODE))?;
@@ -168,7 +168,7 @@ impl Env {
     fn begin(&self, flags: c_uint) -> io::Result<Txn<'_>> {
         let mut raw = ptr::null_mut();
         // SAFETY: the environment is open and the transaction borrows it.
-        check(unsafe { mdb_txn_begin(self.raw, ptr::null_mut(), flags, &mut raw) })?;
+        check(unsafe { mdb_txn_begin(self.raw, ptr::null_mut(), flags, &raw mut raw) })?;
         Ok(Txn {
             raw,
             env: PhantomData,
@@ -205,7 +205,7 @@ impl Txn<'_> {
     pub fn dbi(&self) -> io::Result<Dbi> {
         let mut dbi = 0;
         // SAFETY: the transaction is live; a null name is the main database.
-        check(unsafe { mdb_dbi_open(self.raw, ptr::null(), 0, &mut dbi) })?;
+        check(unsafe { mdb_dbi_open(self.raw, ptr::null(), 0, &raw mut dbi) })?;
         Ok(Dbi(dbi))
     }
 
@@ -216,7 +216,7 @@ impl Txn<'_> {
     pub fn get(&self, dbi: Dbi, key: &[u8]) -> io::Result<Option<&[u8]>> {
         let (mut key, mut data) = (Val::of(key), Val::empty());
         // SAFETY: both values are valid for the call; LMDB only reads the key.
-        match unsafe { mdb_get(self.raw, dbi.0, &mut key, &mut data) } {
+        match unsafe { mdb_get(self.raw, dbi.0, &raw mut key, &raw mut data) } {
             NOTFOUND => Ok(None),
             // SAFETY: filled by LMDB; the lifetime is the borrow of `self`.
             code => check(code).map(|()| Some(unsafe { data.bytes() })),
@@ -228,7 +228,7 @@ impl Txn<'_> {
     pub fn put(&mut self, dbi: Dbi, key: &[u8], value: &[u8], flags: c_uint) -> io::Result<()> {
         let (mut key, mut data) = (Val::of(key), Val::of(value));
         // SAFETY: without `MDB_RESERVE` LMDB only reads both values.
-        check(unsafe { mdb_put(self.raw, dbi.0, &mut key, &mut data, flags) })
+        check(unsafe { mdb_put(self.raw, dbi.0, &raw mut key, &raw mut data, flags) })
     }
 
     /// `mdb_cmp`: the database's key order.
@@ -243,7 +243,7 @@ impl Txn<'_> {
     pub fn cursor(&self, dbi: Dbi) -> io::Result<Cursor<'_>> {
         let mut raw = ptr::null_mut();
         // SAFETY: the transaction is live and the cursor borrows it.
-        check(unsafe { mdb_cursor_open(self.raw, dbi.0, &mut raw) })?;
+        check(unsafe { mdb_cursor_open(self.raw, dbi.0, &raw mut raw) })?;
         Ok(Cursor {
             raw,
             txn: PhantomData,

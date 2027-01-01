@@ -189,7 +189,7 @@ mod tests {
         // One line too many, one too few, and a cache above its page limit.
         assert!(rows(job, &trace, &stdout, &format!("{stderr}1,1,0,1,1\n")).is_err());
         let short = stderr
-            .rsplit_once("\n")
+            .rsplit_once('\n')
             .unwrap()
             .0
             .rsplit_once('\n')

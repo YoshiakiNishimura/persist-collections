@@ -18,7 +18,7 @@ fn scans(
         times.clear();
         for _ in 0..256 {
             for width in [1, 8, 32, 256] {
-                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let i = ((u64::from(seed) * (data.len() + 1 - width) as u64) >> 32) as usize;
                 let expected = &data[i..i + width];
                 let start = Instant::now();

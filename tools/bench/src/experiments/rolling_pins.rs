@@ -29,7 +29,7 @@ const STRATEGIES: [&str; 4] = ["eager", "throttle", "worker", "defer"];
 const RELEASES: [&str; 4] = ["throttle", "full", "gate", "wake"];
 /// One run holds tens of thousands of synchronous commits. Half an hour is
 /// several times the longest archived run.
-const RUN_LIMIT: Duration = Duration::from_secs(1800);
+const RUN_LIMIT: Duration = Duration::from_mins(30);
 /// Enough of a failed run's error text to show the cause.
 const ERROR_TAIL: usize = 1000;
 

@@ -245,7 +245,7 @@ pub fn limit_file_size(command: &mut Command, bytes: u64) {
                 rlim_cur: bytes as libc::rlim_t,
                 rlim_max: bytes as libc::rlim_t,
             };
-            if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
+            if libc::setrlimit(libc::RLIMIT_FSIZE, &raw const limit) != 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())

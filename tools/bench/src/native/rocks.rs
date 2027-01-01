@@ -211,7 +211,7 @@ fn failure(err: *mut c_char) -> Error {
 #[inline(always)]
 fn status<T>(call: impl FnOnce(Errptr) -> T) -> Result<T, Error> {
     let mut err = ptr::null_mut();
-    let result = call(&mut err);
+    let result = call(&raw mut err);
     taken(err).map(|()| result)
 }
 
@@ -332,7 +332,7 @@ impl<'snapshot> ReadOptions<'snapshot> {
     /// and allocates nothing, so a timed region that takes a snapshot costs
     /// what assigning `ReadOptions::snapshot` costs in C++.
     #[inline]
-    pub fn retarget<'next>(self, snapshot: &'next impl AsSnapshot) -> ReadOptions<'next> {
+    pub fn retarget(self, snapshot: &impl AsSnapshot) -> ReadOptions<'_> {
         // SAFETY: both are live, and the result borrows the snapshot.
         unsafe { rocksdb_readoptions_set_snapshot(self.raw, snapshot.raw().cast()) };
         ReadOptions {
@@ -407,7 +407,7 @@ impl Pinned<'_> {
         // SAFETY: the slice is live until `self` is dropped, and RocksDB
         // returns `len` readable bytes.
         unsafe {
-            let data = rocksdb_pinnableslice_value(self.raw, &mut len);
+            let data = rocksdb_pinnableslice_value(self.raw, &raw mut len);
             if data.is_null() {
                 return &[];
             }
@@ -546,7 +546,7 @@ impl Iter<'_> {
         // SAFETY: a valid iterator returns `len` readable bytes that stay in
         // place until it moves or is destroyed.
         unsafe {
-            let data = of(self.raw, &mut len);
+            let data = of(self.raw, &raw mut len);
             slice::from_raw_parts(data.cast(), len)
         }
     }
@@ -901,7 +901,7 @@ impl Txn<'_> {
                 chars(value),
                 value.len(),
                 err,
-            )
+            );
         })
     }
 
@@ -969,7 +969,7 @@ mod tests {
         assert_eq!(seen[0], (key(97).to_vec(), key(291).to_vec()));
 
         let keys = [key(3), key(500), key(7)];
-        let keys: Vec<&[u8]> = keys.iter().map(|k| k.as_slice()).collect();
+        let keys: Vec<&[u8]> = keys.iter().map(<[u8; 8]>::as_slice).collect();
         let got: Vec<_> = db
             .multi_get(&old, &keys)
             .unwrap()

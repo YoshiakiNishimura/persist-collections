@@ -30,7 +30,7 @@ const RETRY_LIMIT: u64 = 1024;
 /// `BACKOFF_MICROS << min(n - 1, BACKOFF_DOUBLINGS)` microseconds.
 const BACKOFF_MICROS: u64 = 100;
 const BACKOFF_DOUBLINGS: u64 = 6;
-const LCG: u64 = 6364136223846793005;
+const LCG: u64 = 6_364_136_223_846_793_005;
 
 fn require(ok: bool) -> Res {
     if ok {
@@ -126,7 +126,7 @@ impl Store for Lmdb {
 
     fn client(&self) {}
 
-    fn inc(&self, _: &mut (), k: u64) -> Res<Option<u64>> {
+    fn inc(&self, (): &mut (), k: u64) -> Res<Option<u64>> {
         let trace = &self.trace;
         let mut txn = self.env.write()?;
         let (mut sum, mut value) = (0, 0);
@@ -364,7 +364,10 @@ fn run<S: Store>(path: &Path, hot: bool, trace: Trace) -> Res {
             }
             let start = Instant::now();
             gate.wait();
-            let outcomes: Vec<_> = jobs.into_iter().map(|job| job.join()).collect();
+            let outcomes: Vec<_> = jobs
+                .into_iter()
+                .map(thread::ScopedJoinHandle::join)
+                .collect();
             if audit {
                 eprintln!("PC_END");
             }

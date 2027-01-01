@@ -12,10 +12,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Tree = DurableBPlusTree<u64, u64, Postcard>;
 const TABLE: TableDefinition<u64, u64> = TableDefinition::new("items");
 fn key(i: u64) -> u64 {
-    (i * 7919 + 17) % 100000
+    (i * 7919 + 17) % 100_000
 }
 fn checks(updated: bool) -> impl Iterator<Item = (u64, u64)> {
-    (0..if updated { 100000 } else { 10000 })
+    (0..if updated { 100_000 } else { 10000 })
         .map(move |i| (key(i), key(i) * 31 + 7 + u64::from(updated && i < 1024)))
 }
 fn ranges(mut scan: impl FnMut(u64, u64, &mut Vec<(u64, u64)>) -> Result<()>) -> Result<()> {
@@ -343,7 +343,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     };
     let mut db = S::open(dir, true)?;
     let t = Instant::now();
-    db.write(true, (0..100000).map(|k| (stride * k, k * 31 + 7)))?;
+    db.write(true, (0..100_000).map(|k| (stride * k, k * 31 + 7)))?;
     if width == 0 {
         return db.ranges();
     }
@@ -364,7 +364,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
             writes.push(t.elapsed().as_nanos());
             let t = Instant::now();
             reads += db.probe((0..9).map(|j| {
-                let n = (i + j * 12347) % 100000;
+                let n = (i + j * 12347) % 100_000;
                 (key(n), key(n) * 31 + 7 + u64::from(n <= i))
             }))?;
             views += t.elapsed().as_nanos();
@@ -450,7 +450,7 @@ fn run<S: Store>(dir: &Path, width: usize) -> Result<()> {
     let elapsed_ns = wall.elapsed().as_nanos();
     eprintln!("END-UPDATES");
     drop(db);
-    let original = (0..100000).map(|i| {
+    let original = (0..100_000).map(|i| {
         (
             stride * key(i),
             key(i) * 31 + 7 + u64::from(offset == 0 && i < 1024),

@@ -4,7 +4,7 @@ fn main() -> io::Result<()> {
     let mode = std::env::args().nth(1).unwrap();
     let dir = tempfile::tempdir()?;
     let mut tree = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
-    tree.load_sorted(0, (0..131072).map(|i| (i, i + 1)))?;
+    tree.load_sorted(0, (0..131_072).map(|i| (i, i + 1)))?;
     for stride in [0, 1, 8, 16, 32] {
         let mut view = tree.read_session(if std::env::var_os("WARM_ALL").is_some() {
             CachePolicy::All {
@@ -43,7 +43,7 @@ fn main() -> io::Result<()> {
         println!(
             "{stride},131072,{:.3},{:.0},{},{},{},{}",
             total / 1e6,
-            131072e9 / total,
+            131_072e9 / total,
             times[15] / 1000,
             times[30] / 1000,
             view.stats().hits - before.hits,

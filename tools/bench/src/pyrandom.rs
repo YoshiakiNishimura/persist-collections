@@ -78,8 +78,8 @@ impl PyRandom {
 
     /// `random()`: 53 random bits scaled into [0, 1).
     pub fn random(&mut self) -> f64 {
-        let a = (self.word() >> 5) as f64;
-        let b = (self.word() >> 6) as f64;
+        let a = f64::from(self.word() >> 5);
+        let b = f64::from(self.word() >> 6);
         (a * 67_108_864.0 + b) / 9_007_199_254_740_992.0
     }
 
@@ -188,8 +188,8 @@ mod tests {
     fn matches_cpython() {
         // random.Random(0).random(), twice
         let mut r = PyRandom::new(0);
-        assert_eq!(r.random(), 0.8444218515250481);
-        assert_eq!(r.random(), 0.7579544029403025);
+        assert_eq!(r.random(), 0.844_421_851_525_048_1);
+        assert_eq!(r.random(), 0.757_954_402_940_302_5);
         // r=random.Random(399); [r.randrange(16384) for _ in range(4)]
         let mut r = PyRandom::new(399);
         let drawn: Vec<u64> = (0..4).map(|_| r.range(0, 16384)).collect();
