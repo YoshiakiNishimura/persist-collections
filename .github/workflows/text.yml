@@ -1,0 +1,32 @@
+name: Spelling and links
+
+# Both checks read the whole repository in a few seconds, so they run for every change.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  text:
+    name: Spelling and links inside the repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: typos@1.53.0,lychee@0.25.0
+      - name: Spelling in sources and documents (_typos.toml)
+        run: typos
+      - name: Links between the Markdown documents, including headings (lychee.toml)
+        run: git ls-files -z '*.md' | xargs -0 lychee --offline

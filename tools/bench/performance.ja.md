@@ -5032,7 +5032,7 @@ Leanの frozenMappingExact は固定版のページ列に追記した後も元�
 
 ### 388. 固定版のページテーブルをいつ準備するか
 
-[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/dc0e692cab2d5b6790bee01f67397de089ea47d3)・[全試行](measurements/prefault388.csv)・[再現手順](README.md#frozen-mapping-prefault388)
+[実装](https://github.com/YoshiakiNishimura/persist-collections/commit/dc0e692cab2d5b6790bee01f67397de089ea47d3)・[全試行](measurements/prefault388.csv)・[再現手順](README.md#frozen-mapping-prefault-388)
 
 §387のランダムアクセス用 mmap で、必要時に読む既定の lazy、ログ切替時に呼び出し側で準備する inline、公開スレッドで準備する worker を比較。Linux の MADV_POPULATE_READ に要求する先頭範囲は実験用に 4 MiB まで。常駐量を制限する機能ではなく、準備できなかった部分は通常の読み取りに従う。worker は公開を遅らせる可能性がある。
 

@@ -1,0 +1,35 @@
+# Spelling check for sources and documents: `typos` in the repository root.
+# List a word here only when it is correct in this repository.
+
+[files]
+extend-exclude = [
+    # Archived results and figures are kept byte for byte.
+    "tools/bench/measurements/",
+    "*.svg",
+    # Written by tools.
+    "Cargo.lock",
+    "verification/lean/Generated/",
+    "tests/fixtures/*/",
+]
+
+[default]
+extend-ignore-re = [
+    # Abbreviated and full commit ids.
+    "\\b[0-9a-f]{7,40}\\b",
+]
+
+[default.extend-words]
+# Names of hypotheses and values in proofs and tests.
+nd = "nd"
+hom = "hom"
+ba = "ba"
+ot = "ot"
+# O_WRONLY.
+wronly = "wronly"
+# Extendible hashing is the established name.
+extendible = "extendible"
+# Both spellings are in use.
+unparseable = "unparseable"
+# Deliberately wrong input in tests.
+abd = "abd"
+chekc = "chekc"

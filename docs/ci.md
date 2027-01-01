@@ -9,10 +9,11 @@ A newer run replaces a pending or running check for the same workflow, event and
 | Lean models | Formal models and checks in lean/ |
 | Rust to Lean | Extraction, proof kernel, Cargo configuration in .cargo/, verification and shared Lean models |
 | Dependency and toolchain checks | Manifests, lockfiles and deny.toml. Also runs every Monday |
+| Spelling and links | Every change |
 | Tools | tools/, and the inputs of the proof map: src/, proof-kernel/src/, lean/, verification/lean/, docs/ and the READMEs |
 
 Each workflow also runs when its own YAML changes. Changes confined to docs/ or
-tools/ run only the Tools workflow. All workflows can be run manually from Actions.
+tools/ run only the Tools workflow and Spelling and links. All workflows can be run manually from Actions.
 Before a release or after platform-specific filesystem changes, open Persistence tests,
 select Run workflow and enable macos_only. The default matrix covers Linux and Windows.
 Linux also tests durable sessions and bulk loading with all features including mmap.
@@ -49,6 +50,11 @@ cargo install --locked cargo-hack   # once
 It rejects formatting differences, warnings in every feature combination of the library,
 Clippy warnings for all features and targets, and rustdoc warnings. It does not run tests.
 
+Clippy also rejects an `unsafe` block without a `// SAFETY:` comment directly above it
+(`clippy::undocumented_unsafe_blocks`). The script passes the lint for the library, its tests
+and examples; the crates under tools/ declare it in their Cargo.toml. Write one comment per
+block: a comment above an earlier block does not cover the next one.
+
 The script pins its toolchain (Rust 1.100.0) and installs it through rustup when missing.
 Change the pin deliberately after checking new lints with `LINT_TOOLCHAIN=stable ./scripts/check.sh`.
 Runtime tests follow stable. The pin does not change the nightly used for extraction.
@@ -57,6 +63,28 @@ Runtime tests follow stable. The pin does not change the nightly used for extrac
 release with `Path::with_added_extension`). The script builds all targets with exactly
 that release, and Clippy uses the same field to reject newer standard library APIs.
 Raise it in Cargo.toml when a change needs a newer release.
+
+## Spelling and links
+
+The Spelling and links workflow runs two checks over the whole repository for every change.
+Both finish in seconds, and both run locally with the same command:
+
+```sh
+typos                                                 # _typos.toml
+git ls-files -z '*.md' | xargs -0 lychee --offline    # lychee.toml
+```
+
+- [typos](https://github.com/crate-ci/typos) reads sources, comments and documents. It knows
+  common misspellings only, so it reports little. When it reports a word that is correct here,
+  such as a short variable name, add the word to [`_typos.toml`](../_typos.toml) with the reason.
+  Archived measurements, figures and generated files are excluded.
+- [lychee](https://github.com/lycheeverse/lychee) with `--offline` checks every link from one
+  Markdown file to another file or heading in the repository. A renamed heading fails the run
+  until the links to it are updated.
+
+Links to other sites are checked every Monday instead, by the same command without `--offline`,
+because a site that is down must not block a change. [`lychee.toml`](../lychee.toml) lists the
+links that are skipped and why.
 
 ## Public API report
 

@@ -1,0 +1,16 @@
+# Link check for the Markdown documents.
+#
+#   lychee --offline $(git ls-files '*.md')   links inside the repository, with headings
+#   lychee $(git ls-files '*.md')             the same and links to other sites
+
+include_fragments = "anchor-only"
+no_progress = true
+max_concurrency = 8
+
+exclude = [
+    # Links to this repository's own commits and files at a commit. There are
+    # hundreds, they cannot go stale, and checking them exhausts the rate limit.
+    '^https://github\.com/YoshiakiNishimura/persist-collections/(commit|blob|tree|compare)/',
+    # The ACM Digital Library answers automated requests with 403.
+    '^https://doi\.org/10\.1145/',
+]
