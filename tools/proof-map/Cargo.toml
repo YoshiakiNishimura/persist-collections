@@ -11,3 +11,7 @@ description = "Generates docs/proof-map.md: which Rust code each Lean proof is a
 
 # Standalone crate: keep it out of any enclosing workspace.
 [workspace]
+
+# Every unsafe block states, in a SAFETY comment directly above it, why it is sound.
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

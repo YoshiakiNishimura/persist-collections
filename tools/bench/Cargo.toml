@@ -50,3 +50,7 @@ required-features = ["native-engines"]
 [[bin]]
 name = "blob_patch_native"
 required-features = ["native-engines"]
+
+# Every unsafe block states, in a SAFETY comment directly above it, why it is sound.
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

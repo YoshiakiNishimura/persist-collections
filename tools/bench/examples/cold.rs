@@ -179,11 +179,12 @@ fn residency(dir: &Path, len: u64, split: usize) -> Result<()> {
     // SAFETY: the benchmark owns the immutable file until this map drops.
     let map = unsafe { memmap2::Mmap::map(&file)? };
     assert_eq!(map.len() as u64, len);
-    // SAFETY: sysconf takes a valid constant, mincore receives a live
-    // aligned mapping and one output byte per page including the tail.
+    // SAFETY: sysconf only reads its argument, a valid constant.
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     let page = usize::try_from(page)?;
     let mut bits = vec![0u8; map.len().div_ceil(page)];
+    // SAFETY: mincore receives a live page-aligned mapping and one output
+    // byte per page including the tail. It does not write to the mapping.
     if unsafe {
         libc::mincore(
             map.as_ptr().cast_mut().cast(),

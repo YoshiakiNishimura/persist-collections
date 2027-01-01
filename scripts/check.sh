@@ -34,7 +34,9 @@ step() {
 step cargo +"$toolchain" fmt --check
 # Every feature combination of the library, including none and mmap alone.
 RUSTFLAGS="-D warnings" step cargo +"$toolchain" hack check --locked --lib --feature-powerset
-step cargo +"$toolchain" clippy --locked --all-features --all-targets -- -D warnings
+# Every unsafe block needs a SAFETY comment directly above it.
+step cargo +"$toolchain" clippy --locked --all-features --all-targets -- \
+    -D warnings -D clippy::undocumented_unsafe_blocks
 RUSTDOCFLAGS="-D warnings" step cargo +"$toolchain" doc --locked --no-deps --all-features
 # The declared minimum must still build every target, including tests and examples.
 step cargo +"$msrv" check --locked --all-features --all-targets
