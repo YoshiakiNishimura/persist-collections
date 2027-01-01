@@ -6,7 +6,7 @@ pub(super) mod sealed {
         const STRICT: bool;
     }
     pub struct Strict;
-    pub struct Weak;
+    pub(crate) struct Weak;
     impl Level for Strict {
         const STRICT: bool = true;
     }

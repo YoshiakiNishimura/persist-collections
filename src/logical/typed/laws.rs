@@ -272,8 +272,8 @@ impl<E: Expression<Item: Ord + Clone>> Expression for Distinct<E> {
 struct Covers<E>(E);
 impl<E: Expression<Item: Finite>> Expression for Covers<E> {
     type Item = bool;
-    fn properties(&self) -> crate::logical::typed::laws::Properties {
-        crate::logical::typed::laws::Properties {
+    fn properties(&self) -> Properties {
+        Properties {
             ascending: true,
             unique: true,
             complete: false,
@@ -358,8 +358,8 @@ impl Monoid<u64> for WrappingSum {
 struct Reduce<E, O>(E, O);
 impl<E: Expression, O: Monoid<E::Item>> Expression for Reduce<E, O> {
     type Item = E::Item;
-    fn properties(&self) -> crate::logical::typed::laws::Properties {
-        crate::logical::typed::laws::Properties {
+    fn properties(&self) -> Properties {
+        Properties {
             ascending: true,
             unique: true,
             complete: false,

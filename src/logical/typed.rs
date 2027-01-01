@@ -297,8 +297,8 @@ fn fold_stage<E: Expression, A>(
 struct Reduction<E, A, F>(E, A, F);
 impl<E: Expression, A: Clone, F: Fn(A, E::Item) -> A> Expression for Reduction<E, A, F> {
     type Item = A;
-    fn properties(&self) -> crate::logical::typed::laws::Properties {
-        crate::logical::typed::laws::Properties {
+    fn properties(&self) -> laws::Properties {
+        laws::Properties {
             ascending: true,
             unique: true,
             complete: false,

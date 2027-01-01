@@ -874,7 +874,7 @@ pub(crate) fn change<T, D, R>(
 ) -> io::Result<()>
 where
     T: Clone + Ord,
-    D: Clone + crate::Collection,
+    D: Clone + Collection,
     R: ApplyRule<D>,
 {
     let address = DatabaseAddress::Candidate(transaction);

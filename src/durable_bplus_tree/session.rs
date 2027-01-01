@@ -546,7 +546,7 @@ struct RangeWindow<const PREFETCH: bool> {
 }
 
 // Speculative reads can be short. Only the returned prefix is valid.
-fn read_window(file: &std::fs::File, address: u64, buf: &mut [u8]) -> io::Result<usize> {
+fn read_window(file: &File, address: u64, buf: &mut [u8]) -> io::Result<usize> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileExt;
@@ -2374,7 +2374,7 @@ where
 /// Counts logical pages requested, not physical I/O or cache misses.
 #[cfg(target_os = "linux")]
 pub struct PrefixPlan<'a> {
-    file: Option<&'a std::fs::File>,
+    file: Option<&'a File>,
     ranges: Vec<(u64, std::num::NonZeroU64)>,
     pages: u64,
 }
@@ -3037,7 +3037,7 @@ where
     }
 
     /// Choose history placement for this publication without changing the barrier.
-    pub fn commit_with_history(self, placement: crate::HistoryPlacement) -> io::Result<u64> {
+    pub fn commit_with_history(self, placement: HistoryPlacement) -> io::Result<u64> {
         self.commit_with_buffer(None, placement.bounds())
     }
 
@@ -3383,7 +3383,7 @@ where
     }
 
     /// Choose history placement without changing transaction validation.
-    pub fn commit_with_history(self, placement: crate::HistoryPlacement) -> io::Result<u64> {
+    pub fn commit_with_history(self, placement: HistoryPlacement) -> io::Result<u64> {
         self.commit_history(placement.bounds())
     }
 

@@ -175,7 +175,7 @@ impl<
         self,
         limit: NonZeroUsize,
         window: Duration,
-        inline: impl Into<crate::HistoryPlacement>,
+        inline: impl Into<HistoryPlacement>,
     ) -> io::Result<()> {
         self.serve_with(
             limit,
@@ -192,7 +192,7 @@ impl<
         limit: NonZeroUsize,
         window: CertificationWindow,
         notify: ConflictReply,
-        inline: impl Into<crate::HistoryPlacement>,
+        inline: impl Into<HistoryPlacement>,
     ) -> io::Result<()> {
         self.serve_inner::<false>(limit, (window, None), notify, inline, || 0)
             .map(|_| ())
@@ -208,7 +208,7 @@ impl<
         limit: NonZeroUsize,
         window: CertificationWindow,
         notify: ConflictReply,
-        inline: impl Into<crate::HistoryPlacement>,
+        inline: impl Into<HistoryPlacement>,
         blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
         self.serve_inner::<true>(limit, (window, None), notify, inline, blocked)
@@ -227,7 +227,7 @@ impl<
         initial: Duration,
         maximum: Duration,
         notify: ConflictReply,
-        inline: impl Into<crate::HistoryPlacement>,
+        inline: impl Into<HistoryPlacement>,
         blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
         self.serve_inner::<true>(
@@ -247,7 +247,7 @@ impl<
         limit: NonZeroUsize,
         (window, adaptive): (CertificationWindow, Option<Duration>),
         notify: ConflictReply,
-        inline: impl Into<crate::HistoryPlacement>,
+        inline: impl Into<HistoryPlacement>,
         mut blocked: impl FnMut() -> usize,
     ) -> io::Result<Duration> {
         let placement = inline.into();

@@ -90,7 +90,7 @@ pub trait TryExpression {
     }
 }
 pub struct TryPlan<E>(E);
-pub type TryGroupFold<E, F> = TryPlan<Projection<E, F, true>>;
+pub(super) type TryGroupFold<E, F> = TryPlan<Projection<E, F, true>>;
 struct Pinned<'a, K, V, F>(
     &'a ReadSession<K, V, F>,
     K,

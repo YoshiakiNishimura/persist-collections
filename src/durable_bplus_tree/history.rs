@@ -302,7 +302,7 @@ struct Pending<K> {
 }
 pub(super) struct Journal<K>(Option<Pending<K>>);
 impl<K: Ord + Clone + Serialize> Journal<K> {
-    pub fn start(dir: &Path, base: &State<K>) -> io::Result<Self> {
+    pub(super) fn start(dir: &Path, base: &State<K>) -> io::Result<Self> {
         let f = match OpenOptions::new()
             .read(true)
             .write(true)
@@ -329,7 +329,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
             }
         }
     }
-    pub fn record<V: Serialize, F: SnapshotFormat>(
+    pub(super) fn record<V: Serialize, F: SnapshotFormat>(
         &mut self,
         key: &K,
         old: Option<&V>,
@@ -345,7 +345,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
         }
         Ok(())
     }
-    pub fn lookup<V, F>(
+    pub(super) fn lookup<V, F>(
         &mut self,
         pages: &PageWriter<F>,
         root: &Option<Link<K>>,
@@ -422,7 +422,7 @@ impl<K: Ord + Clone + Serialize> Journal<K> {
         Ok(Some(payload))
     }
 
-    pub fn finish<F: SnapshotFormat>(self, pages: &mut PageWriter<F>) -> io::Result<()> {
+    pub(super) fn finish<F: SnapshotFormat>(self, pages: &mut PageWriter<F>) -> io::Result<()> {
         if let Some(p) = self.0 {
             if let Some(bytes) = Self::inline_bytes::<F>(&p, pages.tail)? {
                 let end = pages

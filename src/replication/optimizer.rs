@@ -77,7 +77,7 @@ pub(super) struct Optimizer {
 }
 
 impl Optimizer {
-    pub fn new(active: Unit, tuning: ReplicationTuning) -> Self {
+    pub(super) fn new(active: Unit, tuning: ReplicationTuning) -> Self {
         let control = Controller::new(active);
         Self {
             tuning,
@@ -88,7 +88,7 @@ impl Optimizer {
             plan: None,
         }
     }
-    pub fn available(&self, root: &Path) -> io::Result<u64> {
+    pub(super) fn available(&self, root: &Path) -> io::Result<u64> {
         let stat = rustix::fs::statvfs(root)?;
         Ok(replica::budget(
             stat.f_bavail,
@@ -97,7 +97,7 @@ impl Optimizer {
             self.tuning.staging_limit.unwrap_or(u64::MAX),
         ))
     }
-    pub fn install(
+    pub(super) fn install(
         &mut self,
         s: Sample,
         copies: usize,

@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub struct EncodedRedo<K, V, F> {
     rows: Vec<(K, V)>,
     bytes: Vec<u8>,
-    format: std::marker::PhantomData<F>,
+    format: PhantomData<F>,
 }
 
 type RetainedBase<K, V, F> = Box<(CachePolicy, ReadSession<K, V, F>)>;
@@ -377,7 +377,7 @@ impl<
         } else {
             // Coalesce adjacent small frames. The verified position, not
             // the read-ahead cursor, determines the final truncation/seek.
-            buffered = std::io::BufReader::new(&mut log);
+            buffered = io::BufReader::new(&mut log);
             (&mut buffered, length, length)
         };
         if !base.try_exists()? && used != 0 {
@@ -604,7 +604,7 @@ impl<
         Ok(EncodedRedo {
             rows,
             bytes,
-            format: std::marker::PhantomData,
+            format: PhantomData,
         })
     }
 
@@ -1046,7 +1046,7 @@ impl<
         } else {
             self.base.range(first, last)?
         };
-        Ok(super::session::merge_ordered(
+        Ok(session::merge_ordered(
             rows,
             self.pending.range(first..=last).map(|(k, v)| (k, Some(v))),
         ))
@@ -1063,7 +1063,7 @@ type CachedLayer<K, V> = (Arc<()>, Arc<BTreeMap<K, V>>);
 /// Drop it to release the cached sealed layer or base file pins. Existing views retain their
 /// own references. Safe to reuse across rotations, reopen and other stores.
 pub struct RedoLayerCache<K, V> {
-    base: Option<super::session::BaseHandles>,
+    base: Option<session::BaseHandles>,
     entry: Option<CachedLayer<K, V>>,
 }
 impl<K, V> Default for RedoLayerCache<K, V> {
@@ -1111,10 +1111,8 @@ impl<
             .into_iter()
             .chain(std::iter::once(&self.active))
         {
-            rows = super::session::merge_ordered(
-                rows,
-                layer.range(first..=last).map(|(k, v)| (k, Some(v))),
-            );
+            rows =
+                session::merge_ordered(rows, layer.range(first..=last).map(|(k, v)| (k, Some(v))));
         }
         Ok(rows)
     }
