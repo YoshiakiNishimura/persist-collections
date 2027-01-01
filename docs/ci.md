@@ -82,7 +82,7 @@ can rewrite.
 | Markdown | markdownlint-cli2 0.25.0 | [`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc) |
 | Shell scripts | shfmt 3.15.0 and shellcheck 0.12.0 | [`.editorconfig`](../.editorconfig) |
 | Workflows | actionlint 1.7.12 and zizmor 1.34.0 | |
-| Every text file | editorconfig-checker 4.1.0 | [`.editorconfig`](../.editorconfig), [`.editorconfig-checker.json`](../.editorconfig-checker.json) |
+| Every text file | editorconfig-checker 3.11.3 | [`.editorconfig`](../.editorconfig), [`.editorconfig-checker.json`](../.editorconfig-checker.json) |
 
 The last row checks the character set, LF line endings, the final newline and trailing
 whitespace, also in the Lean sources. `.gitattributes` stores text files with LF on every
