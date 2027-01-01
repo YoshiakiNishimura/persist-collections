@@ -937,6 +937,16 @@ fn delayed_manifest_write_after_name_reuse() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn stage_permissions_require_owner_device_and_private_access() {
+    for mode in 0..=0o777 {
+        let allowed = |parent, owner| replica::stage_permissions(1, parent, 10, owner, mode);
+        assert_eq!(allowed(1, 10), mode == 0o700);
+        assert!(!allowed(2, 10));
+        assert!(!allowed(1, 11));
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 #[test]
 fn stage_gate_rejects_nonempty_public_and_replaced_directories() -> io::Result<()> {
@@ -946,6 +956,16 @@ fn stage_gate_rejects_nonempty_public_and_replaced_directories() -> io::Result<(
     let path = tmp.path().join("stage");
     fs::create_dir(&path)?;
     let stage = PartDirectory::pin_at(&root, "stage".as_ref())?;
+    // With host I/O enabled, Miri can report a virtual effective uid while
+    // fstat returns the real owner of the directory this test just created.
+    // Do not weaken the production ownership check or accept this as a pass.
+    #[cfg(miri)]
+    if rustix::fs::fstat(&stage.0)?.st_uid != rustix::process::geteuid().as_raw() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unsupported operation: Miri effective uid differs from the new directory owner",
+        ));
+    }
     let check = || stage.verify_empty_stage(&root, "stage".as_ref());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
     assert!(check().is_err());
