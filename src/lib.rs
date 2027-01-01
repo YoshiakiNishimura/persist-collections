@@ -130,7 +130,7 @@ pub use durable_bplus_tree::{
     DurableDatabaseSystem, DurableHeterogeneousDatabaseSystem, HistoryDecision, HistoryGc,
     HistoryGcPolicy, HistoryGcStrategy, HistoryPlacement, HistoryRamp, HistoryReleaseGate,
     HistorySample, HistoryThrottle, IntervalSummary, LeafDensity, LeafPlacement, PageEviction,
-    RangeBatch, RangeFold, ReadSession, ScanBuffers, ScanCacheStats, SecondTouchFilter,
+    RangeBatch, RangeFold, ReadSession, ScanBuffers, ScanCacheStats, ScanMemo, SecondTouchFilter,
     StoredCollectionRoot, SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering,
     WarmPolicy, WholeValueDurableDatabaseSystem, WriteBatch, stratified_blocks,
 };

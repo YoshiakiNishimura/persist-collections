@@ -114,6 +114,8 @@ the visitor. Only `CachePolicy::Branches` reuses branch pages on descent to the 
 each run. Other policies reuse just the buffers. The original methods still bypass the cache.
 A cached branch need not be reread, so this is not a check for later disk damage.
 
+For repeated single ranges, pass a caller-owned `ScanMemo::new(encoded_byte_limit)` to `pin.try_visit_range_memoized(&low, &high, &mut memo, emit)`. The callback borrows keys and values. Each visited page is read again. A leaf decode is reused only at the same address with byte-for-byte identical payload (including any checksum) and matching first key. A change goes through the normal decoder. FIFO limits retained encoded bytes, with additional space for decoded data and bookkeeping. Use deterministic codecs and immutable values only. Discard the memo when decoding rules or trust domains change.
+
 `Auto.try_scan(&pin, low, high, estimate)` uses a `logical::typed::ScanEstimate` with estimated output rows, a measured read-ahead break-even count, a byte budget and a borrowed `LeafDensity`. Below the threshold it requests page reads. Otherwise it sizes the window in layout units using the density for the pin's generation, capped by the budget. Inspect the decision with `Auto.scan_window(pin.generation(), estimate)`. A stale or zero estimate never limits the rows returned.
 
 Use `ScanEstimate::new(rows, budget, &density)` for proportional read-ahead without a measured cutoff. `Auto.try_scan` reads the estimate once. To update it, use `Auto.try_scan_learning(&pin, low, high, rows, budget, &mut density)`. Each fully consumed input trains its own estimator on complete interior leaves. Keep one estimator per tree and workload region. A generation change uses the prior.

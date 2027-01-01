@@ -15,6 +15,7 @@ pub enum BatchSplit {
 use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 mod group;
+mod memo;
 pub use group::{
     CertificationWindow, ConflictReply, CowPutInbox, CowPuts, CowRangeUpdateInbox, CowRangeUpdates,
     CowTransactionInbox, CowTransactions, CowUpdateInbox, CowUpdates, IntervalSummary, RangeFold,
@@ -22,6 +23,7 @@ pub use group::{
 };
 #[cfg(target_os = "linux")]
 pub use group::{RedoUpdateInbox, RedoUpdates};
+pub use memo::ScanMemo;
 
 /// Cache admission policy. Byte limits charge the encoded page including
 /// its length field. Rust allocation overhead and the current read are extra.

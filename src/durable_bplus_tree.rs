@@ -1036,8 +1036,8 @@ pub use session::{
     BatchSplit, CachePolicy, CacheStats, CertificationWindow, ConcurrencyControl, ConflictReply,
     CowPutInbox, CowPuts, CowRangeUpdateInbox, CowRangeUpdates, CowTransactionInbox,
     CowTransactions, CowUpdateInbox, CowUpdates, IntervalSummary, LeafDensity, PageEviction,
-    RangeFold, ReadSession, ScanBuffers, ScanCacheStats, SecondTouchFilter, SummaryPlanner,
-    SummaryStrategy, Transaction, UpdateGathering, WarmPolicy, WriteBatch,
+    RangeFold, ReadSession, ScanBuffers, ScanCacheStats, ScanMemo, SecondTouchFilter,
+    SummaryPlanner, SummaryStrategy, Transaction, UpdateGathering, WarmPolicy, WriteBatch,
 };
 mod referenced_database;
 pub use referenced_database::{

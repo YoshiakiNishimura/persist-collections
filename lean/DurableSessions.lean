@@ -5788,3 +5788,63 @@ theorem schedule {depth : Nat} {root : Page} (valid : Valid depth root)
     partition.map (fun r => (r.1, visit r.2 depth root))
 
 end PersistCollections.BPlusTree.Batch
+
+namespace PersistCollections.BPlusTree.ScanMemo
+
+-- Model of src/durable_bplus_tree/session/memo.rs. The input is the result
+-- of rereading the current frame, not an address or generation token.
+abbrev Frame := List UInt8
+
+variable {α : Type} (decode : Frame → Option α)
+
+structure Entry where
+  bytes : Frame
+  value : α
+  admitted : decode bytes = some value
+
+abbrev Cache := Nat → Option (Entry decode)
+
+structure Probe (α : Type) where
+  address : Nat
+  current : Option Frame
+  fence : α → Bool
+
+def direct (p : Probe α) : Option α :=
+  (p.current.bind decode).filter p.fence
+
+def reuse (cache : Cache decode) (p : Probe α) : Option α :=
+  (p.current.bind fun bytes =>
+    match cache p.address with
+    | none => decode bytes
+    | some e => if bytes = e.bytes then some e.value else decode bytes).filter p.fence
+
+theorem reuse_eq (cache : Cache decode) (p : Probe α) :
+    reuse decode cache p = direct decode p := by
+  unfold reuse direct
+  cases p.current with
+  | none => rfl
+  | some bytes =>
+    cases cache p.address with
+    | none => rfl
+    | some e =>
+      by_cases h : bytes = e.bytes
+      · simp [h, e.admitted]
+      · simp [h]
+
+-- Eviction, replacement and snapshot changes are unrestricted between probes.
+-- An entry carries the successful decode that justifies retaining its value.
+def observe (step : Cache decode → Probe α → Option α → Cache decode) :
+    Cache decode → List (Probe α) → List (Option α)
+  | _, [] => []
+  | cache, p :: ps =>
+    let result := reuse decode cache p
+    result :: observe step (step cache p result) ps
+
+theorem observe_eq (step : Cache decode → Probe α → Option α → Cache decode)
+    (cache : Cache decode) (ps : List (Probe α)) :
+    observe decode step cache ps = ps.map (direct decode) := by
+  induction ps generalizing cache with
+  | nil => rfl
+  | cons p ps ih => simp only [observe, List.map_cons, reuse_eq, ih]
+
+end PersistCollections.BPlusTree.ScanMemo
