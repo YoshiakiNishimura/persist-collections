@@ -1219,7 +1219,11 @@ pub fn receipt_append(out: &mut Vec<Option<u64>>, slot: Option<u64>, reserved: b
 
 /// Never deliver a partial prefix on rejection.
 pub fn receipt_output(accepted: bool, out: Vec<Option<u64>>) -> Option<Vec<Option<u64>>> {
-    if accepted { Some(out) } else { None }
+    if accepted {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 /// Consume the reservation result, retaining the original error for the caller.
