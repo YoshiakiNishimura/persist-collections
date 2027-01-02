@@ -1386,11 +1386,37 @@ fn visit_with<const DESC: bool, K: Clone + Ord, V>(
     remaining: &mut usize,
     emit: &mut impl FnMut(K, V) -> io::Result<()>,
 ) -> io::Result<()> {
+    visit_routed::<DESC, _, _>(
+        &mut |l| read(l).map(VisitPage::Full),
+        link,
+        first,
+        last,
+        remaining,
+        emit,
+    )
+}
+
+enum VisitPage<K, V> {
+    Full(Page<K, V>),
+    // Already selected from a validated, borrowed branch.
+    Window(Vec<Link<K>>),
+}
+
+fn visit_routed<const DESC: bool, K: Clone + Ord, V>(
+    read: &mut impl FnMut(&Link<K>) -> io::Result<VisitPage<K, V>>,
+    link: Link<K>,
+    first: &K,
+    last: &K,
+    remaining: &mut usize,
+    emit: &mut impl FnMut(K, V) -> io::Result<()>,
+) -> io::Result<()> {
     if *remaining == 0 {
         return Ok(());
     }
-    match read(&link)? {
-        Page::Leaf(entries) => {
+    let page = read(&link)?;
+    let selected = matches!(&page, VisitPage::Window(_));
+    match page {
+        VisitPage::Full(Page::Leaf(entries)) => {
             if DESC {
                 for (k, v) in entries.into_iter().rev() {
                     if &k < first {
@@ -1431,15 +1457,19 @@ fn visit_with<const DESC: bool, K: Clone + Ord, V>(
                 }
             }
         }
-        Page::Branch(children) => {
-            let start = child_index(&children, first);
+        VisitPage::Full(Page::Branch(children)) | VisitPage::Window(children) => {
+            let start = if selected {
+                0
+            } else {
+                child_index(&children, first)
+            };
             if DESC {
                 let end = children.partition_point(|child| &child.first <= last);
                 for child in children.into_iter().take(end).skip(start).rev() {
                     if *remaining == 0 {
                         break;
                     }
-                    visit_with::<true, _, _>(read, child, first, last, remaining, emit)?;
+                    visit_routed::<true, _, _>(read, child, first, last, remaining, emit)?;
                 }
                 return Ok(());
             }
@@ -1447,7 +1477,7 @@ fn visit_with<const DESC: bool, K: Clone + Ord, V>(
                 if *remaining == 0 || &child.first > last {
                     break;
                 }
-                visit_with::<false, _, _>(read, child, first, last, remaining, emit)?;
+                visit_routed::<false, _, _>(read, child, first, last, remaining, emit)?;
             }
         }
     }

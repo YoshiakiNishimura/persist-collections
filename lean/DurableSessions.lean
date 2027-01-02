@@ -5932,3 +5932,75 @@ theorem query_exact {α : Type} (file : PageFile) (steps : List Step)
     (by simp [Valid, Good, Fits, used]))
 
 end PersistCollections.BPlusTree.Cow.Sessions.Capacity
+
+namespace PersistCollections.BPlusTree.BorrowedDescent
+
+-- The suffix starts at child_index (seek_eq_partition). Only the first
+-- separator and its immediate successor are needed for the fast path.
+def single (q : Interval) : List Child → Option Child
+  | [] => none
+  | [a] => if a.1 ≤ q.last then some a else none
+  | a :: b :: _ => if a.1 ≤ q.last ∧ q.last < b.1 then some a else none
+
+theorem one (q : Interval) (xs : List Child) (c : Child)
+    (h : single q xs = some c) :
+    xs.takeWhile (fun a => decide (a.1 ≤ q.last)) = [c] := by
+  cases xs with
+  | nil => simp [single] at h
+  | cons a rest =>
+    cases rest with
+    | nil =>
+      by_cases le : a.1 ≤ q.last <;> simp [single, le] at h
+      simp [List.takeWhile, le, ← h]
+    | cons b tail =>
+      by_cases ok : a.1 ≤ q.last ∧ q.last < b.1
+      · simp [single, ok] at h
+        simp [List.takeWhile, ok.1, Nat.not_le.mpr ok.2, ← h]
+      · simp [single, ok] at h
+
+-- Copy only the prefix through the upper fence. Its length models the
+-- partition point on a suffix of sorted separators.
+def copied (q : Interval) (xs : List Child) : List Child :=
+  xs.take (xs.takeWhile (fun a => decide (a.1 ≤ q.last))).length
+
+theorem copied_exact (q : Interval) (xs : List Child) :
+    copied q xs = xs.takeWhile (fun a => decide (a.1 ≤ q.last)) := by
+  unfold copied
+  induction xs with
+  | nil => rfl
+  | cons a rest ih =>
+    by_cases le : a.1 ≤ q.last <;> simp [List.takeWhile, le, ih]
+
+-- Hits can vary at every level. Wider hits own just the selected window.
+def walk (hit : Nat → Bool) (q : Interval) : Nat → Page → List Row
+  | d + 1, .branch cs =>
+    let sub := fun c : Child => walk hit q d c.2
+    match hit d, single q (seek q.first cs) with
+    | true, some c => sub c
+    | true, none => (copied q (seek q.first cs)).flatMap sub
+    | false, _ => (window q cs).flatMap sub
+  | d, page => visit q d page
+
+theorem same (hit : Nat → Bool) (q : Interval) (d : Nat) (page : Page) :
+    walk hit q d page = visit q d page := by
+  induction d generalizing page with
+  | zero => rfl
+  | succ d ih =>
+    cases page with
+    | leaf => rfl
+    | branch cs =>
+      rw [walk, visit]
+      dsimp only
+      split
+      · rename_i c _ h
+        rw [window, one q _ c h]
+        simp [ih]
+      · simp only [ih, copied_exact, window]
+      · simp only [ih]
+
+theorem exactRange (hit : Nat → Bool) (q : Interval) (d : Nat) (page : Page)
+    (valid : Valid d page) :
+    walk hit q d page = rangeRows (flatten d page) q := by
+  rw [same, visit_eq_rangeRows q d page valid]
+
+end PersistCollections.BPlusTree.BorrowedDescent

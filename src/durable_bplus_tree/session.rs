@@ -1940,50 +1940,69 @@ where
             }
             let mut descending = CACHE && matches!(self.pool.policy, CachePolicy::Branches { .. });
             let mut remaining = usize::MAX;
-            visit_with::<false, _, _>(
+            visit_routed::<false, _, _>(
                 &mut |link| {
                     if !descending {
                         let page = primary.read(reader, link, secondary.as_mut())?;
                         if let Page::Leaf(rows) = &page {
                             observe(rows.len());
                         }
-                        return Ok(page);
+                        return Ok(VisitPage::Full(page));
                     }
-                    let address = link.address;
-                    let pool = &mut self.pool;
-                    let entry = if address == pool.root_address {
-                        pool.root_entry.as_ref()
-                    } else if let Some(i) = pool.resident_slot(address) {
-                        pool.direct[i].as_ref()
-                    } else {
-                        pool.entries.get(&address)
-                    };
-                    if let Some((page @ Page::Branch(children), _)) = entry {
-                        check_fence(page, link)?;
-                        pool.scan.hits = cache_event(pool.scan.hits);
-                        return Ok(Page::Branch(children.clone()));
-                    }
-                    let (page, size) = if *start_aligned
-                        && primary
-                            .boundary
-                            .is_some_and(|unit| address.is_multiple_of(unit.get()))
-                    {
-                        primary.read_initial(reader, link)?
-                    } else {
-                        reader.read_sized(link)?
-                    };
-                    match &page {
-                        Page::Branch(children) => {
-                            pool.scan.misses = cache_event(pool.scan.misses);
-                            pool.admit(address, Page::Branch(children.clone()), size)
+                    let mut next = None;
+                    loop {
+                        let link = next.as_ref().unwrap_or(link);
+                        let address = link.address;
+                        let pool = &mut self.pool;
+                        let entry = if address == pool.root_address {
+                            pool.root_entry.as_ref()
+                        } else if let Some(i) = pool.resident_slot(address) {
+                            pool.direct[i].as_ref()
+                        } else {
+                            pool.entries.get(&address)
+                        };
+                        if let Some((page @ Page::Branch(children), _)) = entry {
+                            check_fence(page, link)?;
+                            pool.scan.hits = cache_event(pool.scan.hits);
+
+                            // Own just the selected link before the next admission
+                            // can evict this parent. A wider scan needs its siblings.
+                            let index = child_index(children, first);
+                            if let Some(child) = children.get(index)
+                                && &child.first <= last
+                                && children
+                                    .get(index + 1)
+                                    .is_none_or(|after| &after.first > last)
+                            {
+                                next = Some(child.clone());
+                                continue;
+                            }
+                            let suffix = children.get(index..).unwrap_or_default();
+                            let count = suffix.partition_point(|child| &child.first <= last);
+                            return Ok(VisitPage::Window(suffix[..count].to_vec()));
                         }
-                        Page::Leaf(rows) => {
-                            observe(rows.len());
-                            descending = false;
-                            primary.next_leaf = address.checked_add(size as u64);
+                        let (page, size) = if *start_aligned
+                            && primary
+                                .boundary
+                                .is_some_and(|unit| address.is_multiple_of(unit.get()))
+                        {
+                            primary.read_initial(reader, link)?
+                        } else {
+                            reader.read_sized(link)?
+                        };
+                        match &page {
+                            Page::Branch(children) => {
+                                pool.scan.misses = cache_event(pool.scan.misses);
+                                pool.admit(address, Page::Branch(children.clone()), size)
+                            }
+                            Page::Leaf(rows) => {
+                                observe(rows.len());
+                                descending = false;
+                                primary.next_leaf = address.checked_add(size as u64);
+                            }
                         }
+                        return Ok(VisitPage::Full(page));
                     }
-                    Ok(page)
                 },
                 root.clone(),
                 first,

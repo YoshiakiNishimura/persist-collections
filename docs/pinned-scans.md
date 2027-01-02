@@ -103,3 +103,60 @@ input errors discard that input's sample. A successful join side can train
 even if the other side fails. The caller still supplies the estimated
 range size, the physical unit and the budget. Mapped and non-Unix
 sessions keep their existing access paths.
+
+## Borrowing cached branches
+
+On a branch hit, the [buffered reader](../src/durable_bplus_tree/session.rs)
+validates the incoming fence before choosing children. A single selected
+link survives the next cache admission even if the parent is evicted.
+For a wider window the reader owns just that slice of links. The
+[visitor](../src/durable_bplus_tree.rs) starts at its first entry without
+searching for the lower bound again. Misses still populate the original
+cache. Scratch copies are outside the retained payload budget.
+
+[BorrowedDescent.exactRange](../lean/DurableSessions.lean) proves that
+these choices on a valid tree return the ordered range of its flattened
+rows. The handwritten model allows hits to vary by depth and models
+partition points by sorted prefix lengths. It assumes the same pinned
+pages. Rust allocation, decoding and physical failures are outside it.
+
+### Measurement against 5ffd6a0
+
+Each time is the median in milliseconds for a batch of 2,048 distributed
+closed ranges. The ratio is the median of the ten **paired** new/old
+times, which can differ from dividing the two column medians. Wins count
+pairs in which the new reader took less time.
+
+| Rows per range | Decoded budget | Old ms | New ms | Paired ratio | Wins |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Unmetered | 13.242 | 6.680 | 0.473 | 10/10 |
+| 1 | 4 KiB | 27.602 | 25.058 | 0.928 | 6/10 |
+| 1 | 4 MiB | 13.989 | 6.997 | 0.507 | 10/10 |
+| 16 | Unmetered | 16.405 | 15.310 | 0.907 | 7/10 |
+| 16 | 4 KiB | 35.715 | 32.421 | 0.902 | 7/10 |
+| 16 | 4 MiB | 18.876 | 14.536 | 0.705 | 8/10 |
+| 256 | Unmetered | 59.429 | 65.845 | 0.915 | 7/10 |
+| 256 | 4 KiB | 77.541 | 83.842 | 1.053 | 4/10 |
+| 256 | 4 MiB | 61.710 | 65.552 | 1.030 | 4/10 |
+
+The clearest gain is for singleton ranges when branches stay hot.
+With 4 MiB the cache retained 279,552 decoded payload bytes for 152,042
+encoded bytes and hit on 61,167 of 61,440 probes. With 4 KiB it hit on
+10,240. Hits, misses and both occupancy counters agreed across versions
+for every condition. Wide scans showed no consistent benefit.
+
+WSL Linux, Rust 1.100.0, one pinned CPU, shared host with concurrent
+builds. Each process generated 65,536 String keys and u64 values in a
+Postcard tree of fanout 16. Each condition used a fresh branch session,
+one warm-up and the median of nine timed passes including value and
+count checks. We alternated the order of the two binaries between pairs.
+No OS cache flush. Small differences may reflect host load. These timings
+do not measure point get, cold disk, or total process memory.
+
+Use the [same benchmark](../tests/branch_reuse.rs) on both revisions
+(copy it into the baseline checkout). Run the release binaries on the
+same available CPU, alternating versions.
+
+```sh
+cargo +1.100.0 test --release --locked --all-features --test branch_reuse -- --ignored --nocapture
+```
