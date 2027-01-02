@@ -19,6 +19,8 @@ pub mod mixed_contracts;
 pub mod multi_range;
 pub mod multi_range_kept;
 pub mod multi_range_memo;
+pub mod multi_range_pool;
+pub mod multi_range_shift;
 pub mod size_reads;
 
 pub type Outcome = Result<String, String>;
@@ -44,6 +46,8 @@ pub const ALL: &[Entry] = &[
     multi_range_kept::HIT_RATES,
     multi_range_kept::STEADY,
     multi_range_memo::ENTRY,
+    multi_range_pool::ENTRY,
+    multi_range_shift::ENTRY,
     size_reads::ENTRY,
 ];
 

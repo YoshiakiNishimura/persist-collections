@@ -1429,7 +1429,157 @@ in the same process, the arms taking turns within every batch of 256 ranges. Two
 A [cost model](cache-cost-model.md) for choosing between no cache, a branch cache and a leaf
 memo from these measurements is proposed apart from this report.
 
+### Leaves in the session's pool
+
+From `6bc41f2` a session whose policy is `All` keeps decoded leaves in its pool, and
+`try_visit_range_borrowed` lends their rows to the scan. A leaf that is held is neither read
+nor decoded. `AdaptiveRanges` (`6f51e0a`, calibrated from `b0f3c10`) chooses for every range
+between a scan without a cache, the branch cache and the pool of leaves.
+
+```sh
+target/release/examples/multi_range "$dir" measure 1024 pool > /tmp/pool.csv
+target/release/lab summary multi-range-pool < /tmp/pool.csv
+```
+
+The batches are those of the memo run: 64 ranges, read 48 times out of a pool of one batch,
+of eight, or new every time. One run per value size with the library at `b0f3c10`, stored as
+`measurements/multi-range-pool-<bytes>.csv.gz`. The ratios are to the session without a
+cache, over the second half of the batches, warm.
+
+| values | keys per range | batches | leaves in the pool, 256 MiB | leaf memo, 256 MiB | leaves in the pool, 1 MiB |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 8 bytes | 16 | recurring | 0.08 to 0.19 | 0.83 to 1.00 | 0.08 to 0.20 |
+| 8 bytes | 1024 | recurring | 0.28 to 0.71 | 2.09 to 2.65 | 0.30 to 1.59 |
+| 8 bytes | 1024 | new | 1.50 to 1.64 | 3.21 to 3.32 | 1.67 to 1.78 |
+| 256 bytes | 16 and 256 | recurring | 0.06 to 0.12 | 0.42 to 0.48 | 0.06 to 1.17 |
+| 1 KiB | 16 and 256 | recurring | 0.02 to 0.05 | 0.26 to 0.36 | 0.54 to 1.06 |
+| 4 KiB | 16 | recurring | 0.01 | 0.19 to 0.24 | 0.90 to 1.04 |
+| 256 bytes to 4 KiB | 16 | new | 0.64 to 0.86 | 0.90 to 0.96 | 0.53 to 1.17 |
+
+- **Where the ranges come again and fit, the pool is the fastest reader measured here.** It
+  takes a tenth to a fifth of the memo's time, since a memo still reads the bytes of a leaf
+  to compare them. Cold, a recurring batch takes 0.00 to 0.02 of the time without a cache,
+  because nothing is read.
+- **Long ranges of small values.** The memo reads leaf by leaf and is two to three times
+  slower; the borrowed scan reads through the window and is not. With new ranges it is
+  still 1.50 to 1.78 times slower than no cache: every leaf is admitted, and none comes
+  again.
+- **A pool that is too small** costs 1.00 to 1.17 where nothing fits (1 MiB against 256-key
+  ranges of 256 bytes and more).
+- **"New" is not always new.** With 1 KiB values and 256 keys the pool of 256 MiB reads new
+  batches in 0.05 to 0.13: after some batches it holds 233 MiB of a store of 258 MiB.
+- **Through a `Branches` session** the borrowed scan is the cached scan: 0.42 to 1.09
+  against 0.41 to 1.04 over all warm cases.
+
+The adaptive dispatcher was given no costs at all: every `RangeCosts` field zero, a budget of
+256 MiB, calibration with weight 1/4. It learns the decoding time and the sizes itself; the
+costs of a descent, a probe and a fill are the caller's to give, and with zero the branch
+path is never chosen.
+
+| batches | history 64, every scan measured | history 512, every scan | history 512, one scan in 8 |
+| --- | ---: | ---: | ---: |
+| dense, the same batch | 0.01 to 0.43 | 0.01 to 0.44 | 0.01 to 0.43 |
+| dense, 8 batches in turn | 0.99 to 1.42 | 0.01 to 0.89 | 0.01 to 0.88 |
+| scattered, the same batch | 1.06 to 1.87 | 1.06 to 1.82 | 0.01 to 0.42 |
+| scattered, 8 batches in turn | 0.99 to 1.42 | 0.04 to 1.99 | 0.02 to 1.23 |
+| new, 16 keys, 8-byte values | 1.19 to 1.24 | 1.19 to 1.31 | 1.10 to 1.19 |
+| new, 1024 keys, 8-byte values | 1.54 to 1.56 | 1.56 to 1.58 | 1.19 to 1.24 |
+| new, values of 256 bytes and more | 0.97 to 1.09 | 0.96 to 1.12 | 0.99 to 1.14 |
+
+- **Dense batches that recur** are read as by the fixed pool, once the history is as long
+  as the recurrence. A history of 64 ranges does not see a batch that returns after 512.
+- **Scattered batches that recur, every scan measured:** 58 to 62 of the 64 ranges of a
+  batch go by the leaf path, and the batch is slower than without a cache. While a pool
+  fills, every probe misses, the smoothed hit fraction falls towards zero, the forecast
+  saving with it, and the dispatcher leaves the leaf path before the ranges return. A
+  change of path empties the pool. Measuring one scan in eight lets the fraction fall more
+  slowly, which is why that column works for one batch and only partly for eight.
+- **The dispatcher itself** costs 10 to 31 % on ranges of 16 keys with small values, where
+  a scan takes 3 to 5 µs, and up to 58 % on long ranges when it measures every scan. From
+  256 bytes a value it is within 14 %.
+
+### Ranges that change on the way
+
+```sh
+target/release/examples/multi_range "$dir" measure 1024 shift > /tmp/shift.csv
+target/release/lab summary multi-range-shift < /tmp/shift.csv
+```
+
+Two sequences of 48 batches of 64 ranges, warm, with the library at `bdd650b`; one run,
+stored as `measurements/multi-range-shift-<bytes>.csv`:
+
+- `shift`: the same dense batch 16 times, 16 batches of new scattered ranges, the first
+  batch 16 times again.
+- `hot`: every batch has 56 ranges out of a fixed set of 64 scattered ones and 8 new ones.
+
+Two dispatchers: one told nothing, as above with a history of 512 and one scan in eight
+measured; one that is also given a prior of branch hits (`with_branch_prior`, `bdd650b`)
+with the branch pages of each level, and the cost of a descent. That cost is measured by
+the program at its start, as the time a full branch cache saves a scattered scan, and was
+2.0 to 8.7 µs (84 µs for 256 keys of 4 KiB, and 0 for 16 keys of 4 KiB, where the prior
+then changes nothing). Ranges of 16
+keys, ratios to no cache:
+
+| values | sequence | batches | branches | leaves, 256 MiB | told nothing | with the prior |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 8 bytes | shift | hot | 0.39 | 0.09 | 0.29 | 0.65 |
+| 8 bytes | shift | new | 0.81 | 0.91 | 1.05 | 1.03 |
+| 8 bytes | shift | hot again | 0.49 | 0.10 | 0.36 | 0.76 |
+| 8 bytes | hot | last 32 | 0.59 | 0.24 | 1.26 | 0.83 |
+| 256 bytes | shift | hot | 0.86 | 0.06 | 0.13 | 0.97 |
+| 256 bytes | shift | new | 0.90 | 1.13 | 1.08 | 0.98 |
+| 256 bytes | shift | hot again | 0.82 | 0.06 | 0.14 | 0.92 |
+| 256 bytes | hot | last 32 | 0.84 | 0.21 | 1.18 | 0.95 |
+| 1 KiB | shift | hot | 0.87 | 0.02 | 0.04 | 0.83 |
+| 1 KiB | shift | new | 0.91 | 1.16 | 0.99 | 0.96 |
+| 1 KiB | shift | hot again | 0.77 | 0.02 | 0.04 | 1.00 |
+| 1 KiB | hot | last 32 | 1.09 | 0.16 | 1.08 | 1.04 |
+
+- **A change of concentration is followed** by the dispatcher that is told nothing: it
+  reads the hot batch by leaves (59 to 62 of 64 ranges), the new ranges without a cache,
+  and the hot batch by leaves again. On the way back it pays to refill, since leaving the
+  leaf path emptied the pool.
+- **A partly hot batch is not.** 51 to 55 of its 64 ranges go by the leaf path and the
+  batch takes 1.07 to 1.62 times the time without a cache in the last 32 batches, where a
+  fixed pool of leaves takes 0.12 to 0.60. The eight new ranges of every batch are enough to make the dispatcher
+  leave and re-enter the leaf path, and every change empties the pool.
+- **With the prior the leaf path is not chosen at all** (0 of 64 ranges in every batch that
+  had a descent cost). The branch path is chosen from the second range on and kept, which
+  is right for new ranges (0.96 to 1.11) and loses the hot ones (0.65 to 1.00 for ranges
+  of 16 keys, where leaves take 0.02 to 0.10). The forecast credits a branch hit to every scan of the horizon, and a
+  leaf only to the scans of the history that overlap the range asked for; with 64 ranges
+  in turn that is one scan in 64.
+
+The load average was 4.2 to 6.7 during this run, so differences of a tenth between the
+branch column and 1.00 are not resolved; the findings above are the ones of a factor.
+
+Apart from the timing, tests kept outside the repository ran the dispatcher by its
+counters, with costs in fixed proportions (a descent 1500, a decoding 3000, a leaf probe
+300, a branch probe 100):
+
+- **A cycle of ranges is read by leaves only while it is shorter than decoding cost over
+  probe cost.** With that ratio at 10: cycles of 4, 8 and 9 ranges, all 1024 scans by
+  leaves; cycles of 16 and 64, none, although a fixed pool hits on every probe. The saving
+  of a leaf is counted for the overlapping scans of the history, the probe cost for all.
+- **A seed that is too pessimistic for leaves is corrected** by calibration when the cycle
+  is short: a decoding time of zero, or a working set above the budget, both end with all
+  scans by leaves. Without calibration they stay on branches.
+- **A prior that is too pessimistic for branches is not corrected.** The forecast cannot
+  fall below one hit in (levels + 1), the root. Where a probe costs more than that share of
+  a descent, branches are never tried, and a fixed branch session hits on 0.99 of its
+  probes on the same ranges. The library's documentation says that it does not explore.
+- **The solver of the prior** agrees with an independent floating-point solution of the
+  same equations within 0.0003 over 20,000 random trees and capacities, stays within its
+  bounds at the extremes of its arguments and grows with the capacity.
+- **Rows.** 6400 dispatcher scans with arbitrary, extreme and lying estimates, all
+  budgets, with and without calibration and failing callbacks, and 1260 mixed reads over
+  pins of 14 generations under seven limits returned the rows of a model; budgets and
+  limits held. Damage under a warm session never made it fail where a session without a
+  cache reads, and never made it return other rows.
+
 Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
-values and 256 ranges a batch; the steady state with 4 KiB values; a workload between dense
-and scattered, with a hot part; a memo together with a branch cache; the heap of a memo whose
-values are not byte strings; concurrent readers; other engines.
+values and 256 ranges a batch; the steady state with 4 KiB values; hot sets of other sizes
+and shares than 56 of 64 ranges; a dispatcher given measured probe and fill costs; a prior
+under a capacity that does not hold every branch; a memo together with a branch cache; the
+heap of a memo or of a pool whose values are not byte strings; concurrent readers; other
+engines.

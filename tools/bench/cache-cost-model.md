@@ -253,4 +253,11 @@ that the root is always held.
 - `try_visit_range_borrowed` and `AdaptiveRanges`, which came after the
   measurements: a session pool that holds leaves, and a controller that
   chooses from observed reuse. Their documentation is in
-  [Pinned B+ tree scans](../../docs/pinned-scans.md).
+  [Pinned B+ tree scans](../../docs/pinned-scans.md). From `bdd650b` the
+  controller takes the hit rate of [Hit rate from capacity](#hit-rate-from-capacity)
+  as a prior for its branch path. What was measured of both is in
+  [Leaves in the session's pool](README.md#leaves-in-the-sessions-pool) and
+  [Ranges that change on the way](README.md#ranges-that-change-on-the-way):
+  among it, that a leaf's saving is counted for the scans of the history
+  that overlap the range asked for, and a branch's for every scan, so the
+  two paths are not compared on the same footing.

@@ -22,6 +22,14 @@
 //! - `memo`: kept sessions that read every range through
 //!   `try_visit_range_memoized` with leaf memos of several limits, over
 //!   batches that recur. See [`memo`].
+//! - `pool`: the same batches as `memo`, read through
+//!   `try_visit_range_borrowed` in sessions whose pool holds leaves, and
+//!   through `AdaptiveRanges`, which picks a path for every range. See
+//!   [`pool`].
+//! - `shift`: kept sessions and adaptive dispatchers over batches whose
+//!   ranges change on the way: a hot batch, then new ranges, then the hot
+//!   batch again; and batches that mix a hot set with new ranges. See
+//!   [`shift`].
 //!
 //! Every strategy receives the same batch. After the clock has stopped, what
 //! each range received is compared with the generated rows: how many, and a
@@ -46,12 +54,14 @@ use persist_bench::{
 };
 use persist_collections::{
     CachePolicy, DurableBPlusTree, Postcard, RangeBatch, ReadSession, ScanBuffers, ScanMemo,
+    cache_capacity::{AdaptiveRanges, MemoryBudget, RangeCosts, RangeStrategy, Sizing},
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     env,
     fs::File,
     io::{self, Write as _},
+    num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::Path,
     thread,
     time::{Duration, Instant},
@@ -82,7 +92,7 @@ const STRATEGIES: [&str; 11] = [
 ];
 /// The read window of `try_visit_range`, for the scans that bring their own.
 const WINDOW: usize = 16 * 1024;
-const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels,hits,misses,pool";
+const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels,hits,misses,pool,by_branches,by_leaves,scenario";
 const PAGES: usize = 1 << 20;
 const KIB: usize = 1024;
 
@@ -147,6 +157,9 @@ trait Cell: Clone + Serialize + DeserializeOwned {
     fn seen(&self) -> u64;
     /// [`Cell::seen`] of the generated value, without building the value.
     fn mark(key: u64, bytes: usize) -> u64;
+    /// The heap a decoded value holds beside its own size, as a session's
+    /// budget of decoded bytes is to count it.
+    fn heap(&self) -> Option<usize>;
 }
 
 const fn word(key: u64, index: usize) -> u64 {
@@ -164,6 +177,9 @@ impl Cell for u64 {
     fn mark(key: u64, _: usize) -> u64 {
         Self::of(key, 0)
     }
+    fn heap(&self) -> Option<usize> {
+        Some(0)
+    }
 }
 
 impl Cell for Vec<u8> {
@@ -178,6 +194,9 @@ impl Cell for Vec<u8> {
     }
     fn mark(key: u64, bytes: usize) -> u64 {
         word(key, 0) ^ word(key, bytes / 8 - 1).rotate_left(1) ^ cast::to_u64(bytes)
+    }
+    fn heap(&self) -> Option<usize> {
+        Some(self.capacity())
     }
 }
 
@@ -209,7 +228,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -228,6 +247,12 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "memo" => {
             (directory, mode, bytes, usize::MAX - 2)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "pool" => {
+            (directory, mode, bytes, usize::MAX - 3)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "shift" => {
+            (directory, mode, bytes, usize::MAX - 4)
         }
         _ => return Err(usage()),
     };
@@ -270,7 +295,13 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
         levels: levels(&db)?,
     };
     if sessions == usize::MAX - 2 {
-        return memo(&store, keys, lens, &mut out);
+        return recurring(&store, keys, lens, &mut out, memo);
+    }
+    if sessions == usize::MAX - 3 {
+        return recurring(&store, keys, lens, &mut out, pool);
+    }
+    if sessions == usize::MAX - 4 {
+        return shift(&store, keys, lens, &mut out);
     }
     if sessions >= usize::MAX - 1 {
         let plan = if sessions == usize::MAX {
@@ -316,6 +347,8 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
                                 buffers: ScanBuffers::dual(WINDOW, 0)?,
                                 memo: None,
                                 leaf_limit: 0,
+                                adaptive: None,
+                                costs: UNKNOWN,
                             };
                             store.trial(&mut out, cold, round, &case, &mut arm, strategy)?;
                         }
@@ -393,23 +426,316 @@ const POOLS: [u64; 3] = [1, 8, 0];
 const MEMO_RANGES: usize = 64;
 const MEMO_BATCHES: u64 = 48;
 
+/// The arms of a case in the modes whose batches recur, each with the
+/// strategy it reads by.
+type Arms<'a, V> = Vec<(Arm<'a, V>, &'static str)>;
+
+fn arm<'a, V: Cell>(
+    store: &Store<'_, V>,
+    name: &'a str,
+    policy: CachePolicy,
+    leaf_limit: Option<usize>,
+) -> io::Result<Arm<'a, V>> {
+    Ok(Arm {
+        name,
+        policy,
+        cached: policy != CachePolicy::Disabled,
+        session: store.db.read_session(policy)?,
+        buffers: ScanBuffers::dual(WINDOW, 0)?,
+        memo: leaf_limit.map(ScanMemo::new),
+        leaf_limit: leaf_limit.unwrap_or(0),
+        adaptive: None,
+        costs: UNKNOWN,
+    })
+}
+
+const BRANCHES: CachePolicy = CachePolicy::Branches {
+    pages: PAGES,
+    bytes: 16 * KIB * KIB,
+};
+
 /// Leaf memos. A memo saves the decoding of a leaf it has seen with the
-/// same bytes, so it can only pay when ranges come again: a case runs its
-/// batches out of a pool of one, of eight, or without a pool. The arms are
-/// kept over the batches of a case and answer each batch one after the
-/// other, rotated: a session without a cache and a session with a branch
-/// cache, both through the library's `Given` schedule, which lends the rows
-/// as the memo does; and one session per memo limit.
-fn memo<V: Cell>(
+/// same bytes, so it can only pay when ranges come again. The arms: a
+/// session without a cache and a session with a branch cache, both through
+/// the library's `Given` schedule, which lends the rows as the memo does;
+/// and one session per memo limit.
+fn memo<'a, V: Cell>(store: &Store<'_, V>) -> io::Result<Arms<'a, V>> {
+    let mut arms = vec![
+        (
+            arm(store, "memo-none", CachePolicy::Disabled, None)?,
+            "api-given",
+        ),
+        (arm(store, "memo-branches", BRANCHES, None)?, "cached-given"),
+    ];
+    for (name, limit) in MEMOS {
+        arms.push((
+            arm(store, name, CachePolicy::Disabled, Some(limit))?,
+            "memo-each",
+        ));
+    }
+    Ok(arms)
+}
+
+/// The sessions of `pool` mode whose pool holds leaves, by the limit of
+/// encoded bytes.
+const POOLED: [(&str, usize); 3] = [
+    ("pool-all-1m", KIB * KIB),
+    ("pool-all-16m", 16 * KIB * KIB),
+    ("pool-all-256m", 256 * KIB * KIB),
+];
+/// The adaptive arms of `pool` mode: how many ranges the history holds,
+/// and how often a scan is measured.
+const ADAPTIVE: [(&str, usize, usize); 3] = [
+    ("pool-adaptive-64", 64, 1),
+    ("pool-adaptive-512", 512, 1),
+    ("pool-adaptive-512-s8", 512, 8),
+];
+/// The decoded bytes an adaptive arm may hold.
+const BUDGET: usize = 256 * KIB * KIB;
+/// What the adaptive arms are told about costs: nothing. The decoding time
+/// and the sizes then come from the controller's own calibration, so no
+/// time measured on one host goes in. The costs of a descent, of a probe
+/// and of filling are not calibrated by the library and stay zero here,
+/// which leaves the branch path without a reason to be chosen.
+const UNKNOWN: RangeCosts = RangeCosts {
+    descent_ns: 0,
+    decode_ns: 0,
+    branch_probe_ns: 0,
+    full_probe_ns: 0,
+    branch_fill_ns: 0,
+    full_fill_ns: 0,
+    branch_bytes: 0,
+    full_bytes: 0,
+};
+
+/// Leaves in the session's pool. The arms: the two references of [`memo`];
+/// the largest memo; one `All` session per limit, read through
+/// `try_visit_range_borrowed`; and the adaptive dispatcher with a history
+/// of one batch and of eight.
+fn pool<'a, V: Cell>(store: &Store<'_, V>) -> io::Result<Arms<'a, V>> {
+    let (memo_name, memo_limit) = MEMOS[2];
+    let mut arms = vec![
+        (
+            arm(store, "pool-none", CachePolicy::Disabled, None)?,
+            "api-given",
+        ),
+        (arm(store, "pool-branches", BRANCHES, None)?, "cached-given"),
+        (
+            arm(store, memo_name, CachePolicy::Disabled, Some(memo_limit))?,
+            "memo-each",
+        ),
+        (
+            arm(store, "pool-borrowed-branches", BRANCHES, None)?,
+            "borrowed-each",
+        ),
+    ];
+    for (name, bytes) in POOLED {
+        let policy = CachePolicy::All {
+            pages: PAGES,
+            bytes,
+        };
+        arms.push((arm(store, name, policy, None)?, "borrowed-each"));
+    }
+    for (name, history, interval) in ADAPTIVE {
+        arms.push((
+            adaptive(store, name, history, interval, None)?,
+            "adaptive-each",
+        ));
+    }
+    Ok(arms)
+}
+
+/// An arm that reads through `AdaptiveRanges` with calibration: a history
+/// of `history` ranges, one scan in `interval` measured, and new samples
+/// weighted by a quarter. With `prior`, the cost of a descent and the
+/// branch pages per level below the root, the dispatcher also forecasts
+/// branch hits from its capacity.
+fn adaptive<'a, V: Cell>(
+    store: &Store<'_, V>,
+    name: &'a str,
+    history: usize,
+    interval: usize,
+    prior: Option<(u64, &[NonZeroU32])>,
+) -> io::Result<Arm<'a, V>> {
+    let mut arm = arm(store, name, CachePolicy::Disabled, None)?;
+    let sizing = Sizing {
+        key: |_| Some(0),
+        value: V::heap,
+    };
+    let none = || io::Error::other("a zero where the dispatcher takes none");
+    let mut dispatcher = AdaptiveRanges::new(
+        store.db.read_session(CachePolicy::Disabled)?,
+        MemoryBudget(BUDGET),
+        sizing,
+        NonZeroUsize::new(history).ok_or_else(none)?,
+    )
+    .with_calibration(NonZeroU64::new(4).ok_or_else(none)?)
+    .with_sample_interval(NonZeroUsize::new(interval).ok_or_else(none)?);
+    if let Some((descent_ns, widths)) = prior {
+        dispatcher = dispatcher.with_branch_prior(
+            widths,
+            NonZeroUsize::new(BRANCH_HEAP).ok_or_else(none)?,
+            NonZeroUsize::new(BRANCH_ENCODED).ok_or_else(none)?,
+        );
+        arm.costs.descent_ns = descent_ns;
+    }
+    arm.adaptive = Some(dispatcher);
+    arm.leaf_limit = BUDGET;
+    Ok(arm)
+}
+
+/// The sizes of a branch page the prior is told: those of `u64` keys in
+/// [Heap of the caches](../README.md#heap-of-the-caches), rounded up. With
+/// the budget of this run they only say that every branch fits.
+const BRANCH_HEAP: usize = 400;
+const BRANCH_ENCODED: usize = 128;
+const SHIFT_BATCHES: u64 = 48;
+/// Of the 64 ranges of a `hot` batch, those drawn from the hot set.
+const HOT: usize = 56;
+
+/// What a branch cache saves a scan of `len` keys on this host, now: the
+/// difference of the medians of nine scattered batches read without a cache
+/// and with every branch held, per range. It is what the dispatcher with a
+/// prior is told a descent costs, since the library does not measure that.
+fn descent<V: Cell>(store: &Store<'_, V>, shape: Shape) -> io::Result<u64> {
+    let mut none = arm(store, "", CachePolicy::Disabled, None)?;
+    let mut held = arm(store, "", BRANCHES, None)?;
+    let (mut without, mut with) = (Vec::new(), Vec::new());
+    for seed in 0..12 {
+        let batch = ranges::batch(SEED ^ 0x5eed ^ seed, &shape);
+        let plain = measure(&mut none, store.directory, &batch, "api-given")?.ns;
+        let cached = measure(&mut held, store.directory, &batch, "cached-given")?.ns;
+        // The first batches fill the cache.
+        if seed >= 3 {
+            without.push(plain);
+            with.push(cached);
+        }
+    }
+    without.sort_unstable();
+    with.sort_unstable();
+    let middle = without.len() / 2;
+    Ok(without[middle].saturating_sub(with[middle]) / cast::to_u64(shape.ranges))
+}
+
+/// Ranges that change on the way, warm. Two sequences of 48 batches of 64
+/// ranges:
+///
+/// - `shift`: the same dense batch sixteen times, then sixteen batches of
+///   new scattered ranges, then the first batch sixteen times again.
+/// - `hot`: every batch holds 56 ranges out of a fixed set of 64 scattered
+///   ones, at rotating positions, and 8 new scattered ranges.
+///
+/// The arms are kept over a sequence and answer each batch one after the
+/// other, rotated: no cache; a branch cache; leaves in the pool under two
+/// limits; and two adaptive dispatchers, one that is told nothing, one that
+/// is told a descent cost measured at the start of the run and the branch
+/// pages of every level.
+fn shift<V: Cell>(
     store: &Store<'_, V>,
     keys: u64,
     lens: [u64; 2],
     out: &mut impl io::Write,
 ) -> io::Result<()> {
-    let branches = CachePolicy::Branches {
-        pages: PAGES,
-        bytes: 16 * KIB * KIB,
-    };
+    store.warm(false, keys)?;
+    // Branch pages per level below the root, from the fanout.
+    let mut widths = Vec::new();
+    let mut pages = keys.div_ceil(16);
+    while pages > 16 {
+        pages = pages.div_ceil(16);
+        widths.push(
+            NonZeroU32::new(u32::try_from(pages).map_err(io::Error::other)?)
+                .ok_or_else(|| io::Error::other("a level without pages"))?,
+        );
+    }
+    widths.reverse();
+    for len in lens {
+        let shape = |layout| Shape {
+            keys,
+            ranges: MEMO_RANGES,
+            len,
+            degree: 1,
+            layout,
+        };
+        let [dense, scattered] = Layout::ALL.map(shape);
+        let descent_ns = descent(store, scattered)?;
+        eprintln!(
+            "{} bytes, {len} keys: a descent is taken to cost {descent_ns} ns; widths {widths:?}",
+            store.bytes
+        );
+        for scenario in ["shift", "hot"] {
+            let mut arms: Arms<'_, V> = vec![
+                (
+                    arm(store, "pool-none", CachePolicy::Disabled, None)?,
+                    "api-given",
+                ),
+                (arm(store, "pool-branches", BRANCHES, None)?, "cached-given"),
+            ];
+            for (name, bytes) in [POOLED[0], POOLED[2]] {
+                let policy = CachePolicy::All {
+                    pages: PAGES,
+                    bytes,
+                };
+                arms.push((arm(store, name, policy, None)?, "borrowed-each"));
+            }
+            arms.push((
+                adaptive(store, "pool-adaptive", 512, 8, None)?,
+                "adaptive-each",
+            ));
+            arms.push((
+                adaptive(
+                    store,
+                    "pool-adaptive-prior",
+                    512,
+                    8,
+                    Some((descent_ns, &widths)),
+                )?,
+                "adaptive-each",
+            ));
+            let order: Vec<usize> = (0..arms.len()).collect();
+            let hot = ranges::batch(SEED, &scattered);
+            for batch in 0..SHIFT_BATCHES {
+                let mut case = if scenario == "shift" {
+                    if (16..32).contains(&batch) {
+                        Case::new(store, SEED + batch, scattered)
+                    } else {
+                        let mut case = Case::new(store, SEED, dense);
+                        case.pool = 1;
+                        case
+                    }
+                } else {
+                    let turn = cast::to_usize(batch) * 7;
+                    let mut ranges: Vec<Range> =
+                        (0..HOT).map(|at| hot[(turn + at) % hot.len()]).collect();
+                    ranges.extend(
+                        ranges::batch(SEED + 1 + batch, &scattered)
+                            .into_iter()
+                            .take(MEMO_RANGES - HOT),
+                    );
+                    let mut case = Case::of(store, scattered, ranges);
+                    case.pool = cast::to_u64(hot.len());
+                    case
+                };
+                case.scenario = scenario;
+                for at in rotated(&order, cast::to_usize(batch)) {
+                    let (arm, strategy) = &mut arms[at];
+                    store.trial(out, false, batch, &case, arm, strategy)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Batches that recur. A case runs its batches out of a pool of one, of
+/// eight, or without a pool. The arms are kept over the batches of a case
+/// and answer each batch one after the other, rotated.
+fn recurring<'a, V: Cell>(
+    store: &Store<'_, V>,
+    keys: u64,
+    lens: [u64; 2],
+    out: &mut impl io::Write,
+    arms: impl Fn(&Store<'_, V>) -> io::Result<Arms<'a, V>>,
+) -> io::Result<()> {
     for cold in [false, true] {
         store.warm(cold, keys)?;
         for layout in Layout::ALL {
@@ -426,24 +752,7 @@ fn memo<V: Cell>(
                         degree: 1,
                         layout,
                     };
-                    let arm = |name, policy, leaf_limit: Option<usize>| -> io::Result<_> {
-                        Ok(Arm {
-                            name,
-                            policy,
-                            cached: policy != CachePolicy::Disabled,
-                            session: store.db.read_session(policy)?,
-                            buffers: ScanBuffers::dual(WINDOW, 0)?,
-                            memo: leaf_limit.map(ScanMemo::new),
-                            leaf_limit: leaf_limit.unwrap_or(0),
-                        })
-                    };
-                    let mut arms = vec![
-                        (arm("memo-none", CachePolicy::Disabled, None)?, "api-given"),
-                        (arm("memo-branches", branches, None)?, "cached-given"),
-                    ];
-                    for (name, limit) in MEMOS {
-                        arms.push((arm(name, CachePolicy::Disabled, Some(limit))?, "memo-each"));
-                    }
+                    let mut arms = arms(store)?;
                     let order: Vec<usize> = (0..arms.len()).collect();
                     for batch in 0..MEMO_BATCHES {
                         let seed = if pool == 0 { batch } else { batch % pool };
@@ -525,6 +834,8 @@ fn kept<V: Cell>(
                                         buffers: ScanBuffers::dual(WINDOW, 0)?,
                                         memo: None,
                                         leaf_limit: 0,
+                                        adaptive: None,
+                                        costs: UNKNOWN,
                                     },
                                     strategy,
                                 ));
@@ -567,11 +878,17 @@ struct Case {
     /// The batches this one recurs among, in `memo` mode; 0 where every
     /// batch is new.
     pool: u64,
+    /// The name of the sequence of batches this one belongs to, in `shift`
+    /// mode.
+    scenario: &'static str,
 }
 
 impl Case {
     fn new<V: Cell>(store: &Store<'_, V>, seed: u64, shape: Shape) -> Self {
-        let batch = ranges::batch(seed, &shape);
+        Self::of(store, shape, ranges::batch(seed, &shape))
+    }
+
+    fn of<V: Cell>(store: &Store<'_, V>, shape: Shape, batch: Vec<Range>) -> Self {
         let (rows, distinct) = ranges::coverage(&batch);
         let answers = batch
             .iter()
@@ -588,6 +905,7 @@ impl Case {
             distinct,
             answers,
             pool: 0,
+            scenario: "",
         }
     }
 
@@ -614,8 +932,22 @@ struct Arm<'a, V> {
     buffers: ScanBuffers<false>,
     /// The decoded leaves the `memo-each` strategy reuses.
     memo: Option<ScanMemo<u64, V, Postcard>>,
-    /// The limit `memo` was made with.
+    /// The limit `memo` was made with, or the budget of `adaptive`.
     leaf_limit: usize,
+    /// The dispatcher the `adaptive-each` strategy reads through; it owns
+    /// a session of its own, and the arm's counters are that session's.
+    adaptive: Option<AdaptiveRanges<u64, V, Postcard>>,
+    /// What `adaptive` is told about costs with every range.
+    costs: RangeCosts,
+}
+
+impl<V> Arm<'_, V> {
+    /// The session whose counters describe this arm.
+    fn reader(&self) -> &ReadSession<u64, V, Postcard> {
+        self.adaptive
+            .as_ref()
+            .map_or(&self.session, AdaptiveRanges::session)
+    }
 }
 
 impl<V: Cell> Store<'_, V> {
@@ -650,8 +982,8 @@ impl<V: Cell> Store<'_, V> {
         if cold {
             drop_store(self.directory)?;
         }
-        let before = arm.session.stats();
-        let probed = arm.session.scan_cache_stats();
+        let before = arm.reader().stats();
+        let probed = arm.reader().scan_cache_stats();
         let reused = arm.memo.as_ref().map_or(0, ScanMemo::hits);
         let found = measure(arm, self.directory, &case.batch, strategy)?;
         if found.folds != case.answers {
@@ -659,11 +991,11 @@ impl<V: Cell> Store<'_, V> {
                 "{strategy} delivered other rows than the store holds"
             )));
         }
-        let stats = arm.session.stats();
+        let stats = arm.reader().stats();
         // The branch probes of this trial's descents, as the session counts
         // them; `admitted` below is what the hit rate was derived from
         // before the session counted.
-        let probes = arm.session.scan_cache_stats();
+        let probes = arm.reader().scan_cache_stats();
         // A page enters the cache by an admission and leaves it by an
         // eviction, so the two counters give the admissions of this trial.
         let admitted = (cast::to_u64(stats.pages) + stats.evictions)
@@ -682,7 +1014,7 @@ impl<V: Cell> Store<'_, V> {
             .map(|memo| (arm.leaf_limit, memo.encoded_bytes()));
         writeln!(
             out,
-            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{},{},{},{}",
+            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{},{},{},{},{},{},{}",
             self.bytes,
             self.size,
             arm.name,
@@ -698,12 +1030,18 @@ impl<V: Cell> Store<'_, V> {
             case.scans(strategy),
             self.levels,
             // A memo counts the leaves it did not decode again, and no
-            // misses; a session counts the branch probes of its descents.
-            arm.memo
-                .as_ref()
-                .map_or(probes.hits - probed.hits, |memo| memo.hits() - reused),
-            probes.misses - probed.misses,
-            case.pool
+            // misses; a session counts the branch probes of its descents,
+            // and a borrowed scan counts its probes, of branches and of
+            // leaves, with the point lookups.
+            arm.memo.as_ref().map_or(
+                probes.hits - probed.hits + (stats.hits - before.hits),
+                |memo| memo.hits() - reused
+            ),
+            probes.misses - probed.misses + (stats.misses - before.misses),
+            case.pool,
+            found.chosen[0],
+            found.chosen[1],
+            case.scenario
         )
     }
 }
@@ -755,6 +1093,9 @@ struct Found {
     ns: u64,
     pages: u64,
     folds: Vec<Fold>,
+    /// Ranges the adaptive dispatcher read by its branch path and by its
+    /// leaf path.
+    chosen: [u64; 2],
 }
 
 /// One strategy over the batch in the arm's session.
@@ -769,8 +1110,11 @@ fn measure<V: Cell>(
         buffers,
         cached,
         memo,
+        adaptive,
+        costs,
         ..
     } = arm;
+    let mut chosen = [0u64; 2];
     let before = resident_pages(directory)?;
     let mut folds: Vec<Fold> = vec![(0, 0); batch.len()];
     let deliver = |folds: &mut Vec<Fold>, slot: usize, key: u64, seen: u64| {
@@ -824,6 +1168,35 @@ fn measure<V: Cell>(
                 Ok(())
             })?;
         }
+    } else if strategy == "borrowed-each" {
+        for (slot, (first, last)) in batch.iter().enumerate() {
+            session.try_visit_range_borrowed(first, last, buffers, |key, value| {
+                deliver(&mut folds, slot, *key, value.seen());
+                Ok(())
+            })?;
+        }
+    } else if strategy == "adaptive-each" {
+        let adaptive = adaptive
+            .as_mut()
+            .ok_or_else(|| io::Error::other("adaptive-each without a dispatcher"))?;
+        for (slot, (first, last)) in batch.iter().enumerate() {
+            let decision = adaptive.try_visit(
+                first,
+                last,
+                buffers,
+                *costs,
+                |first: &u64, last: &u64| last.saturating_sub(*first).saturating_add(1),
+                |key, value| {
+                    deliver(&mut folds, slot, *key, value.seen());
+                    Ok(())
+                },
+            )?;
+            match decision.strategy {
+                RangeStrategy::Buffered => {}
+                RangeStrategy::Branches => chosen[0] += 1,
+                RangeStrategy::Leaves => chosen[1] += 1,
+            }
+        }
     } else {
         let scan = |first: u64, last: u64, row: &mut dyn FnMut(u64, V)| {
             let emit = |key, value| {
@@ -846,5 +1219,10 @@ fn measure<V: Cell>(
     }
     let ns = cast::to_u64(start.elapsed().as_nanos());
     let pages = resident_pages(directory)?.saturating_sub(before);
-    Ok(Found { ns, pages, folds })
+    Ok(Found {
+        ns,
+        pages,
+        folds,
+        chosen,
+    })
 }
