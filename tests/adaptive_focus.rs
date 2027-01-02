@@ -7,8 +7,8 @@
 use persist_collections::{
     CachePolicy, DurableBPlusTree, Postcard, ReadSession, ScanBuffers,
     cache_capacity::{
-        AdaptiveRanges, BranchForecast, Evaluation, MemoryBudget, RangeCosts, RangeStrategy,
-        Retention, Sizing,
+        AdaptiveRanges, BranchForecast, Evaluation, MeasuredCost, MemoryBudget, RangeCosts,
+        RangeStrategy, Retention, Sizing,
     },
 };
 use std::{
@@ -484,5 +484,75 @@ fn alternating_wider_proposals_are_both_taken() -> io::Result<()> {
     let late = run(&mut auto, &mut scratch, &turns[32..], costs())?;
     assert_eq!(late.chosen, [0, 112, 112], "{:?}", late.chosen);
     assert_eq!(auto.retained(), RangeStrategy::Leaves);
+    Ok(())
+}
+
+/// The dispatcher times its own lookups and admissions. Which value a
+/// clock gives is not asserted, only what was and was not measured.
+#[test]
+fn probe_and_fill_costs_are_measured_on_the_paths_that_pay_them() -> io::Result<()> {
+    let (_dir, db) = store()?;
+    let mut scratch = ScanBuffers::dual(16 * 1024, 0)?;
+    let hot = scattered(&mut Rng(43), 8);
+    // A descent worth far more than any lookup a loaded host can time, so
+    // that no choice below depends on what the clock gives.
+    let unknown = RangeCosts {
+        descent_ns: 1 << 30,
+        branch_probe_ns: 0,
+        full_probe_ns: 0,
+        branch_fill_ns: 0,
+        full_fill_ns: 0,
+        ..costs()
+    };
+    // Without calibration no scan is sampled and nothing is measured.
+    let mut idle = improved(&db, 64)?.with_measured_costs();
+    run(&mut idle, &mut scratch, &hot.repeat(4), unknown)?;
+    let none = idle.measured_costs().unwrap();
+    assert!(none.clock_ns >= 1);
+    for cost in [
+        none.branch_probe,
+        none.full_probe,
+        none.branch_fill,
+        none.full_fill,
+    ] {
+        assert_eq!(cost, MeasuredCost::Unobserved);
+    }
+    assert!(improved(&db, 64)?.measured_costs().is_none());
+
+    let mut auto = improved(&db, 64)?
+        .with_calibration(NonZeroU64::new(4).unwrap())
+        .with_measured_costs();
+    // New ranges stay buffered: no pool is looked up and nothing is timed.
+    let fresh = scattered(&mut Rng(47), 16);
+    let cold = run(&mut auto, &mut scratch, &fresh, unknown)?;
+    assert_eq!(cold.chosen, [16, 0, 0]);
+    let before = auto.measured_costs().unwrap();
+    assert_eq!(before.full_probe, MeasuredCost::Unobserved);
+    assert_eq!(before.branch_probe, MeasuredCost::Unobserved);
+
+    // Hot ranges take the leaf path, which pays all four costs. The rows
+    // are checked by `run` as on every other path.
+    let warm = run(&mut auto, &mut scratch, &hot.repeat(8), unknown)?;
+    assert!(warm.leaves() >= 48, "{:?}", warm.chosen);
+    let seen = auto.measured_costs().unwrap();
+    assert_eq!(seen.mass, ROWS);
+    for cost in [
+        seen.branch_probe,
+        seen.full_probe,
+        seen.branch_fill,
+        seen.full_fill,
+    ] {
+        assert_ne!(cost, MeasuredCost::Unobserved);
+        // Below the limit is planned with as the limit, never as nothing.
+        assert!(cost.planned_ns().is_some_and(|ns| ns >= 1), "{cost:?}");
+    }
+    // A caller's pessimistic value no longer decides once a cost is seen.
+    let dear = RangeCosts {
+        full_probe_ns: 1 << 40,
+        branch_probe_ns: 1 << 40,
+        ..unknown
+    };
+    let kept = run(&mut auto, &mut scratch, &hot.repeat(4), dear)?;
+    assert_eq!(kept.chosen, [0, 0, 32]);
     Ok(())
 }

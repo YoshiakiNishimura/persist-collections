@@ -57,6 +57,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>
         let mut initial = true;
         while let Some(link) = stack.pop() {
             let address = link.address;
+            let since = probe.clock();
             let cached = if address == pool.root_address {
                 pool.root_entry.as_ref()
             } else if let Some(i) = pool.resident_slot(address) {
@@ -64,6 +65,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>
             } else {
                 pool.entries.get(&address)
             };
+            probe.looked(since);
             (pool.stats.hits, pool.stats.misses) =
                 cache_probe(pool.stats.hits, pool.stats.misses, cached.is_some());
             let mut fresh = None;
@@ -106,7 +108,9 @@ impl<K: Clone + Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>
                 }
             }
             if let Some((page, charge)) = fresh {
+                let since = probe.clock();
                 pool.admit(address, page, charge);
+                probe.admitted(since);
             }
         }
         Ok(())

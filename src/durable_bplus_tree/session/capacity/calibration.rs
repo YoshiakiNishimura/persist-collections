@@ -48,6 +48,47 @@ pub(super) fn smooth(old: u64, new: u64, weight: NonZeroU64) -> u64 {
     }
 }
 
+// Time spent in pool lookups and in admissions during one scan, with the
+// number of each. `descent` is the part before the first leaf.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Timing {
+    pub(super) looked: Spans,
+    pub(super) descent_looked: Spans,
+    pub(super) admitted: Spans,
+    pub(super) descent_admitted: Spans,
+}
+
+// The first spans of a scan are kept apart, so that one span stretched
+// by an interruption does not pass for the cost of the operation.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Spans {
+    pub(super) first: [u64; 15],
+    pub(super) count: u64,
+}
+
+impl Spans {
+    fn add(&mut self, since: Instant) {
+        let ns = u64::try_from(since.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        if let Some(slot) = usize::try_from(self.count)
+            .ok()
+            .and_then(|at| self.first.get_mut(at))
+        {
+            *slot = ns;
+        }
+        self.count = self.count.saturating_add(1);
+    }
+    /// The median of the spans kept, none if nothing was timed.
+    pub(super) fn typical(&self) -> Option<u64> {
+        let kept = usize::try_from(self.count)
+            .unwrap_or(usize::MAX)
+            .min(self.first.len());
+        let mut spans = self.first;
+        let spans = &mut spans[..kept];
+        spans.sort_unstable();
+        spans.get(kept / 2).copied()
+    }
+}
+
 pub(super) struct Sample<K, V> {
     sizing: Sizing<K, V>,
     data: Calibration,
@@ -58,6 +99,7 @@ pub(super) struct Sample<K, V> {
     // Fraction of this scan's leaves that earlier scans left resident.
     // Absent: every miss after the first scan of a path counts against reuse.
     expected: Option<u64>,
+    timing: Option<Timing>,
 }
 
 impl Calibration {
@@ -91,6 +133,7 @@ impl<K, V> Sample<K, V> {
             descent: Some(0),
             trail: None,
             expected: None,
+            timing: None,
             data: Calibration {
                 mass,
                 strategy,
@@ -112,6 +155,19 @@ impl<K, V> Sample<K, V> {
         self.trail = trail.then(Vec::new);
         self.expected = expected;
         self
+    }
+
+    pub(super) fn timed(mut self, timed: bool) -> Self {
+        self.timing = timed.then(Timing::default);
+        self
+    }
+
+    pub(super) fn timing(&mut self) -> Option<Timing> {
+        self.timing.take()
+    }
+
+    fn descending(&self) -> bool {
+        self.data.decoded == 0 && self.data.leaf_hits == 0
     }
 
     pub(super) fn trail(&mut self) -> Vec<u64> {
@@ -233,5 +289,28 @@ impl<K: Ord + DeserializeOwned, V: DeserializeOwned> ScanProbe<K, V> for Sample<
             Page::Branch(_) => &mut self.data.branch_hits,
         };
         *n = n.saturating_add(1);
+    }
+    fn clock(&self) -> Option<Instant> {
+        self.timing.as_ref().map(|_| Instant::now())
+    }
+    fn looked(&mut self, since: Option<Instant>) {
+        let descending = self.descending();
+        if let (Some(timing), Some(since)) = (&mut self.timing, since) {
+            timing.looked.add(since);
+            if descending {
+                timing.descent_looked.add(since);
+            }
+        }
+    }
+    fn admitted(&mut self, since: Option<Instant>) {
+        // The first leaf is decoded before it is admitted, so only the
+        // branches above it are admitted while descending.
+        let descending = self.descending();
+        if let (Some(timing), Some(since)) = (&mut self.timing, since) {
+            timing.admitted.add(since);
+            if descending {
+                timing.descent_admitted.add(since);
+            }
+        }
     }
 }

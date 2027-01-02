@@ -10,7 +10,10 @@ use crate::{
 };
 pub use calibration::Calibration;
 use persist_collections_proof_kernel::cache_release;
-pub use ranges::{AdaptiveRanges, Evaluation, RangeCosts, RangeDecision, RangeStrategy, Retention};
+pub use ranges::{
+    AdaptiveRanges, Evaluation, MeasuredCost, MeasuredCosts, RangeCosts, RangeDecision,
+    RangeStrategy, Retention,
+};
 use std::{collections::VecDeque, convert::Infallible};
 
 /// Bytes occupied by page records, including their length fields.

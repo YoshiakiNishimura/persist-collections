@@ -35,6 +35,13 @@ trait ScanProbe<K: Ord + DeserializeOwned, V: DeserializeOwned> {
         })
     }
     fn hit(&mut self, _page: &Page<K, V>) {}
+    // A probe that times pool lookups and admissions returns the start of
+    // one here and is told when it ends. Others pay nothing.
+    fn clock(&self) -> Option<std::time::Instant> {
+        None
+    }
+    fn looked(&mut self, _since: Option<std::time::Instant>) {}
+    fn admitted(&mut self, _since: Option<std::time::Instant>) {}
 }
 impl<K: Ord + DeserializeOwned, V: DeserializeOwned> ScanProbe<K, V> for () {}
 
@@ -2003,6 +2010,7 @@ where
                         let link = next.as_ref().unwrap_or(link);
                         let address = link.address;
                         let pool = &mut self.pool;
+                        let since = probe.clock();
                         let entry = if address == pool.root_address {
                             pool.root_entry.as_ref()
                         } else if let Some(i) = pool.resident_slot(address) {
@@ -2010,6 +2018,7 @@ where
                         } else {
                             pool.entries.get(&address)
                         };
+                        probe.looked(since);
                         if let Some((page @ Page::Branch(children), _)) = entry {
                             check_fence(page, link)?;
                             probe.hit(page);
@@ -2043,7 +2052,9 @@ where
                         match &page {
                             Page::Branch(children) => {
                                 pool.scan.misses = cache_event(pool.scan.misses);
-                                pool.admit(address, Page::Branch(children.clone()), size)
+                                let since = probe.clock();
+                                pool.admit(address, Page::Branch(children.clone()), size);
+                                probe.admitted(since);
                             }
                             Page::Leaf(rows) => {
                                 observe(rows.len());

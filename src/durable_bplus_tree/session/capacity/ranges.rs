@@ -1,7 +1,7 @@
 //! Adaptive physical execution on one pinned session.
 use super::{
     BranchForecast, Calibration, MemoryBudget, Plan, Sizing,
-    calibration::Sample,
+    calibration::{Sample, Spans, Timing},
     calibration::{WHOLE, scale, smooth},
 };
 use crate::{
@@ -13,6 +13,7 @@ use std::{
     collections::{HashSet, VecDeque},
     io,
     num::{NonZeroU64, NonZeroUsize},
+    time::Instant,
 };
 
 /// Physical path selected for one inclusive scan.
@@ -89,6 +90,178 @@ impl Shadow {
         }
         let ratio = scale(hits, WHOLE, trail.len() as u64);
         self.ppm = Some(self.ppm.map_or(ratio, |old| smooth(old, ratio, weight)));
+    }
+}
+
+/// One cost as the dispatcher measured it on its own sampled scans.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MeasuredCost {
+    /// No sampled scan has run the path that pays this cost, for the
+    /// estimated mass of the last sample. The caller's value stands.
+    #[default]
+    Unobserved,
+    /// The time measured, less what the clock itself takes, was smaller
+    /// than what the clock takes: the cost lies between zero and the
+    /// limit and cannot be told from either. The limit is planned with.
+    BelowLimit {
+        /// The clock's own time over the operations of one scan.
+        limit_ns: u64,
+    },
+    /// Time per scan, less what the clock itself takes.
+    Observed {
+        /// Smoothed like every other calibrated value.
+        ns: u64,
+    },
+}
+
+impl MeasuredCost {
+    /// What the dispatcher plans with in place of the caller's value.
+    pub fn planned_ns(self) -> Option<u64> {
+        match self {
+            Self::Unobserved => None,
+            Self::BelowLimit { limit_ns } => Some(limit_ns),
+            Self::Observed { ns } => Some(ns),
+        }
+    }
+}
+
+/// Probe and fill costs measured by [`AdaptiveRanges::with_measured_costs`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeasuredCosts {
+    /// Estimated mass of the scans these were measured on.
+    pub mass: u64,
+    /// What two adjacent readings of the clock differ by on this host,
+    /// measured when measuring was enabled and on every sampled scan.
+    pub clock_ns: u64,
+    /// Lookups of a scan's initial descent.
+    pub branch_probe: MeasuredCost,
+    /// Lookups of every page of a scan on the leaf path.
+    pub full_probe: MeasuredCost,
+    /// Admitting the branches of one descent.
+    pub branch_fill: MeasuredCost,
+    /// Admitting every page of a scan on the leaf path.
+    pub full_fill: MeasuredCost,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    ns: u64,
+    limit: u64,
+    seen: bool,
+}
+
+impl Cell {
+    // `spans` were timed over `per` of the operations a scan performs.
+    fn observe(&mut self, spans: Spans, per: u64, clock: u64, weight: NonZeroU64) {
+        let Some(typical) = spans.typical() else {
+            return;
+        };
+        // Every span holds one reading of the clock besides the operation.
+        let net = typical.saturating_sub(clock).saturating_mul(per);
+        let limit = per.saturating_mul(clock);
+        if self.seen {
+            self.ns = smooth(self.ns, net, weight);
+            self.limit = smooth(self.limit, limit, weight);
+        } else {
+            *self = Self {
+                ns: net,
+                limit,
+                seen: true,
+            };
+        }
+    }
+    fn read(self) -> MeasuredCost {
+        if !self.seen {
+            MeasuredCost::Unobserved
+        } else if self.ns < self.limit {
+            MeasuredCost::BelowLimit {
+                limit_ns: self.limit,
+            }
+        } else {
+            MeasuredCost::Observed { ns: self.ns }
+        }
+    }
+}
+
+// Branch probe, full probe, branch fill, full fill.
+struct Gauge {
+    mass: u64,
+    clock: u64,
+    cells: [Cell; 4],
+    // Calls since a sampled scan last paid the branch and the full costs.
+    stale: [usize; 2],
+}
+
+// Two adjacent readings of the clock, at least one nanosecond apart.
+fn reading() -> u64 {
+    let since = Instant::now();
+    u64::try_from(since.elapsed().as_nanos())
+        .unwrap_or(u64::MAX)
+        .max(1)
+}
+
+impl Gauge {
+    fn new() -> Self {
+        // The median of a few readings: the first ones pay for a cold path.
+        let mut readings = [0u64; 33];
+        for slot in &mut readings {
+            *slot = reading();
+        }
+        readings.sort_unstable();
+        Self {
+            mass: 0,
+            clock: readings[readings.len() / 2],
+            cells: [Cell::default(); 4],
+            stale: [0; 2],
+        }
+    }
+    // A path that is not run is not measured, so what was measured on it
+    // would stand for ever. After a whole history of calls without a new
+    // sample it is forgotten and the caller's value stands again.
+    fn age(&mut self, horizon: usize) {
+        for (stale, cells) in self.stale.iter_mut().zip([[0, 2], [1, 3]]) {
+            *stale = stale.saturating_add(1);
+            if *stale >= horizon {
+                for at in cells {
+                    self.cells[at] = Cell::default();
+                }
+            }
+        }
+    }
+    fn observe(&mut self, path: RangeStrategy, mass: u64, t: &Timing, weight: NonZeroU64) {
+        if self.mass != mass {
+            self.mass = mass;
+            self.cells = [Cell::default(); 4];
+        }
+        if t.descent_looked.count != 0 {
+            self.stale[0] = 0;
+        }
+        if path == RangeStrategy::Leaves {
+            self.stale[1] = 0;
+        }
+        // The smaller of two readings: an interruption stretches one.
+        self.clock = smooth(self.clock, reading().min(reading()), weight).max(1);
+        let clock = self.clock;
+        let [branch_probe, full_probe, branch_fill, full_fill] = &mut self.cells;
+        // Filling is charged once for a scan's worth of pages, so a scan
+        // that admitted some of its pages stands for one admitting all.
+        branch_probe.observe(t.descent_looked, t.descent_looked.count, clock, weight);
+        branch_fill.observe(t.descent_admitted, t.descent_looked.count, clock, weight);
+        if path == RangeStrategy::Leaves {
+            full_probe.observe(t.looked, t.looked.count, clock, weight);
+            full_fill.observe(t.admitted, t.looked.count, clock, weight);
+        }
+    }
+    fn read(&self) -> MeasuredCosts {
+        let [branch_probe, full_probe, branch_fill, full_fill] = self.cells.map(Cell::read);
+        MeasuredCosts {
+            mass: self.mass,
+            clock_ns: self.clock,
+            branch_probe,
+            full_probe,
+            branch_fill,
+            full_fill,
+        }
     }
 }
 
@@ -188,6 +361,7 @@ pub struct AdaptiveRanges<K, V, F> {
     // By level: wider paths than the pool holds, proposed and not yet
     // taken since the pool last narrowed.
     suitors: [bool; 3],
+    gauge: Option<Gauge>,
 }
 
 impl<K, V, F> AdaptiveRanges<K, V, F> {
@@ -226,7 +400,36 @@ impl<K, V, F> AdaptiveRanges<K, V, F> {
             generation: 0,
             shadow: None,
             suitors: [false; 3],
+            gauge: None,
         }
+    }
+
+    /// Measure the probe and fill costs on the sampled scans instead of
+    /// taking them from the caller. A sampled scan on the branch or leaf
+    /// path reads the clock around every pool lookup and every admission;
+    /// scans that are not sampled read no clock. Each measured cost
+    /// replaces the caller's value for requests of the same estimated mass
+    /// once a scan has paid it. Until then the caller's value stands, so a
+    /// value of zero lets a path be tried and then judged by what it cost.
+    ///
+    /// A cost smaller than the clock's own time cannot be measured this
+    /// way. It is reported as [`MeasuredCost::BelowLimit`] and planned with
+    /// as that limit, not as zero. Needs calibration. The fill cost covers
+    /// admission and eviction, not the reads and decoding a fill repeats.
+    ///
+    /// A scan's cost is the median of its first fifteen timed operations
+    /// times their number, so that an interruption inside one of them is
+    /// not taken for its cost. A path that is not run is not measured:
+    /// what was measured on it is forgotten after a whole history of calls
+    /// without a new sample.
+    pub fn with_measured_costs(mut self) -> Self {
+        self.gauge = Some(Gauge::new());
+        self
+    }
+
+    /// What [`Self::with_measured_costs`] has measured so far.
+    pub fn measured_costs(&self) -> Option<MeasuredCosts> {
+        self.gauge.as_ref().map(Gauge::read)
     }
 
     /// Choose what a change of path does to resident pages.
@@ -578,6 +781,19 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         if self.prior.is_some() {
             forecast.descent_ns = costs.descent_ns;
         }
+        if let Some(gauge) = &mut self.gauge {
+            gauge.age(self.horizon.get());
+        }
+        if let Some(seen) = self.measured_costs().filter(|m| m.mass == units) {
+            for (told, measured) in [
+                (&mut forecast.branch_probe_ns, seen.branch_probe),
+                (&mut forecast.full_probe_ns, seen.full_probe),
+                (&mut forecast.branch_fill_ns, seen.branch_fill),
+                (&mut forecast.full_fill_ns, seen.full_fill),
+            ] {
+                *told = measured.planned_ns().unwrap_or(*told);
+            }
+        }
         let old = self.active;
         let Outlook {
             decision,
@@ -594,7 +810,8 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 (
                     weight,
                     Sample::new(&m.sizing, units, decision.strategy, costs.decode_ns)
-                        .follow(trail, window.then_some(resident_ppm)),
+                        .follow(trail, window.then_some(resident_ppm))
+                        .timed(self.gauge.is_some()),
                 )
             })
         });
@@ -654,6 +871,9 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 if let Some(shadow) = &mut self.shadow {
                     shadow.observe(&probe.trail(), weight);
                 }
+                if let (Some(gauge), Some(timing)) = (&mut self.gauge, probe.timing()) {
+                    gauge.observe(decision.strategy, units, &timing, weight);
+                }
                 let mut learned = probe.finish(
                     previous,
                     weight,
@@ -686,5 +906,108 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             });
         }
         Ok(decision)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cell, Gauge, MeasuredCost, RangeStrategy, Spans, Timing};
+    use std::num::NonZeroU64;
+
+    const LATEST: NonZeroU64 = NonZeroU64::MIN;
+
+    // `count` spans of `each` nanoseconds.
+    fn spans(each: u64, count: u64) -> Spans {
+        let mut spans = Spans {
+            count,
+            ..Spans::default()
+        };
+        for slot in spans.first.iter_mut().take(count as usize) {
+            *slot = each;
+        }
+        spans
+    }
+
+    #[test]
+    fn a_cost_below_the_clock_is_not_zero() {
+        let mut cell = Cell::default();
+        assert_eq!(cell.read(), MeasuredCost::Unobserved);
+        assert_eq!(cell.read().planned_ns(), None);
+        // Nothing timed leaves the cost unobserved.
+        cell.observe(spans(0, 0), 4, 25, LATEST);
+        assert_eq!(cell.read(), MeasuredCost::Unobserved);
+        // Four spans of 30 ns under a clock of 25 ns: 5 ns each remain,
+        // less than the clock could have added or hidden.
+        cell.observe(spans(30, 4), 4, 25, LATEST);
+        assert_eq!(cell.read(), MeasuredCost::BelowLimit { limit_ns: 100 });
+        assert_eq!(cell.read().planned_ns(), Some(100));
+        // Spans shorter than the clock itself are below the limit too.
+        cell.observe(spans(10, 4), 4, 25, LATEST);
+        assert_eq!(cell.read(), MeasuredCost::BelowLimit { limit_ns: 100 });
+        // 80 ns each: 55 ns remain, above the limit of 25.
+        cell.observe(spans(80, 4), 4, 25, LATEST);
+        assert_eq!(cell.read(), MeasuredCost::Observed { ns: 220 });
+        // One span stretched by an interruption does not move the median.
+        let mut stretched = spans(80, 4);
+        stretched.first[1] = 1 << 30;
+        cell.observe(stretched, 4, 25, LATEST);
+        assert_eq!(cell.read(), MeasuredCost::Observed { ns: 220 });
+    }
+
+    #[test]
+    fn a_partial_fill_stands_for_a_whole_scan() {
+        let mut cell = Cell::default();
+        // Two of eight pages admitted at 525 ns each, clock 25 ns.
+        cell.observe(spans(525, 2), 8, 25, LATEST);
+        assert_eq!(cell.read(), MeasuredCost::Observed { ns: 4000 });
+    }
+
+    #[test]
+    fn samples_are_smoothed_and_kept_by_mass() {
+        let quarter = NonZeroU64::new(4).unwrap();
+        let mut gauge = Gauge::new();
+        assert!(gauge.clock >= 1);
+        let timing = |ns| Timing {
+            looked: spans(ns, 8),
+            descent_looked: spans(ns, 2),
+            admitted: spans(ns, 8),
+            descent_admitted: spans(ns, 2),
+        };
+        gauge.clock = 1;
+        gauge.observe(RangeStrategy::Branches, 16, &timing(1 << 20), quarter);
+        let first = gauge.read();
+        assert_eq!(first.mass, 16);
+        assert!(matches!(first.branch_probe, MeasuredCost::Observed { .. }));
+        assert!(matches!(first.branch_fill, MeasuredCost::Observed { .. }));
+        // The branch path pays nothing for leaves.
+        assert_eq!(first.full_probe, MeasuredCost::Unobserved);
+        assert_eq!(first.full_fill, MeasuredCost::Unobserved);
+        gauge.observe(RangeStrategy::Leaves, 16, &timing(1 << 21), quarter);
+        let second = gauge.read();
+        let ns = |cost| match cost {
+            MeasuredCost::Observed { ns } => ns,
+            other => panic!("{other:?}"),
+        };
+        // A quarter of the way from the first sample to the second.
+        assert!(ns(second.branch_probe) > ns(first.branch_probe));
+        assert!(ns(second.branch_probe) < 2 * ns(first.branch_probe) * 3 / 4);
+        assert!(ns(second.full_probe) > ns(second.branch_probe));
+        // Another mass starts again.
+        gauge.observe(RangeStrategy::Branches, 64, &timing(1 << 20), quarter);
+        assert_eq!(gauge.read().mass, 64);
+        assert_eq!(gauge.read().full_probe, MeasuredCost::Unobserved);
+        // A cost not paid for a whole history of calls is forgotten.
+        gauge.observe(RangeStrategy::Leaves, 64, &timing(1 << 20), quarter);
+        gauge.observe(RangeStrategy::Branches, 64, &timing(1 << 20), quarter);
+        for _ in 0..3 {
+            gauge.age(4);
+        }
+        assert_ne!(gauge.read().full_probe, MeasuredCost::Unobserved);
+        gauge.observe(RangeStrategy::Branches, 64, &timing(1 << 20), quarter);
+        gauge.age(4);
+        let aged = gauge.read();
+        assert_eq!(aged.full_probe, MeasuredCost::Unobserved);
+        assert_eq!(aged.full_fill, MeasuredCost::Unobserved);
+        assert_ne!(aged.branch_probe, MeasuredCost::Unobserved);
     }
 }

@@ -436,7 +436,7 @@ may use classical choice. That is a standard Lean axiom and not a gap.
 
 A file is listed when it names no kernel function, no proof document or Lean file names
 it, no model in lean/ is mapped to it and no document links it next to a Lean file. Tests are the only check on the behavior of these files. The reverse does not
-hold: the other files (35844 lines) are linked for specific functions only.
+hold: the other files (36264 lines) are linked for specific functions only.
 
 
 The last column names a Lean file whose name matches the Rust file. It is a hint that a
