@@ -415,3 +415,152 @@ fn measured_misses_discount_reuse_even_with_a_large_payload_budget() -> io::Resu
     assert!(discounted);
     Ok(())
 }
+
+#[test]
+fn fifo_limits_and_reference_points() {
+    use persist_collections::cache_capacity::BranchForecast;
+    let widths = [4, 64, 1024, 16384].map(|v| std::num::NonZeroU32::new(v).unwrap());
+    for (pages, expected) in [
+        (0, 0u64),
+        (1, 200000),
+        (32, 371000),
+        (126, 480000),
+        (503, 598000),
+        (8067, 870000),
+        (usize::MAX, 1000000),
+    ] {
+        let p = BranchForecast::fifo(pages, &widths, NonZeroUsize::MIN);
+        assert_eq!(p.starting_ppm, 0);
+        assert!(p.steady_ppm.abs_diff(expected) < 1500, "{p:?}");
+    }
+    let extreme = BranchForecast::fifo(2, &[std::num::NonZeroU32::MAX], NonZeroUsize::MAX);
+    assert!(extreme.starting_ppm <= extreme.steady_ppm);
+}
+
+#[test]
+fn wrong_widths_correct_after_switch() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..4096).map(|i| (i, i)))?;
+    for (pages, bytes, budget, expected) in [
+        (0, 8192, 8192, 0),
+        (2, 8192, 8192, 2),
+        (8, 128, 8192, 1),
+        (8, 8192, 1200, 3),
+    ] {
+        let mut a = AdaptiveRanges::new(
+            db.read_session(CachePolicy::Branches { pages, bytes })?,
+            MemoryBudget(budget),
+            sizing(),
+            NonZeroUsize::new(8).unwrap(),
+        )
+        .with_calibration(std::num::NonZeroU64::MIN)
+        .with_branch_prior(
+            &[std::num::NonZeroU32::MIN],
+            NonZeroUsize::new(400).unwrap(),
+            NonZeroUsize::new(128).unwrap(),
+        );
+        let prior = a.branch_forecast().unwrap();
+        assert_eq!(prior.pages, expected);
+        let mut scratch = ScanBuffers::dual(0, 0)?;
+        let mut learned = false;
+        for i in 0..12 {
+            let k = i * 256;
+            let mut rows = vec![];
+            let d = a.try_visit(&k, &k, &mut scratch, costs(), mass, |key, v| {
+                rows.push((*key, *v));
+                Ok(())
+            })?;
+            assert_eq!(rows, [(k, k)]);
+            if expected == 0 {
+                assert_eq!(d.strategy, RangeStrategy::Buffered);
+            }
+            if expected == 2
+                && d.strategy == RangeStrategy::Branches
+                && a.calibration().unwrap().reuse_ppm < prior.steady_ppm
+            {
+                learned = true;
+            }
+        }
+        if expected == 2 {
+            assert!(learned);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "generated first-horizon comparison"]
+fn compare_prior() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..65536).map(|i| (i, i)))?;
+    let nz = |v| NonZeroUsize::new(v).unwrap();
+    for (case, stride, widths) in [("dense", 16, [1, 4]), ("scattered", 1008, [16, 256])] {
+        let mut reference = db.read_session(CachePolicy::Disabled)?;
+        reference.configure_cache(
+            Plan {
+                policy: CachePolicy::Branches {
+                    pages: usize::MAX,
+                    bytes: usize::MAX,
+                },
+                eviction: PageEviction::BranchPriority,
+            },
+            MemoryBudget(16384),
+            sizing(),
+        );
+        let mut buffer = ScanBuffers::dual(4096, 0)?;
+        for i in 0..64 {
+            let lo = i * stride;
+            let mut next = lo;
+            reference.try_visit_range_cached(&lo, &(lo + 15), &mut buffer, |k, v| {
+                assert_eq!((k, v), (next, next));
+                next += 1;
+                Ok(())
+            })?;
+            assert_eq!(next, lo + 16);
+        }
+        println!("reference {case} {:?}", reference.scan_cache_stats());
+        for turn in 0..60 {
+            for offset in 0..3 {
+                let mode = (turn + offset) % 3;
+                let session = db.read_session(CachePolicy::Disabled)?;
+                let mut scratch = ScanBuffers::dual(4096, 0)?;
+                let start = Instant::now();
+                let mut a = AdaptiveRanges::new(session, MemoryBudget(16384), sizing(), nz(64))
+                    .with_calibration(std::num::NonZeroU64::new(4).unwrap())
+                    .with_sample_interval(nz(8));
+                if mode > 0 {
+                    let levels = if mode == 1 { widths } else { [1, 1] };
+                    a = a.with_branch_prior(
+                        &levels.map(|x| std::num::NonZeroU32::new(x).unwrap()),
+                        nz(400),
+                        nz(128),
+                    );
+                }
+                let mut first = 0;
+                for i in 0..64 {
+                    let lo = i * stride;
+                    let mut next = lo;
+                    a.try_visit(&lo, &(lo + 15), &mut scratch, costs(), mass, |key, v| {
+                        assert_eq!((*key, *v), (next, next));
+                        next += 1;
+                        Ok(())
+                    })?;
+                    assert_eq!(next, lo + 16);
+                    if i == 0 {
+                        first = start.elapsed().as_nanos();
+                    }
+                }
+                let ns = start.elapsed().as_nanos();
+                let stats = a.session().scan_cache_stats();
+                let predicted = a.branch_forecast().map_or(0, |p| p.starting_ppm);
+                println!(
+                    "prior {case} {mode} {first} {ns} {predicted} {} {}",
+                    stats.hits, stats.misses
+                );
+            }
+        }
+    }
+    Ok(())
+}

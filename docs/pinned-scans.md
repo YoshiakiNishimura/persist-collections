@@ -408,3 +408,80 @@ predictions and different starting states give the same ordered results
 on the same valid pinned tree under the scan assumptions above. This is a
 model proof of result independence. Rust instrumentation, memory accounting
 accuracy and the quality of the forecasts are outside its scope.
+
+## Branch capacity prior
+
+For short scans, even disjoint keys can share the same descent. Enable
+the [FIFO model](../tools/bench/cache-cost-model.md#hit-rate-from-capacity)
+on the controller above when the accessed widths and mean branch sizes
+are known. These inputs describe the workload and representation, not
+properties promised by the collection.
+
+```rust,ignore
+use std::num::{NonZeroU32, NonZeroUsize};
+let widths = [16, 256].map(|n| NonZeroU32::new(n).unwrap());
+let scans = scans.with_branch_prior(
+    &widths,
+    NonZeroUsize::new(400).unwrap(), // mean resident bytes per branch
+    NonZeroUsize::new(128).unwrap(), // mean encoded bytes per branch
+);
+let forecast = scans.branch_forecast().unwrap();
+```
+
+The effective capacity is the smallest of the page cap and the two byte
+limits divided by their respective mean page sizes. Reserve one slot for
+the root. For the other levels solve the occupancy equation by bisection
+once at configuration. An empty width list means only the root is a branch.
+The forecast uses uniform independent references within each level.
+Skew, sweeps and variable sizes can bias it. Actual admission still uses
+measured charges.
+
+- For a cold start, cap the steady probability at level width w by j/w
+  after j earlier scans, counting the root as width one. Average across
+  levels and the history horizon. This is a warmup heuristic. The first
+  physical scan is empty of hits. The controller still requires switch
+  confirmation and amortizes branch fill cost over the forecast horizon.
+- Once active, initialize from steady state and smooth comparable sampled
+  branch hits including the root, even before the pool is full. The first
+  fill is excluded. Leaf reuse still depends on logical overlap. No forced
+  exploration occurs if a pessimistic model keeps branches inactive.
+- Without this option the original overlap-based plan is unchanged.
+  With a single lookup, prefer skipping the setup.
+
+[AdaptiveRanges.capacity_predictions_agree](../lean/DurableSessions.lean)
+specializes result independence to arbitrary starting rates and a moving
+average. The correction stays within bounds for positive divisors and
+bounded samples. The [Rust solver](../src/durable_bplus_tree/session/capacity/prior.rs)
+is tested against reference points. Its numerical accuracy and the Rust
+execution path are outside the Lean proof.
+
+### First horizon measurements
+
+WSL Linux, Rust 1.100.0 release, one pinned CPU, warm OS cache. Each
+fresh session scans 64 disjoint ranges of 16 u64 keys on a 65,536-row
+Postcard tree with u64 values. Steps are 16 and 1,008 keys respectively.
+All modes use 16 KiB of decoded payload budget, divisor four, sampling
+interval eight and a 64-query horizon. The prior uses mean sizes of
+400 decoded and 128 encoded bytes. Widths are [1, 4] and [16, 256].
+The deliberately wrong model uses [1, 1] in both cases.
+
+| Layout | First 64 predicted | Measured from empty | Feedback only | With prior | Wrong prior |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense | 97.66% | 186/192 (96.88%) | 136.86 µs | 58.63 µs | 58.47 µs |
+| Scattered | 55.83% | 110/192 (57.29%) | 134.94 µs | 108.62 µs | 107.11 µs |
+
+The measured fraction comes from a separate branch-only pass over all
+64 queries, including root probes. Feedback alone predicts no branch
+savings for these disjoint intervals. Both priors selected branches from
+query two onward. Even the wrong 98.44% forecast led to the same choice,
+so better accuracy did not deliver extra speed over that optimistic guess.
+
+Times are medians of 300 batches per cell (five processes, 60 rotations).
+They include configuration, selection and ordered row checks, excluding
+opening the session and allocating scratch. The first lookup including
+setup rose from 2.69 to 2.86 µs dense and 2.86 to 3.64 µs scattered.
+These two synthetic workloads do not establish a general speedup.
+
+```sh
+cargo +1.100.0 test --release --locked --all-features --test adaptive_ranges compare_prior -- --ignored --nocapture
+```

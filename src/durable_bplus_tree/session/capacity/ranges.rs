@@ -1,5 +1,9 @@
 //! Adaptive physical execution on one pinned session.
-use super::{Calibration, MemoryBudget, Plan, Sizing, calibration::Sample};
+use super::{
+    BranchForecast, Calibration, MemoryBudget, Plan, Sizing,
+    calibration::Sample,
+    calibration::{WHOLE, scale},
+};
 use crate::{
     CachePolicy, CostEstimate, CostVector, Objective, PageEviction, ReadSession, ScanBuffers,
     SnapshotFormat,
@@ -83,6 +87,7 @@ pub struct AdaptiveRanges<K, V, F> {
     smoothing: Option<NonZeroU64>,
     feedback: Option<Calibration>,
     interval: NonZeroUsize,
+    prior: Option<BranchForecast>,
     skip: usize,
 }
 
@@ -113,9 +118,36 @@ impl<K, V, F> AdaptiveRanges<K, V, F> {
             smoothing: None,
             feedback: None,
             interval: NonZeroUsize::MIN,
+            prior: None,
             skip: 0,
         }
     }
+    /// Estimate FIFO branch reuse before observing scans. Supply the number of
+    /// distinct branch pages accessed per non-root level and mean page sizes.
+    /// The estimates affect planning only. Admission checks actual charges.
+    pub fn with_branch_prior(
+        mut self,
+        widths: &[std::num::NonZeroU32],
+        resident: NonZeroUsize,
+        encoded: NonZeroUsize,
+    ) -> Self {
+        let budget = self.session.pool.meter.as_ref().map_or(0, |m| m.budget.0);
+        let pages = self
+            .limits
+            .0
+            .min(self.limits.1 / encoded)
+            .min(budget / resident);
+        self.prior = Some(BranchForecast::fifo(pages, widths, self.horizon));
+        self.feedback = None;
+        self.skip = 0;
+        self
+    }
+
+    /// Initial estimates, before observed hits correct the active strategy.
+    pub fn branch_forecast(&self) -> Option<BranchForecast> {
+        self.prior
+    }
+
     /// Enable online calibration. Each new sample contributes 1/divisor
     /// to the moving average. One uses the latest sample. Calling this method
     /// discards the old estimates, without unpinning the session.
@@ -201,18 +233,45 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 bytes,
             )
         };
+        let mut branch = cost(
+            Branches,
+            descent,
+            c.branch_probe_ns,
+            c.branch_fill_ns,
+            c.branch_bytes.max(1),
+        );
+        if let Some(prior) = self.prior {
+            let active = self.active == Branches;
+            let h = self.horizon.get() as u128;
+            let rate = if active {
+                prior.steady_ppm
+            } else {
+                prior.starting_ppm
+            };
+            let effective = self
+                .feedback
+                .filter(|p| active && p.mass == units && p.strategy == Branches)
+                .map_or(rate, |p| p.reuse_ppm);
+            let benefit = scale(c.descent_ns, effective, WHOLE);
+            let fill = if active {
+                0
+            } else {
+                (u128::from(c.branch_fill_ns) * n).div_ceil(h)
+            };
+            branch = estimate(
+                base.saturating_sub(n * u128::from(benefit))
+                    .saturating_add(n * u128::from(c.branch_probe_ns))
+                    .saturating_add(fill),
+                if prior.pages == 0 {
+                    u64::MAX
+                } else {
+                    c.branch_bytes.max(1)
+                },
+            );
+        }
         let paths = [
             (Buffered.plan(self.limits), estimate(base, 0)),
-            (
-                Branches.plan(self.limits),
-                cost(
-                    Branches,
-                    descent,
-                    c.branch_probe_ns,
-                    c.branch_fill_ns,
-                    c.branch_bytes.max(1),
-                ),
-            ),
+            (Branches.plan(self.limits), branch),
             (
                 Leaves.plan(self.limits),
                 cost(
@@ -268,7 +327,10 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         }
         let units = mass(lo, hi);
         let previous = self.feedback.filter(|p| p.mass == units);
-        let forecast = previous.map_or(costs, |p| p.predict(costs));
+        let mut forecast = previous.map_or(costs, |p| p.predict(costs));
+        if self.prior.is_some() {
+            forecast.descent_ns = costs.descent_ns;
+        }
         let old = self.active;
         let decision = self.choose(lo, hi, forecast, units, mass)?;
         let before = self.session.scan_cache_stats().misses;
@@ -336,18 +398,24 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             if let Some((weight, probe)) = sample
                 && let Some(retained) = self.session.cache_usage().resident
             {
-                self.feedback = Some(
-                    probe.finish(
-                        previous,
-                        weight,
-                        retained,
-                        old != decision.strategy,
-                        self.session
-                            .scan_cache_stats()
-                            .misses
-                            .saturating_sub(before),
-                    ),
+                let mut learned = probe.finish(
+                    previous,
+                    weight,
+                    retained,
+                    old != decision.strategy,
+                    self.session
+                        .scan_cache_stats()
+                        .misses
+                        .saturating_sub(before),
                 );
+                if let Some(p) = self.prior
+                    && decision.strategy == RangeStrategy::Branches
+                    && (old != decision.strategy
+                        || previous.is_none_or(|x| x.strategy != decision.strategy))
+                {
+                    learned.reuse_ppm = p.steady_ppm;
+                }
+                self.feedback = Some(learned);
             }
             if self.history.len() == self.horizon.get() {
                 self.history.pop_front();

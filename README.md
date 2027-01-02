@@ -190,6 +190,7 @@ For repeated scans, [borrow cached leaves](docs/pinned-scans.md#repeated-leaf-sc
 
 For changing workloads, [select the scan strategy automatically](docs/pinned-scans.md#adaptive-range-selection) using recent overlap, estimated costs and a memory budget.
 [Self-calibration](docs/pinned-scans.md#self-calibration) can refine those estimates from measured decode time, hits and retained page memory.
+Supply a [branch capacity prior](docs/pinned-scans.md#branch-capacity-prior) to estimate reuse before collecting a history.
 
 For an independent decoded payload budget, open a disabled read session and call `configure_cache(plan, MemoryBudget(bytes), sizing)` using `cache_capacity`. This clears the pool without changing the pinned version. `cache_usage()` separates encoded records from retained page objects, vector capacities and nested allocations reported by `Sizing` (for example `Some(s.capacity())` for a String and `Some(0)` for u64). Return stable sizes and count shared data per reference. Unknown or overflowing charges bypass admission. Cache tables, allocator overhead, scratch space and OS caches are extra. This is not an RSS limit.
 

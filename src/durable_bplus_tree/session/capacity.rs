@@ -1,5 +1,7 @@
 //! Independent limits for encoded records and retained decoded page data.
 mod calibration;
+mod prior;
+pub use prior::BranchForecast;
 mod ranges;
 use super::{CachePolicy, Page, PageEviction, Pool, ReadSession};
 use crate::{

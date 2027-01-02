@@ -6200,3 +6200,39 @@ theorem arbitrary_predictions_agree {S T : Type} {a : Feedback S} {b : Feedback 
   exact strategies_agree valid l r
 
 end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+-- Use the capacity estimate until the first comparable measurement.
+-- Rust rounds the correction toward the new sample.
+def correctRate (prior observed divisor : Nat) : Nat :=
+  if prior ≤ observed then prior + (observed - prior + divisor - 1) / divisor
+  else prior - (prior - observed + divisor - 1) / divisor
+
+theorem correctRate_bounded {p h d limit : Nat} (hp : p ≤ limit)
+    (hh : h ≤ limit) (hd : 0 < d) : correctRate p h d ≤ limit := by
+  unfold correctRate
+  split
+  · have step : (h - p + d - 1) / d ≤ h - p := by
+      apply Nat.le_of_lt_succ
+      apply (Nat.div_lt_iff_lt_mul hd).mpr
+      have lower := Nat.mul_le_mul_left (h - p) hd
+      rw [Nat.succ_mul]
+      omega
+    omega
+  · exact Nat.le_trans (Nat.sub_le _ _) hp
+
+def capacityFeedback (choose : Nat → Interval → Strategy) (d : Nat) : Feedback Nat where
+  choose := choose
+  learn p _ _ m :=
+    if m.hits + m.misses = 0 then p
+    else correctRate p (m.hits * 1000000 / (m.hits + m.misses)) d
+
+theorem capacity_predictions_agree {root : Page} {depth : Nat} {qs : List Interval}
+    {xs ys : List (List Row)} {p q d e : Nat} {a b : Nat → Interval → Strategy}
+    (valid : Valid depth root)
+    (left : Calibrated (capacityFeedback a d) root depth p qs xs)
+    (right : Calibrated (capacityFeedback b e) root depth q qs ys) :
+    xs = ys := arbitrary_predictions_agree valid left right
+
+end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges

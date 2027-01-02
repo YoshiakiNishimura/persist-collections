@@ -35,8 +35,8 @@ pub struct Calibration {
     pub reuse_ppm: u64,
 }
 
-const WHOLE: u64 = 1_000_000;
-fn scale(x: u64, n: u64, d: u64) -> u64 {
+pub(super) const WHOLE: u64 = 1_000_000;
+pub(super) fn scale(x: u64, n: u64, d: u64) -> u64 {
     u64::try_from(u128::from(x) * u128::from(n) / u128::from(d)).unwrap_or(u64::MAX)
 }
 fn smooth(old: u64, new: u64, weight: NonZeroU64) -> u64 {
