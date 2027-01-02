@@ -36,6 +36,12 @@ pub enum Retention {
     /// path admits. A path that uses fewer kinds of page than the pool holds
     /// gives the others back once it has run for a whole history of
     /// consecutive calls. Admission enforces the same limits throughout.
+    ///
+    /// The controller holds the first proposal of a path that costs more
+    /// memory, so that a single request does not empty a pool. A kept pool
+    /// is not emptied: a path whose pages are resident is taken at its
+    /// first proposal, and a wider one at its second since the pool last
+    /// narrowed, adjacent or not.
     Keep,
 }
 
@@ -179,6 +185,8 @@ pub struct AdaptiveRanges<K, V, F> {
     // Advances whenever the pool gives up its leaves.
     generation: u64,
     shadow: Option<Shadow>,
+    // A wider path than the pool holds, proposed since the pool last changed.
+    suitor: Option<RangeStrategy>,
 }
 
 impl<K, V, F> AdaptiveRanges<K, V, F> {
@@ -216,6 +224,7 @@ impl<K, V, F> AdaptiveRanges<K, V, F> {
             idle: 0,
             generation: 0,
             shadow: None,
+            suitor: None,
         }
     }
 
@@ -471,7 +480,26 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             ),
         ];
         let plan = if kept {
-            self.session.adapt_retained(Objective::Latency, &paths)
+            // A path whose pages are still resident has nothing to refill,
+            // and neither has one proposed before since the pool last
+            // narrowed: the first proposal was the damping.
+            let (held, suitor) = (self.held.level(), self.suitor);
+            let mut asked = None;
+            let plan = self
+                .session
+                .adapt_retained(Objective::Latency, &paths, |plan| {
+                    let path = match plan.policy {
+                        CachePolicy::Disabled => Buffered,
+                        CachePolicy::Branches { .. } => Branches,
+                        CachePolicy::All { .. } => Leaves,
+                    };
+                    asked = Some(path);
+                    path.level() <= held || suitor == Some(path)
+                });
+            if asked.is_some_and(|path| path.level() > held) {
+                self.suitor = asked;
+            }
+            plan
         } else {
             self.session.adapt_cache(Objective::Latency, &paths)
         }
@@ -488,6 +516,9 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             }
             self.held = self.active;
         } else if self.active.level() >= self.held.level() {
+            if self.active.level() > self.held.level() {
+                self.suitor = None;
+            }
             self.held = self.active;
             self.idle = 0;
         } else {
@@ -501,6 +532,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 self.session.narrow_cache(plan.policy);
                 self.held = self.active;
                 self.idle = 0;
+                self.suitor = None;
             }
         }
         Ok(Outlook {

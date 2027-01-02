@@ -204,10 +204,9 @@ fn partly_hot_ranges_keep_their_leaves_across_changes_of_path() -> io::Result<()
     let mut auto = improved(&db, 512)?;
     run(&mut auto, &mut scratch, &mixed[..1024], c)?;
     let late = run(&mut auto, &mut scratch, &mixed[1024..], c)?;
-    // The controller changes path on the second proposal, adjacent or not:
-    // each new range and the hot range after it are read buffered. The
-    // other six of eight go through the leaf path and find their pages.
-    assert!(late.leaves() >= 1024 * 6 / 8, "{:?}", late.chosen);
+    // Each new range is read buffered, and each hot range through the leaf
+    // path, which is taken back at once since its pages are resident.
+    assert_eq!(late.leaves(), 1024 * 7 / 8, "{:?}", late.chosen);
     assert!(late.switches > 0);
     assert_eq!(auto.retained(), RangeStrategy::Leaves);
     assert!(late.hit_rate() > 0.85, "{}", late.hit_rate());

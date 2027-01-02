@@ -190,12 +190,14 @@ impl<K, V, F> ReadSession<K, V, F> {
     }
 
     // As adapt_cache, but a changed plan keeps resident pages: the pool only
-    // widens to what the chosen path admits. Returns the plan and whether
-    // the pool was left as it was.
+    // widens to what the chosen path admits. The controller holds a first
+    // proposal to damp the cost of refilling. Where the caller says there is
+    // none to damp, the same candidates are put again, which confirms it.
     pub(super) fn adapt_retained(
         &mut self,
         objective: Objective,
         paths: &[(Plan, CostEstimate)],
+        confirm: impl FnOnce(Plan) -> bool,
     ) -> Result<Plan, SelectionError<Infallible>> {
         let meter = self.pool.meter.as_mut().ok_or(SelectionError::Infeasible)?;
         let mut next = meter.controller.clone();
@@ -205,6 +207,9 @@ impl<K, V, F> ReadSession<K, V, F> {
             ..Constraints::default()
         };
         next.step_constrained(limits, paths, |_| Ok(()))?;
+        if next.pending().is_some_and(confirm) {
+            next.step_constrained(limits, paths, |_| Ok(()))?;
+        }
         let plan = next.active();
         meter.controller = next;
         self.pool.widen(plan.policy);

@@ -328,10 +328,13 @@ the pool. The defaults above are unchanged.
   revisited without trying the path. Scans that are not sampled are not
   seen, which can only lower the fraction. Needs calibration.
 
-The controller still changes path on the second proposal of the same
-path, whether or not the two are adjacent. With one new range among
-seven hot ones, the new range and the hot range after it are read
-buffered and the other six through the leaf path.
+The controller takes a path that is cheaper in time and in memory at
+once, and holds the first proposal of one that costs more memory until
+the next request proposes it again. That damps refilling an emptied pool.
+A kept pool is not emptied, so under `Retention::Keep` a path whose pages
+are resident is taken at its first proposal, and a wider one at its second
+proposal since the pool last narrowed, adjacent or not. Hot ranges that
+alternate with new ones are then each read by their own path.
 
 [AdaptiveRanges.retention_agrees](../lean/DurableSessions.lean) extends the
 model below to one pool that outlives the requests. Before each request any
