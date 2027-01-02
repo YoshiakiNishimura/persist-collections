@@ -184,6 +184,8 @@ Linux の実験的な `PipelinedRedo::read_session` では、バックグラウ�
 
 同じ固定版を繰り返し範囲検索する場合は、[復号済みの葉を借用する走査](docs/pinned-scans.md#repeated-leaf-scans-under-a-decoded-budget)を選べます。初回のコストと予算別の実測値も掲載しています。
 
+検索範囲が変化する場合は、[AdaptiveRanges](docs/pinned-scans.md#adaptive-range-selection) が直近の範囲の重なりと再検索頻度、指定した復号コストとメモリ予算から、通常走査・分岐キャッシュ・葉の再利用を自動選択します。
+
 復号後のページにも予算を設けるには、キャッシュ無効で読み取りセッションを開き、`cache_capacity` の型を使って `configure_cache(plan, MemoryBudget(bytes), sizing)` を呼びます。固定版を保ったままキャッシュを空にします。`cache_usage()` は符号化サイズと、ページ本体・ベクタの確保容量・`Sizing` で申告した追加領域の合計を分けて返します。追加領域は String なら `Some(s.capacity())`、u64 なら `Some(0)` です。保持中に変わらない値を指定し、共有領域は参照ごとに計上します。不明な場合や計算があふれた場合は保持を見送ります。管理表、アロケータの管理領域、作業領域、OS キャッシュは対象外で、プロセス全体のメモリ上限は保証しません。
 
 [`adapt_cache`](src/durable_bplus_tree/session/capacity.rs) は呼び出し側のコスト予測を制約付きの共通制御器に渡します。予測が古くてもページを保持するたびに予算を検査します。[`DurableSessions.lean`](lean/DurableSessions.lean) の手書きモデル `Capacity.query_exact` は、任意の保持方針で固定版のページ取得結果がキャッシュなしと一致することを証明します。Rust の確保量、I/O、コスト予測の正確さは証明の対象外です。

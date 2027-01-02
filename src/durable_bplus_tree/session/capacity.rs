@@ -1,9 +1,11 @@
 //! Independent limits for encoded records and retained decoded page data.
+mod ranges;
 use super::{CachePolicy, Page, PageEviction, Pool, ReadSession};
 use crate::{
     Constraints, CostEstimate, Objective,
     adaptive::{Controller, SelectionError},
 };
+pub use ranges::{AdaptiveRanges, RangeCosts, RangeDecision, RangeStrategy};
 use std::{collections::VecDeque, convert::Infallible};
 
 /// Bytes occupied by page records, including their length fields.

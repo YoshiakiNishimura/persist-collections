@@ -65,7 +65,7 @@ second from the fault model that [the recovery sections](../verification/README.
 | …that name a translated kernel function | 348 |
 | Theorems and lemmas in verification/lean | 3428 |
 | Handwritten model files in lean/ | 19 |
-| Theorems and lemmas in lean/ | 556 |
+| Theorems and lemmas in lean/ | 559 |
 
 ## 1. Proofs about extracted Rust
 
@@ -392,7 +392,7 @@ permutation in tools/bench/src/experiments/insert.rs.
 | [CowReclaim](../lean/CowReclaim.lean) | 14 | [cow_btree/maintenance.rs](../src/cow_btree/maintenance.rs) |
 | [CowRecovery](../lean/CowRecovery.lean) | 9 | [cow_btree.rs](../src/cow_btree.rs) |
 | [CowReuse](../lean/CowReuse.lean) | 13 | [cow_btree/maintenance.rs](../src/cow_btree/maintenance.rs) |
-| [DurableSessions](../lean/DurableSessions.lean) | 365 | [durable_bplus_tree.rs](../src/durable_bplus_tree.rs), [durable_bplus_tree/history.rs](../src/durable_bplus_tree/history.rs), [durable_bplus_tree/ranges.rs](../src/durable_bplus_tree/ranges.rs), [durable_bplus_tree/redo.rs](../src/durable_bplus_tree/redo.rs), [durable_bplus_tree/session.rs](../src/durable_bplus_tree/session.rs), [durable_bplus_tree/session/group.rs](../src/durable_bplus_tree/session/group.rs), [durable_bplus_tree/session/group/transactions.rs](../src/durable_bplus_tree/session/group/transactions.rs), [durable_bplus_tree/session/memo.rs](../src/durable_bplus_tree/session/memo.rs) |
+| [DurableSessions](../lean/DurableSessions.lean) | 368 | [durable_bplus_tree.rs](../src/durable_bplus_tree.rs), [durable_bplus_tree/history.rs](../src/durable_bplus_tree/history.rs), [durable_bplus_tree/ranges.rs](../src/durable_bplus_tree/ranges.rs), [durable_bplus_tree/redo.rs](../src/durable_bplus_tree/redo.rs), [durable_bplus_tree/session.rs](../src/durable_bplus_tree/session.rs), [durable_bplus_tree/session/group.rs](../src/durable_bplus_tree/session/group.rs), [durable_bplus_tree/session/group/transactions.rs](../src/durable_bplus_tree/session/group/transactions.rs), [durable_bplus_tree/session/memo.rs](../src/durable_bplus_tree/session/memo.rs) |
 | [Integrated](../lean/Integrated.lean) | 12 | [cow_btree.rs](../src/cow_btree.rs), [cow_btree/maintenance.rs](../src/cow_btree/maintenance.rs) |
 | [KeyEvidence](../lean/KeyEvidence.lean) | 10 | [durable_bplus_tree/session.rs](../src/durable_bplus_tree/session.rs), [logical/typed/fallible.rs](../src/logical/typed/fallible.rs), [logical/typed/keys.rs](../src/logical/typed/keys.rs) |
 | [Model](../lean/Model.lean) | 7 | [operations.rs](../src/operations.rs), [restricted_apply.rs](../src/restricted_apply.rs) |
@@ -436,7 +436,7 @@ may use classical choice. That is a standard Lean axiom and not a gap.
 
 A file is listed when it names no kernel function, no proof document or Lean file names
 it, no model in lean/ is mapped to it and no document links it next to a Lean file. Tests are the only check on the behavior of these files. The reverse does not
-hold: the other files (34666 lines) are linked for specific functions only.
+hold: the other files (34927 lines) are linked for specific functions only.
 
 
 The last column names a Lean file whose name matches the Rust file. It is a hint that a

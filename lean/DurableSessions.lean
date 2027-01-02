@@ -6099,3 +6099,55 @@ theorem cached_range (file : PageFile) (steps : List Capacity.Step)
   simp [pending]
 
 end PersistCollections.BPlusTree.Cow.Sessions.LeafReuse
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+-- Estimates and controller state may choose a different path for every
+-- request. Only the pinned version is shared across the entire trace.
+inductive Strategy where
+  | buffered
+  | branches
+  | leaves
+
+inductive Executes (root : Page) (d : Nat) (q : Interval) :
+    Strategy → List Row → Prop where
+  | buffered : Executes root d q .buffered (visit q d root)
+  | branches (hit : Nat → Bool) :
+      Executes root d q .branches (BorrowedDescent.walk hit q d root)
+  | leaves (file : PageFile) (steps : List Capacity.Step)
+      (resolve : List (Option DiskPage) → Page) (out : List Row)
+      (pinned : resolve (steps.map (fun s => file[s.request.addr]?.join)) = root)
+      (done : LeafReuse.Finish q [(d, resolve (Capacity.run file [] steps))] out) :
+      Executes root d q .leaves out
+
+theorem exact_scan {root : Page} {d : Nat} {q : Interval} {s : Strategy}
+    {out : List Row} (valid : Valid d root) (execution : Executes root d q s out) :
+    out = rangeRows (flatten d root) q := by
+  cases execution with
+  | buffered => exact visit_eq_rangeRows q d root valid
+  | branches hit => exact BorrowedDescent.exactRange hit q d root valid
+  | leaves file steps resolve rows pinned done =>
+    exact LeafReuse.cached_range file steps resolve q d root _ pinned valid done
+
+-- List order and multiplicity are observable, including repeated intervals.
+inductive Runs (root : Page) (d : Nat) :
+    List Strategy → List Interval → List (List Row) → Prop where
+  | nil : Runs root d [] [] []
+  | cons {s q out ss qs results} :
+      Executes root d q s out → Runs root d ss qs results →
+      Runs root d (s :: ss) (q :: qs) (out :: results)
+
+theorem trace_exact {root : Page} {d : Nat} {ss : List Strategy}
+    {qs : List Interval} {results : List (List Row)} (valid : Valid d root)
+    (h : Runs root d ss qs results) :
+    results = qs.map (rangeRows (flatten d root)) := by
+  induction h with
+  | nil => rfl
+  | cons execution _ ih => rw [List.map_cons, exact_scan valid execution, ih]
+
+theorem strategies_agree {root : Page} {d : Nat} {a b : List Strategy}
+    {qs : List Interval} {xs ys : List (List Row)} (valid : Valid d root)
+    (left : Runs root d a qs xs) (right : Runs root d b qs ys) : xs = ys :=
+  (trace_exact valid left).trans (trace_exact valid right).symm
+
+end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges

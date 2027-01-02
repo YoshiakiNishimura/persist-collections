@@ -245,3 +245,100 @@ capacity model to a completed [stack traversal](../src/durable_bplus_tree/sessio
 filtering the flattened valid tree, including order. It assumes the
 uncached trace resolves to that pinned tree. This is a handwritten model.
 It does not prove the Rust codec, I/O, callback effects or memory sizing.
+
+## Adaptive range selection
+
+Keep one [AdaptiveRanges](../src/durable_bplus_tree/session/capacity/ranges.rs)
+per pinned version. It starts empty and uses the existing constrained latency
+controller. Pass per-query estimates and an interval mass function, such as
+a histogram estimate. For dense integer keys this can be the inclusive width.
+
+```rust
+use persist_collections::{Postcard, ReadSession, ScanBuffers};
+use persist_collections::cache_capacity::{
+    AdaptiveRanges, MemoryBudget, RangeCosts, RangeStrategy, Sizing,
+};
+use std::num::NonZeroUsize;
+
+pub fn count_ranges(
+    view: ReadSession<u64, u64, Postcard>,
+    budget: MemoryBudget,
+    history: NonZeroUsize,
+    queries: &[(u64, u64, RangeCosts)],
+    scratch: &mut ScanBuffers,
+) -> std::io::Result<Vec<(RangeStrategy, usize)>> {
+    let sizing = Sizing { key: |_| Some(0), value: |_| Some(0) };
+    let mut scans = AdaptiveRanges::new(view, budget, sizing, history);
+    queries.iter().map(|(lo, hi, costs)| {
+        let mut count = 0;
+        let decision = scans.try_visit(
+            lo, hi, scratch, *costs,
+            |a, b| b.saturating_sub(*a).saturating_add(1),
+            |_, _| { count += 1; Ok(()) },
+        )?;
+        Ok((decision.strategy, count))
+    }).collect()
+}
+```
+
+The forecast replays the last N successful nonempty ranges, bounded by
+the configured history. Frequency is measured per query, independent of
+wall time. Each positive intersection saves one estimated descent.
+For leaves the additional saving is the decode estimate times the fraction
+of the current range covered by that prior query, capped at one and rounded
+down per intersection. Repeated intervals count repeatedly. Unknown or zero
+mass contributes no savings. Each candidate pays its per-query probe cost
+over the horizon plus a one-time fill cost on entry. The decision exposes
+the three predicted avoidable costs before filtering. Fixed callback work
+is omitted. History stores two cloned bounds per entry outside the pool.
+
+The controller filters on estimated decoded bytes and normally requires
+two consecutive proposals to switch. Switching clears the pool and keeps
+the pin. The actual admission checks still enforce decoded, encoded and
+page limits even with optimistic estimates. Stale statistics can waste
+work. The caller calibrates times and sizes, which are not measured on
+each production read. A callback error may follow a prefix and a policy
+change, but does not add history.
+
+### End-to-end comparison
+
+Median milliseconds per 48-query batch, including selection, population,
+switches and cleanup. The last column counts buffered, branch and leaf
+choices in one adaptive batch.
+
+| Pattern | Budget | Buffered | Branches | Leaves | Adaptive | Choices |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Disjoint within history | 512 KiB | 6.863 | 6.777 | 8.051 | 6.987 | 48 / 0 / 0 |
+| Repeated | 512 KiB | 6.499 | 6.299 | 0.984 | 1.413 | 3 / 0 / 45 |
+| Alternating with 50% overlap | 512 KiB | 6.695 | 6.511 | 1.125 | 1.555 | 3 / 0 / 45 |
+| Repeated | 64 KiB | 6.880 | 6.607 | 7.104 | 6.641 | 3 / 45 / 0 |
+| Repeated, disjoint, repeated | 512 KiB | 7.022 | 6.781 | 3.754 | 4.294 | 23 / 0 / 25 |
+
+Use a fixed leaf plan for known, stable reuse that fits. The adaptive
+plan pays for exploration but avoids keeping leaves for disjoint ranges.
+The three phases last 16 queries each. A small timing gap is inconclusive.
+
+WSL Linux, Rust 1.100.0 release, one pinned CPU, warm OS cache. Five
+processes each ran 12 rotations of four plans per condition, giving 60
+samples per cell. Each starts with a fresh session on a generated
+65,536-row Postcard tree. Each scan checks 4,096 ordered values using a
+16 KiB window. Session opening and scratch allocation are outside timing.
+The eight-query history is shorter than the disjoint cycle of 16.
+The estimates use the preceding 4,096-row measurements as a guide:
+84 microseconds for decoding, 12 for full probing, 100 for population,
+2,400 branch bytes and 219,200 total bytes. The assumed descent, branch
+probe and branch fill costs are 2, 0.2 and 2 microseconds. These inputs
+are specific to this experiment. The [driver](../tests/adaptive_ranges.rs)
+prints times in microseconds and selection counts.
+
+```sh
+cargo +1.100.0 test --release --locked --all-features --test adaptive_ranges -- --ignored --nocapture
+```
+
+[AdaptiveRanges.strategies_agree](../lean/DurableSessions.lean) connects
+the [dispatcher](../src/durable_bplus_tree/session/capacity/ranges.rs)
+to the buffered, borrowed descent and leaf reuse models. For any two
+sequences of strategy decisions, completed scans of the same intervals
+on the same valid pinned tree return identical ordered lists. The model
+assumes the leaf trace resolves to that tree. It does not verify physical
+I/O, Rust extraction, timing estimates or optimality.
