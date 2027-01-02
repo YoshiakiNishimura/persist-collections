@@ -1688,10 +1688,117 @@ descent cost told to the dispatchers came out between 0.2 and 4.7 µs from run t
 The decoded bytes are what the budget charges, not the resident set of the process. The
 defaults of `AdaptiveRanges` are unchanged; these settings are opt-in.
 
+### The settings apart, with measured probe and fill costs
+
+The section above told the dispatchers one cost and left the rest at zero. Here the four
+combinations of `Retention` and `Evaluation`, without shadow descents, are told five costs
+measured at the start of each run: what a descent saves, a probe of a branch cache and of a
+pool of leaves, and filling either.
+
+```sh
+target/release/examples/multi_range "$dir" measure 1024 costs > /tmp/costs.csv
+target/release/lab summary multi-range-adapt < /tmp/costs.csv
+```
+
+Each cost is the median of nine paired differences between two fixed readers of the same
+batch of 64 new ranges, divided by 64; a difference below zero counts as zero. The batches
+are those of the section above, with hot sets of 64 and of 448 ranges: a cycle of 448 is
+seven batches long, inside the history of 512. Warm under 16 and 256 MiB with 96 batches;
+then cold, every file of the store dropped from the page cache before every reader, the
+costs measured cold, under 256 MiB with 48 batches. Three runs per value size, in
+`measurements/multi-range-costs-<bytes>.csv.gz`, at a load average of 3.8 to 7.7.
+
+**The costs could not be measured to the precision the choice needs.** Over the twelve
+runs, per range:
+
+| page cache | descent | branch probe | full probe | branch fill | full fill |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| warm | 0.8 to 55 µs | 0 to 1.7 µs | 0 to 14.7 µs | 0 to 5.7 µs | 0 to 9.9 µs |
+| cold | 37 to 207 µs | 0 to 128 µs | 0 to 107 µs | 0 to 109 µs | 0 to 100 µs |
+
+A probe costs well under a microsecond and a batch varies by more than that per range, so
+half of the probe and fill costs came out as zero and the rest as noise. Cold, a difference
+is one page read more or less. The figures below are therefore ranges over the three runs
+and both budgets of ratios to no cache, over the later half of the batches, and show how
+each combination behaves under costs that are wrong in either direction.
+
+Warm:
+
+| values | hot of 64, set | leaves, fixed | discard, recurrences | keep, recurrences | discard, window | keep, window |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 8 bytes | 32, 64 | 0.52 to 0.60 | 1.09 to 1.20 | 0.75 to 1.15 | 1.12 to 1.26 | 0.76 to 0.92 |
+| 8 bytes | 56, 64 | 0.23 to 0.32 | 1.18 to 1.32 | 0.45 to 0.88 | 1.19 to 1.42 | 0.41 to 0.48 |
+| 8 bytes | 56, 448 | 0.25 to 0.37 | 0.95 to 1.42 | 0.49 to 0.84 | 0.94 to 1.66 | 0.37 to 0.48 |
+| 8 bytes | 64, 448 | 0.14 to 0.18 | 0.73 to 1.05 | 0.24 to 0.83 | 0.22 to 0.36 | 0.22 to 0.32 |
+| 256 bytes | 32, 64 | 0.40 to 0.50 | 0.98 to 1.11 | 0.54 to 1.03 | 0.94 to 1.11 | 0.62 to 0.71 |
+| 256 bytes | 56, 64 | 0.19 to 0.24 | 1.06 to 1.32 | 0.26 to 0.99 | 1.18 to 1.30 | 0.27 to 0.29 |
+| 256 bytes | 56, 448 | 0.19 to 0.24 | 0.96 to 1.22 | 0.26 to 0.98 | 1.09 to 1.24 | 0.26 to 0.31 |
+| 256 bytes | 64, 448 | 0.09 to 0.12 | 0.93 to 1.29 | 0.15 to 0.98 | 0.15 to 0.17 | 0.14 to 0.17 |
+| 1 KiB | 32, 64 | 0.39 to 0.65 | 0.98 to 1.04 | 0.50 to 0.60 | 1.02 to 1.11 | 0.54 to 0.64 |
+| 1 KiB | 56, 64 | 0.16 to 0.20 | 1.00 to 1.28 | 0.16 to 0.24 | 1.08 to 1.25 | 0.18 to 0.21 |
+| 1 KiB | 56, 448 | 0.16 to 1.03 | 1.00 to 1.14 | 0.21 to 1.06 | 1.08 to 1.19 | 0.18 to 0.21 |
+| 1 KiB | 64, 448 | 0.04 to 0.06 | 0.99 to 1.19 | 0.06 to 1.04 | 0.06 to 0.08 | 0.06 to 0.08 |
+| 4 KiB | 32, 64 | 0.41 to 0.72 | 0.90 to 1.16 | 0.51 to 1.04 | 0.95 to 1.18 | 0.50 to 0.59 |
+| 4 KiB | 56, 64 | 0.14 to 0.18 | 1.00 to 1.14 | 0.15 to 1.02 | 1.02 to 1.12 | 0.14 to 0.15 |
+| 4 KiB | 56, 448 | 0.12 to 1.06 | 1.00 to 1.10 | 0.12 to 1.06 | 0.93 to 1.16 | 0.14 to 1.06 |
+| 4 KiB | 64, 448 | 0.01 to 1.05 | 0.94 to 1.10 | 0.02 to 1.06 | 0.02 to 1.11 | 0.02 to 1.06 |
+
+Cold, 256 MiB:
+
+| values | hot of 64, set | leaves, fixed | discard, recurrences | keep, recurrences | discard, window | keep, window |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 8 bytes | 56, 64 | 0.14 to 0.15 | 1.00 to 1.05 | 0.16 to 0.63 | 1.00 to 1.13 | 0.16 |
+| 8 bytes | 64, 448 | 0.00 | 0.00 to 0.69 | 0.00 to 0.68 | 0.00 | 0.00 |
+| 256 bytes | 56, 64 | 0.13 to 0.14 | 0.91 to 1.04 | 0.15 to 0.94 | 0.96 to 1.02 | 0.15 to 0.93 |
+| 256 bytes | 64, 448 | 0.00 | 0.00 to 0.95 | 0.00 to 0.94 | 0.00 to 0.91 | 0.00 to 0.90 |
+| 1 KiB | 56, 64 | 0.13 to 0.15 | 1.03 to 1.21 | 0.16 to 1.20 | 1.03 to 1.17 | 0.16 to 0.18 |
+| 1 KiB | 64, 448 | 0.00 | 0.00 to 0.98 | 0.00 to 0.97 | 0.00 | 0.00 |
+| 4 KiB | 56, 64 | 0.13 | 0.98 to 1.02 | 0.14 to 0.97 | 0.99 to 1.04 | 0.14 to 0.15 |
+| 4 KiB | 64, 448 | 0.00 | 0.97 to 1.01 | 0.92 to 0.99 | 0.00 | 0.00 |
+
+- **Recurrences depends on the full probe coming out near zero.** It credits a leaf only
+  for the ranges that overlap the one asked for, so any probe cost above that small credit
+  rules the leaf path out, also when every range is hot: the upper ends near 1 in both
+  columns are the runs where a probe cost was measured, the lower ends those where it came
+  out as zero. With the pool kept and a probe cost of zero it equals keep with window.
+- **Window without keeping** takes the leaf path when all ranges are hot, 0.02 to 0.36 in
+  every run but one, and loses it to every new range when some are not: 0.93 to 1.66, the
+  pool emptied 15 to 16 times a batch.
+- **Keep with window** is the only combination that reached the fixed pool of leaves in
+  partly hot batches in every warm run with values up to 1 KiB, at 14 to 15 MiB held where
+  the fixed pool holds 25 to 36 MiB. Its upper ends: 4 KiB with a set of 448 under 16 MiB,
+  where the hot leaves do not fit; and cold with 256 bytes, two runs where the full probe
+  was measured at 36 and 75 µs, above what a leaf was seen to save, and it stayed with
+  branches at 0.86 to 0.97.
+- **A long cycle** of 448 ranges, all hot, is taken by window in all runs and by
+  recurrences in the runs with a zero probe cost.
+- **Half of the ranges hot out of 448**: a hot range returns after 14 batches, and no
+  combination reads it through leaves, 0.90 to 1.29 against 0.39 to 0.63 for the fixed
+  pool where that fits. The window takes every query to reuse what one earlier query
+  covered, and here one in two does.
+- **New ranges only**: 0.88 to 1.27 for all four; none is told enough to take the branch
+  path, which a fixed branch cache does at 0.69 to 1.17. The shadow descents of the section
+  above are what finds it.
+- **Cold**, a batch takes 43 to 140 ms without a cache, and a pool that holds the hot
+  leaves answers without reading: 0.00 to 0.18 where the leaf path is taken.
+- **The 95th percentile** follows the median where the leaf path is held: keep with window
+  0.19 to 0.84 at 56 hot ranges up to 1 KiB against 1.11 to 6.18 for the two that discard.
+- **Changes of path** per batch of 64: 0 with new ranges or all hot, 15 to 16 at 56 hot
+  ranges for all four, and 62 to 64 at 32 hot ranges with the pool kept, where every
+  change costs no page.
+- No reader held more decoded bytes than its budget in any of the 117 thousand rows.
+
+What limits this: one host and a virtual disk, under a load that moved the descent cost by
+a factor of up to fifteen between runs of one value size; three runs; ranges of 16 keys;
+costs measured once at the start and not again. A caller that cannot measure a probe to a
+tenth of a microsecond is in the position of these runs, which is the case for not
+requiring the probe costs at all. The defaults of `AdaptiveRanges` are unchanged.
+
 Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
 values and 256 ranges a batch; the steady state with 4 KiB values; hot ranges that come in
 runs and not evenly spread; the kept pool with ranges longer than 16 keys or cold; a
-dispatcher given measured probe and fill costs; a prior together with the kept pool; a prior
+dispatcher that measures its own probe and fill costs while it runs; shadow descents
+together with measured costs; a prior together with the kept pool; a prior
 under a capacity that does not hold every branch; a memo together with a branch cache; the
 heap of a memo or of a pool whose values are not byte strings; concurrent readers; other
 engines.

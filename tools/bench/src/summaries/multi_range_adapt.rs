@@ -1,6 +1,6 @@
-//! The `adapt` mode of the `multi_range` example: fixed sessions and
-//! adaptive dispatchers under the same budget, over batches that mix a hot
-//! set with new ranges.
+//! The `adapt` and `costs` modes of the `multi_range` example: fixed
+//! sessions and adaptive dispatchers under the same budget, over batches
+//! that mix a hot set with new ranges, with the page cache warm or cold.
 //!
 //! Input rows as for `multi-range-shift`, with `scenario`, which starts
 //! with `hot<n>` for the ranges of a batch drawn from the hot set; `pool`,
@@ -42,8 +42,8 @@ struct Trial {
     leaves: i64,
     resident: i64,
 }
-/// Value bytes, hot ranges per batch, size of the hot set, budget.
-type Case = (i64, i64, i64, i64);
+/// Value bytes, page cache, hot ranges per batch, size of the hot set, budget.
+type Case = (i64, String, i64, i64, i64);
 
 fn size(bytes: i64) -> String {
     if bytes == 0 {
@@ -84,7 +84,13 @@ pub fn summarize(input: &str) -> Outcome {
             .and_then(|count| count.parse::<i64>().ok())
             .ok_or_else(|| format!("no count of hot ranges in {scenario:?}"))?;
         cases
-            .entry((field("value_bytes")?, hot, field("pool")?, field("budget")?))
+            .entry((
+                field("value_bytes")?,
+                row.get("cache").to_owned(),
+                hot,
+                field("pool")?,
+                field("budget")?,
+            ))
             .or_default()
             .entry(session)
             .or_default()
@@ -105,15 +111,15 @@ pub fn summarize(input: &str) -> Outcome {
     let short = |name: &str| name.trim_start_matches("adapt-").to_owned();
     let mut times = BTreeMap::<i64, String>::new();
     let mut deeds = BTreeMap::<i64, String>::new();
-    for ((bytes, hot, set, budget), sessions) in &cases {
+    for ((bytes, cache, hot, set, budget), sessions) in &cases {
         let Some(none) = sessions.get(REFERENCE) else {
             return Err(format!(
-                "hot {hot}, set {set}, budget {budget}: no session named {REFERENCE}"
+                "{cache}, hot {hot}, set {set}, budget {budget}: no session named {REFERENCE}"
             ));
         };
         let none = sorted(later(none).iter().map(|trial| trial.ms));
         let base = median(none.iter().copied());
-        let head = format!("| {hot} | {set} | {} |", size(*budget));
+        let head = format!("| {cache} | {hot} | {set} | {} |", size(*budget));
         let time = times.entry(*bytes).or_default();
         let deed = deeds.entry(*bytes).or_default();
         write!(
@@ -168,8 +174,8 @@ pub fn summarize(input: &str) -> Outcome {
             out.push('\n');
         }
         let columns = |first: &str| {
-            let mut line = format!("| hot of 64 | hot set | budget |{first}");
-            let mut rule = "| ---: | ---: | ---: |".to_owned();
+            let mut line = format!("| page cache | hot of 64 | hot set | budget |{first}");
+            let mut rule = "| --- | ---: | ---: | ---: |".to_owned();
             if !first.is_empty() {
                 rule.push_str(" ---: |");
             }
@@ -248,20 +254,20 @@ mod tests {
         assert!(lines[0].starts_with("Values of 8 bytes: median batch time"));
         assert_eq!(
             lines[2],
-            "| hot of 64 | hot set | budget | none ms | branches | leaves | improved |"
+            "| page cache | hot of 64 | hot set | budget | none ms | branches | leaves | improved |"
         );
         assert_eq!(
             lines[4],
-            "| 56 | 256 | 16 MiB | 4.000 (1.00) | | 0.25 (0.25) | 0.50 (0.50) |"
+            "| warm | 56 | 256 | 16 MiB | 4.000 (1.00) | | 0.25 (0.25) | 0.50 (0.50) |"
         );
         assert!(lines[6].starts_with("Values of 8 bytes: probes that hit"));
         assert_eq!(
             lines[8],
-            "| hot of 64 | hot set | budget | branches | leaves | improved |"
+            "| page cache | hot of 64 | hot set | budget | branches | leaves | improved |"
         );
         assert_eq!(
             lines[10],
-            "| 56 | 256 | 16 MiB | | 0.90, 2.0 MiB | 0.75, 1.0 MiB, 3.0 changes, 40 leaves |"
+            "| warm | 56 | 256 | 16 MiB | | 0.90, 2.0 MiB | 0.75, 1.0 MiB, 3.0 changes, 40 leaves |"
         );
         assert_eq!(lines.len(), 11);
     }
