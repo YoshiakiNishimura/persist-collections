@@ -1078,9 +1078,12 @@ arms answer the same batch one after the other, and the first arm moves by one f
 batch. Cold, the files of the store are dropped before every trial; the session keeps its
 branches.
 
-The library does not count the lookups of a scan, so the hit rate is derived: a batch needs
-its scans times the branch levels below the root (4 with 8-byte values, 3 with the larger
-ones), and the branches it did not admit to the cache it already had.
+The hit rates of this part and the next two are derived, because the runs were made before
+the session counted the probes of a scan: a batch needs its scans times the branch levels
+below the root (4 with 8-byte values, 3 with the larger ones), and the branches it did not
+admit to the cache it already had. The example now writes the `hits` and `misses` of
+`scan_cache_stats`, and the summaries use them where a run has them; see
+[Counted hit rates](#counted-hit-rates) for how the two differ.
 
 ```sh
 target/release/examples/multi_range /tmp/multi-range measure 8 kept > /tmp/kept.csv
@@ -1230,10 +1233,188 @@ ratio within 0.9 to 1.1 is not a finding: arms that differ in nothing moved that
   steady state is in the part before this one.
 - **4 KiB values.** No limit and no schedule left the noise warm: 0.92 to 1.04. Cold, `Auto`
   with the bridge on dense ranges of 16 keys took 0.81 to 1.02.
-- **Memory.** A limit counts the encoded bytes of the pages. A full cache of branches with
-  8-byte keys took 3.1 times its limit on the heap, about 370 bytes a page, measured with a
-  counting allocator outside this repository.
+- **Memory.** A limit counts the encoded bytes of the pages, and the heap is more; see
+  [Heap of the caches](#heap-of-the-caches).
+
+### Counted hit rates
+
+`ReadSession::scan_cache_stats` counts the branch probes of the descents of cached scans.
+`measure <bytes> kept` and `steady` write them per trial, and `multi-range-kept` and
+`multi-range-steady` use them where the run has them; each report ends with a line that says
+whether its rates are counted or derived. `lab summary multi-range-hit-rates` prints both for
+a run that has the counts. Two runs were repeated with them, 8-byte values kept and 1 KiB
+values steady, stored as `measurements/multi-range-kept-8-counted.csv.gz` and
+`measurements/multi-range-steady-1024-counted.csv.gz`.
+
+- **The two differ by the root.** A descent probes the root and one branch on each level
+  below it. The session holds the root from its start, so that probe always hits, and the
+  derived rate left it out. In all 540 arms of the two runs
+  `counted = (derived · levels + 1) / (levels + 1)`, to the last digit, and the counted misses
+  are the admissions the derived rate was made from.
+- **Size of the difference.** Up to 0.17 with four levels and 0.19 with three; the counted
+  rate is the higher one. A derived 0.17 is a counted 0.34, a derived 0.84 a counted 0.87.
+- **Which to read.** The counted rate is what the library reports and what the
+  [cost model](cache-cost-model.md) uses. The derived rate says how much of the cache beyond
+  the root was of use. The tables above stay as they were measured, derived.
+
+### Leaf memos
+
+`try_visit_range_memoized` reads a range through a caller's `ScanMemo`, which keeps decoded
+leaves. A leaf is reused only when the bytes just read equal the bytes the memo holds, so
+the memo saves decoding and never a read, and it can pay only when leaves come again.
+`measure <bytes> memo` keeps sessions over 48 batches of 64 ranges that come from a pool of
+one batch, of eight in turn, or are new every time. The arms answer each batch one after the
+other, rotated: no cache and a branch cache of 16 MiB, both with `Given`, which lends the
+rows as the memo does, and memos of 1 MiB, 16 MiB and 256 MiB. Cold, with the short ranges
+only.
+
+```sh
+target/release/examples/multi_range /tmp/multi-range measure 1024 memo > /tmp/memo.csv
+target/release/lab summary multi-range-memo < /tmp/memo.csv
+```
+
+A cell is the median batch time over the second half of the batches as a ratio to the
+session without a cache; for a memo, with what it held at the end and the leaves it reused
+in a batch. One run each with 8 bytes, 256 bytes, 1 KiB and 4 KiB, stored as
+`measurements/multi-range-memo-<bytes>.csv`. With 1 KiB values:
+
+Values of 1024 bytes, page cache warm
+
+| layout | keys per range | batches | none ms | branches | 1m | 16m | 256m |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| dense | 16 | the same batch | 2.102 | 0.95 | 0.70 (1014 KiB, 63 leaves) | 0.25 (1046 KiB, 128 leaves) | 0.26 (1046 KiB, 128 leaves) |
+| dense | 16 | 8 batches in turn | 2.079 | 0.94 | 0.69 (1014 KiB, 63 leaves) | 0.26 (8365 KiB, 128 leaves) | 0.26 (8365 KiB, 128 leaves) |
+| dense | 16 | new every time | 2.114 | 0.97 | 0.71 (1014 KiB, 63 leaves) | 0.71 (16374 KiB, 63 leaves) | 0.93 (41676 KiB, 63 leaves) |
+| dense | 256 | the same batch | 17.590 | 1.03 | 1.06 (1014 KiB, 5 leaves) | 1.10 (16375 KiB, 63 leaves) | 0.30 (16488 KiB, 1088 leaves) |
+| dense | 256 | 8 batches in turn | 18.123 | 0.96 | 1.01 (1014 KiB, 6 leaves) | 1.07 (16375 KiB, 63 leaves) | 0.29 (94194 KiB, 1088 leaves) |
+| dense | 256 | new every time | 17.186 | 0.99 | 1.11 (1014 KiB, 7 leaves) | 1.12 (16375 KiB, 63 leaves) | 0.32 (238456 KiB, 1088 leaves) |
+| scattered | 16 | the same batch | 2.157 | 0.95 | 1.12 (1014 KiB, 0 leaves) | 0.32 (1979 KiB, 123 leaves) | 0.32 (1979 KiB, 123 leaves) |
+| scattered | 16 | 8 batches in turn | 2.463 | 1.06 | 1.16 (1014 KiB, 0 leaves) | 0.33 (15731 KiB, 125 leaves) | 0.31 (15731 KiB, 125 leaves) |
+| scattered | 16 | new every time | 2.186 | 0.98 | 1.11 (1014 KiB, 0 leaves) | 1.07 (16374 KiB, 6 leaves) | 0.97 (80726 KiB, 29 leaves) |
+| scattered | 256 | the same batch | 17.884 | 0.99 | 1.02 (1014 KiB, 0 leaves) | 1.12 (16374 KiB, 0 leaves) | 0.28 (17452 KiB, 1085 leaves) |
+| scattered | 256 | 8 batches in turn | 17.278 | 1.00 | 1.06 (1014 KiB, 0 leaves) | 1.13 (16374 KiB, 21 leaves) | 0.28 (112556 KiB, 1085 leaves) |
+| scattered | 256 | new every time | 17.838 | 1.00 | 1.08 (1014 KiB, 0 leaves) | 1.13 (16374 KiB, 31 leaves) | 0.49 (245957 KiB, 990 leaves) |
+
+- **Large values that recur.** Where the memo held what recurs, a batch took 0.23 to 0.33 of
+  the time with values of 1 KiB and 4 KiB and 0.42 to 0.49 with 256 bytes, in both layouts
+  and both range lengths. The branch cache gave 0.85 to 1.06 there.
+- **A memo that reuses nothing** costs: 1.02 to 1.44 with values of 256 bytes and above,
+  where it was smaller than what recurs or where nothing recurs. It copies every leaf it
+  reads and evicts it unused.
+- **Small values.** With 8-byte values a recurring batch of 16-key ranges took 0.88 to 0.95,
+  and ranges of 1024 keys took 2.03 to 3.76 times as long as without a memo, reused or not.
+  The memoized scan reads every leaf by itself, where the other scans read several leaves in
+  one window; with small values that costs more than the decoding saved.
+- **"New every time" can recur.** Dense batches of long ranges share leaves from batch to
+  batch: a memo of 256 MiB reused 1088 leaves a batch there and took 0.32 with 1 KiB values.
+- **Cold.** The ratios follow the way of reading, not the memo: scattered ranges of 16 keys
+  with 8-byte values took 0.59 to 0.66 whether the memo reused 124 leaves a batch or two, and
+  dense ranges with 256-byte values took 1.59 to 2.26.
+- **What it holds.** Up to its limit and not above it in any row: 256 MiB with 4 KiB values.
+
+### Heap of the caches
+
+The limits of `Branches` and of `ScanMemo` count encoded bytes, and both hold decoded pages.
+`cache_memory` fills each on stores that differ in the key type, the value size and the
+number of rows, and counts the heap the cache added with a counting allocator: as the bytes
+asked for, and as the bytes the system allocator gave.
+
+```sh
+target/release/examples/cache_memory /tmp/cache-memory > /tmp/cache_memory.csv
+target/release/lab summary cache-memory < /tmp/cache_memory.csv
+```
+
+One run of 48 stores, stored as `measurements/cache-memory.csv`. A branch cache that holds
+every branch of a store of 2 million rows with 8-byte values:
+
+| Key | Pages | Encoded per page | Heap per page | Heap / encoded |
+| --- | ---: | ---: | ---: | ---: |
+| `u64` | 8739 | 122 | 372 | 3.05 |
+| text, 16 bytes | 8739 | 346 | 1012 | 2.92 |
+| text, 64 bytes | 8739 | 1115 | 1779 | 1.60 |
+| text, 12 to 75 bytes | 8739 | 787 | 1444 | 1.84 |
+
+- **The heap follows the links, not the encoded bytes.** 116 bytes a page and, for each of
+  its 16 links, the link and the heap of its key give 372, 1012 and 1780 bytes for the first
+  three rows. The ratio to the encoded size falls as keys grow, from 3.05 to 1.60.
+- **The value size does not enter.** Branches hold keys only: the heap per page of a key
+  type was within 3 % from 8 bytes to 4 KiB, for stores of the same number of rows.
+- **Small caches cost more per byte.** With 17 branches, 6.0 to 7.5 times the encoded size
+  for `u64` keys: the tables of the cache are part of the heap.
+- **Leaf memo.** 2.01 to 2.25 times its encoded bytes for values of 256 bytes and above: it
+  keeps a leaf encoded, to compare, and decoded. With 8-byte values, held as byte strings,
+  6.2 to 6.6 times for `u64` keys and 3.0 times for keys of 64 bytes.
+- **Asked and given.** The allocator gave 2 % to 16 % more than was asked for in the branch
+  caches of the table.
+
+The numbers are those of this allocator. A value type that holds its bytes inline takes less
+in a memo than the byte strings of this run.
+
+### The copy on a hit
+
+On a hit a session gives the scan a copy of the branch's links. Two measurements take that
+step apart.
+
+`branch_copy` times the step alone, outside the library, on 65536 branches of 16 links in a
+scattered order, four ways: copy every link; copy the one link used; share the links behind
+a counted pointer; borrow. One run, stored as `measurements/branch-copy.csv`:
+
+```sh
+target/release/examples/branch_copy > /tmp/branch_copy.csv
+target/release/lab summary branch-copy < /tmp/branch_copy.csv
+```
+
+| key | way | ns per hit | least | most | beyond borrow |
+| --- | --- | ---: | ---: | ---: | ---: |
+| u64 | copy-all | 75.9 | 73.2 | 88.3 | +34.3 |
+| u64 | copy-used | 38.4 | 35.8 | 44.0 | -3.2 |
+| u64 | share | 47.7 | 44.2 | 54.5 | +6.1 |
+| u64 | borrow | 41.6 | 39.3 | 67.1 | +0.0 |
+| text-16 | copy-all | 525.3 | 503.3 | 554.4 | +307.3 |
+| text-16 | copy-used | 329.2 | 318.2 | 354.5 | +111.2 |
+| text-16 | share | 211.7 | 207.2 | 233.2 | -6.3 |
+| text-16 | borrow | 218.0 | 214.4 | 241.5 | +0.0 |
+| text-64 | copy-all | 608.8 | 592.5 | 632.7 | +333.0 |
+| text-64 | copy-used | 351.5 | 328.3 | 371.9 | +75.7 |
+| text-64 | share | 290.6 | 272.1 | 357.3 | +14.8 |
+| text-64 | borrow | 275.8 | 255.8 | 326.2 | +0.0 |
+
+The second measurement is in the library: a copy of it outside this repository in which a
+hit copies only the links the range spans, against the library as it is, on the same store
+in the same process, the arms taking turns within every batch of 256 ranges. Two runs:
+
+| Keys | Keys per range | Branch cache / no cache | Links used / all links |
+| --- | ---: | ---: | ---: |
+| `u64`, dense | 1 | 0.25 to 0.26 | 1.04 to 1.05 |
+| `u64`, dense | 16 | 0.43 to 0.46 | 1.01 to 1.02 |
+| `u64`, scattered | 1 | 0.48 to 0.51 | 1.00 to 1.02 |
+| `u64`, scattered | 16 | 0.64 to 0.71 | 0.97 to 0.99 |
+| `u64` | 1024 | 0.89 to 0.94 | 1.00 to 1.01 |
+| text of 16 bytes, dense | 1 | 0.54 to 0.56 | 0.53 |
+| text of 16 bytes, dense | 16 | 0.66 to 0.71 | 0.65 to 0.72 |
+| text of 16 bytes, scattered | 1 | 0.63 to 0.66 | 0.64 |
+| text of 16 bytes, scattered | 16 | 0.77 to 0.80 | 0.78 to 0.79 |
+
+- **Integer keys: the copy is not a cost that shows.** Copying one link instead of sixteen
+  changed nothing beyond the spread. The copy of a branch of `u64` keys is one allocation and
+  256 bytes; the changed library still allocates. `branch_copy` puts the whole copy at 34 ns
+  a hit beyond borrowing, which for five probes is 170 ns of a scan that took 500 ns to
+  3.7 µs here: an upper bound of what borrowing or sharing could save, reached only if the
+  allocation is the whole of it.
+- **Text keys: the copy is most of a hit.** A copy of a branch allocates for every key.
+  Copying only the links used took 0.53 to 0.79 of the time of the scan, and `branch_copy`
+  puts the copy at 307 ns a hit beyond borrowing, against 111 ns for one link and nothing
+  for sharing.
+- **What the change needs.** Copying the links used needs no other type for a held branch.
+  Sharing or borrowing avoids the last allocation too, which matters for keys that own heap.
+- **A pitfall of the comparison.** A first run gave the changed library a copy of the store
+  in another file; it came out 7 % to 35 % slower with integer keys. With both on the same
+  file the difference went away. The table is of the runs on the same file.
+
+A [cost model](cache-cost-model.md) for choosing between no cache, a branch cache and a leaf
+memo from these measurements is proposed apart from this report.
 
 Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
-values and 256 ranges a batch; the steady state with 4 KiB values; concurrent readers; other
-engines.
+values and 256 ranges a batch; the steady state with 4 KiB values; a workload between dense
+and scattered, with a hot part; a memo together with a branch cache; the heap of a memo whose
+values are not byte strings; concurrent readers; other engines.

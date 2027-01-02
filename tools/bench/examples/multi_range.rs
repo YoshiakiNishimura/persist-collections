@@ -19,6 +19,9 @@
 //!   long-lived reader would hold it. See [`kept`].
 //! - `steady`: kept sessions over many more batches of scattered ranges,
 //!   until their caches have stopped growing.
+//! - `memo`: kept sessions that read every range through
+//!   `try_visit_range_memoized` with leaf memos of several limits, over
+//!   batches that recur. See [`memo`].
 //!
 //! Every strategy receives the same batch. After the clock has stopped, what
 //! each range received is compared with the generated rows: how many, and a
@@ -42,7 +45,7 @@ use persist_bench::{
     schedule::rotated,
 };
 use persist_collections::{
-    CachePolicy, DurableBPlusTree, Postcard, RangeBatch, ReadSession, ScanBuffers,
+    CachePolicy, DurableBPlusTree, Postcard, RangeBatch, ReadSession, ScanBuffers, ScanMemo,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -79,7 +82,7 @@ const STRATEGIES: [&str; 11] = [
 ];
 /// The read window of `try_visit_range`, for the scans that bring their own.
 const WINDOW: usize = 16 * 1024;
-const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels";
+const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels,hits,misses,pool";
 const PAGES: usize = 1 << 20;
 const KIB: usize = 1024;
 
@@ -206,7 +209,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -222,6 +225,9 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "steady" => {
             (directory, mode, bytes, usize::MAX - 1)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "memo" => {
+            (directory, mode, bytes, usize::MAX - 2)
         }
         _ => return Err(usage()),
     };
@@ -263,6 +269,9 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
         size: store_bytes,
         levels: levels(&db)?,
     };
+    if sessions == usize::MAX - 2 {
+        return memo(&store, keys, lens, &mut out);
+    }
     if sessions >= usize::MAX - 1 {
         let plan = if sessions == usize::MAX {
             Plan::kept(bytes)
@@ -305,6 +314,8 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
                                 cached,
                                 session: db.read_session(policy)?,
                                 buffers: ScanBuffers::dual(WINDOW, 0)?,
+                                memo: None,
+                                leaf_limit: 0,
                             };
                             store.trial(&mut out, cold, round, &case, &mut arm, strategy)?;
                         }
@@ -370,6 +381,86 @@ const LIMITS: [(&str, usize); 5] = [
 /// the batch allows.
 const KEPT: [&str; 2] = ["given", "auto-bridge"];
 
+/// The limits of the leaf memos in `memo` mode.
+const MEMOS: [(&str, usize); 3] = [
+    ("memo-1m", KIB * KIB),
+    ("memo-16m", 16 * KIB * KIB),
+    ("memo-256m", 256 * KIB * KIB),
+];
+/// How many batches recur in a case of `memo` mode: the same batch every
+/// time, one of eight in turn, or a new one every time (0).
+const POOLS: [u64; 3] = [1, 8, 0];
+const MEMO_RANGES: usize = 64;
+const MEMO_BATCHES: u64 = 48;
+
+/// Leaf memos. A memo saves the decoding of a leaf it has seen with the
+/// same bytes, so it can only pay when ranges come again: a case runs its
+/// batches out of a pool of one, of eight, or without a pool. The arms are
+/// kept over the batches of a case and answer each batch one after the
+/// other, rotated: a session without a cache and a session with a branch
+/// cache, both through the library's `Given` schedule, which lends the rows
+/// as the memo does; and one session per memo limit.
+fn memo<V: Cell>(
+    store: &Store<'_, V>,
+    keys: u64,
+    lens: [u64; 2],
+    out: &mut impl io::Write,
+) -> io::Result<()> {
+    let branches = CachePolicy::Branches {
+        pages: PAGES,
+        bytes: 16 * KIB * KIB,
+    };
+    for cold in [false, true] {
+        store.warm(cold, keys)?;
+        for layout in Layout::ALL {
+            for len in lens {
+                // Cold, a long range reads for most of a second.
+                if cold && len != lens[0] {
+                    continue;
+                }
+                for pool in POOLS {
+                    let shape = Shape {
+                        keys,
+                        ranges: MEMO_RANGES,
+                        len,
+                        degree: 1,
+                        layout,
+                    };
+                    let arm = |name, policy, leaf_limit: Option<usize>| -> io::Result<_> {
+                        Ok(Arm {
+                            name,
+                            policy,
+                            cached: policy != CachePolicy::Disabled,
+                            session: store.db.read_session(policy)?,
+                            buffers: ScanBuffers::dual(WINDOW, 0)?,
+                            memo: leaf_limit.map(ScanMemo::new),
+                            leaf_limit: leaf_limit.unwrap_or(0),
+                        })
+                    };
+                    let mut arms = vec![
+                        (arm("memo-none", CachePolicy::Disabled, None)?, "api-given"),
+                        (arm("memo-branches", branches, None)?, "cached-given"),
+                    ];
+                    for (name, limit) in MEMOS {
+                        arms.push((arm(name, CachePolicy::Disabled, Some(limit))?, "memo-each"));
+                    }
+                    let order: Vec<usize> = (0..arms.len()).collect();
+                    for batch in 0..MEMO_BATCHES {
+                        let seed = if pool == 0 { batch } else { batch % pool };
+                        let mut case = Case::new(store, SEED + seed, shape);
+                        case.pool = pool;
+                        for at in rotated(&order, cast::to_usize(batch)) {
+                            let (arm, strategy) = &mut arms[at];
+                            store.trial(out, cold, batch, &case, arm, strategy)?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Long-lived sessions. A case is a layout, a range length, a degree and a
 /// number of ranges; it runs the batches of the [`Plan`], each with new
 /// ranges. An
@@ -432,6 +523,8 @@ fn kept<V: Cell>(
                                         cached,
                                         session: store.db.read_session(policy)?,
                                         buffers: ScanBuffers::dual(WINDOW, 0)?,
+                                        memo: None,
+                                        leaf_limit: 0,
                                     },
                                     strategy,
                                 ));
@@ -471,6 +564,9 @@ struct Case {
     rows: u64,
     distinct: u64,
     answers: Vec<Fold>,
+    /// The batches this one recurs among, in `memo` mode; 0 where every
+    /// batch is new.
+    pool: u64,
 }
 
 impl Case {
@@ -491,6 +587,7 @@ impl Case {
             rows,
             distinct,
             answers,
+            pool: 0,
         }
     }
 
@@ -515,6 +612,10 @@ struct Arm<'a, V> {
     cached: bool,
     session: ReadSession<u64, V, Postcard>,
     buffers: ScanBuffers<false>,
+    /// The decoded leaves the `memo-each` strategy reuses.
+    memo: Option<ScanMemo<u64, V, Postcard>>,
+    /// The limit `memo` was made with.
+    leaf_limit: usize,
 }
 
 impl<V: Cell> Store<'_, V> {
@@ -550,6 +651,8 @@ impl<V: Cell> Store<'_, V> {
             drop_store(self.directory)?;
         }
         let before = arm.session.stats();
+        let probed = arm.session.scan_cache_stats();
+        let reused = arm.memo.as_ref().map_or(0, ScanMemo::hits);
         let found = measure(arm, self.directory, &case.batch, strategy)?;
         if found.folds != case.answers {
             return Err(io::Error::other(format!(
@@ -557,6 +660,10 @@ impl<V: Cell> Store<'_, V> {
             )));
         }
         let stats = arm.session.stats();
+        // The branch probes of this trial's descents, as the session counts
+        // them; `admitted` below is what the hit rate was derived from
+        // before the session counted.
+        let probes = arm.session.scan_cache_stats();
         // A page enters the cache by an admission and leaves it by an
         // eviction, so the two counters give the admissions of this trial.
         let admitted = (cast::to_u64(stats.pages) + stats.evictions)
@@ -568,13 +675,18 @@ impl<V: Cell> Store<'_, V> {
             layout,
             ..
         } = case.shape;
+        // For a memo arm the limit and the bytes held are the memo's.
+        let held = arm
+            .memo
+            .as_ref()
+            .map(|memo| (arm.leaf_limit, memo.encoded_bytes()));
         writeln!(
             out,
-            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{}",
+            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{},{},{},{}",
             self.bytes,
             self.size,
             arm.name,
-            limit(arm.policy),
+            held.map_or(limit(arm.policy), |(limit, _)| limit),
             if cold { "cold" } else { "warm" },
             layout.name(),
             case.rows,
@@ -582,9 +694,16 @@ impl<V: Cell> Store<'_, V> {
             found.ns,
             found.pages,
             stats.pages,
-            stats.bytes,
+            held.map_or(stats.bytes, |(_, bytes)| bytes),
             case.scans(strategy),
-            self.levels
+            self.levels,
+            // A memo counts the leaves it did not decode again, and no
+            // misses; a session counts the branch probes of its descents.
+            arm.memo
+                .as_ref()
+                .map_or(probes.hits - probed.hits, |memo| memo.hits() - reused),
+            probes.misses - probed.misses,
+            case.pool
         )
     }
 }
@@ -649,6 +768,7 @@ fn measure<V: Cell>(
         session,
         buffers,
         cached,
+        memo,
         ..
     } = arm;
     let before = resident_pages(directory)?;
@@ -694,6 +814,16 @@ fn measure<V: Cell>(
             ),
             other => return Err(io::Error::other(format!("no schedule {other:?}"))),
         }?;
+    } else if strategy == "memo-each" {
+        let memo = memo
+            .as_mut()
+            .ok_or_else(|| io::Error::other("memo-each without a memo"))?;
+        for (slot, (first, last)) in batch.iter().enumerate() {
+            session.try_visit_range_memoized(first, last, memo, |key, value| {
+                deliver(&mut folds, slot, *key, value.seen());
+                Ok(())
+            })?;
+        }
     } else {
         let scan = |first: u64, last: u64, row: &mut dyn FnMut(u64, V)| {
             let emit = |key, value| {

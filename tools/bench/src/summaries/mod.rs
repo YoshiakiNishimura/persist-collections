@@ -12,10 +12,13 @@
 use crate::cast;
 use crate::{stats::sorted, table};
 
+pub mod branch_copy;
+pub mod cache_memory;
 pub mod contracts;
 pub mod mixed_contracts;
 pub mod multi_range;
 pub mod multi_range_kept;
+pub mod multi_range_memo;
 pub mod size_reads;
 
 pub type Outcome = Result<String, String>;
@@ -31,12 +34,16 @@ pub struct Entry {
 
 /// Every summary, by the name given on the command line.
 pub const ALL: &[Entry] = &[
+    branch_copy::ENTRY,
+    cache_memory::ENTRY,
     contracts::ENTRY,
     mixed_contracts::ENTRY,
     multi_range::ENTRY,
     multi_range_kept::ENTRY,
     multi_range_kept::BREAK_EVEN,
+    multi_range_kept::HIT_RATES,
     multi_range_kept::STEADY,
+    multi_range_memo::ENTRY,
     size_reads::ENTRY,
 ];
 

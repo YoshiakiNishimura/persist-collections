@@ -67,6 +67,12 @@ impl<'a> Row<'a> {
 }
 
 impl Table {
+    /// Whether the header names `column`.
+    #[must_use]
+    pub fn has(&self, column: &str) -> bool {
+        self.header.iter().any(|name| name == column)
+    }
+
     pub fn rows(&self) -> impl ExactSizeIterator<Item = Row<'_>> + Clone {
         self.rows.iter().map(|fields| Row {
             header: &self.header,

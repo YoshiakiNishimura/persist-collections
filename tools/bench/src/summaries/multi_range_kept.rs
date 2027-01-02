@@ -7,10 +7,14 @@
 //! schedule read either without a cache (`api-`) or through the session's
 //! branch cache (`cached-`); the session without a cache is the reference.
 //!
-//! The hit rate is derived, because the library does not count the lookups
-//! of a scan: a batch needs `scans * levels` branch pages, and those it did
+//! The hit rate is counted where the rows have `hits` and `misses`, the
+//! branch probes of the descents as the session reports them. Runs made
+//! before the session counted lack the two columns; for them the rate is
+//! derived: a batch needs `scans * levels` branch pages, and those it did
 //! not admit it had. A cache too small to admit a page at all would count
-//! as always hitting; the limits of the example are above a page.
+//! as always hitting by that; the limits of the example are above a page.
+//! The report ends with a line that says which of the two it used.
+//! `multi-range-hit-rates` prints both for a run that has the columns.
 //!
 //! `multi-range-kept` prints every arm of every case. `multi-range-break-even`
 //! prints, per schedule, the time of every limit as a ratio to the session
@@ -34,6 +38,12 @@ pub const BREAK_EVEN: Entry = Entry {
     name: "multi-range-break-even",
     usage: "< multi_range_kept.csv",
     run: |input, _| break_even(input),
+};
+
+pub const HIT_RATES: Entry = Entry {
+    name: "multi-range-hit-rates",
+    usage: "< multi_range_kept.csv",
+    run: |input, _| hit_rates(input),
 };
 
 pub const STEADY: Entry = Entry {
@@ -63,6 +73,8 @@ struct Trial {
     pages: f64,
     needed: i64,
     admitted: i64,
+    /// Hits and misses of the branch probes, where the run counted them.
+    probes: Option<(i64, i64)>,
     /// Bytes in the cache after the batch.
     held: i64,
 }
@@ -84,7 +96,26 @@ struct Figures {
 }
 
 impl Arm {
+    /// Counted where every trial has its probes, derived otherwise.
     fn hits(trials: &[&Trial]) -> f64 {
+        Self::counted(trials).unwrap_or_else(|| Self::derived(trials))
+    }
+
+    fn counted(trials: &[&Trial]) -> Option<f64> {
+        let (mut hits, mut misses) = (0, 0);
+        for trial in trials {
+            let (hit, miss) = trial.probes?;
+            hits += hit;
+            misses += miss;
+        }
+        Some(if hits + misses == 0 {
+            0.0
+        } else {
+            hits as f64 / (hits + misses) as f64
+        })
+    }
+
+    fn derived(trials: &[&Trial]) -> f64 {
         let needed: i64 = trials.iter().map(|trial| trial.needed).sum();
         let admitted: i64 = trials.iter().map(|trial| trial.admitted).sum();
         if needed == 0 {
@@ -141,6 +172,7 @@ type Groups = BTreeMap<Group, BTreeMap<Case, BTreeMap<i64, Arm>>>;
 
 fn parse(input: &str) -> Result<Groups, String> {
     let table = Table::parse(input);
+    let counted = table.has("hits") && table.has("misses");
     let mut groups = Groups::new();
     for row in table.rows() {
         let field = |name| integer(row.get(name));
@@ -185,6 +217,11 @@ fn parse(input: &str) -> Result<Groups, String> {
             pages: field("pages_read")? as f64,
             needed: field("scans")? * field("levels")?,
             admitted: field("admitted")?,
+            probes: if counted {
+                Some((field("hits")?, field("misses")?))
+            } else {
+                None
+            },
             held: field("cached_bytes")?,
         });
     }
@@ -221,6 +258,52 @@ fn title(out: &mut String, (value, state, schedule): &Group) {
         STATES[*state]
     )
     .expect("write to a string");
+}
+
+/// End a report with where its hit rates come from.
+fn source(out: &mut String, input: &str) {
+    let table = Table::parse(input);
+    out.push_str(if table.has("hits") && table.has("misses") {
+        "\nHit rates: counted by the session.\n"
+    } else {
+        "\nHit rates: derived from the admissions; the run did not count the probes.\n"
+    });
+}
+
+/// The hit rate of every arm both ways: counted by the session, and derived
+/// from the admissions as it was before the session counted. The last line
+/// gives the largest difference.
+///
+/// # Errors
+///
+/// As [`arms`], and when the run lacks the `hits` and `misses` columns.
+pub fn hit_rates(input: &str) -> Outcome {
+    let mut out = String::new();
+    let mut worst: f64 = 0.0;
+    for (group, cases) in parse(input)? {
+        title(&mut out, &group);
+        out.push_str(
+            "| layout | keys per range | degree | ranges | limit | counted | derived | difference |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        );
+        for ((layout, len, degree, ranges), arms) in cases {
+            for arm in arms.values().filter(|arm| arm.limit > 0) {
+                let trials: Vec<&Trial> = arm.trials.iter().collect();
+                let counted = Arm::counted(&trials)
+                    .ok_or("the run has no hits and misses to compare with")?;
+                let derived = Arm::derived(&trials);
+                worst = worst.max((counted - derived).abs());
+                writeln!(
+                    out,
+                    "| {layout} | {len} | {degree} | {ranges} | {} | {counted:.3} | {derived:.3} | {:+.3} |",
+                    bytes(arm.limit),
+                    counted - derived
+                )
+                .expect("write to a string");
+            }
+        }
+    }
+    writeln!(out, "\nLargest difference: {worst:.3}").expect("write to a string");
+    Ok(out)
 }
 
 /// Every arm: what its cache held, how often it had the branch a descent
@@ -274,6 +357,7 @@ pub fn arms(input: &str) -> Outcome {
             }
         }
     }
+    source(&mut out, input);
     Ok(out)
 }
 
@@ -397,6 +481,7 @@ pub fn steady(input: &str) -> Outcome {
             }
         }
     }
+    source(&mut out, input);
     Ok(out)
 }
 
@@ -448,7 +533,50 @@ mod tests {
             lines[5],
             "| dense | 16 | 1 | 4 | 4 KiB | 3 KiB | 0.50 | 1.00 | 20 | 1.000 | 1.000 | 0.50 | 0.50 |"
         );
-        assert_eq!(lines.len(), 6);
+        assert_eq!(
+            lines[7],
+            "Hit rates: derived from the admissions; the run did not count the probes."
+        );
+        assert_eq!(lines.len(), 8);
+    }
+
+    /// [`input`] with the probes the session counted: twelve a batch, of
+    /// which the cache had three in the first ten batches and all later.
+    fn counted() -> String {
+        let mut text = String::new();
+        for (at, line) in input().lines().enumerate() {
+            let tail = if at == 0 {
+                ",hits,misses"
+            } else if line.contains("kept-none") {
+                ",0,0"
+            } else if (at - 1) / 2 < 10 {
+                ",3,9"
+            } else {
+                ",12,0"
+            };
+            writeln!(text, "{line}{tail}").unwrap();
+        }
+        text
+    }
+
+    #[test]
+    fn counted_probes_replace_the_derived_rate() {
+        let report = arms(&counted()).unwrap();
+        let lines: Vec<&str> = report.lines().collect();
+        // 150 of 240 probes hit; the admissions alone said half.
+        assert_eq!(
+            lines[5],
+            "| dense | 16 | 1 | 4 | 4 KiB | 3 KiB | 0.62 | 1.00 | 20 | 1.000 | 1.000 | 0.50 | 0.50 |"
+        );
+        assert_eq!(lines[7], "Hit rates: counted by the session.");
+        let both = hit_rates(&counted()).unwrap();
+        let lines: Vec<&str> = both.lines().collect();
+        assert_eq!(
+            lines[4],
+            "| dense | 16 | 1 | 4 | 4 KiB | 0.625 | 0.500 | +0.125 |"
+        );
+        assert_eq!(lines[6], "Largest difference: 0.125");
+        assert!(hit_rates(&input()).is_err());
     }
 
     #[test]
@@ -461,7 +589,7 @@ mod tests {
             lines[4],
             "| 16 | 4 | 4 KiB | 3 KiB | 1 of 20 | 0.00 | 0.50 | 0.00 | 0.50 | 1.00 | 0.50 | 1.00 | 0.50 |"
         );
-        assert_eq!(lines.len(), 5);
+        assert_eq!(lines.len(), 7);
     }
 
     #[test]
