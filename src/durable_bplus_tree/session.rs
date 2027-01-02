@@ -14,6 +14,7 @@ pub enum BatchSplit {
 
 use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+mod borrowed;
 pub mod capacity;
 mod group;
 mod memo;
@@ -677,8 +678,21 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         link: &Link<K>,
         secondary: Option<&mut RangeWindow<false>>,
     ) -> io::Result<Page<K, V>> {
+        self.read_charged(reader, link, secondary)
+            .map(|(page, _)| page)
+    }
+
+    fn read_charged<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
+        &mut self,
+        reader: &PageReader<F>,
+        link: &Link<K>,
+        secondary: Option<&mut RangeWindow<false>>,
+    ) -> io::Result<(Page<K, V>, usize)> {
         if let Some(payload) = self.payload(link.address) {
-            return PageReader::<F>::decode_page(link, payload);
+            return Ok((
+                PageReader::<F>::decode_page(link, payload)?,
+                payload.len() + 4,
+            ));
         }
         // Interleaved branch reads must not evict the leaf run. Refill
         // only for a contiguous successor or an incomplete window tail.
@@ -699,7 +713,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             if matches!(page, Page::Leaf(_)) {
                 self.next_leaf = link.address.checked_add(size as u64);
             }
-            return Ok(page);
+            return Ok((page, size));
         }
         self.next_leaf = None;
         // Grow only after exhausting a contiguous window. Interleaved
@@ -748,10 +762,17 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             self.start = link.address;
             self.valid = n;
             if let Some(payload) = self.payload(link.address) {
-                return PageReader::<F>::decode_page(link, payload);
+                return Ok((
+                    PageReader::<F>::decode_page(link, payload)?,
+                    payload.len() + 4,
+                ));
             }
         }
-        reader.read_page(link)
+        let (_, payload) = read_record_bytes(&reader.file, link.address, reader.end)?;
+        Ok((
+            PageReader::<F>::decode_page(link, &payload)?,
+            payload.len() + 4,
+        ))
     }
 }
 

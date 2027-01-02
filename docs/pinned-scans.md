@@ -160,3 +160,88 @@ same available CPU, alternating versions.
 ```sh
 cargo +1.100.0 test --release --locked --all-features --test branch_reuse -- --ignored --nocapture
 ```
+
+## Repeated leaf scans under a decoded budget
+
+For repeated ranges on one pinned version, [try_visit_range_borrowed](../src/durable_bplus_tree/session/borrowed.rs)
+can reuse validated pages from point lookups and previous scans. Configure
+the pool **once** before scanning. Reconfiguration clears it.
+
+```rust
+use persist_collections::{
+    CachePolicy, PageEviction, Postcard, ReadSession, ScanBuffers,
+    cache_capacity::{MemoryBudget, Plan, Sizing},
+};
+
+fn totals(view: &mut ReadSession<String, u64, Postcard>,
+          policy: CachePolicy, budget: MemoryBudget,
+          ranges: &[(String, String)]) -> std::io::Result<Vec<u128>> {
+    view.configure_cache(
+        Plan { policy, eviction: PageEviction::BranchPriority },
+        budget,
+        Sizing { key: |s| Some(s.capacity()), value: |_| Some(0) },
+    );
+    let mut buffers = ScanBuffers::dual(16 * 1024, 0)?;
+    ranges.iter().map(|(lo, hi)| {
+        let mut total = 0u128;
+        view.try_visit_range_borrowed(lo, hi, &mut buffers, |_, value| {
+            total += u128::from(*value);
+            Ok(())
+        })?;
+        Ok(total)
+    }).collect()
+}
+```
+
+Choose `CachePolicy::All` for reuse. With `Branches`, leaves are decoded
+again. With `Disabled`, only scratch space is reused. Budgets cover retained
+page payloads. Scratch windows, pending child links and cache bookkeeping
+are additional. Callbacks must treat rows as immutable. Hits trust the
+pinned version, so they do not recheck disk bytes. Use the existing
+`try_visit_range_cached` for one-off scans that should bypass leaf admission.
+
+### First pass and repeated passes
+
+Each row covers 65,536 consecutive String keys mapping to u64 values.
+The first pass starts with an empty session pool on a warm OS cache.
+The existing owned visitor uses branch caching on the first descent.
+The borrowed visitor probes the pool at every level. Read counts are
+Linux read system calls, including speculative reads, not physical I/O.
+
+| Visitor | Policy | Payload budget | Window | First ms | Repeat ms | Repeat reads | Repeat leaf decodes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Owned | Branches | 8 MiB | 0 | 3.924 | 3.792 | 6,414 | 4,096 |
+| Owned | Branches | 8 MiB | 16 KiB | 2.452 | 2.414 | 354 | 4,096 |
+| Borrowed | Branches | 8 MiB | 16 KiB | 2.716 | 2.651 | 84 | 4,096 |
+| Borrowed | All | 64 KiB | 16 KiB | 2.704 | 2.827 | 357 | 4,096 |
+| Borrowed | All | 8 MiB | 16 KiB | 5.605 | 0.276 | 0 | 0 |
+
+With read-ahead, leaf decoding took about 60% of the instrumented owned
+scan. Branch hits alone reduced reads but left this cost intact. At
+64 KiB the working set churned. At 8 MiB the pool charged 3,495,200
+bytes after the first pass and the repeat was 8.7 times faster than the
+owned 16 KiB baseline. Including population, the measured medians favor
+reuse from the third pass. For 4,096 rows the same comparison was
+135 versus 12 microseconds on repeat, with 219,200 bytes retained.
+These break-even points depend on the layout, codec, load and access pattern.
+
+Run the [benchmark](../tests/leaf_reuse.rs) with no concurrent tests.
+
+```sh
+cargo +1.100.0 test --locked --release --all-features --test leaf_reuse -- --ignored --nocapture
+```
+
+WSL Linux, one pinned CPU, seven processes in fixed condition order.
+Times use native Postcard, taking the median of the seven first passes
+and the median of seven within-process medians of eleven repeats. Each
+callback checks the value sequence. A separate profiling pass wraps the
+same codec, timing leaf decoding including allocations but excluding
+fence checks. It samples the process read counter before and after each
+scan and subtracts the probe read. Timing probes add overhead. The OS
+cache was never flushed. No cold disk or production workload is implied.
+
+[LeafReuse.cached_range](../lean/DurableSessions.lean) connects the
+capacity model to a completed [stack traversal](../src/durable_bplus_tree/session/borrowed.rs). It proves equality to
+filtering the flattened valid tree, including order. It assumes the
+uncached trace resolves to that pinned tree. This is a handwritten model.
+It does not prove the Rust codec, I/O, callback effects or memory sizing.

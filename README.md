@@ -186,6 +186,8 @@ For grouped commits, pass `|| gate.blocked()` as the last argument of `CowTransa
 
 `CachePolicy::Disabled`, `Branches` and `All` control a per-session FIFO for point reads. The two limits count pages and encoded bytes including lengths. Decoded heap usage can be higher. The session reuses the file opened during validation. If the policy admits the validated root, it counts toward occupancy immediately. Only lookups count as hits or misses. Inspect `stats()` for occupancy, hits, misses and evictions.
 
+For repeated scans, [borrow cached leaves](docs/pinned-scans.md#repeated-leaf-scans-under-a-decoded-budget) with the same session and budget.
+
 For an independent decoded payload budget, open a disabled read session and call `configure_cache(plan, MemoryBudget(bytes), sizing)` using `cache_capacity`. This clears the pool without changing the pinned version. `cache_usage()` separates encoded records from retained page objects, vector capacities and nested allocations reported by `Sizing` (for example `Some(s.capacity())` for a String and `Some(0)` for u64). Return stable sizes and count shared data per reference. Unknown or overflowing charges bypass admission. Cache tables, allocator overhead, scratch space and OS caches are extra. This is not an RSS limit.
 
 [`adapt_cache`](src/durable_bplus_tree/session/capacity.rs) passes caller cost estimates to the constrained adaptive controller. Every admission checks the budget even when estimates are stale. The handwritten `Capacity.query_exact` model in [`DurableSessions.lean`](lean/DurableSessions.lean) proves equivalence to uncached probes of a pinned file under arbitrary retention choices. It does not verify Rust allocation sizes, I/O or optimizer costs.

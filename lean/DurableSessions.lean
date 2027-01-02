@@ -6004,3 +6004,98 @@ theorem exactRange (hit : Nat → Bool) (q : Interval) (d : Nat) (page : Page)
   rw [same, visit_eq_rangeRows q d page valid]
 
 end PersistCollections.BPlusTree.BorrowedDescent
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.LeafReuse
+
+-- Stack top at the right. A child is owned until popped, even if admitting
+-- its parent or another child evicts a cached page.
+abbrev Task := Nat × Page
+
+def pending (q : Interval) (stack : List Task) : List Row :=
+  stack.reverse.flatMap (fun t => visit q t.1 t.2)
+
+def push (q : Interval) (d : Nat) (cs : List Child) (rest : List Task) :=
+  rest ++ ((window q cs).map (fun c => (d, c.2))).reverse
+
+theorem push_exact (q : Interval) (d : Nat) (cs : List Child) (rest : List Task) :
+    pending q (push q d cs rest) =
+      pending q (rest ++ [(d + 1, .branch cs)]) := by
+  simp [pending, push, visit, List.flatMap_def, Function.comp_def]
+
+-- A borrowed interior leaf needs no slicing. At the edges take only the
+-- contiguous rows between the two partition points of the ordered leaf.
+def covered (q : Interval) (rows : List Row) : Bool :=
+  match rows.head?, rows.getLast? with
+  | some a, some b => decide (q.first ≤ a.id ∧ b.id ≤ q.last)
+  | _, _ => false
+
+theorem endpoints (q : Interval) (rows : List Row) (ok : orderedRows rows)
+    (full : covered q rows) : ∀ r ∈ rows, q.contains r.id := by
+  unfold covered at full
+  split at full
+  · rename_i a b ha hb
+    have bounds := of_decide_eq_true full
+    intro r hr
+    have lo : a.id ≤ r.id := by
+      obtain ⟨ys, eq⟩ := List.head?_eq_some_iff.mp ha
+      rw [eq] at hr ok
+      rcases List.mem_cons.mp hr with h | h
+      · exact Nat.le_of_eq (congrArg Row.id h.symm)
+      · exact Nat.le_of_lt ((List.pairwise_cons.mp ok).1 r h)
+    have hi : r.id ≤ b.id := by
+      obtain ⟨ys, eq⟩ := List.getLast?_eq_some_iff.mp hb
+      rw [eq] at hr ok
+      rcases List.mem_append.mp hr with h | h
+      · exact Nat.le_of_lt ((List.pairwise_append.mp ok).2.2 r h b (by simp))
+      · simp at h
+        exact Nat.le_of_eq (congrArg Row.id h)
+    exact decide_eq_true ⟨Nat.le_trans bounds.1 lo, Nat.le_trans hi bounds.2⟩
+  · contradiction
+
+def slice (q : Interval) (rows : List Row) :=
+  if covered q rows then rows
+  else (rows.dropWhile (fun r => decide (r.id < q.first))).takeWhile
+    (fun r => decide (r.id ≤ q.last))
+
+theorem slice_exact (q : Interval) (rows : List Row) (d : Nat) (ok : orderedRows rows) :
+    slice q rows = visit q (d+1) (.leaf rows) := by
+  unfold slice
+  split
+  · rename_i all
+    rw [visit_eq_rangeRows q (d+1) (.leaf rows) ok, flatten]
+    exact (List.filter_eq_self.mpr (endpoints q rows ok all)).symm
+  · rfl
+
+-- Completed walks only. A failed read or callback can expose a prefix.
+inductive Finish (q : Interval) : List Task → List Row → Prop where
+  | empty : Finish q [] []
+  | branch (rest : List Task) (d : Nat) (cs : List Child) (out : List Row) :
+      Finish q (push q d cs rest) out →
+      Finish q (rest ++ [(d + 1, .branch cs)]) out
+  | leaf (rest : List Task) (d : Nat) (rows out : List Row) :
+      orderedRows rows → Finish q rest out →
+      Finish q (rest ++ [(d + 1, .leaf rows)]) (slice q rows ++ out)
+
+theorem finish_exact {q : Interval} {stack : List Task} {out : List Row}
+    (done : Finish q stack out) : out = pending q stack := by
+  induction done with
+  | empty => rfl
+  | branch rest d cs out _ ih => exact ih.trans (push_exact q d cs rest)
+  | leaf rest d rows out ok _ ih =>
+    rw [slice_exact q rows d ok, ih]
+    simp [pending]
+
+-- Resolve the observed page trace against one fixed version. The resolver
+-- (physical decoding and tree assembly) is shared with the uncached scan.
+theorem cached_range (file : PageFile) (steps : List Capacity.Step)
+    (resolve : List (Option DiskPage) → Page) (q : Interval) (d : Nat)
+    (root : Page) (out : List Row)
+    (pinned : resolve (steps.map (fun s => file[s.request.addr]?.join)) = root)
+    (valid : Valid d root)
+    (done : Finish q [(d, resolve (Capacity.run file [] steps))] out) :
+    out = rangeRows (flatten d root) q := by
+  rw [Capacity.query_exact file steps resolve, pinned] at done
+  rw [finish_exact done, ← visit_eq_rangeRows q d root valid]
+  simp [pending]
+
+end PersistCollections.BPlusTree.Cow.Sessions.LeafReuse
