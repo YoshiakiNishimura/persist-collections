@@ -158,9 +158,9 @@ fn compare_scans() -> io::Result<()> {
             branch_bytes: 2400,
             full_bytes: 219200,
         };
-        for turn in 0..12 {
-            for offset in 0..4 {
-                let mode = (turn + offset) % 4;
+        for turn in 0..14 {
+            for offset in 0..7 {
+                let mode = (turn + offset) % 7;
                 let session = db.read_session(CachePolicy::Disabled)?;
                 let mut scratch = ScanBuffers::dual(16384, 0)?;
                 let mut hits = [0; 3];
@@ -174,13 +174,29 @@ fn compare_scans() -> io::Result<()> {
                     Ok(())
                 };
                 let now = Instant::now();
-                if mode == 3 {
+                if mode >= 3 {
                     let mut auto = AdaptiveRanges::new(
                         session,
                         MemoryBudget(budget),
                         shape(),
                         NonZeroUsize::new(8).unwrap(),
                     );
+                    // 3: informed, 4: pessimistic, 5 and 6: feedback on every scan or sampled.
+                    let c = if mode == 3 {
+                        c
+                    } else {
+                        RangeCosts {
+                            decode_ns: 0,
+                            full_bytes: u64::MAX,
+                            ..c
+                        }
+                    };
+                    if mode >= 5 {
+                        auto = auto.with_calibration(std::num::NonZeroU64::new(4).unwrap());
+                        if mode == 6 {
+                            auto = auto.with_sample_interval(NonZeroUsize::new(8).unwrap());
+                        }
+                    }
                     for (_, lo, hi) in &queries {
                         let path = auto
                             .try_visit(lo, hi, &mut scratch, c, estimate, |_, v| check(*v))?
@@ -268,5 +284,134 @@ fn underestimated_working_set_cannot_relax_caps() -> io::Result<()> {
         Err(io::Error::other("empty"))
     })?;
     assert_eq!(empty.repeats, 0);
+    Ok(())
+}
+
+#[test]
+fn feedback_corrects_bad_seeds_preserves_warm_cost_and_ignores_failure() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..4096).map(|v| (v, v)))?;
+    let mut auto = AdaptiveRanges::new(
+        db.read_session(CachePolicy::Disabled)?,
+        MemoryBudget(1 << 20),
+        sizing(),
+        NonZeroUsize::new(8).unwrap(),
+    )
+    .with_calibration(std::num::NonZeroU64::MIN);
+    let mut scratch = ScanBuffers::dual(4096, 0)?;
+    let seed = RangeCosts {
+        decode_ns: 0,
+        full_bytes: u64::MAX,
+        full_fill_ns: 0,
+        full_probe_ns: 0,
+        ..costs()
+    };
+    for _ in 0..8 {
+        let prior = auto.calibration();
+        let mut next = 0;
+        auto.try_visit(&0, &4095, &mut scratch, seed, mass, |k, v| {
+            assert_eq!((*k, *v), (next, next));
+            next += 1;
+            Ok(())
+        })?;
+        assert_eq!(next, 4096);
+        let sample = auto.calibration().unwrap();
+        assert_eq!(
+            sample.retained,
+            auto.session().cache_usage().resident.unwrap()
+        );
+        assert_eq!(sample.decoded + sample.leaf_hits, 256);
+        assert!(sample.working_set.unwrap() < seed.full_bytes);
+        if sample.decoded == 0 {
+            assert_eq!(sample.cold_ns, prior.unwrap().cold_ns);
+            assert_eq!(sample.decode_ns, 0);
+        }
+    }
+    let warm = auto.calibration().unwrap();
+    assert_eq!(warm.strategy, RangeStrategy::Leaves);
+    assert_eq!(warm.decoded, 0);
+    assert!(warm.retained.0 > 0);
+    assert!(
+        auto.try_visit(&0, &127, &mut scratch, seed, mass, |_, _| Err(
+            io::Error::other("stop")
+        ))
+        .is_err()
+    );
+    assert_eq!(auto.calibration(), Some(warm));
+    auto.try_visit(&6000, &6010, &mut scratch, seed, mass, |_, _| Ok(()))?;
+    assert_eq!(auto.calibration(), Some(warm));
+    Ok(())
+}
+
+#[test]
+fn sampling_tracks_size_and_never_uses_unknown_sizes_as_zero() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..512).map(|v| (v, v)))?;
+    let mut auto = AdaptiveRanges::new(
+        db.read_session(CachePolicy::Disabled)?,
+        MemoryBudget(0),
+        Sizing {
+            value: |_| None,
+            ..sizing()
+        },
+        NonZeroUsize::new(4).unwrap(),
+    )
+    .with_calibration(std::num::NonZeroU64::MIN)
+    .with_sample_interval(NonZeroUsize::new(2).unwrap());
+    let mut scratch = ScanBuffers::dual(0, 0)?;
+    for (lo, hi, expected) in [(0, 15, 1), (1, 16, 1), (1, 16, 2), (0, 63, 4)] {
+        let mut seen = Vec::new();
+        auto.try_visit(&lo, &hi, &mut scratch, costs(), mass, |_, v| {
+            seen.push(*v);
+            Ok(())
+        })?;
+        assert!(seen.into_iter().eq(lo..=hi));
+        let sample = auto.calibration().unwrap();
+        assert_eq!(sample.working_set, None);
+        assert_eq!(sample.decoded, expected);
+        assert_eq!(sample.retained.0, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn measured_misses_discount_reuse_even_with_a_large_payload_budget() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = DurableBPlusTree::<u64, u64, Postcard>::open(dir.path(), 1)?;
+    db.load_sorted(0, (0..512).map(|i| (i, i)))?;
+    let mut auto = AdaptiveRanges::new(
+        db.read_session(CachePolicy::All {
+            pages: 1,
+            bytes: 4096,
+        })?,
+        MemoryBudget(1 << 20),
+        sizing(),
+        NonZeroUsize::new(8).unwrap(),
+    )
+    .with_calibration(std::num::NonZeroU64::MIN);
+    let mut scratch = ScanBuffers::dual(4096, 0)?;
+    let c = RangeCosts {
+        full_fill_ns: 0,
+        full_probe_ns: 1,
+        ..costs()
+    };
+    let mut discounted = false;
+    for _ in 0..12 {
+        let mut n = 0;
+        auto.try_visit(&0, &511, &mut scratch, c, mass, |_, v| {
+            assert_eq!(*v, n);
+            n += 1;
+            Ok(())
+        })?;
+        let p = auto.calibration().unwrap();
+        assert_eq!(n, 512);
+        if p.strategy == RangeStrategy::Leaves && p.reuse_ppm == 0 {
+            assert_eq!(p.leaf_hits, 0);
+            discounted = true;
+        }
+    }
+    assert!(discounted);
     Ok(())
 }

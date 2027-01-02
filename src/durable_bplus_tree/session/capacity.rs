@@ -1,10 +1,12 @@
 //! Independent limits for encoded records and retained decoded page data.
+mod calibration;
 mod ranges;
 use super::{CachePolicy, Page, PageEviction, Pool, ReadSession};
 use crate::{
     Constraints, CostEstimate, Objective,
     adaptive::{Controller, SelectionError},
 };
+pub use calibration::Calibration;
 pub use ranges::{AdaptiveRanges, RangeCosts, RangeDecision, RangeStrategy};
 use std::{collections::VecDeque, convert::Infallible};
 
@@ -74,16 +76,7 @@ impl<K, V> Meter<K, V> {
         size <= self.budget.0 - self.total()
     }
     pub(super) fn measure(&self, page: &Page<K, V>, branch: bool) -> Option<usize> {
-        let heap = match page {
-            Page::Leaf(rows) => rows.iter().try_fold(vector_bytes(rows)?, |n, (k, v)| {
-                n.checked_add((self.sizing.key)(k)?)?
-                    .checked_add((self.sizing.value)(v)?)
-            }),
-            Page::Branch(links) => links.iter().try_fold(vector_bytes(links)?, |n, link| {
-                n.checked_add((self.sizing.key)(&link.first)?)
-            }),
-        }?;
-        let size = size_of::<Page<K, V>>().checked_add(heap)?;
+        let size = self.sizing.bytes(page)?;
         let reserved = if branch { 0 } else { self.protected.bytes };
         (size <= self.budget.0 - reserved).then_some(size)
     }
@@ -190,5 +183,19 @@ impl<K, V, F> ReadSession<K, V, F> {
             self.install_cache(next, budget, sizing);
         }
         Ok(plan)
+    }
+}
+
+impl<K, V> Sizing<K, V> {
+    fn bytes(&self, page: &Page<K, V>) -> Option<usize> {
+        let heap = match page {
+            Page::Leaf(rows) => rows.iter().try_fold(vector_bytes(rows)?, |n, (k, v)| {
+                n.checked_add((self.key)(k)?)?.checked_add((self.value)(v)?)
+            }),
+            Page::Branch(links) => links.iter().try_fold(vector_bytes(links)?, |n, link| {
+                n.checked_add((self.key)(&link.first)?)
+            }),
+        }?;
+        size_of::<Page<K, V>>().checked_add(heap)
     }
 }

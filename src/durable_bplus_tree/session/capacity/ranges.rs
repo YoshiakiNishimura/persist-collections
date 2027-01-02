@@ -1,11 +1,15 @@
 //! Adaptive physical execution on one pinned session.
-use super::{MemoryBudget, Plan, Sizing};
+use super::{Calibration, MemoryBudget, Plan, Sizing, calibration::Sample};
 use crate::{
     CachePolicy, CostEstimate, CostVector, Objective, PageEviction, ReadSession, ScanBuffers,
     SnapshotFormat,
 };
 use serde::de::DeserializeOwned;
-use std::{collections::VecDeque, io, num::NonZeroUsize};
+use std::{
+    collections::VecDeque,
+    io,
+    num::{NonZeroU64, NonZeroUsize},
+};
 
 /// Physical path selected for one inclusive scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +80,10 @@ pub struct AdaptiveRanges<K, V, F> {
     horizon: NonZeroUsize,
     active: RangeStrategy,
     limits: (usize, usize),
+    smoothing: Option<NonZeroU64>,
+    feedback: Option<Calibration>,
+    interval: NonZeroUsize,
+    skip: usize,
 }
 
 impl<K, V, F> AdaptiveRanges<K, V, F> {
@@ -102,8 +110,36 @@ impl<K, V, F> AdaptiveRanges<K, V, F> {
             horizon,
             active,
             limits,
+            smoothing: None,
+            feedback: None,
+            interval: NonZeroUsize::MIN,
+            skip: 0,
         }
     }
+    /// Enable online calibration. Each new sample contributes 1/divisor
+    /// to the moving average. One uses the latest sample. Calling this method
+    /// discards the old estimates, without unpinning the session.
+    pub fn with_calibration(mut self, divisor: NonZeroU64) -> Self {
+        self.smoothing = Some(divisor);
+        self.feedback = None;
+        self.skip = 0;
+        self
+    }
+
+    /// Measure one in every interval successful nonempty scans when calibrated.
+    /// The first scan, a change of estimated mass or a change of strategy
+    /// triggers an immediate sample. Default: measure every scan.
+    pub fn with_sample_interval(mut self, interval: NonZeroUsize) -> Self {
+        self.interval = interval;
+        self.skip = 0;
+        self
+    }
+
+    /// Last successfully committed observation, if enabled.
+    pub fn calibration(&self) -> Option<Calibration> {
+        self.feedback
+    }
+
     /// Inspect occupancy and probe counters without disturbing selection.
     pub fn session(&self) -> &ReadSession<K, V, F> {
         &self.session
@@ -132,11 +168,12 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         lo: &K,
         hi: &K,
         c: RangeCosts,
+        units: u64,
         mass: impl Fn(&K, &K) -> u64,
     ) -> io::Result<RangeDecision> {
         use RangeStrategy::{Branches, Buffered, Leaves};
         let observations = self.history.len();
-        let units = mass(lo, hi);
+
         let mut repeats = 0;
         let mut saved = 0u128;
         for (a, b) in &self.history {
@@ -229,26 +266,89 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 latency_ns: [0; 3],
             });
         }
-        let decision = self.choose(lo, hi, costs, mass)?;
+        let units = mass(lo, hi);
+        let previous = self.feedback.filter(|p| p.mass == units);
+        let forecast = previous.map_or(costs, |p| p.predict(costs));
+        let old = self.active;
+        let decision = self.choose(lo, hi, forecast, units, mass)?;
+        let before = self.session.scan_cache_stats().misses;
+        let due = self.skip == 0
+            || old != decision.strategy
+            || previous.is_none_or(|p| p.strategy != decision.strategy);
+        let mut sample = self.smoothing.filter(|_| due).and_then(|weight| {
+            self.session.pool.meter.as_ref().map(|m| {
+                (
+                    weight,
+                    Sample::new(&m.sizing, units, decision.strategy, costs.decode_ns),
+                )
+            })
+        });
         let mut seen = false;
         let mut visit = |k: &K, v: &V| {
             seen = true;
             emit(k, v)
         };
-        match decision.strategy {
-            RangeStrategy::Buffered => {
-                self.session
-                    .try_visit_range_buffered(lo, hi, buffers, |k, v| visit(&k, &v))?
+        if let Some((_, probe)) = sample.as_mut() {
+            match decision.strategy {
+                RangeStrategy::Buffered => self.session.scan_buffers::<PREFETCH, false>(
+                    lo,
+                    hi,
+                    buffers,
+                    |k, v| visit(&k, &v),
+                    |_| {},
+                    probe,
+                )?,
+                RangeStrategy::Branches => self.session.scan_buffers::<PREFETCH, true>(
+                    lo,
+                    hi,
+                    buffers,
+                    |k, v| visit(&k, &v),
+                    |_| {},
+                    probe,
+                )?,
+                RangeStrategy::Leaves => {
+                    self.session.borrowed_scan(lo, hi, buffers, visit, probe)?
+                }
             }
-            RangeStrategy::Branches => {
-                self.session
-                    .try_visit_range_cached(lo, hi, buffers, |k, v| visit(&k, &v))?
+        } else {
+            match decision.strategy {
+                RangeStrategy::Buffered => {
+                    self.session
+                        .try_visit_range_buffered(lo, hi, buffers, |k, v| visit(&k, &v))?
+                }
+                RangeStrategy::Branches => {
+                    self.session
+                        .try_visit_range_cached(lo, hi, buffers, |k, v| visit(&k, &v))?
+                }
+                RangeStrategy::Leaves => self
+                    .session
+                    .try_visit_range_borrowed(lo, hi, buffers, visit)?,
             }
-            RangeStrategy::Leaves => self
-                .session
-                .try_visit_range_borrowed(lo, hi, buffers, visit)?,
         }
         if seen {
+            if self.smoothing.is_some() {
+                self.skip = if due {
+                    self.interval.get() - 1
+                } else {
+                    self.skip.saturating_sub(1)
+                };
+            }
+            if let Some((weight, probe)) = sample
+                && let Some(retained) = self.session.cache_usage().resident
+            {
+                self.feedback = Some(
+                    probe.finish(
+                        previous,
+                        weight,
+                        retained,
+                        old != decision.strategy,
+                        self.session
+                            .scan_cache_stats()
+                            .misses
+                            .saturating_sub(before),
+                    ),
+                );
+            }
             if self.history.len() == self.horizon.get() {
                 self.history.pop_front();
             }

@@ -15,6 +15,29 @@ pub enum BatchSplit {
 use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 mod borrowed;
+
+// Static dispatch removes clocks and sizing work from ordinary scans.
+trait ScanProbe<K: Ord + DeserializeOwned, V: DeserializeOwned> {
+    fn decode<F: SnapshotFormat>(
+        &mut self,
+        link: &Link<K>,
+        bytes: &[u8],
+    ) -> io::Result<Page<K, V>> {
+        PageReader::<F>::decode_page(link, bytes)
+    }
+    fn read<F: SnapshotFormat>(
+        &mut self,
+        reader: &PageReader<F>,
+        link: &Link<K>,
+    ) -> io::Result<(Page<K, V>, usize)> {
+        reader.read_prefix::<SMALL_RECORD_WINDOW, K, _>(link, None, &mut [], |bytes| {
+            self.decode::<F>(link, bytes)
+        })
+    }
+    fn hit(&mut self, _page: &Page<K, V>) {}
+}
+impl<K: Ord + DeserializeOwned, V: DeserializeOwned> ScanProbe<K, V> for () {}
+
 pub mod capacity;
 mod group;
 mod memo;
@@ -644,12 +667,10 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         &mut self,
         reader: &PageReader<F>,
         link: &Link<K>,
+        probe: &mut impl ScanProbe<K, V>,
     ) -> io::Result<(Page<K, V>, usize)> {
         if let Some(payload) = self.payload(link.address) {
-            return Ok((
-                PageReader::<F>::decode_page(link, payload)?,
-                payload.len() + 4,
-            ));
+            return Ok((probe.decode::<F>(link, payload)?, payload.len() + 4));
         }
         let count = reader
             .end
@@ -662,14 +683,11 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
                 self.start = link.address;
                 self.valid = n;
                 if let Some(payload) = self.payload(link.address) {
-                    return Ok((
-                        PageReader::<F>::decode_page(link, payload)?,
-                        payload.len() + 4,
-                    ));
+                    return Ok((probe.decode::<F>(link, payload)?, payload.len() + 4));
                 }
             }
         }
-        reader.read_sized(link)
+        probe.read(reader, link)
     }
 
     fn read<K: Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>(
@@ -678,7 +696,7 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         link: &Link<K>,
         secondary: Option<&mut RangeWindow<false>>,
     ) -> io::Result<Page<K, V>> {
-        self.read_charged(reader, link, secondary)
+        self.read_charged(reader, link, secondary, &mut ())
             .map(|(page, _)| page)
     }
 
@@ -687,12 +705,10 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
         reader: &PageReader<F>,
         link: &Link<K>,
         secondary: Option<&mut RangeWindow<false>>,
+        probe: &mut impl ScanProbe<K, V>,
     ) -> io::Result<(Page<K, V>, usize)> {
         if let Some(payload) = self.payload(link.address) {
-            return Ok((
-                PageReader::<F>::decode_page(link, payload)?,
-                payload.len() + 4,
-            ));
+            return Ok((probe.decode::<F>(link, payload)?, payload.len() + 4));
         }
         // Interleaved branch reads must not evict the leaf run. Refill
         // only for a contiguous successor or an incomplete window tail.
@@ -706,9 +722,9 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
                 // Keep the initial descent small. A leaf successor or a
                 // populated primary window signals a continuing scan.
                 Some(other) if self.next_leaf.is_some() || self.valid != 0 => {
-                    other.read_initial(reader, link)?
+                    other.read_initial(reader, link, probe)?
                 }
-                _ => reader.read_sized(link)?,
+                _ => probe.read(reader, link)?,
             };
             if matches!(page, Page::Leaf(_)) {
                 self.next_leaf = link.address.checked_add(size as u64);
@@ -762,17 +778,11 @@ impl<const PREFETCH: bool> RangeWindow<PREFETCH> {
             self.start = link.address;
             self.valid = n;
             if let Some(payload) = self.payload(link.address) {
-                return Ok((
-                    PageReader::<F>::decode_page(link, payload)?,
-                    payload.len() + 4,
-                ));
+                return Ok((probe.decode::<F>(link, payload)?, payload.len() + 4));
             }
         }
         let (_, payload) = read_record_bytes(&reader.file, link.address, reader.end)?;
-        Ok((
-            PageReader::<F>::decode_page(link, &payload)?,
-            payload.len() + 4,
-        ))
+        Ok((probe.decode::<F>(link, &payload)?, payload.len() + 4))
     }
 }
 
@@ -1901,7 +1911,7 @@ where
         buffers: &mut ScanBuffers<PREFETCH>,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.scan_buffers::<PREFETCH, false>(first, last, buffers, emit, |_| {})
+        self.scan_buffers::<PREFETCH, false>(first, last, buffers, emit, |_| {}, &mut ())
     }
 
     /// Use the pinned session's branch cache for the descent to the first
@@ -1915,7 +1925,7 @@ where
         buffers: &mut ScanBuffers<PREFETCH>,
         emit: impl FnMut(K, V) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.scan_buffers::<PREFETCH, true>(first, last, buffers, emit, |_| {})
+        self.scan_buffers::<PREFETCH, true>(first, last, buffers, emit, |_| {}, &mut ())
     }
 
     /// Plan a window using estimated result size, then observe decoded leaf
@@ -1933,7 +1943,14 @@ where
         let version = self.generation();
         let planned = buffers.plan_range(rows, density.predict(version), density.unit);
         let mut sample = InteriorLeaves::default();
-        self.scan_buffers::<false, true>(first, last, buffers, emit, |n| sample.observe(n))?;
+        self.scan_buffers::<false, true>(
+            first,
+            last,
+            buffers,
+            emit,
+            |n| sample.observe(n),
+            &mut (),
+        )?;
         sample.publish(version, density);
         Ok(planned)
     }
@@ -1945,6 +1962,7 @@ where
         buffers: &mut ScanBuffers<PREFETCH>,
         mut emit: impl FnMut(K, V) -> io::Result<()>,
         mut observe: impl FnMut(usize),
+        probe: &mut impl ScanProbe<K, V>,
     ) -> io::Result<()> {
         if first <= last
             && let (Some(reader), Some(root)) = (&mut self.pages, &self.state.root)
@@ -1964,7 +1982,8 @@ where
             visit_routed::<false, _, _>(
                 &mut |link| {
                     if !descending {
-                        let page = primary.read(reader, link, secondary.as_mut())?;
+                        let (page, _) =
+                            primary.read_charged(reader, link, secondary.as_mut(), probe)?;
                         if let Page::Leaf(rows) = &page {
                             observe(rows.len());
                         }
@@ -1984,6 +2003,7 @@ where
                         };
                         if let Some((page @ Page::Branch(children), _)) = entry {
                             check_fence(page, link)?;
+                            probe.hit(page);
                             pool.scan.hits = cache_event(pool.scan.hits);
 
                             // Own just the selected link before the next admission
@@ -2007,9 +2027,9 @@ where
                                 .boundary
                                 .is_some_and(|unit| address.is_multiple_of(unit.get()))
                         {
-                            primary.read_initial(reader, link)?
+                            primary.read_initial(reader, link, probe)?
                         } else {
-                            reader.read_sized(link)?
+                            probe.read(reader, link)?
                         };
                         match &page {
                             Page::Branch(children) => {
@@ -4051,7 +4071,7 @@ fn secondary_window_waits_for_a_leaf() -> io::Result<()> {
     secondary.bytes.resize(64, 0xff);
     reader.file.as_ref().seek(SeekFrom::End(0))?;
     reader.file.as_ref().write_all(&[42; 64])?;
-    let (page, size) = secondary.read_initial::<u64, u64, _>(&reader, &link)?;
+    let (page, size) = secondary.read_initial::<u64, u64, _>(&reader, &link, &mut ())?;
     assert_eq!(size, data.len() + 4);
     assert!(matches!(page, Page::Leaf(rows) if rows == [(7, 23)]));
     assert!((1..=size).contains(&secondary.valid));

@@ -6151,3 +6151,52 @@ theorem strategies_agree {root : Page} {d : Nat} {a b : List Strategy}
   (trace_exact valid left).trans (trace_exact valid right).symm
 
 end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+-- A prediction can be arbitrarily wrong. The controller may even use
+-- past output rows when learning from timings and occupancy.
+structure Measurement where
+  nanos : Nat
+  misses : Nat
+  hits : Nat
+  resident : Nat
+
+def coldSample (prior : Nat) (m : Measurement) : Nat :=
+  if m.misses = 0 then prior else m.nanos * (m.misses + m.hits) / m.misses
+
+theorem warm_preserves_sample (prior : Nat) (m : Measurement) (warm : m.misses = 0) :
+    coldSample prior m = prior := by simp [coldSample, warm]
+
+structure Feedback (S : Type) where
+  choose : S → Interval → Strategy
+  learn : S → Interval → List Row → Measurement → S
+
+inductive Calibrated {S : Type} (model : Feedback S) (root : Page) (d : Nat) :
+    S → List Interval → List (List Row) → Prop where
+  | nil (state : S) : Calibrated model root d state [] []
+  | next {state q rows qs results} (m : Measurement) :
+      Executes root d q (model.choose state q) rows →
+      Calibrated model root d (model.learn state q rows m) qs results →
+      Calibrated model root d state (q :: qs) (rows :: results)
+
+theorem erase_feedback {S : Type} {model : Feedback S} {root : Page} {d : Nat}
+    {state : S} {qs : List Interval} {xs : List (List Row)}
+    (h : Calibrated model root d state qs xs) :
+    ∃ paths, Runs root d paths qs xs := by
+  induction h with
+  | nil => exact ⟨[], .nil⟩
+  | next _ step _ ih =>
+    obtain ⟨paths, run⟩ := ih
+    exact ⟨_ :: paths, .cons step run⟩
+
+theorem arbitrary_predictions_agree {S T : Type} {a : Feedback S} {b : Feedback T}
+    {root : Page} {d : Nat} {s : S} {t : T} {qs : List Interval}
+    {xs ys : List (List Row)} (valid : Valid d root)
+    (left : Calibrated a root d s qs xs) (right : Calibrated b root d t qs ys) :
+    xs = ys := by
+  obtain ⟨_, l⟩ := erase_feedback left
+  obtain ⟨_, r⟩ := erase_feedback right
+  exact strategies_agree valid l r
+
+end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges

@@ -302,6 +302,8 @@ change, but does not add history.
 
 ### End-to-end comparison
 
+The four-plan results below are from `6f51e0a`. The command now runs the seven plans in the next section.
+
 Median milliseconds per 48-query batch, including selection, population,
 switches and cleanup. The last column counts buffered, branch and leaf
 choices in one adaptive batch.
@@ -342,3 +344,67 @@ sequences of strategy decisions, completed scans of the same intervals
 on the same valid pinned tree return identical ordered lists. The model
 assumes the leaf trace resolves to that tree. It does not verify physical
 I/O, Rust extraction, timing estimates or optimality.
+
+## Self-calibration
+
+Use the same session and range query as above. Enable feedback once, before
+the first query. These are the settings used for the sampled column below.
+
+```rust,ignore
+let mut scans = scans
+    .with_calibration(std::num::NonZeroU64::new(4).unwrap())
+    .with_sample_interval(std::num::NonZeroUsize::new(8).unwrap());
+```
+
+By default feedback is off. With calibration alone, every scan is measured.
+The interval spaces measurements out while estimated range mass and strategy
+stay stable. Changes trigger a new sample. Only successful, nonempty scans
+advance the interval and history. Inspect the last sample with
+`scans.calibration()`. Changing mass starts a new series.
+
+- Time leaf decoding including validation, excluding file reads and callbacks.
+  Estimate cold cost by multiplying observed time per miss by total leaves.
+  Keep the prior cold estimate on all hits. Smooth new observations with
+  weight 1/divisor. The first observation with misses sets the estimate.
+- Discount the predicted savings of the active cache by its smoothed hit
+  fraction. Skip compulsory population after a switch. Probe, fill and
+  descent costs still come from the caller.
+- Measure retained decoded payload with the pool's `Sizing` rules, including
+  vector capacities and reported nested allocations. Estimate demand from
+  decoded pages even when the cache is disabled or full. Branch hits can
+  conservatively count newly retained pages twice. An unknown size gets
+  the maximum forecast. Admission always enforces the separate budget.
+  These figures exclude allocator overhead, cache tables and scratch buffers.
+  They cannot bound process RSS.
+
+Branch probes include the root on a hit, matching `scan_cache_stats`.
+The leaf plan borrows resident pages. The [session cost proposal](../tools/bench/cache-cost-model.md)
+uses a separate frame memo and forecasts hits from capacity. Here the
+controller learns from observed reuse without assuming a replacement order.
+
+Median milliseconds per 48 scans under the preceding conditions, with 14
+rotations of seven plans per process and five processes (70 batches per cell).
+Informed uses the earlier estimates. Bad seed sets leaf decode time to zero
+and full bytes to the largest u64. Both feedback columns start from that
+same bad seed. Every scan checks ordered values and count.
+
+| Pattern | Buffered | Branches | Leaves | Informed | Bad seed | Every scan | Sampled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Disjoint | 6.727 | 6.679 | 7.784 | 6.818 | 6.823 | 7.948 | 6.847 |
+| Repeated | 6.574 | 6.414 | 0.961 | 1.393 | 6.518 | 1.494 | 1.425 |
+| Half overlap | 6.555 | 6.298 | 1.104 | 1.524 | 6.344 | 1.624 | 1.555 |
+| Repeated, 64 KiB | 6.650 | 6.379 | 6.956 | 6.460 | 6.414 | 7.660 | 6.596 |
+| Three phases | 6.706 | 6.620 | 3.812 | 4.279 | 6.589 | 4.671 | 4.206 |
+
+On repeated ranges with 512 KiB, the sampled controller chose leaf reuse
+for 45 or 46 of 48 queries. A known good fixed leaf plan still wins there.
+Sampling reduced measurement overhead on disjoint and budget-limited scans.
+Small differences may reflect machine noise. This measures warm reads only.
+
+[AdaptiveRanges.arbitrary_predictions_agree](../lean/DurableSessions.lean)
+models [calibration](../src/durable_bplus_tree/session/capacity/calibration.rs)
+as arbitrary feedback over completed rows and observations. Even incorrect
+predictions and different starting states give the same ordered results
+on the same valid pinned tree under the scan assumptions above. This is a
+model proof of result independence. Rust instrumentation, memory accounting
+accuracy and the quality of the forecasts are outside its scope.

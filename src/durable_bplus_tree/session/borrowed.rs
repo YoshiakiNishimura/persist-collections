@@ -23,7 +23,18 @@ impl<K: Clone + Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>
         first: &K,
         last: &K,
         buffers: &mut ScanBuffers<PREFETCH>,
+        emit: impl FnMut(&K, &V) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.borrowed_scan(first, last, buffers, emit, &mut ())
+    }
+
+    pub(super) fn borrowed_scan<const PREFETCH: bool>(
+        &mut self,
+        first: &K,
+        last: &K,
+        buffers: &mut ScanBuffers<PREFETCH>,
         mut emit: impl FnMut(&K, &V) -> io::Result<()>,
+        probe: &mut impl ScanProbe<K, V>,
     ) -> io::Result<()> {
         let (Some(reader), Some(root)) = (&self.pages, &self.state.root) else {
             return Ok(());
@@ -58,6 +69,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>
             let mut fresh = None;
             let page = if let Some((page, _)) = cached {
                 check_fence(page, &link)?;
+                probe.hit(page);
                 page
             } else {
                 let loaded = if initial
@@ -66,9 +78,9 @@ impl<K: Clone + Ord + DeserializeOwned, V: DeserializeOwned, F: SnapshotFormat>
                         .boundary
                         .is_some_and(|unit| address.is_multiple_of(unit.get()))
                 {
-                    primary.read_initial(reader, &link)?
+                    primary.read_initial(reader, &link, probe)?
                 } else {
-                    primary.read_charged(reader, &link, secondary.as_mut())?
+                    primary.read_charged(reader, &link, secondary.as_mut(), probe)?
                 };
                 &fresh.insert(loaded).0
             };

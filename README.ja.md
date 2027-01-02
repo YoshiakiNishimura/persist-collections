@@ -185,6 +185,7 @@ Linux の実験的な `PipelinedRedo::read_session` では、バックグラウ�
 同じ固定版を繰り返し範囲検索する場合は、[復号済みの葉を借用する走査](docs/pinned-scans.md#repeated-leaf-scans-under-a-decoded-budget)を選べます。初回のコストと予算別の実測値も掲載しています。
 
 検索範囲が変化する場合は、[AdaptiveRanges](docs/pinned-scans.md#adaptive-range-selection) が直近の範囲の重なりと再検索頻度、指定した復号コストとメモリ予算から、通常走査・分岐キャッシュ・葉の再利用を自動選択します。
+[自己校正](docs/pinned-scans.md#self-calibration)を有効にすると、復号時間、ヒット率、保持中のページのメモリ使用量から次の検索の予測を更新します。
 
 復号後のページにも予算を設けるには、キャッシュ無効で読み取りセッションを開き、`cache_capacity` の型を使って `configure_cache(plan, MemoryBudget(bytes), sizing)` を呼びます。固定版を保ったままキャッシュを空にします。`cache_usage()` は符号化サイズと、ページ本体・ベクタの確保容量・`Sizing` で申告した追加領域の合計を分けて返します。追加領域は String なら `Some(s.capacity())`、u64 なら `Some(0)` です。保持中に変わらない値を指定し、共有領域は参照ごとに計上します。不明な場合や計算があふれた場合は保持を見送ります。管理表、アロケータの管理領域、作業領域、OS キャッシュは対象外で、プロセス全体のメモリ上限は保証しません。
 
