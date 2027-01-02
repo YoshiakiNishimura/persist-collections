@@ -446,3 +446,43 @@ fn forecast_against_an_independent_solver() {
         last = f.steady_ppm;
     }
 }
+
+/// New ranges propose the branch path and hot ranges the leaf path, turn
+/// by turn, so that no proposal is ever repeated by the next request.
+/// Each wider path is still taken at its second proposal.
+#[test]
+fn alternating_wider_proposals_are_both_taken() -> io::Result<()> {
+    let (_dir, db) = store()?;
+    let mut scratch = ScanBuffers::dual(16 * 1024, 0)?;
+    let starts = scattered(&mut Rng(41), 8 + 512);
+    let (hot, fresh) = starts.split_at(8);
+    // A forecast that every branch is held makes the branch path worth its
+    // probe for a range never seen, and the leaf path for one seen before.
+    let widths = [4u32, 64].map(|w| NonZeroU32::new(w).unwrap());
+    let mut auto = improved(&db, 512)?.with_branch_prior(&widths, nz(400), nz(128));
+    let turns: Vec<u64> = (0..256)
+        .map(|i| {
+            if i % 2 == 0 {
+                fresh[i / 2]
+            } else {
+                hot[(i / 2) % 8]
+            }
+        })
+        .collect();
+    // The hot ranges enter the history under probes too dear for any
+    // cache, so that neither wider path has been proposed before the turns.
+    let dear = RangeCosts {
+        branch_probe_ns: 1 << 30,
+        full_probe_ns: 1 << 30,
+        ..costs()
+    };
+    let seen = run(&mut auto, &mut scratch, hot, dear)?;
+    assert_eq!(seen.chosen, [8, 0, 0]);
+    let first = run(&mut auto, &mut scratch, &turns[..8], costs())?;
+    // Branches at the second new range, leaves at the second hot one.
+    assert_eq!(first.chosen, [2, 3, 3], "{:?}", first.chosen);
+    let late = run(&mut auto, &mut scratch, &turns[32..], costs())?;
+    assert_eq!(late.chosen, [0, 112, 112], "{:?}", late.chosen);
+    assert_eq!(auto.retained(), RangeStrategy::Leaves);
+    Ok(())
+}

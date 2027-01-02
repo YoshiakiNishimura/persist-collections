@@ -333,7 +333,8 @@ once, and holds the first proposal of one that costs more memory until
 the next request proposes it again. That damps refilling an emptied pool.
 A kept pool is not emptied, so under `Retention::Keep` a path whose pages
 are resident is taken at its first proposal, and a wider one at its second
-proposal since the pool last narrowed, adjacent or not. Hot ranges that
+proposal since the pool last narrowed, adjacent or not. Each wider path
+counts its own proposals, so two of them proposed in turn are both taken. Hot ranges that
 alternate with new ones are then each read by their own path.
 
 [AdaptiveRanges.retention_agrees](../lean/DurableSessions.lean) extends the

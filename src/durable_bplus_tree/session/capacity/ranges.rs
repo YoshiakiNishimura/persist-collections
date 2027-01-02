@@ -41,7 +41,7 @@ pub enum Retention {
     /// memory, so that a single request does not empty a pool. A kept pool
     /// is not emptied: a path whose pages are resident is taken at its
     /// first proposal, and a wider one at its second since the pool last
-    /// narrowed, adjacent or not.
+    /// narrowed, adjacent or not. Each wider path counts its own proposals.
     Keep,
 }
 
@@ -185,8 +185,9 @@ pub struct AdaptiveRanges<K, V, F> {
     // Advances whenever the pool gives up its leaves.
     generation: u64,
     shadow: Option<Shadow>,
-    // A wider path than the pool holds, proposed since the pool last changed.
-    suitor: Option<RangeStrategy>,
+    // By level: wider paths than the pool holds, proposed and not yet
+    // taken since the pool last narrowed.
+    suitors: [bool; 3],
 }
 
 impl<K, V, F> AdaptiveRanges<K, V, F> {
@@ -224,7 +225,7 @@ impl<K, V, F> AdaptiveRanges<K, V, F> {
             idle: 0,
             generation: 0,
             shadow: None,
-            suitor: None,
+            suitors: [false; 3],
         }
     }
 
@@ -483,7 +484,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             // A path whose pages are still resident has nothing to refill,
             // and neither has one proposed before since the pool last
             // narrowed: the first proposal was the damping.
-            let (held, suitor) = (self.held.level(), self.suitor);
+            let (held, suitors) = (self.held.level(), self.suitors);
             let mut asked = None;
             let plan = self
                 .session
@@ -494,10 +495,12 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                         CachePolicy::All { .. } => Leaves,
                     };
                     asked = Some(path);
-                    path.level() <= held || suitor == Some(path)
+                    path.level() <= held || suitors[usize::from(path.level())]
                 });
-            if asked.is_some_and(|path| path.level() > held) {
-                self.suitor = asked;
+            // Each wider path keeps its own first proposal, so that two of
+            // them proposed in turn do not keep displacing each other.
+            if let Some(path) = asked.filter(|path| path.level() > held) {
+                self.suitors[usize::from(path.level())] = true;
             }
             plan
         } else {
@@ -516,9 +519,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             }
             self.held = self.active;
         } else if self.active.level() >= self.held.level() {
-            if self.active.level() > self.held.level() {
-                self.suitor = None;
-            }
+            self.suitors[usize::from(self.active.level())] = false;
             self.held = self.active;
             self.idle = 0;
         } else {
@@ -532,7 +533,7 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 self.session.narrow_cache(plan.policy);
                 self.held = self.active;
                 self.idle = 0;
-                self.suitor = None;
+                self.suitors = [false; 3];
             }
         }
         Ok(Outlook {
