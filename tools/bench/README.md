@@ -1236,6 +1236,8 @@ ratio within 0.9 to 1.1 is not a finding: arms that differ in nothing moved that
 - **Memory.** A limit counts the encoded bytes of the pages, and the heap is more; see
   [Heap of the caches](#heap-of-the-caches).
 
+The four parts that follow were measured with the library at `fb0b08d`.
+
 ### Counted hit rates
 
 `ReadSession::scan_cache_stats` counts the branch probes of the descents of cached scans.
@@ -1350,10 +1352,20 @@ every branch of a store of 2 million rows with 8-byte values:
 The numbers are those of this allocator. A value type that holds its bytes inline takes less
 in a memo than the byte strings of this run.
 
+From `5ffd6a0` a session can also be given a budget of decoded bytes, `configure_cache` with
+a `MemoryBudget` and a `Sizing`. That budget charges a page, its vector and the heap the
+caller reports for its keys and values. Of the 372 bytes a page of `u64` keys above, that is
+the 256 bytes of its links and the page; the tables of the cache and the rounding of the
+allocator stay outside it, as its documentation says. This run did not use that budget.
+
 ### The copy on a hit
 
-On a hit a session gives the scan a copy of the branch's links. Two measurements take that
-step apart.
+At `fb0b08d`, where the runs of this part were made, a session gave the scan a copy of all
+the links of a branch on every hit. The library has changed since: from `5c08e9e` a hit lends
+the held branch and copies only the links the range spans, which is the change measured
+below. Its own measurement is in
+[Borrowing cached branches](../../docs/pinned-scans.md#borrowing-cached-branches). The two
+measurements here were made apart from it, at the earlier revision, and take the step apart.
 
 `branch_copy` times the step alone, outside the library, on 65536 branches of 16 links in a
 scattered order, four ways: copy every link; copy the one link used; share the links behind
@@ -1407,6 +1419,9 @@ in the same process, the arms taking turns within every batch of 256 ranges. Two
   for sharing.
 - **What the change needs.** Copying the links used needs no other type for a held branch.
   Sharing or borrowing avoids the last allocation too, which matters for keys that own heap.
+- **Agreement with the library's measurement.** For text keys and ranges of one key the
+  library reports 0.47 to 0.51 of the earlier time where the branches stay held; this run
+  has 0.53 for dense ranges and 0.64 for scattered ones.
 - **A pitfall of the comparison.** A first run gave the changed library a copy of the store
   in another file; it came out 7 % to 35 % slower with integer keys. With both on the same
   file the difference went away. The table is of the runs on the same file.

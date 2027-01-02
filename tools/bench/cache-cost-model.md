@@ -1,7 +1,8 @@
 # A cost model for choosing a session's caches
 
 This is a proposal, written for an optimizer that picks a cache strategy for a
-pinned read session. It is not implemented. Each part says whether it rests on a
+pinned read session. It is not implemented. Its measurements were made with the
+library at `fb0b08d`. Each part says whether it rests on a
 measurement in this directory, on a formula from the literature, or on an
 assumption that has not been tested.
 
@@ -128,8 +129,11 @@ above. Workloads between the two, a hot part and a cold rest, were not run.
 
 ## Heap of a branch cache
 
-The limit of a `Branches` policy counts encoded bytes. The heap follows the
-pages and their links:
+The limit of a `Branches` policy counts encoded bytes. From `5ffd6a0` a session
+can also be given a `MemoryBudget` of decoded bytes, which charges the page and
+its links with their keys and leaves out the tables of the cache and the
+allocator; the numbers below were measured without it and count all of the
+heap. The heap follows the pages and their links:
 
 ```text
 m_b = c + links · (size of a link + heap of its key)
@@ -244,3 +248,9 @@ that the root is always held.
   cache. The cost of refilling after each publication is not in the model.
 - `All` sessions, and point lookups, which have their own counters.
 - The cost of a hit itself; see [The copy on a hit](README.md#the-copy-on-a-hit).
+  δ was measured at `fb0b08d`; the library has since changed what a hit copies,
+  so δ has to be measured again, above all for keys that own heap.
+- `try_visit_range_borrowed` and `AdaptiveRanges`, which came after the
+  measurements: a session pool that holds leaves, and a controller that
+  chooses from observed reuse. Their documentation is in
+  [Pinned B+ tree scans](../../docs/pinned-scans.md).
