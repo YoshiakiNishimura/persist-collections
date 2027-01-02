@@ -2,7 +2,7 @@
 use super::{
     BranchForecast, Calibration, MemoryBudget, Plan, Sizing,
     calibration::Sample,
-    calibration::{WHOLE, scale},
+    calibration::{WHOLE, scale, smooth},
 };
 use crate::{
     CachePolicy, CostEstimate, CostVector, Objective, PageEviction, ReadSession, ScanBuffers,
@@ -10,7 +10,7 @@ use crate::{
 };
 use serde::de::DeserializeOwned;
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     io,
     num::{NonZeroU64, NonZeroUsize},
 };
@@ -26,7 +26,88 @@ pub enum RangeStrategy {
     Leaves,
 }
 
+/// What a change of path does to the pages already resident.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Retention {
+    /// Every change of path starts an empty pool.
+    #[default]
+    Discard,
+    /// A change of path keeps the pool, which only widens to what the new
+    /// path admits. A path that uses fewer kinds of page than the pool holds
+    /// gives the others back once it has run for a whole history of
+    /// consecutive calls. Admission enforces the same limits throughout.
+    Keep,
+}
+
+/// Which scans a candidate's savings are counted over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Evaluation {
+    /// Savings count once per earlier query overlapping the request, probe
+    /// costs once per query of the history.
+    #[default]
+    Recurrences,
+    /// Every query of the history is taken to reuse what the request can:
+    /// the widest part of it an earlier query covered. Savings and probe
+    /// costs then span the same queries, for branches and for leaves. Leaf
+    /// misses on pages no earlier scan left resident do not lower the
+    /// measured reuse.
+    Window,
+}
+
+// First-in first-out set of the branch addresses a buffered descent decoded.
+struct Shadow {
+    pages: usize,
+    order: VecDeque<u64>,
+    held: HashSet<u64>,
+    ppm: Option<u64>,
+}
+
+impl Shadow {
+    fn observe(&mut self, trail: &[u64], weight: NonZeroU64) {
+        if trail.is_empty() {
+            return;
+        }
+        let mut hits = 0u64;
+        for &address in trail {
+            if self.held.contains(&address) {
+                hits += 1;
+                continue;
+            }
+            while self.order.len() >= self.pages {
+                if let Some(old) = self.order.pop_front() {
+                    self.held.remove(&old);
+                }
+            }
+            self.order.push_back(address);
+            self.held.insert(address);
+        }
+        let ratio = scale(hits, WHOLE, trail.len() as u64);
+        self.ppm = Some(self.ppm.map_or(ratio, |old| smooth(old, ratio, weight)));
+    }
+}
+
+struct Past<K> {
+    lo: K,
+    hi: K,
+    // Pool generation in which this query's leaves were offered for admission.
+    leaves: Option<u64>,
+}
+
+struct Outlook {
+    decision: RangeDecision,
+    // Part of the request, in parts per million, that queries of the
+    // current pool generation read through the leaf path.
+    resident_ppm: u64,
+}
+
 impl RangeStrategy {
+    fn level(self) -> u8 {
+        match self {
+            Self::Buffered => 0,
+            Self::Branches => 1,
+            Self::Leaves => 2,
+        }
+    }
     fn plan(self, (pages, bytes): (usize, usize)) -> Plan {
         let policy = match self {
             Self::Buffered => CachePolicy::Disabled,
@@ -80,7 +161,7 @@ pub struct RangeDecision {
 /// The history and scratch buffers are outside the page payload budget.
 pub struct AdaptiveRanges<K, V, F> {
     session: ReadSession<K, V, F>,
-    history: VecDeque<(K, K)>,
+    history: VecDeque<Past<K>>,
     horizon: NonZeroUsize,
     active: RangeStrategy,
     limits: (usize, usize),
@@ -89,6 +170,15 @@ pub struct AdaptiveRanges<K, V, F> {
     interval: NonZeroUsize,
     prior: Option<BranchForecast>,
     skip: usize,
+    retention: Retention,
+    evaluation: Evaluation,
+    // Widest path whose pages the pool still holds.
+    held: RangeStrategy,
+    // Consecutive calls on a path narrower than the pool.
+    idle: usize,
+    // Advances whenever the pool gives up its leaves.
+    generation: u64,
+    shadow: Option<Shadow>,
 }
 
 impl<K, V, F> AdaptiveRanges<K, V, F> {
@@ -120,7 +210,55 @@ impl<K, V, F> AdaptiveRanges<K, V, F> {
             interval: NonZeroUsize::MIN,
             prior: None,
             skip: 0,
+            retention: Retention::Discard,
+            evaluation: Evaluation::Recurrences,
+            held: active,
+            idle: 0,
+            generation: 0,
+            shadow: None,
         }
+    }
+
+    /// Choose what a change of path does to resident pages.
+    /// The default discards them, as every earlier release did.
+    pub fn with_retention(mut self, retention: Retention) -> Self {
+        self.retention = retention;
+        self
+    }
+
+    /// Choose the queries a candidate's savings are counted over.
+    pub fn with_evaluation(mut self, evaluation: Evaluation) -> Self {
+        self.evaluation = evaluation;
+        self
+    }
+
+    /// While the buffered path runs, remember the addresses of up to this
+    /// many branch pages its sampled descents decoded, first in first out,
+    /// and count how many a branch cache of that size would have held. The
+    /// smoothed fraction replaces a lower modelled or overlap-based branch
+    /// rate under window evaluation, so a pessimistic estimate is revisited
+    /// without trying the path. Needs calibration. Scans that are not
+    /// sampled are not seen, which can only lower the fraction. The
+    /// addresses are outside the payload budget: two machine words each.
+    pub fn with_shadow_descents(mut self, pages: NonZeroUsize) -> Self {
+        self.shadow = Some(Shadow {
+            pages: pages.get(),
+            order: VecDeque::new(),
+            held: HashSet::new(),
+            ppm: None,
+        });
+        self
+    }
+
+    /// Fraction of sampled buffered descents a branch cache would have
+    /// served, in parts per million, once one was observed.
+    pub fn shadow_ppm(&self) -> Option<u64> {
+        self.shadow.as_ref()?.ppm
+    }
+
+    /// Widest path whose pages the pool may still hold.
+    pub fn retained(&self) -> RangeStrategy {
+        self.held
     }
     /// Estimate FIFO branch reuse before observing scans. Supply the number of
     /// distinct branch pages accessed per non-root level and mean page sizes.
@@ -202,30 +340,75 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
         c: RangeCosts,
         units: u64,
         mass: impl Fn(&K, &K) -> u64,
-    ) -> io::Result<RangeDecision> {
+    ) -> io::Result<Outlook> {
         use RangeStrategy::{Branches, Buffered, Leaves};
         let observations = self.history.len();
+        let window = self.evaluation == Evaluation::Window;
 
         let mut repeats = 0;
         let mut saved = 0u128;
-        for (a, b) in &self.history {
-            let left = lo.max(a);
-            let right = hi.min(b);
+        let mut widest = 0u64;
+        let mut resident = 0u64;
+        for past in &self.history {
+            let left = lo.max(&past.lo);
+            let right = hi.min(&past.hi);
             if left <= right && units != 0 {
                 let overlap = mass(left, right).min(units);
                 if overlap != 0 {
                     repeats += 1;
                     saved += u128::from(c.decode_ns) * u128::from(overlap) / u128::from(units);
+                    widest = widest.max(overlap);
+                    if past.leaves == Some(self.generation) {
+                        resident = resident.max(overlap);
+                    }
                 }
             }
         }
+        let resident_ppm = if units == 0 {
+            0
+        } else {
+            scale(resident, WHOLE, units)
+        };
         // Forecast a replay of the recent window. Charge cold population
         // once on entry and require a second proposal via Controller.
         let n = observations.max(1) as u128;
         let base = n.saturating_mul(u128::from(c.descent_ns) + u128::from(c.decode_ns));
-        let descent = u128::from(c.descent_ns) * repeats as u128;
-        let cost = |path, benefit, probe: u64, fill: u64, bytes: u64| {
-            let cold = if self.active == path { 0 } else { fill };
+        let mut descent = u128::from(c.descent_ns) * repeats as u128;
+        if window {
+            // One footing for both caches: all n queries reuse what this one can.
+            descent = if repeats == 0 {
+                0
+            } else {
+                n * u128::from(c.descent_ns)
+            };
+            saved = if units == 0 {
+                0
+            } else {
+                n * (u128::from(c.decode_ns) * u128::from(widest) / u128::from(units))
+            };
+            let measured = self
+                .feedback
+                .filter(|p| self.active == Branches && p.mass == units && p.strategy == Branches)
+                .map(|p| p.reuse_ppm);
+            let modelled = self.prior.map(|p| {
+                if self.held.level() >= Branches.level() {
+                    p.steady_ppm
+                } else {
+                    p.starting_ppm
+                }
+            });
+            let observed = self.shadow.as_ref().and_then(|s| s.ppm);
+            let rate = |ppm| n * u128::from(scale(c.descent_ns, ppm, WHOLE));
+            descent = match (measured, modelled.max(observed)) {
+                (Some(ppm), _) if self.prior.is_some() => rate(ppm),
+                (_, Some(ppm)) => descent.max(rate(ppm)),
+                _ => descent,
+            };
+        }
+        let kept = self.retention == Retention::Keep;
+        let cost = |path: RangeStrategy, benefit, probe: u64, fill: u64, bytes: u64| {
+            let warm = self.active == path || kept && self.held.level() >= path.level();
+            let cold = if warm { 0 } else { fill };
             estimate(
                 base.saturating_sub(benefit)
                     .saturating_add(n * u128::from(probe))
@@ -240,7 +423,11 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             c.branch_fill_ns,
             c.branch_bytes.max(1),
         );
-        if let Some(prior) = self.prior {
+        if let Some(prior) = self.prior.filter(|_| window) {
+            if prior.pages == 0 {
+                branch.resources.peak_memory_bytes = u64::MAX;
+            }
+        } else if let Some(prior) = self.prior {
             let active = self.active == Branches;
             let h = self.horizon.get() as u128;
             let rate = if active {
@@ -283,20 +470,47 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                 ),
             ),
         ];
-        let plan = self
-            .session
-            .adapt_cache(Objective::Latency, &paths)
-            .map_err(|_| io::Error::other("invalid adaptive range candidates"))?;
+        let plan = if kept {
+            self.session.adapt_retained(Objective::Latency, &paths)
+        } else {
+            self.session.adapt_cache(Objective::Latency, &paths)
+        }
+        .map_err(|_| io::Error::other("invalid adaptive range candidates"))?;
+        let old = self.active;
         self.active = match plan.policy {
             CachePolicy::Disabled => Buffered,
             CachePolicy::Branches { .. } => Branches,
             CachePolicy::All { .. } => Leaves,
         };
-        Ok(RangeDecision {
-            strategy: self.active,
-            observations,
-            repeats,
-            latency_ns: paths.map(|(_, c)| c.latency_units),
+        if !kept {
+            if old != self.active {
+                self.generation += 1;
+            }
+            self.held = self.active;
+        } else if self.active.level() >= self.held.level() {
+            self.held = self.active;
+            self.idle = 0;
+        } else {
+            // Discarding is decided apart from the path: by how long the
+            // wider pages went unused, counted in calls like the history.
+            self.idle += 1;
+            if self.idle >= self.horizon.get() {
+                if self.held == Leaves {
+                    self.generation += 1;
+                }
+                self.session.narrow_cache(plan.policy);
+                self.held = self.active;
+                self.idle = 0;
+            }
+        }
+        Ok(Outlook {
+            decision: RangeDecision {
+                strategy: self.active,
+                observations,
+                repeats,
+                latency_ns: paths.map(|(_, c)| c.latency_units),
+            },
+            resident_ppm,
         })
     }
 
@@ -332,7 +546,12 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             forecast.descent_ns = costs.descent_ns;
         }
         let old = self.active;
-        let decision = self.choose(lo, hi, forecast, units, mass)?;
+        let Outlook {
+            decision,
+            resident_ppm,
+        } = self.choose(lo, hi, forecast, units, mass)?;
+        let window = self.evaluation == Evaluation::Window;
+        let trail = self.shadow.is_some() && decision.strategy == RangeStrategy::Buffered;
         let before = self.session.scan_cache_stats().misses;
         let due = self.skip == 0
             || old != decision.strategy
@@ -341,7 +560,8 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
             self.session.pool.meter.as_ref().map(|m| {
                 (
                     weight,
-                    Sample::new(&m.sizing, units, decision.strategy, costs.decode_ns),
+                    Sample::new(&m.sizing, units, decision.strategy, costs.decode_ns)
+                        .follow(trail, window.then_some(resident_ppm)),
                 )
             })
         });
@@ -395,9 +615,12 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                     self.skip.saturating_sub(1)
                 };
             }
-            if let Some((weight, probe)) = sample
+            if let Some((weight, mut probe)) = sample
                 && let Some(retained) = self.session.cache_usage().resident
             {
+                if let Some(shadow) = &mut self.shadow {
+                    shadow.observe(&probe.trail(), weight);
+                }
                 let mut learned = probe.finish(
                     previous,
                     weight,
@@ -413,14 +636,21 @@ impl<K: Clone + Ord + DeserializeOwned, V: Clone + DeserializeOwned, F: Snapshot
                     && (old != decision.strategy
                         || previous.is_none_or(|x| x.strategy != decision.strategy))
                 {
-                    learned.reuse_ppm = p.steady_ppm;
+                    // What the buffered descents showed is carried into the
+                    // path it argued for, until its own hits are measured.
+                    let seen = self.shadow.as_ref().and_then(|s| s.ppm);
+                    learned.reuse_ppm = p.steady_ppm.max(seen.filter(|_| window).unwrap_or(0));
                 }
                 self.feedback = Some(learned);
             }
             if self.history.len() == self.horizon.get() {
                 self.history.pop_front();
             }
-            self.history.push_back((lo.clone(), hi.clone()));
+            self.history.push_back(Past {
+                lo: lo.clone(),
+                hi: hi.clone(),
+                leaves: (decision.strategy == RangeStrategy::Leaves).then_some(self.generation),
+            });
         }
         Ok(decision)
     }

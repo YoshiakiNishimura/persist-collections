@@ -300,6 +300,51 @@ work. The caller calibrates times and sizes, which are not measured on
 each production read. A callback error may follow a prefix and a policy
 change, but does not add history.
 
+### Keeping pages across a change of path
+
+Three opt-in settings separate the choice of path from what happens to
+the pool. The defaults above are unchanged.
+
+- `with_retention(Retention::Keep)`: a change of path keeps the resident
+  pages. The pool only widens to what the new path admits, so leaves read
+  for hot ranges survive the buffered scans of new ones. A path that uses
+  fewer kinds of page than the pool holds gives the others back once it
+  has run for a whole history of consecutive calls: leaves when the branch
+  path stays, everything when the buffered path stays. Admission enforces
+  the decoded, encoded and page limits as before. `retained()` reports the
+  widest path whose pages may still be resident.
+- `with_evaluation(Evaluation::Window)`: savings and probe costs span the
+  same queries. Every query of the history is taken to reuse what the
+  request can, the widest part of it that one earlier query covered, for
+  the descent and for the leaves alike. With a branch forecast the leaf
+  path is credited with the same descent saving as the branch path. A
+  leaf that no earlier scan of the current pool read is a miss that fills
+  the pool, and no longer lowers the measured reuse. Only misses on leaves
+  expected to be resident do.
+- `with_shadow_descents(pages)`: while the buffered path runs, sampled
+  descents record the addresses of the branches they decoded in a
+  first-in first-out set of that many pages. The smoothed fraction found
+  again replaces a lower forecast, so a pessimistic branch estimate is
+  revisited without trying the path. Scans that are not sampled are not
+  seen, which can only lower the fraction. Needs calibration.
+
+The controller still changes path on the second proposal of the same
+path, whether or not the two are adjacent. With one new range among
+seven hot ones, the new range and the hot range after it are read
+buffered and the other six through the leaf path.
+
+[AdaptiveRanges.retention_agrees](../lean/DurableSessions.lean) extends the
+model below to one pool that outlives the requests. Before each request any
+part of it may be given back, and each request may take any of the three
+paths. Completed scans of the same intervals then return the same ordered
+lists as scans that start from an empty pool. `release_valid` shows that
+giving pages back passes no limit. The model is handwritten. It covers
+neither the choice of path nor the Rust queues that move between the
+branch-only and all-page layouts. The
+[tests](../tests/session_pool_review.rs) force every order of paths under
+each limit, and [these](../tests/adaptive_focus.rs) check the choices by
+counters. See the [measurements](../tools/bench/README.md).
+
 ### End-to-end comparison
 
 The four-plan results below are from `6f51e0a`. The command now runs the seven plans in the next section.

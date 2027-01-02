@@ -9,7 +9,8 @@ use crate::{
     adaptive::{Controller, SelectionError},
 };
 pub use calibration::Calibration;
-pub use ranges::{AdaptiveRanges, RangeCosts, RangeDecision, RangeStrategy};
+use persist_collections_proof_kernel::cache_release;
+pub use ranges::{AdaptiveRanges, Evaluation, RangeCosts, RangeDecision, RangeStrategy, Retention};
 use std::{collections::VecDeque, convert::Infallible};
 
 /// Bytes occupied by page records, including their length fields.
@@ -144,6 +145,7 @@ impl<K, V, F> ReadSession<K, V, F> {
             .then(Box::default),
             stats,
             scan: self.pool.scan,
+            shared: false,
             meter: Some(Box::new(Meter {
                 controller,
                 budget,
@@ -185,6 +187,115 @@ impl<K, V, F> ReadSession<K, V, F> {
             self.install_cache(next, budget, sizing);
         }
         Ok(plan)
+    }
+
+    // As adapt_cache, but a changed plan keeps resident pages: the pool only
+    // widens to what the chosen path admits. Returns the plan and whether
+    // the pool was left as it was.
+    pub(super) fn adapt_retained(
+        &mut self,
+        objective: Objective,
+        paths: &[(Plan, CostEstimate)],
+    ) -> Result<Plan, SelectionError<Infallible>> {
+        let meter = self.pool.meter.as_mut().ok_or(SelectionError::Infeasible)?;
+        let mut next = meter.controller.clone();
+        next.set_objective(objective);
+        let limits = Constraints {
+            memory_bytes: Some(u64::try_from(meter.budget.0).unwrap_or(u64::MAX)),
+            ..Constraints::default()
+        };
+        next.step_constrained(limits, paths, |_| Ok(()))?;
+        let plan = next.active();
+        meter.controller = next;
+        self.pool.widen(plan.policy);
+        Ok(plan)
+    }
+
+    // Give back what the given policy does not admit. Branches survive a
+    // narrowing from all pages. Anything else starts an empty pool.
+    pub(super) fn narrow_cache(&mut self, policy: CachePolicy) {
+        if self.pool.keep_branches(policy) {
+            return;
+        }
+        if let Some(meter) = self.pool.meter.as_ref() {
+            let (controller, budget) = (meter.controller.clone(), meter.budget);
+            let sizing = Sizing {
+                key: meter.sizing.key,
+                value: meter.sizing.value,
+            };
+            let shared = self.pool.shared;
+            self.install_cache(controller, budget, sizing);
+            self.pool.policy = policy;
+            self.pool.protected = None;
+            self.pool.shared = shared;
+        }
+    }
+}
+
+fn level(policy: CachePolicy) -> u8 {
+    match policy {
+        CachePolicy::Disabled => 0,
+        CachePolicy::Branches { .. } => 1,
+        CachePolicy::All { .. } => 2,
+    }
+}
+
+impl<K, V> Pool<K, V> {
+    // Admit more kinds of page without releasing any. A pool that already
+    // admits as much is left alone. Metered pools hold no direct slots.
+    fn widen(&mut self, policy: CachePolicy) {
+        self.shared = true;
+        if level(policy) <= level(self.policy) {
+            return;
+        }
+        if matches!(policy, CachePolicy::All { .. }) {
+            // Under Branches every resident page is a branch, in one queue.
+            // Under All with branch priority they form the protected queue.
+            self.protected = Some(Box::new(super::BranchQueue {
+                addresses: std::mem::take(&mut self.fifo),
+                bytes: self.stats.bytes,
+            }));
+            if let Some(m) = &mut self.meter {
+                debug_assert!(m.protected.queue.is_empty());
+                std::mem::swap(&mut m.ordinary, &mut m.protected);
+            }
+        }
+        self.policy = policy;
+    }
+
+    // From all pages with branch priority to branches only: release every
+    // leaf and return the branches to the single queue. False if the pool
+    // is not in that layout, when the caller starts an empty pool instead.
+    fn keep_branches(&mut self, policy: CachePolicy) -> bool {
+        if !matches!(policy, CachePolicy::Branches { .. })
+            || !matches!(self.policy, CachePolicy::All { .. })
+            || !self.direct.is_empty()
+        {
+            return false;
+        }
+        let Some(queue) = self.protected.take() else {
+            return false;
+        };
+        // With a protected queue the ordinary one holds leaves only.
+        while let Some(address) = self.fifo.pop_front() {
+            let (_, size) = if address == self.root_address {
+                self.root_entry.take()
+            } else {
+                self.entries.remove(&address)
+            }
+            .expect("resident page");
+            if let Some(m) = &mut self.meter {
+                m.release(false);
+            }
+            self.stats.pages -= 1;
+            self.stats.bytes = cache_release(self.stats.bytes, size);
+        }
+        self.fifo = queue.addresses;
+        if let Some(m) = &mut self.meter {
+            std::mem::swap(&mut m.ordinary, &mut m.protected);
+        }
+        self.policy = policy;
+        true
     }
 }
 

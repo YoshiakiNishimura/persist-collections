@@ -39,7 +39,7 @@ pub(super) const WHOLE: u64 = 1_000_000;
 pub(super) fn scale(x: u64, n: u64, d: u64) -> u64 {
     u64::try_from(u128::from(x) * u128::from(n) / u128::from(d)).unwrap_or(u64::MAX)
 }
-fn smooth(old: u64, new: u64, weight: NonZeroU64) -> u64 {
+pub(super) fn smooth(old: u64, new: u64, weight: NonZeroU64) -> u64 {
     let d = weight.get();
     if new >= old {
         old + (new - old).div_ceil(d)
@@ -52,6 +52,12 @@ pub(super) struct Sample<K, V> {
     sizing: Sizing<K, V>,
     data: Calibration,
     descent: Option<u64>,
+    // Addresses of the branches decoded before the first leaf, when a
+    // buffered scan is asked what a branch cache would have held.
+    trail: Option<Vec<u64>>,
+    // Fraction of this scan's leaves that earlier scans left resident.
+    // Absent: every miss after the first scan of a path counts against reuse.
+    expected: Option<u64>,
 }
 
 impl Calibration {
@@ -83,6 +89,8 @@ impl<K, V> Sample<K, V> {
                 value: sizing.value,
             },
             descent: Some(0),
+            trail: None,
+            expected: None,
             data: Calibration {
                 mass,
                 strategy,
@@ -98,6 +106,16 @@ impl<K, V> Sample<K, V> {
                 reuse_ppm: WHOLE,
             },
         }
+    }
+
+    pub(super) fn follow(mut self, trail: bool, expected: Option<u64>) -> Self {
+        self.trail = trail.then(Vec::new);
+        self.expected = expected;
+        self
+    }
+
+    pub(super) fn trail(&mut self) -> Vec<u64> {
+        self.trail.take().unwrap_or_default()
     }
 
     pub(super) fn finish(
@@ -148,12 +166,31 @@ impl<K, V> Sample<K, V> {
             RangeStrategy::Branches => (c.branch_hits, c.branch_hits.saturating_add(branch_misses)),
             RangeStrategy::Leaves => (c.leaf_hits, leaves),
         };
-        if !switched
-            && total > 0
-            && let Some(old) = previous.filter(|p| p.strategy == c.strategy)
+        let same = previous.filter(|p| p.strategy == c.strategy);
+        match self
+            .expected
+            .filter(|_| c.strategy == RangeStrategy::Leaves)
         {
-            let ratio = scale(hits, WHOLE, total);
-            c.reuse_ppm = smooth(old.reuse_ppm, ratio, weight);
+            // A leaf that no earlier scan left in the pool is read to fill
+            // it. Only the leaves expected to be resident can show eviction.
+            Some(share) => {
+                let due = u128::from(total) * u128::from(share) / u128::from(WHOLE);
+                let old = same.map_or(WHOLE, |p| p.reuse_ppm);
+                c.reuse_ppm = (u128::from(hits) * u128::from(WHOLE))
+                    .checked_div(due)
+                    .map_or(old, |ratio| {
+                        smooth(old, ratio.min(u128::from(WHOLE)) as u64, weight)
+                    });
+            }
+            None => {
+                if !switched
+                    && total > 0
+                    && let Some(old) = same
+                {
+                    let ratio = scale(hits, WHOLE, total);
+                    c.reuse_ppm = smooth(old.reuse_ppm, ratio, weight);
+                }
+            }
         }
         c
     }
@@ -181,6 +218,9 @@ impl<K: Ord + DeserializeOwned, V: DeserializeOwned> ScanProbe<K, V> for Sample<
             Page::Branch(_) => {
                 c.decoded_branches = c.decoded_branches.saturating_add(1);
                 if c.decoded == 0 && c.leaf_hits == 0 {
+                    if let Some(trail) = &mut self.trail {
+                        trail.push(link.address);
+                    }
                     self.descent = self.descent.and_then(|n| n.checked_add(charge?));
                 }
             }

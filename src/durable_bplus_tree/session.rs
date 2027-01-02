@@ -161,6 +161,9 @@ struct Pool<K, V> {
     fifo: VecDeque<u64>,
     protected: Option<Box<BranchQueue>>,
     meter: Option<Box<capacity::Meter<K, V>>>,
+    // Set once a dispatcher keeps pages across paths: a cached scan then
+    // descends through the branches of an all-page pool as well.
+    shared: bool,
     scan: ScanCacheStats,
     stats: CacheStats,
 }
@@ -1157,6 +1160,7 @@ where
             fifo: VecDeque::new(),
             protected: None,
             meter: None,
+            shared: false,
             scan: ScanCacheStats::default(),
             stats: CacheStats::default(),
         };
@@ -1977,7 +1981,12 @@ where
             if let Some(other) = secondary.as_mut() {
                 other.reset();
             }
-            let mut descending = CACHE && matches!(self.pool.policy, CachePolicy::Branches { .. });
+            let mut descending = CACHE
+                && match self.pool.policy {
+                    CachePolicy::Branches { .. } => true,
+                    CachePolicy::All { .. } => self.pool.shared,
+                    CachePolicy::Disabled => false,
+                };
             let mut remaining = usize::MAX;
             visit_routed::<false, _, _>(
                 &mut |link| {
@@ -3649,6 +3658,7 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 fifo: VecDeque::new(),
                 protected: None,
                 meter: None,
+                shared: false,
                 scan: ScanCacheStats::default(),
                 stats: CacheStats::default(),
             };
@@ -3710,6 +3720,7 @@ fn saturated_events_do_not_distort_occupancy() {
         fifo: VecDeque::new(),
         protected: None,
         meter: None,
+        shared: false,
         scan: ScanCacheStats::default(),
         stats: CacheStats {
             evictions: u64::MAX - 1,
@@ -3958,6 +3969,7 @@ fn colliding_branches_keep_independent_fifo_positions() {
         fifo: VecDeque::new(),
         protected: None,
         meter: None,
+        shared: false,
         scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
@@ -4098,6 +4110,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
         fifo: VecDeque::new(),
         protected: None,
         meter: None,
+        shared: false,
         scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
@@ -4740,6 +4753,7 @@ fn priority_reserves_branch_charge_and_evicts_in_class_order() {
         fifo: VecDeque::new(),
         protected: Some(Box::default()),
         meter: None,
+        shared: false,
         scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
