@@ -1577,9 +1577,121 @@ counters, with costs in fixed proportions (a descent 1500, a decoding 3000, a le
   limits held. Damage under a warm session never made it fail where a session without a
   cache reads, and never made it return other rows.
 
+### One pool for every path
+
+The two sections above found three places where the dispatcher could not choose or keep
+the leaf path. Three opt-in settings of `AdaptiveRanges` answer them; see
+[Keeping pages across a change of path](../../docs/pinned-scans.md#keeping-pages-across-a-change-of-path).
+`Retention::Keep` keeps the pool when the path changes, `Evaluation::Window` counts savings
+and probe costs over the same queries and does not count the misses that fill a pool as
+eviction, and `with_shadow_descents` lets buffered scans show what a branch cache would hold.
+
+```sh
+target/release/examples/multi_range "$dir" measure 1024 adapt > /tmp/adapt.csv
+target/release/lab summary multi-range-adapt < /tmp/adapt.csv
+```
+
+Seven readers answer the same batches one after the other, rotated, warm: no cache; a branch
+cache; a pool of leaves read through `try_visit_range_borrowed`; the dispatcher as it was
+(`current`); with only the pool kept (`keep`); with only the window evaluation (`window`);
+and with both and shadow descents of 4096 pages (`improved`). Every caching reader is held
+to the same budget of decoded bytes, the fixed sessions by `configure_cache`. The
+dispatchers have a history of 512 ranges, measure one scan in eight, and are told one
+cost: what a full branch cache saved a scattered scan at the start of the run, 0.2 to 4.7 µs
+over the twelve runs. Every other cost is zero.
+
+A scenario is 96 batches of 64 scattered ranges of 16 keys. It fixes how many ranges of a
+batch come from a hot set, spread evenly among new ones (0, 32, 56 or 64), the size of that
+set (64, 256 or 2048 ranges, the last beyond the history) and the budget (0, 1, 16 or 256
+MiB). Three runs per value size, stored together as
+`measurements/multi-range-adapt-<bytes>.csv.gz`; the load average was 2.7 to 3.6 from other
+work on the host. The figures are medians over the later 48 batches of the three runs, as
+ratios to the session without a cache. The summary also prints the 95th percentile, the
+share of probes that hit, the decoded bytes held, and the changes of path per batch.
+
+Budgets of 16 and 256 MiB, hot sets of 64 and 256 ranges:
+
+| values | hot of 64 | leaves, fixed | current | keep | window | improved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 bytes | 32 | 0.56 to 0.61 | 1.15 to 1.22 | 0.82 to 0.86 | 1.15 to 1.18 | 0.77 to 0.79 |
+| 8 bytes | 56 | 0.27 to 0.30 | 1.25 to 1.38 | 0.45 to 0.47 | 1.27 to 1.36 | 0.45 to 0.49 |
+| 8 bytes | 64 | 0.09 to 0.14 | 0.26 to 1.13 | 0.25 to 0.28 | 0.25 to 0.28 | 0.26 to 0.29 |
+| 256 bytes | 32 | 0.49 to 0.54 | 1.09 to 1.12 | 0.65 to 0.67 | 1.09 to 1.10 | 0.61 to 0.62 |
+| 256 bytes | 56 | 0.24 | 1.21 to 1.23 | 0.29 to 0.31 | 1.20 to 1.22 | 0.29 to 0.30 |
+| 256 bytes | 64 | 0.10 to 0.11 | 0.16 to 0.19 | 0.15 to 0.16 | 0.16 to 0.17 | 0.15 to 0.16 |
+| 1 KiB | 32 | 0.47 to 0.90 | 1.02 to 1.05 | 0.56 to 0.58 | 1.03 to 1.04 | 0.54 to 0.56 |
+| 1 KiB | 56 | 0.18 to 0.19 | 1.10 to 1.11 | 0.20 to 0.21 | 1.09 to 1.11 | 0.20 to 0.21 |
+| 1 KiB | 64 | 0.05 | 0.06 to 0.07 | 0.06 to 0.07 | 0.06 to 0.07 | 0.06 to 0.07 |
+| 4 KiB | 32 | 0.44 to 1.02 | 1.00 to 1.04 | 0.51 to 1.03 | 1.00 to 1.09 | 0.52 to 1.00 |
+| 4 KiB | 56 | 0.15 to 1.02 | 1.02 to 1.10 | 0.15 to 1.01 | 1.03 to 1.06 | 0.15 to 1.00 |
+| 4 KiB | 64 | 0.01 to 1.03 | 0.02 to 1.06 | 0.02 to 1.02 | 0.02 to 1.06 | 0.02 to 0.99 |
+
+- **Partly hot ranges.** The dispatcher as it was is no faster than no cache, 1.00 to 1.38.
+  At 56 hot ranges it reads 48 to 49 of them through the leaf path and each new range
+  empties the pool; at 32 it reads 0 to 4. With the pool kept it takes 0.15 to 0.49 at 56
+  hot ranges and 0.51 to 0.86 at 32, near the fixed pool of leaves, and it holds less: at
+  256 bytes 0.7 to 3.3 MiB against 7 to 24 MiB, since it reads new ranges buffered and
+  admits only the hot ones. The upper ends at 4 KiB are the budget of 16 MiB with a set of
+  256 ranges, whose leaves do not fit: the improved dispatcher then stays with branches.
+- **Which setting does it.** Keeping the pool alone gives nearly all of it. The window
+  evaluation alone changes nothing here: with one cost told and the rest zero, the leaf path
+  is proposed either way, and what fails is keeping it. What the window evaluation and the
+  shadow add shows on new ranges and at small budgets below.
+- **Ranges that alternate.** In a trial at 256 bytes a first version of `Keep` read 2 to 4
+  of 32 hot ranges through leaves when every other range was new: the controller holds the first proposal
+  of a path that costs more memory until the next request repeats it, and here the next
+  request never did. A kept pool has nothing to refill, so a path whose pages are resident
+  is now taken at its first proposal. That costs 60 to 64 changes of path per batch of 64
+  and no page.
+- **All ranges hot.** All dispatchers follow the fixed pool at 1.2 to 3 times its time, which
+  is the dispatcher's own cost on a batch that takes 0.02 to 0.1 ms. The dispatcher as it
+  was reached 1.13 in one cell of 8-byte values, a set of 256 under 16 MiB, where it had
+  left the leaf path while the pool filled.
+
+New ranges, a small budget, and a hot set beyond the history:
+
+| values | case | branches, fixed | leaves, fixed | current | improved |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 8 bytes | no hot range, 16 and 256 MiB | 0.75 to 0.85 | 0.96 | 1.15 to 1.17 | 0.96 to 0.98 |
+| 8 bytes | hot set of 2048, 16 and 256 MiB | 0.63 to 0.76 | 0.29 to 0.75 | 1.15 to 1.28 | 0.80 to 0.94 |
+| 8 bytes | 1 MiB, 32 to 64 hot | 0.47 to 0.87 | 0.10 to 0.93 | 0.26 to 1.39 | 0.26 to 1.04 |
+| 256 bytes | no hot range, 16 and 256 MiB | 0.88 to 0.89 | 0.86 | 1.08 | 0.99 |
+| 256 bytes | hot set of 2048, 16 and 256 MiB | 0.86 to 0.89 | 0.15 to 1.02 | 1.07 to 1.10 | 0.96 to 0.99 |
+| 256 bytes | 1 MiB, 32 to 64 hot | 0.81 to 0.89 | 0.10 to 1.04 | 0.16 to 1.22 | 0.16 to 0.98 |
+| 1 KiB | hot set of 2048, 16 and 256 MiB | 0.95 to 0.97 | 0.06 to 1.06 | 1.01 to 1.05 | 0.98 to 1.00 |
+| 4 KiB | hot set of 2048, 16 and 256 MiB | 0.97 to 0.99 | 0.02 to 1.04 | 1.00 to 1.04 | 0.98 to 1.04 |
+
+- **New ranges.** Told nothing about probes, the dispatcher as it was stays buffered and
+  pays for itself, 1.07 to 1.17 with small values. The shadow sees that the descents repeat
+  and the improved one takes the branch path: 0.96 to 1.02, hit rate 0.84 to 1.00. It does
+  not reach the fixed branch cache, 0.75 to 0.89.
+- **A budget too small for the hot leaves.** With 1 MiB and a set of 256 ranges of 256
+  bytes, the dispatcher as it was fills the pool, evicts and reads at 1.20 to 1.22. The
+  improved one measures that the leaves it expects are gone and stays with branches, 0.94
+  to 0.98. In no cell did a reader hold more than its budget.
+- **A hot set beyond the history** is not seen as hot by any dispatcher: a set of 2048
+  ranges returns after 2048 to 4096 ranges, and the history holds 512. The improved one
+  reads by branches, 0.80 to 1.00, where a fixed pool of 256 MiB reaches 0.02 to 0.30. The
+  history is the caller's to size, and every range is compared with all of it.
+- **The dispatcher itself**, with a budget of zero and so nothing to choose: 9 to 20 % on
+  8-byte values, where a batch takes 0.22 to 0.35 ms, 3 to 9 % at 256 bytes, 1 to 3 % at
+  1 KiB, and within the noise at 4 KiB. The improved one costs up to 3 points more than
+  the one it replaces at 8 bytes and the same from 256 bytes.
+- **Where the improved one is slower than the one it replaces** by more than 3 %: only at
+  a budget of zero with 8-byte values (1.14 to 1.20 against 1.09 to 1.15), and in three
+  cells of 4 KiB values that differ by 4 to 7 % in either direction between arms that
+  choose the same path.
+
+What limits this: one host, a virtual disk, warm only, ranges of 16 keys, and a load of
+2.7 to 3.6 from other work, so differences below a tenth are not shown to be real. The
+descent cost told to the dispatchers came out between 0.2 and 4.7 µs from run to run.
+The decoded bytes are what the budget charges, not the resident set of the process. The
+defaults of `AdaptiveRanges` are unchanged; these settings are opt-in.
+
 Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
-values and 256 ranges a batch; the steady state with 4 KiB values; hot sets of other sizes
-and shares than 56 of 64 ranges; a dispatcher given measured probe and fill costs; a prior
+values and 256 ranges a batch; the steady state with 4 KiB values; hot ranges that come in
+runs and not evenly spread; the kept pool with ranges longer than 16 keys or cold; a
+dispatcher given measured probe and fill costs; a prior together with the kept pool; a prior
 under a capacity that does not hold every branch; a memo together with a branch cache; the
 heap of a memo or of a pool whose values are not byte strings; concurrent readers; other
 engines.

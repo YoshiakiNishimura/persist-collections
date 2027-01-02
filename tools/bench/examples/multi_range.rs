@@ -31,6 +31,12 @@
 //!   batch again; and batches that mix a hot set with new ranges. See
 //!   [`shift`].
 //!
+//! - `adapt`: no cache, a fixed branch cache, a fixed pool of leaves and
+//!   adaptive dispatchers as the library had them and with the pool kept
+//!   across paths, over batches that mix a hot set with new ranges, by the
+//!   share of hot ranges, the size of the hot set and the budget of
+//!   decoded bytes. See [`adapt`].
+//!
 //! Every strategy receives the same batch. After the clock has stopped, what
 //! each range received is compared with the generated rows: how many, and a
 //! digest of their keys and values that depends on their order. A strategy
@@ -53,8 +59,12 @@ use persist_bench::{
     schedule::rotated,
 };
 use persist_collections::{
-    CachePolicy, DurableBPlusTree, Postcard, RangeBatch, ReadSession, ScanBuffers, ScanMemo,
-    cache_capacity::{AdaptiveRanges, MemoryBudget, RangeCosts, RangeStrategy, Sizing},
+    CachePolicy, DurableBPlusTree, PageEviction, Postcard, RangeBatch, ReadSession, ScanBuffers,
+    ScanMemo,
+    cache_capacity::{
+        AdaptiveRanges, Evaluation, MemoryBudget, Plan as CachePlan, RangeCosts, RangeStrategy,
+        Retention, Sizing,
+    },
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -92,7 +102,7 @@ const STRATEGIES: [&str; 11] = [
 ];
 /// The read window of `try_visit_range`, for the scans that bring their own.
 const WINDOW: usize = 16 * 1024;
-const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels,hits,misses,pool,by_branches,by_leaves,scenario";
+const HEADER: &str = "value_bytes,store_bytes,session,cache_limit,cache,round,layout,len,degree,ranges,rows,distinct,strategy,ns,pages_read,cached_pages,cached_bytes,scans,admitted,levels,hits,misses,pool,by_branches,by_leaves,scenario,switches,resident,budget";
 const PAGES: usize = 1 << 20;
 const KIB: usize = 1024;
 
@@ -228,7 +238,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift|adapt",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -253,6 +263,9 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "shift" => {
             (directory, mode, bytes, usize::MAX - 4)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "adapt" => {
+            (directory, mode, bytes, usize::MAX - 5)
         }
         _ => return Err(usage()),
     };
@@ -303,6 +316,9 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
     if sessions == usize::MAX - 4 {
         return shift(&store, keys, lens, &mut out);
     }
+    if sessions == usize::MAX - 5 {
+        return adapt(&store, keys, lens[0], &mut out);
+    }
     if sessions >= usize::MAX - 1 {
         let plan = if sessions == usize::MAX {
             Plan::kept(bytes)
@@ -349,6 +365,8 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
                                 leaf_limit: 0,
                                 adaptive: None,
                                 costs: UNKNOWN,
+                                last: RangeStrategy::Buffered,
+                                budget: 0,
                             };
                             store.trial(&mut out, cold, round, &case, &mut arm, strategy)?;
                         }
@@ -446,6 +464,8 @@ fn arm<'a, V: Cell>(
         leaf_limit: leaf_limit.unwrap_or(0),
         adaptive: None,
         costs: UNKNOWN,
+        last: RangeStrategy::Buffered,
+        budget: 0,
     })
 }
 
@@ -726,6 +746,189 @@ fn shift<V: Cell>(
     Ok(())
 }
 
+/// The shares of hot ranges in a batch of 64, the sizes of the hot set and
+/// the budgets of decoded bytes that `adapt` mode crosses. A hot range
+/// comes again after `set / hot` batches: with 64 ranges per batch and a
+/// history of 512, a set of 2048 never recurs within the history.
+const ADAPT_HOT: [usize; 4] = [0, 32, 56, 64];
+const ADAPT_SETS: [usize; 3] = [64, 256, 2048];
+const ADAPT_BUDGETS: [(&str, usize); 4] = [
+    ("0", 0),
+    ("1m", KIB * KIB),
+    ("16m", 16 * KIB * KIB),
+    ("256m", 256 * KIB * KIB),
+];
+const ADAPT_BATCHES: u64 = 96;
+/// Branch addresses the improved dispatcher may remember.
+const SHADOW_PAGES: usize = 4096;
+
+/// A fixed session under a budget of decoded bytes, as the dispatchers
+/// have one.
+fn budgeted<'a, V: Cell>(
+    store: &Store<'_, V>,
+    name: &'a str,
+    policy: CachePolicy,
+    budget: usize,
+) -> io::Result<Arm<'a, V>> {
+    let mut arm = arm(store, name, policy, None)?;
+    if policy != CachePolicy::Disabled {
+        arm.session.configure_cache(
+            CachePlan {
+                policy,
+                eviction: PageEviction::BranchPriority,
+            },
+            MemoryBudget(budget),
+            Sizing {
+                key: |_| Some(0),
+                value: V::heap,
+            },
+        );
+    }
+    arm.budget = budget;
+    Ok(arm)
+}
+
+/// A dispatcher with a history of 512 ranges, one scan in eight measured
+/// and new samples weighted by a quarter, told what a descent was measured
+/// to save in this run and nothing else. `keep` and `window` choose the
+/// two settings apart; with both it also counts its buffered descents.
+fn dispatcher<'a, V: Cell>(
+    store: &Store<'_, V>,
+    name: &'a str,
+    budget: usize,
+    descent_ns: u64,
+    (keep, window): (bool, bool),
+) -> io::Result<Arm<'a, V>> {
+    let mut arm = arm(store, name, CachePolicy::Disabled, None)?;
+    let none = || io::Error::other("a zero where the dispatcher takes none");
+    let mut dispatcher = AdaptiveRanges::new(
+        store.db.read_session(CachePolicy::Disabled)?,
+        MemoryBudget(budget),
+        Sizing {
+            key: |_| Some(0),
+            value: V::heap,
+        },
+        NonZeroUsize::new(512).ok_or_else(none)?,
+    )
+    .with_calibration(NonZeroU64::new(4).ok_or_else(none)?)
+    .with_sample_interval(NonZeroUsize::new(8).ok_or_else(none)?);
+    if keep {
+        dispatcher = dispatcher.with_retention(Retention::Keep);
+    }
+    if window {
+        dispatcher = dispatcher.with_evaluation(Evaluation::Window);
+    }
+    if keep && window {
+        dispatcher =
+            dispatcher.with_shadow_descents(NonZeroUsize::new(SHADOW_PAGES).ok_or_else(none)?);
+    }
+    arm.costs.descent_ns = descent_ns;
+    arm.adaptive = Some(dispatcher);
+    arm.budget = budget;
+    Ok(arm)
+}
+
+/// Seven readers under the same conditions, warm, over 96 batches of 64
+/// scattered ranges: no cache; a branch cache; a pool of leaves read
+/// through `try_visit_range_borrowed`; the dispatcher as it was; the
+/// dispatcher with only the pool kept, with only the window evaluation, and
+/// with both and shadow descents. A scenario fixes how many ranges of a
+/// batch come from a hot set, spread evenly among new ones, how large that
+/// set is, and the budget of decoded bytes every caching reader is held to.
+/// A budget of zero leaves a dispatcher nothing to choose: what it then
+/// takes longer than the session without a cache is its own cost.
+fn adapt<V: Cell>(
+    store: &Store<'_, V>,
+    keys: u64,
+    len: u64,
+    out: &mut impl io::Write,
+) -> io::Result<()> {
+    store.warm(false, keys)?;
+    let shape = |ranges| Shape {
+        keys,
+        ranges,
+        len,
+        degree: 1,
+        layout: Layout::Scattered,
+    };
+    let batch_shape = shape(MEMO_RANGES);
+    let descent_ns = descent(store, batch_shape)?;
+    eprintln!(
+        "{} bytes, {len} keys: a descent is taken to cost {descent_ns} ns",
+        store.bytes
+    );
+    let all = CachePolicy::All {
+        pages: PAGES,
+        bytes: usize::MAX,
+    };
+    let branches = CachePolicy::Branches {
+        pages: PAGES,
+        bytes: usize::MAX,
+    };
+    for hot in ADAPT_HOT {
+        for set in ADAPT_SETS {
+            // Without hot ranges the size of the set means nothing.
+            if hot == 0 && set != ADAPT_SETS[0] {
+                continue;
+            }
+            let pool = ranges::batch(SEED ^ 0xad, &shape(set));
+            for (label, budget) in ADAPT_BUDGETS {
+                let mut arms: Arms<'_, V> = vec![
+                    (
+                        budgeted(store, "adapt-none", CachePolicy::Disabled, budget)?,
+                        "api-given",
+                    ),
+                    (
+                        budgeted(store, "adapt-branches", branches, budget)?,
+                        "cached-given",
+                    ),
+                    (
+                        budgeted(store, "adapt-leaves", all, budget)?,
+                        "borrowed-each",
+                    ),
+                ];
+                for (name, mode) in [
+                    ("adapt-current", (false, false)),
+                    ("adapt-keep", (true, false)),
+                    ("adapt-window", (false, true)),
+                    ("adapt-improved", (true, true)),
+                ] {
+                    arms.push((
+                        dispatcher(store, name, budget, descent_ns, mode)?,
+                        "adaptive-each",
+                    ));
+                }
+                let order: Vec<usize> = (0..arms.len()).collect();
+                let scenario: &'static str =
+                    Box::leak(format!("hot{hot}-set{set}-{label}").into_boxed_str());
+                for batch in 0..ADAPT_BATCHES {
+                    let turn = cast::to_usize(batch) * hot;
+                    let mut fresh = ranges::batch(SEED + 1 + batch, &batch_shape).into_iter();
+                    let mut taken = 0;
+                    let mut ranges = Vec::with_capacity(MEMO_RANGES);
+                    for at in 0..MEMO_RANGES {
+                        // Hot ranges at evenly spread positions of the batch.
+                        if (at + 1) * hot / MEMO_RANGES > at * hot / MEMO_RANGES {
+                            ranges.push(pool[(turn + taken) % set]);
+                            taken += 1;
+                        } else if let Some(range) = fresh.next() {
+                            ranges.push(range);
+                        }
+                    }
+                    let mut case = Case::of(store, batch_shape, ranges);
+                    case.pool = cast::to_u64(set);
+                    case.scenario = scenario;
+                    for at in rotated(&order, cast::to_usize(batch)) {
+                        let (arm, strategy) = &mut arms[at];
+                        store.trial(out, false, batch, &case, arm, strategy)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Batches that recur. A case runs its batches out of a pool of one, of
 /// eight, or without a pool. The arms are kept over the batches of a case
 /// and answer each batch one after the other, rotated.
@@ -836,6 +1039,8 @@ fn kept<V: Cell>(
                                         leaf_limit: 0,
                                         adaptive: None,
                                         costs: UNKNOWN,
+                                        last: RangeStrategy::Buffered,
+                                        budget: 0,
                                     },
                                     strategy,
                                 ));
@@ -939,6 +1144,10 @@ struct Arm<'a, V> {
     adaptive: Option<AdaptiveRanges<u64, V, Postcard>>,
     /// What `adaptive` is told about costs with every range.
     costs: RangeCosts,
+    /// The path of the dispatcher's last range, to count its changes.
+    last: RangeStrategy,
+    /// The decoded bytes the arm may hold, in `adapt` mode.
+    budget: usize,
 }
 
 impl<V> Arm<'_, V> {
@@ -1014,7 +1223,7 @@ impl<V: Cell> Store<'_, V> {
             .map(|memo| (arm.leaf_limit, memo.encoded_bytes()));
         writeln!(
             out,
-            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{round},{},{len},{degree},{ranges},{},{},{strategy},{},{},{},{},{},{admitted},{},{},{},{},{},{},{},{},{},{}",
             self.bytes,
             self.size,
             arm.name,
@@ -1041,7 +1250,11 @@ impl<V: Cell> Store<'_, V> {
             case.pool,
             found.chosen[0],
             found.chosen[1],
-            case.scenario
+            case.scenario,
+            found.switches,
+            // Decoded bytes charged to the session's budget, where it has one.
+            arm.reader().cache_usage().resident.map_or(0, |held| held.0),
+            arm.budget
         )
     }
 }
@@ -1096,6 +1309,8 @@ struct Found {
     /// Ranges the adaptive dispatcher read by its branch path and by its
     /// leaf path.
     chosen: [u64; 2],
+    /// Ranges that the dispatcher read by another path than the one before.
+    switches: u64,
 }
 
 /// One strategy over the batch in the arm's session.
@@ -1112,9 +1327,11 @@ fn measure<V: Cell>(
         memo,
         adaptive,
         costs,
+        last: path,
         ..
     } = arm;
     let mut chosen = [0u64; 2];
+    let mut switches = 0u64;
     let before = resident_pages(directory)?;
     let mut folds: Vec<Fold> = vec![(0, 0); batch.len()];
     let deliver = |folds: &mut Vec<Fold>, slot: usize, key: u64, seen: u64| {
@@ -1191,6 +1408,8 @@ fn measure<V: Cell>(
                     Ok(())
                 },
             )?;
+            switches += u64::from(decision.strategy != *path);
+            *path = decision.strategy;
             match decision.strategy {
                 RangeStrategy::Buffered => {}
                 RangeStrategy::Branches => chosen[0] += 1,
@@ -1224,5 +1443,6 @@ fn measure<V: Cell>(
         pages,
         folds,
         chosen,
+        switches,
     })
 }

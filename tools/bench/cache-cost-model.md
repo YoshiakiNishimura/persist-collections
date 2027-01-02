@@ -260,4 +260,7 @@ that the root is always held.
   [Ranges that change on the way](README.md#ranges-that-change-on-the-way):
   among it, that a leaf's saving is counted for the scans of the history
   that overlap the range asked for, and a branch's for every scan, so the
-  two paths are not compared on the same footing.
+  two paths are not compared on the same footing. `Evaluation::Window` puts
+  them on one, and `Retention::Keep` separates discarding from the choice of
+  path; both are opt-in and measured in
+  [One pool for every path](README.md#one-pool-for-every-path).

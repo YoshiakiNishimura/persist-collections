@@ -17,6 +17,7 @@ pub mod cache_memory;
 pub mod contracts;
 pub mod mixed_contracts;
 pub mod multi_range;
+pub mod multi_range_adapt;
 pub mod multi_range_kept;
 pub mod multi_range_memo;
 pub mod multi_range_pool;
@@ -41,6 +42,7 @@ pub const ALL: &[Entry] = &[
     contracts::ENTRY,
     mixed_contracts::ENTRY,
     multi_range::ENTRY,
+    multi_range_adapt::ENTRY,
     multi_range_kept::ENTRY,
     multi_range_kept::BREAK_EVEN,
     multi_range_kept::HIT_RATES,
