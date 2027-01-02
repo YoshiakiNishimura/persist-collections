@@ -1879,11 +1879,72 @@ fill cost covers admission and eviction, not the reads and the decoding that fil
 repeats. A cost is measured only on a path that runs: with a caller's value above what
 the path saves, it is never tried. The descent cost is still the caller's. Off by default.
 
+### Where a measured probe overturns the choice
+
+In the section above no measured probe was dear enough to change a choice. Here the ranges
+are made so that one can be: each range follows the one before through the keys and shares
+a fixed part with it, a half, a sixteenth, or nothing. The history always holds an
+overlapping query, so the leaf path has something to save, but a scan finds only the shared
+part resident and looks up every page of the rest.
+
+```sh
+target/release/examples/multi_range "$dir" measure 8 slide > /tmp/slide.csv 2> /tmp/slide.err
+target/release/lab summary multi-range-adapt < /tmp/slide.csv
+```
+
+The dispatcher with the pool kept and the window evaluation, told that probes and fills
+cost nothing (`zero`) and measuring them on one scan in eight (`self`), both told the
+measured descent cost, beside the fixed readers. Warm, 96 batches of 64 ranges of 16, 256
+and, with 8-byte values, 4096 keys, under 16 MiB: less than the store, so that a range met
+again after the keys wrap around is no longer resident. Three runs per value size at a
+load average of 4.6 to 6.1, in `measurements/multi-range-slide-<bytes>.csv.gz`, with what
+`self` held at the end of each scenario in `measurements/multi-range-slide-states.csv`.
+Ratios to no cache, medians over the later half, ranges over the three runs; in
+parentheses the ranges of a batch of 64 read through leaves.
+
+| values | keys, shared | leaves, fixed | zero | self | full probe measured | full fill measured |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 8 bytes | 16, half | 0.16 to 0.20 | 0.33 to 0.46 (64) | 0.48 (64) | 0.15 µs or below 0.22 | 1.1 to 2.9 µs |
+| 8 bytes | 16, sixteenth | 0.26 to 0.31 | 0.51 to 0.53 (64) | 0.54 to 0.57 (64) | below 0.24 µs | 0.8 to 2.0 µs |
+| 8 bytes | 256, half | 0.78 to 1.04 | 0.96 to 1.17 (64) | 1.01 to 1.26 (64) | 1.4 to 1.5 µs | 3.2 to 5.8 µs |
+| 8 bytes | 256, sixteenth | 1.21 to 1.31 | 1.38 to 1.55 (64) | 0.83 to 0.98 (0 to 9) | 2.9 to 3.1 µs | 4.0 to 5.2 µs |
+| 8 bytes | 4096, half | 1.03 to 1.24 | 0.97 to 1.30 (64) | 1.05 to 1.28 (0 to 64) | 11 to 117 µs | 76 to 110 µs |
+| 8 bytes | 4096, sixteenth | 2.06 to 2.09 | 2.17 to 2.27 (64) | 1.03 to 1.07 (0 to 1) | 15 to 30 µs | 23 to 53 µs |
+| 256 bytes | 16, sixteenth | 0.47 to 0.52 | 0.53 to 0.61 (64) | 0.54 to 0.63 (64) | 0.22 to 0.25 µs or below 0.14 | 4.8 to 5.7 µs |
+| 256 bytes | 256, half | 0.60 to 0.62 | 0.63 to 0.67 (64) | 0.64 to 0.66 (64) | 0.66 to 1.1 µs or below 0.49 | 9.8 to 19 µs |
+| 256 bytes | 256, sixteenth | 0.95 to 1.09 | 1.06 to 1.12 (64) | 1.03 to 1.18 (64) | 0.62 to 0.83 µs or below 0.57 | 10 to 14 µs |
+| 1 KiB | 256, sixteenth | 0.95 to 1.08 | 1.01 to 1.04 (64) | 0.98 to 1.04 (64) | 1.7 µs or below 0.72 | 16 to 21 µs |
+| 4 KiB | 256, sixteenth | 0.96 to 1.04 | 0.96 to 1.04 (64) | 0.97 to 1.02 (64) | 1.3 to 2.3 µs | 59 to 107 µs |
+
+- **The choice changes where the probe is what the leaf path loses by.** With 8-byte values
+  and a sixteenth shared, the dispatcher told zero reads every range through leaves at
+  1.38 to 1.55 and 2.17 to 2.27 of the uncached time. The one that measures finds the full
+  probe at 2.9 to 3.1 µs and 15 to 30 µs a scan, above a told descent of 2.6 to 3.7 µs and
+  0.9 to 4.1 µs plus a sixteenth of the decoding, and reads through branches: 0.83 to 0.98
+  and 1.03 to 1.07, in all three runs, holding 7.5 and 4.1 MiB in place of 16.
+- **It does not change where filling is what the leaf path loses by.** With a half shared
+  and 256 keys of 8 bytes, and with a sixteenth shared and values of 256 bytes, both
+  dispatchers keep the leaf path at 0.96 to 1.26, no better than no cache. The probe,
+  0.6 to 1.5 µs, is below the saving; what the path pays is admitting the new part of
+  every range, measured at 3.2 to 14 µs a scan. The plan charges filling once and nothing
+  once the pool is kept, so a fill that recurs with every scan is measured and not used.
+- **Where the leaf path wins**, ranges of 16 keys and any range with half shared from 256
+  bytes, both choose it and `self` is 0.00 to 0.15 above `zero`, the upper end with 8-byte
+  values.
+- **Ranges that only touch** share no key; both stay buffered and nothing is measured.
+- The full probe was below the limit at the end of 19 of the 81 scenarios, all with ranges of
+  16 or 256 keys.
+- No reader held more decoded bytes than its budget in any of the 39 thousand rows.
+
+What limits this: the load is built to show the case; one host under load, three runs,
+warm only. The saving the probe is compared with rests on the caller's descent cost,
+which the outside measurement here gave as 0.9 to 4.1 µs with 8-byte values.
+
 Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
 values and 256 ranges a batch; the steady state with 4 KiB values; hot ranges that come in
 runs and not evenly spread; the kept pool with ranges longer than 16 keys or cold; a
-dispatcher that measures the descent cost too; a load where a measured probe overturns
-the choice; shadow descents together with measured costs; a prior together with the kept pool; a prior
+dispatcher that measures the descent cost too; a plan that charges a fill that recurs
+with every scan; shadow descents together with measured costs; a prior together with the kept pool; a prior
 under a capacity that does not hold every branch; a memo together with a branch cache; the
 heap of a memo or of a pool whose values are not byte strings; concurrent readers; other
 engines.

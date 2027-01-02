@@ -41,6 +41,9 @@
 //!   run, warm and cold. See [`costed`].
 //! - `gauge`: the dispatcher measuring its own probe and fill costs,
 //!   beside one told them and one told nothing. See [`gauged`].
+//! - `slide`: ranges that share only a part with the one before, where
+//!   probing every page can cost more than the shared part saves. See
+//!   [`sliding`].
 //!
 //! Every strategy receives the same batch. After the clock has stopped, what
 //! each range received is compared with the generated rows: how many, and a
@@ -243,7 +246,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift|adapt|costs|gauge",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift|adapt|costs|gauge|slide",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -277,6 +280,9 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "gauge" => {
             (directory, mode, bytes, usize::MAX - 7)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "slide" => {
+            (directory, mode, bytes, usize::MAX - 8)
         }
         _ => return Err(usage()),
     };
@@ -326,6 +332,9 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
     }
     if sessions == usize::MAX - 4 {
         return shift(&store, keys, lens, &mut out);
+    }
+    if sessions == usize::MAX - 8 {
+        return sliding(&store, keys, &mut out);
     }
     if sessions == usize::MAX - 7 {
         return gauged(&store, keys, lens[0], &mut out);
@@ -1255,6 +1264,127 @@ fn gauged<V: Cell>(
                 {
                     eprintln!(
                         "gauge,{},{state},{scenario},{},{},{},{},{},{}",
+                        store.bytes,
+                        arm.name,
+                        seen.clock_ns,
+                        written(seen.branch_probe),
+                        written(seen.full_probe),
+                        written(seen.branch_fill),
+                        written(seen.full_fill)
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Keys in a range of `slide` mode, and the part of it the range before
+/// covered: a half, a sixteenth, or nothing.
+const SLIDE_LENS: [u64; 3] = [16, 256, 4096];
+const SLIDE_SHARES: [u64; 3] = [2, 16, 0];
+
+/// Ranges that follow one another through the keys, each sharing a fixed
+/// part with the one before: the history always holds an overlapping
+/// query, so the leaf path has something to save, but a scan finds only
+/// that part resident and looks up every page. The dispatcher with the
+/// pool kept and the window evaluation, told that probes and fills cost
+/// nothing (`zero`) and measuring them (`self`), beside the fixed readers
+/// of [`adapt`], warm under 16 MiB: less than the store, so that a range
+/// met again after the keys wrap around is no longer resident. The longest
+/// ranges are left out where 64 of them do not fit the keys. Both are told the measured descent
+/// cost. What `self` holds at the end of a scenario goes to standard
+/// error as a line that starts with `gauge,`; the scenario is named
+/// `len<keys>-share<n>`, share 0 for ranges that only touch.
+fn sliding<V: Cell>(store: &Store<'_, V>, keys: u64, out: &mut impl io::Write) -> io::Result<()> {
+    let all = CachePolicy::All {
+        pages: PAGES,
+        bytes: usize::MAX,
+    };
+    let branches = CachePolicy::Branches {
+        pages: PAGES,
+        bytes: usize::MAX,
+    };
+    let (_, budget) = ADAPT_BUDGETS[2];
+    store.warm(false, keys)?;
+    for len in SLIDE_LENS {
+        if len * cast::to_u64(MEMO_RANGES) * 4 > keys {
+            continue;
+        }
+        let shape = Shape {
+            keys,
+            ranges: MEMO_RANGES,
+            len,
+            degree: 1,
+            layout: Layout::Scattered,
+        };
+        let told = measured(store, shape, false)?;
+        eprintln!(
+            "costs,{},len{len},{},{},{},{},{}",
+            store.bytes,
+            told.descent_ns,
+            told.branch_probe_ns,
+            told.full_probe_ns,
+            told.branch_fill_ns,
+            told.full_fill_ns
+        );
+        let zero = RangeCosts {
+            descent_ns: told.descent_ns,
+            ..UNKNOWN
+        };
+        for share in SLIDE_SHARES {
+            let step = len - len.checked_div(share).unwrap_or(0);
+            let mut arms: Arms<'_, V> = vec![
+                (
+                    budgeted(store, "adapt-none", CachePolicy::Disabled, budget)?,
+                    "api-given",
+                ),
+                (
+                    budgeted(store, "adapt-branches", branches, budget)?,
+                    "cached-given",
+                ),
+                (
+                    budgeted(store, "adapt-leaves", all, budget)?,
+                    "borrowed-each",
+                ),
+            ];
+            for (name, gauge) in [("adapt-zero", false), ("adapt-self", true)] {
+                let mut arm = dispatcher(store, name, budget, zero, (true, true, false))?;
+                if gauge {
+                    arm.adaptive = arm.adaptive.take().map(AdaptiveRanges::with_measured_costs);
+                }
+                arms.push((arm, "adaptive-each"));
+            }
+            let order: Vec<usize> = (0..arms.len()).collect();
+            let scenario: &'static str =
+                Box::leak(format!("len{len}-share{share}").into_boxed_str());
+            let mut first = 0;
+            for batch in 0..ADAPT_BATCHES {
+                let ranges = (0..MEMO_RANGES)
+                    .map(|_| {
+                        if first + len > keys {
+                            first = 0;
+                        }
+                        let range = (first, first + len - 1);
+                        first += step;
+                        range
+                    })
+                    .collect();
+                let mut case = Case::of(store, shape, ranges);
+                case.scenario = scenario;
+                for at in rotated(&order, cast::to_usize(batch)) {
+                    let (arm, strategy) = &mut arms[at];
+                    store.trial(out, false, batch, &case, arm, strategy)?;
+                }
+            }
+            for (arm, _) in &arms {
+                if let Some(seen) = arm
+                    .adaptive
+                    .as_ref()
+                    .and_then(AdaptiveRanges::measured_costs)
+                {
+                    eprintln!(
+                        "gauge,{},warm,{scenario},{},{},{},{},{},{}",
                         store.bytes,
                         arm.name,
                         seen.clock_ns,
