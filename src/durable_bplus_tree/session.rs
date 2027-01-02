@@ -14,6 +14,7 @@ pub enum BatchSplit {
 
 use persist_collections_proof_kernel::{cache_event, cache_probe, cache_release, cache_reserve};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+pub mod capacity;
 mod group;
 mod memo;
 pub use group::{
@@ -135,6 +136,7 @@ struct Pool<K, V> {
     entries: HashMap<u64, (Page<K, V>, usize)>,
     fifo: VecDeque<u64>,
     protected: Option<Box<BranchQueue>>,
+    meter: Option<Box<capacity::Meter<K, V>>>,
     scan: ScanCacheStats,
     stats: CacheStats,
 }
@@ -171,6 +173,14 @@ impl<K, V> Pool<K, V> {
             !self.entries.contains_key(&address) && self.resident_slot(address).is_none()
         });
         let branch = matches!(page, Page::Branch(_));
+        let resident = if let Some(m) = &self.meter {
+            let Some(size) = m.measure(&page, branch) else {
+                return;
+            };
+            size
+        } else {
+            0
+        };
         if let Some(q) = &self.protected
             && !branch
             && (q.addresses.len() >= pages || charge > bytes - q.bytes)
@@ -180,8 +190,8 @@ impl<K, V> Pool<K, V> {
         loop {
             match cache_action(pages, bytes, self.stats.pages, self.stats.bytes, charge) {
                 CacheAction::Bypass => return,
-                CacheAction::Admit => break,
-                CacheAction::Evict => {}
+                CacheAction::Admit if self.meter.as_ref().is_none_or(|m| m.fits(resident)) => break,
+                CacheAction::Admit | CacheAction::Evict => {}
             }
             let victim_branch = self.fifo.is_empty();
             let oldest = self
@@ -200,9 +210,15 @@ impl<K, V> Pool<K, V> {
             if victim_branch {
                 self.protected.as_mut().expect("branch queue").bytes -= size;
             }
+            if let Some(m) = &mut self.meter {
+                m.release(victim_branch);
+            }
             self.stats.pages -= 1;
             self.stats.bytes = cache_release(self.stats.bytes, size);
             self.stats.evictions = cache_event(self.stats.evictions);
+        }
+        if let Some(m) = &mut self.meter {
+            m.reserve(resident, branch && self.protected.is_some());
         }
         if branch && let Some(q) = &mut self.protected {
             q.addresses.push_back(address);
@@ -217,7 +233,7 @@ impl<K, V> Pool<K, V> {
             // A collision never displaces an existing resident.
             let wide =
                 matches!(self.policy, CachePolicy::All { .. }) && pages >= 2048 && bytes >= 1 << 20;
-            if wide || pages >= 128 && matches!(page, Page::Branch(_)) {
+            if self.meter.is_none() && (wide || pages >= 128 && matches!(page, Page::Branch(_))) {
                 if self.direct.is_empty() {
                     self.direct
                         .resize_with(if wide { 2048 } else { 128 }, || None);
@@ -1109,6 +1125,7 @@ where
             entries: HashMap::new(),
             fifo: VecDeque::new(),
             protected: None,
+            meter: None,
             scan: ScanCacheStats::default(),
             stats: CacheStats::default(),
         };
@@ -1982,6 +1999,9 @@ where
     // doubles as the visited set. A failed attempt is discarded by caller.
     #[cfg(target_os = "linux")]
     pub(super) fn fill_live_base(&mut self) -> io::Result<bool> {
+        if self.pool.meter.is_some() {
+            return Ok(false);
+        }
         let CachePolicy::All { pages, bytes } = self.pool.policy else {
             return Ok(false);
         };
@@ -3568,6 +3588,7 @@ fn fifo_admission_matches_shortest_eviction_prefix() {
                 entries: HashMap::new(),
                 fifo: VecDeque::new(),
                 protected: None,
+                meter: None,
                 scan: ScanCacheStats::default(),
                 stats: CacheStats::default(),
             };
@@ -3628,6 +3649,7 @@ fn saturated_events_do_not_distort_occupancy() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: None,
+        meter: None,
         scan: ScanCacheStats::default(),
         stats: CacheStats {
             evictions: u64::MAX - 1,
@@ -3875,6 +3897,7 @@ fn colliding_branches_keep_independent_fifo_positions() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: None,
+        meter: None,
         scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
@@ -4014,6 +4037,7 @@ fn wide_slots_preserve_leaf_branch_collision_order() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: None,
+        meter: None,
         scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };
@@ -4371,7 +4395,9 @@ impl<K, V, F> ReadSession<K, V, F> {
     // these snapshots. The writer only appends to the pinned file prefix.
     pub(super) fn inherit_pinned_pages(&mut self, old: Self) {
         use std::os::unix::fs::MetadataExt;
-        if old.pool.protected.is_some()
+        if old.pool.meter.is_some()
+            || self.pool.meter.is_some()
+            || old.pool.protected.is_some()
             || self.pool.protected.is_some()
             || old.pool.policy != self.pool.policy
             || old.pool.fifo.is_empty()
@@ -4653,6 +4679,7 @@ fn priority_reserves_branch_charge_and_evicts_in_class_order() {
         entries: HashMap::new(),
         fifo: VecDeque::new(),
         protected: Some(Box::default()),
+        meter: None,
         scan: ScanCacheStats::default(),
         stats: CacheStats::default(),
     };

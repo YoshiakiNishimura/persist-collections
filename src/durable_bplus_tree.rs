@@ -1030,6 +1030,7 @@ pub use session::BinaryBatch;
 pub use session::FrozenPrefault;
 #[cfg(unix)]
 pub use session::LeafHeat;
+pub use session::capacity as cache_capacity;
 #[cfg(target_os = "linux")]
 pub use session::{AccessPattern, PrefixPlan};
 pub use session::{

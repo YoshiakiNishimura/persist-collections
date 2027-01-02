@@ -5848,3 +5848,87 @@ theorem observe_eq (step : Cache decode → Probe α → Option α → Cache dec
   | cons p ps ih => simp only [observe, List.map_cons, reuse_eq, ih]
 
 end PersistCollections.BPlusTree.ScanMemo
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.Capacity
+
+-- A charge belongs to an admission, not an address. Different decodings
+-- of the same page may retain vectors with different capacities.
+abbrev Entries := List (Frame × Nat)
+
+structure Policy where
+  encoded : Limit
+  resident : Option Nat
+
+def Fits (b : Policy) (xs : Entries) : Prop :=
+  (xs.map Prod.fst).length ≤ b.encoded.pages ∧
+  used (xs.map Prod.fst) ≤ b.encoded.bytes ∧
+  (xs.map Prod.snd).sum ≤ b.resident.getD (xs.map Prod.snd).sum
+
+def Valid (file : PageFile) (b : Policy) (xs : Entries) : Prop :=
+  Good file b.encoded (xs.map Prod.fst) ∧ Fits b xs
+
+structure Step where
+  policy : Policy
+  -- Any eviction order, including dropping everything on migration.
+  keep : Frame × Nat → Bool
+  request : Access
+  measured : Option Nat
+
+def incoming (file : PageFile) (s : Step) : Entries :=
+  match file[s.request.addr]?.join, s.measured, s.policy.resident with
+  | some page, size, cap =>
+    if s.request.admit && (cap.isNone || size.isSome) then
+      [(⟨s.request.addr, page, s.request.charge⟩, size.getD 0)]
+    else []
+  | _, _, _ => []
+
+def advancePool (file : PageFile) (xs : Entries) (s : Step) : Entries :=
+  let trial := xs.filter s.keep ++ incoming file s
+  if trial.length ≤ s.policy.encoded.pages ∧
+      used (trial.map Prod.fst) ≤ s.policy.encoded.bytes ∧
+      (trial.map Prod.snd).sum ≤ s.policy.resident.getD (trial.map Prod.snd).sum
+  then trial else []
+
+theorem preserve {file : PageFile} {b : Policy} {xs : Entries}
+    (ok : Valid file b xs) (s : Step) : Valid file s.policy (advancePool file xs s) := by
+  unfold advancePool
+  dsimp only
+  split
+  · rename_i fit
+    refine ⟨⟨by simpa using fit.1, fit.2.1, ?_⟩, by simpa [Fits] using fit⟩
+    intro f hf
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
+    rcases List.mem_append.mp hx with old | fresh
+    · exact ok.1.2.2 _ (List.mem_map.mpr ⟨x, (List.mem_filter.mp old).1, rfl⟩)
+    · unfold incoming at fresh
+      split at fresh
+      · rename_i page hp
+        split at fresh
+        · simp at fresh
+          subst x
+          exact hp
+        · simp at fresh
+      · simp at fresh
+  · simp [Valid, Good, Fits, used]
+
+def run (file : PageFile) (xs : Entries) : List Step → List (Option DiskPage)
+  | [] => []
+  | s :: ss => readAt file (xs.map Prod.fst) s.request.addr ::
+      run file (advancePool file xs s) ss
+
+theorem run_exact (file : PageFile) (steps : List Step) {xs : Entries} {b : Policy}
+    (ok : Valid file b xs) :
+    run file xs steps = steps.map (fun s => file[s.request.addr]?.join) := by
+  induction steps generalizing xs b with
+  | nil => rfl
+  | cons s ss ih =>
+    rw [run, hit_or_miss ok.1, ih (preserve ok s)]
+    rfl
+
+theorem query_exact {α : Type} (file : PageFile) (steps : List Step)
+    (finish : List (Option DiskPage) → α) :
+    finish (run file [] steps) = finish (steps.map (fun s => file[s.request.addr]?.join)) := by
+  exact congrArg finish (run_exact file steps (b := ⟨⟨0,0⟩, none⟩)
+    (by simp [Valid, Good, Fits, used]))
+
+end PersistCollections.BPlusTree.Cow.Sessions.Capacity

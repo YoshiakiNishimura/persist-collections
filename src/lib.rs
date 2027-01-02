@@ -122,6 +122,7 @@ pub use database::{
 };
 #[cfg(unix)]
 pub use durable_bplus_tree::LeafHeat;
+pub use durable_bplus_tree::cache_capacity;
 pub use durable_bplus_tree::{
     AdaptiveHistoryGc, AnchorSync, BatchSplit, CachePolicy, CacheStats, CertificationWindow,
     CompactionStats, ConcurrencyControl, ConflictReply, CowPutInbox, CowPuts, CowRangeUpdateInbox,
