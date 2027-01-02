@@ -6236,3 +6236,117 @@ theorem capacity_predictions_agree {root : Page} {depth : Nat} {qs : List Interv
     xs = ys := arbitrary_predictions_agree valid left right
 
 end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+namespace PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges
+
+-- One pool outlives the requests and the changes of path between them.
+-- Before a request any part of it may be given back. The page accesses of
+-- the request then admit and evict, each under the policy of its own step.
+def settle (file : PageFile) (pool : Capacity.Entries) (steps : List Capacity.Step) :
+    Capacity.Entries :=
+  steps.foldl (Capacity.advancePool file) pool
+
+theorem settle_valid {file : PageFile} (steps : List Capacity.Step) {b : Capacity.Policy}
+    {pool : Capacity.Entries} (ok : Capacity.Valid file b pool) :
+    ∃ after, Capacity.Valid file after (settle file pool steps) := by
+  induction steps generalizing b pool with
+  | nil => exact ⟨b, ok⟩
+  | cons s ss ih => exact ih (Capacity.preserve ok s)
+
+theorem kept_charge (keep : Frame × Nat → Bool) (g : Frame × Nat → Nat)
+    (pool : Capacity.Entries) :
+    ((pool.filter keep).map g).sum ≤ (pool.map g).sum := by
+  induction pool with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.filter_cons]
+    split <;> simp only [List.map_cons, List.sum_cons] <;> omega
+
+-- Giving pages back passes no limit: not the page count, not the encoded
+-- bytes and not the budget of decoded bytes.
+theorem release_valid {file : PageFile} {b : Capacity.Policy} {pool : Capacity.Entries}
+    (ok : Capacity.Valid file b pool) (keep : Frame × Nat → Bool) :
+    Capacity.Valid file b (pool.filter keep) := by
+  obtain ⟨⟨pages, bytes, stored⟩, _, _, resident⟩ := ok
+  have count : ((pool.filter keep).map Prod.fst).length ≤ b.encoded.pages := by
+    have shorter := List.length_filter_le keep pool
+    simp only [List.length_map] at pages ⊢
+    omega
+  have size : used ((pool.filter keep).map Prod.fst) ≤ b.encoded.bytes := by
+    have smaller := kept_charge keep (fun x => x.1.charge) pool
+    simp only [used, List.map_map] at bytes ⊢
+    exact Nat.le_trans smaller bytes
+  refine ⟨⟨count, size, ?_⟩, count, size, ?_⟩
+  · intro f hf
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
+    exact stored _ (List.mem_map.mpr ⟨x, (List.mem_filter.mp hx).1, rfl⟩)
+  · cases limit : b.resident with
+    | none => simp
+    | some cap =>
+      rw [limit] at resident
+      have smaller := kept_charge keep Prod.snd pool
+      simp only [Option.getD_some] at resident ⊢
+      omega
+
+-- The path may change at every request while the pool stays. A buffered
+-- scan leaves it alone, a branch descent and a leaf scan read through it.
+inductive Serves (file : PageFile) (root : Page) (d : Nat) :
+    Capacity.Entries → List Interval → List (List Row) → Prop where
+  | done (pool : Capacity.Entries) : Serves file root d pool [] []
+  | buffered {pool q qs results} (keep : Frame × Nat → Bool) :
+      Serves file root d (pool.filter keep) qs results →
+      Serves file root d pool (q :: qs) (visit q d root :: results)
+  | branches {pool q qs results} (keep : Frame × Nat → Bool) (hit : Nat → Bool)
+      (steps : List Capacity.Step) :
+      Serves file root d (settle file (pool.filter keep) steps) qs results →
+      Serves file root d pool (q :: qs) (BorrowedDescent.walk hit q d root :: results)
+  | leaves {pool q out qs results} (keep : Frame × Nat → Bool)
+      (steps : List Capacity.Step) (resolve : List (Option DiskPage) → Page)
+      (pinned : resolve (steps.map (fun s => file[s.request.addr]?.join)) = root)
+      (finished : LeafReuse.Finish q
+        [(d, resolve (Capacity.run file (pool.filter keep) steps))] out) :
+      Serves file root d (settle file (pool.filter keep) steps) qs results →
+      Serves file root d pool (q :: qs) (out :: results)
+
+-- What the pool held when a request began does not reach its rows: the
+-- trace is one of the traces that start every leaf scan from an empty pool.
+theorem forget_pool {file : PageFile} {root : Page} {d : Nat} {b : Capacity.Policy}
+    {pool : Capacity.Entries} {qs : List Interval} {xs : List (List Row)}
+    (ok : Capacity.Valid file b pool) (h : Serves file root d pool qs xs) :
+    ∃ paths, Runs root d paths qs xs := by
+  induction h generalizing b with
+  | done => exact ⟨[], .nil⟩
+  | buffered keep _ ih =>
+    obtain ⟨paths, run⟩ := ih (release_valid ok keep)
+    exact ⟨.buffered :: paths, .cons .buffered run⟩
+  | branches keep hit steps _ ih =>
+    obtain ⟨after, valid⟩ := settle_valid steps (release_valid ok keep)
+    obtain ⟨paths, run⟩ := ih valid
+    exact ⟨.branches :: paths, .cons (.branches hit) run⟩
+  | leaves keep steps resolve pinned finished _ ih =>
+    obtain ⟨after, valid⟩ := settle_valid steps (release_valid ok keep)
+    obtain ⟨paths, run⟩ := ih valid
+    rw [Capacity.run_exact file steps (release_valid ok keep),
+      ← Capacity.run_exact file steps (xs := []) (b := ⟨⟨0, 0⟩, none⟩)
+        (by simp [Capacity.Valid, Good, Capacity.Fits, used])] at finished
+    exact ⟨.leaves :: paths, .cons (.leaves file steps resolve _ pinned finished) run⟩
+
+theorem retained_exact {file : PageFile} {root : Page} {d : Nat} {b : Capacity.Policy}
+    {pool : Capacity.Entries} {qs : List Interval} {xs : List (List Row)}
+    (valid : Valid d root) (ok : Capacity.Valid file b pool)
+    (h : Serves file root d pool qs xs) :
+    xs = qs.map (rangeRows (flatten d root)) := by
+  obtain ⟨_, run⟩ := forget_pool ok h
+  exact trace_exact valid run
+
+-- Keeping, narrowing or emptying the pool, in any order and after any
+-- choice of paths, leaves every result list as it is.
+theorem retention_agrees {file : PageFile} {root : Page} {d : Nat}
+    {a b : Capacity.Policy} {kept emptied : Capacity.Entries} {qs : List Interval}
+    {xs ys : List (List Row)} (valid : Valid d root)
+    (left : Capacity.Valid file a kept) (right : Capacity.Valid file b emptied)
+    (one : Serves file root d kept qs xs) (other : Serves file root d emptied qs ys) :
+    xs = ys :=
+  (retained_exact valid left one).trans (retained_exact valid right other).symm
+
+end PersistCollections.BPlusTree.Cow.Sessions.AdaptiveRanges

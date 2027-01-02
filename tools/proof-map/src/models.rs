@@ -33,6 +33,10 @@ pub(crate) const MODELS: &[Model] = &[
             "src/durable_bplus_tree/history.rs",
             "src/durable_bplus_tree/session/group.rs",
             "src/durable_bplus_tree/session/group/transactions.rs",
+            "src/durable_bplus_tree/session/borrowed.rs",
+            "src/durable_bplus_tree/session/capacity.rs",
+            "src/durable_bplus_tree/session/capacity/ranges.rs",
+            "src/durable_bplus_tree/session/capacity/calibration.rs",
         ],
     ),
     (
