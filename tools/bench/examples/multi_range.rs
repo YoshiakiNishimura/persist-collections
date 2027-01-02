@@ -39,6 +39,8 @@
 //! - `costs`: the four combinations of keeping the pool and of the window
 //!   evaluation, given probe and fill costs measured at the start of the
 //!   run, warm and cold. See [`costed`].
+//! - `gauge`: the dispatcher measuring its own probe and fill costs,
+//!   beside one told them and one told nothing. See [`gauged`].
 //!
 //! Every strategy receives the same batch. After the clock has stopped, what
 //! each range received is compared with the generated rows: how many, and a
@@ -65,8 +67,8 @@ use persist_collections::{
     CachePolicy, DurableBPlusTree, PageEviction, Postcard, RangeBatch, ReadSession, ScanBuffers,
     ScanMemo,
     cache_capacity::{
-        AdaptiveRanges, Evaluation, MemoryBudget, Plan as CachePlan, RangeCosts, RangeStrategy,
-        Retention, Sizing,
+        AdaptiveRanges, Evaluation, MeasuredCost, MemoryBudget, Plan as CachePlan, RangeCosts,
+        RangeStrategy, Retention, Sizing,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -241,7 +243,7 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let usage = || {
         io::Error::other(
-            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift|adapt|costs",
+            "usage: multi_range <directory> build <value-bytes> | measure <value-bytes> plain|sessions|kept|steady|memo|pool|shift|adapt|costs|gauge",
         )
     };
     let (directory, mode, bytes, sessions) = match args.as_slice() {
@@ -272,6 +274,9 @@ fn main() -> io::Result<()> {
         }
         [_, directory, mode, bytes, which] if mode == "measure" && which == "costs" => {
             (directory, mode, bytes, usize::MAX - 6)
+        }
+        [_, directory, mode, bytes, which] if mode == "measure" && which == "gauge" => {
+            (directory, mode, bytes, usize::MAX - 7)
         }
         _ => return Err(usage()),
     };
@@ -321,6 +326,9 @@ fn run<V: Cell>(directory: &Path, build: bool, bytes: usize, sessions: usize) ->
     }
     if sessions == usize::MAX - 4 {
         return shift(&store, keys, lens, &mut out);
+    }
+    if sessions == usize::MAX - 7 {
+        return gauged(&store, keys, lens[0], &mut out);
     }
     if sessions == usize::MAX - 6 {
         return costed(&store, keys, lens[0], &mut out);
@@ -1114,6 +1122,147 @@ fn costed<V: Cell>(
                         let (arm, strategy) = &mut arms[at];
                         store.trial(out, cold, batch, &case, arm, strategy)?;
                     }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// How one measured cost is written: `u` unobserved, `b` and the limit
+/// when below it, `o` and the nanoseconds when observed.
+fn written(cost: MeasuredCost) -> String {
+    match cost {
+        MeasuredCost::Unobserved => "u".to_owned(),
+        MeasuredCost::BelowLimit { limit_ns } => format!("b{limit_ns}"),
+        MeasuredCost::Observed { ns } => format!("o{ns}"),
+    }
+}
+
+/// The dispatcher with the pool kept and the window evaluation, by where
+/// its probe and fill costs come from, beside the fixed readers of
+/// [`adapt`] under 256 MiB, warm and then cold as in [`costed`]:
+///
+/// - `zero`: told that they are nothing, one scan in eight sampled;
+/// - `told`: told the costs of [`measured`];
+/// - `self`: told nothing and measuring them on one scan in eight;
+/// - `zero-every` and `self-every`: the same with every scan sampled, so
+///   that the pair differs only in reading the clock around every lookup
+///   and admission of every scan.
+///
+/// All are told the measured descent cost. What each self-measuring
+/// dispatcher holds at the end of a scenario goes to standard error as a
+/// line that starts with `gauge,`.
+fn gauged<V: Cell>(
+    store: &Store<'_, V>,
+    keys: u64,
+    len: u64,
+    out: &mut impl io::Write,
+) -> io::Result<()> {
+    let shape = |ranges| Shape {
+        keys,
+        ranges,
+        len,
+        degree: 1,
+        layout: Layout::Scattered,
+    };
+    let batch_shape = shape(MEMO_RANGES);
+    let all = CachePolicy::All {
+        pages: PAGES,
+        bytes: usize::MAX,
+    };
+    let branches = CachePolicy::Branches {
+        pages: PAGES,
+        bytes: usize::MAX,
+    };
+    let (label, budget) = ADAPT_BUDGETS[3];
+    let every = NonZeroUsize::MIN;
+    for cold in [false, true] {
+        store.warm(cold, keys)?;
+        let told = measured(store, batch_shape, cold)?;
+        let state = if cold { "cold" } else { "warm" };
+        eprintln!(
+            "costs,{},{state},{},{},{},{},{}",
+            store.bytes,
+            told.descent_ns,
+            told.branch_probe_ns,
+            told.full_probe_ns,
+            told.branch_fill_ns,
+            told.full_fill_ns
+        );
+        let zero = RangeCosts {
+            descent_ns: told.descent_ns,
+            ..UNKNOWN
+        };
+        let grid: &[(usize, usize)] = if cold { &COSTED_COLD } else { &COSTED_WARM };
+        let batches = if cold {
+            COSTED_COLD_BATCHES
+        } else {
+            ADAPT_BATCHES
+        };
+        for &(hot, set) in grid {
+            let pool = ranges::batch(SEED ^ 0xad, &shape(set));
+            let mut arms: Arms<'_, V> = vec![
+                (
+                    budgeted(store, "adapt-none", CachePolicy::Disabled, budget)?,
+                    "api-given",
+                ),
+                (
+                    budgeted(store, "adapt-branches", branches, budget)?,
+                    "cached-given",
+                ),
+                (
+                    budgeted(store, "adapt-leaves", all, budget)?,
+                    "borrowed-each",
+                ),
+            ];
+            for (name, costs, gauge, interval) in [
+                ("adapt-zero", zero, false, None),
+                ("adapt-told", told, false, None),
+                ("adapt-self", zero, true, None),
+                ("adapt-zero-every", zero, false, Some(every)),
+                ("adapt-self-every", zero, true, Some(every)),
+            ] {
+                let mut arm = dispatcher(store, name, budget, costs, (true, true, false))?;
+                arm.adaptive = arm.adaptive.take().map(|mut dispatcher| {
+                    if let Some(interval) = interval {
+                        dispatcher = dispatcher.with_sample_interval(interval);
+                    }
+                    if gauge {
+                        dispatcher = dispatcher.with_measured_costs();
+                    }
+                    dispatcher
+                });
+                arms.push((arm, "adaptive-each"));
+            }
+            let order: Vec<usize> = (0..arms.len()).collect();
+            let scenario: &'static str =
+                Box::leak(format!("hot{hot}-set{set}-{label}").into_boxed_str());
+            for batch in 0..batches {
+                let mut case = Case::of(store, batch_shape, mixed(&pool, batch, hot, batch_shape));
+                case.pool = cast::to_u64(set);
+                case.scenario = scenario;
+                for at in rotated(&order, cast::to_usize(batch)) {
+                    let (arm, strategy) = &mut arms[at];
+                    store.trial(out, cold, batch, &case, arm, strategy)?;
+                }
+            }
+            for (arm, _) in &arms {
+                if let Some(seen) = arm
+                    .adaptive
+                    .as_ref()
+                    .and_then(AdaptiveRanges::measured_costs)
+                {
+                    eprintln!(
+                        "gauge,{},{state},{scenario},{},{},{},{},{},{}",
+                        store.bytes,
+                        arm.name,
+                        seen.clock_ns,
+                        written(seen.branch_probe),
+                        written(seen.full_probe),
+                        written(seen.branch_fill),
+                        written(seen.full_fill)
+                    );
                 }
             }
         }

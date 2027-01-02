@@ -1794,11 +1794,96 @@ costs measured once at the start and not again. A caller that cannot measure a p
 tenth of a microsecond is in the position of these runs, which is the case for not
 requiring the probe costs at all. The defaults of `AdaptiveRanges` are unchanged.
 
+### The dispatcher measuring its own probe and fill costs
+
+The runs above could not measure a probe from outside: the difference between two readers
+of a batch is smaller than the batch varies. `AdaptiveRanges::with_measured_costs` measures
+inside the scan instead. A sampled scan reads the clock around every pool lookup and every
+admission; a scan's cost is the median of those spans, less what two adjacent readings of
+the clock differ by, times their number. A cost that comes out smaller than the clock's
+own time is reported as below that limit and planned with as the limit, not as zero. Scans
+that are not sampled read no clock.
+
+```sh
+target/release/examples/multi_range "$dir" measure 1024 gauge > /tmp/gauge.csv 2> /tmp/gauge.err
+target/release/lab summary multi-range-adapt < /tmp/gauge.csv
+```
+
+Five dispatchers with the pool kept and the window evaluation, all told the measured
+descent cost, beside the fixed readers, under 256 MiB, on the batches of the section above:
+`zero` is told that probes and fills cost nothing, `told` the costs measured from outside
+as above, `self` nothing, measuring on one scan in eight; `zero-every` and `self-every`
+sample every scan, so that pair differs only in the clock readings. Three runs per value
+size at a load average of 3.1 to 5.9, in `measurements/multi-range-gauge-<bytes>.csv.gz`;
+what each self-measuring dispatcher held at the end of each scenario is in
+`measurements/multi-range-gauge-states.csv`, 264 lines.
+
+What was measured, per scan of 16 keys:
+
+| | clock | branch probe | full probe | branch fill | full fill |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| warm, observed | 15 to 52 ns | 0.19 to 1.7 µs | 0.10 to 1.9 µs | 0.45 to 39 µs | 0.36 to 6.3 µs |
+| cold, observed | 14 to 61 ns | 0.19 to 2.6 µs | 0.10 to 2.7 µs | 0.91 to 15 µs | 1.2 to 15 µs |
+| below the limit | | 2 of 264 | 24 of 264 | 1 of 264 | 0 |
+| unobserved | | 0 | 0 | 3 of 264 | 3 of 264 |
+
+From outside, the same costs came out as zero in 55 of 96 measurements and as up to
+136 µs in the rest. The full probe is the one nearest the limit: two to four lookups of
+some tens of nanoseconds each, against a clock of 15 to 52 ns. Twice the smoothed clock
+stood at 343 and 488 ns after an interrupted reading; the clock is now the smaller of two
+readings, which these runs do not have. The three unobserved fills are scenarios of 8-byte
+values where the dispatcher stayed buffered at the end.
+
+Ratios to no cache, medians over the later half, ranges over the three runs:
+
+| values | page cache, hot of 64, set | leaves, fixed | zero | told | self | zero-every | self-every |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 bytes | warm, 32, 64 | 0.54 to 0.62 | 0.78 to 0.92 | 0.78 to 1.24 | 0.86 to 0.97 | 0.78 to 0.79 | 0.83 to 0.93 |
+| 8 bytes | warm, 56, 64 | 0.25 to 0.29 | 0.39 to 0.45 | 0.40 to 0.81 | 0.43 to 0.48 | 0.41 to 0.46 | 0.50 to 0.59 |
+| 8 bytes | warm, 56, 448 | 0.25 to 0.27 | 0.38 to 0.50 | 0.42 to 0.80 | 0.43 to 0.49 | 0.44 to 0.53 | 0.54 to 0.56 |
+| 8 bytes | warm, 64, 64 | 0.09 to 0.10 | 0.25 to 0.27 | 0.24 to 0.27 | 0.26 to 0.28 | 0.26 to 0.27 | 0.36 to 0.37 |
+| 8 bytes | warm, 64, 448 | 0.15 to 0.18 | 0.29 to 0.31 | 0.28 to 0.30 | 0.31 to 0.33 | 0.30 to 0.32 | 0.41 to 0.44 |
+| 256 bytes | warm, 56, 64 | 0.21 to 0.22 | 0.28 to 0.31 | 0.27 to 0.32 | 0.26 to 0.30 | 0.28 to 0.29 | 0.32 to 0.34 |
+| 256 bytes | warm, 64, 64 | 0.09 to 0.10 | 0.15 to 0.16 | 0.14 to 0.15 | 0.15 to 0.16 | 0.14 to 0.16 | 0.19 to 0.21 |
+| 256 bytes | cold, 56, 64 | 0.14 | 0.15 to 0.16 | 0.15 to 1.00 | 0.16 to 0.18 | 0.16 to 0.18 | 0.15 to 0.16 |
+| 256 bytes | cold, 64, 448 | 0.00 | 0.00 | 0.00 to 0.89 | 0.00 | 0.00 | 0.00 |
+| 1 KiB | warm, 56, 64 | 0.18 to 0.19 | 0.20 | 0.20 | 0.20 to 0.21 | 0.20 to 0.21 | 0.22 |
+| 1 KiB | warm, 64, 64 | 0.04 to 0.05 | 0.06 to 0.07 | 0.06 to 0.07 | 0.06 to 0.07 | 0.06 to 0.07 | 0.08 to 0.09 |
+| 4 KiB | warm, 56, 64 | 0.12 to 0.14 | 0.15 | 0.14 to 0.15 | 0.13 to 0.15 | 0.14 to 0.15 | 0.15 to 0.16 |
+| 4 KiB | warm, 64, 64 | 0.01 | 0.02 | 0.02 | 0.02 | 0.02 | 0.02 |
+
+- **The self-measuring dispatcher chose as the one told zero** in every scenario and run:
+  the same ranges through leaves within four of 64 a batch, where the one told the outside
+  costs read no hot range through leaves in one run of 8-byte values and one cold run of
+  256-byte values, at 0.80 to 1.24 and 0.89 to 1.00. The measured probes, 0.1 to 2.7 µs,
+  are below what a resident leaf saves here, so measuring them confirms the choice that
+  zero assumes; it does not yet show a case where they overturn it.
+- **What measuring costs at one scan in eight**: `self` against `zero` is within the spread
+  of the runs from 256 bytes, 0.00 to 0.02 either way, and 0.01 to 0.08 above it with
+  8-byte values, where a batch of 64 all-hot ranges takes 0.1 ms.
+- **What the clock readings cost on every scan**: `self-every` against `zero-every` is
+  0.10 to 0.13 of the uncached time more on all-hot 8-byte values, a third to a half of
+  the batch; 0.04 to 0.07 at 256 bytes; 0.02 at 1 KiB; nothing to see at 4 KiB or cold.
+  Sampling every scan without those readings costs nothing over one in eight where the
+  leaf path runs, and 0.08 to 0.11 on new 8-byte ranges, where every decoding is timed.
+- **One interruption**: in a trial, a lookup measured at 28 µs after an interrupted span
+  took the dispatcher off the leaf path, where no scan measured it again. A scan's cost is
+  now the median of its spans, and what was measured on a path is forgotten after a whole
+  history of calls without a sample of it.
+- **Where none of them helps** is unchanged: new ranges only, 0.98 to 1.33, and half of
+  the ranges hot out of 448, 0.94 to 1.37.
+- No reader held more decoded bytes than its budget in any of the 83 thousand rows.
+
+What limits this: one host under load, a virtual disk, three runs, ranges of 16 keys. The
+fill cost covers admission and eviction, not the reads and the decoding that filling
+repeats. A cost is measured only on a path that runs: with a caller's value above what
+the path saves, it is never tried. The descent cost is still the caller's. Off by default.
+
 Not measured: a device with a real seek time (this disk is virtual); kept sessions with 4 KiB
 values and 256 ranges a batch; the steady state with 4 KiB values; hot ranges that come in
 runs and not evenly spread; the kept pool with ranges longer than 16 keys or cold; a
-dispatcher that measures its own probe and fill costs while it runs; shadow descents
-together with measured costs; a prior together with the kept pool; a prior
+dispatcher that measures the descent cost too; a load where a measured probe overturns
+the choice; shadow descents together with measured costs; a prior together with the kept pool; a prior
 under a capacity that does not hold every branch; a memo together with a branch cache; the
 heap of a memo or of a pool whose values are not byte strings; concurrent readers; other
 engines.
